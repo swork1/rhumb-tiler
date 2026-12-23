@@ -63,8 +63,14 @@ pub fn stat_name(kind: AttrType) -> str {
     }
 }
 
-/// Summarizes the attributes of one layer. Values are kept up to the first 100 in text order,
-/// and counted across all features.
+/// Attributes listed, and values listed for each one.
+const LISTED: u64 = 100
+
+/// Distinct values kept for each attribute. Past this the last ones in text order drop out.
+const KEPT: u64 = 1000
+
+/// Summarizes the attributes of one layer. The lists hold the first ones in text order, and the
+/// counts go further: every attribute, and up to `KEPT` values of each.
 pub fn layer_stats(features: [geojson.InputFeature], name: str, minzoom: u8, maxzoom: u8) -> LayerStats {
     let attrs: Vec<AttrBuild> = []
     let index: std.Map<str, u64> = std.Map.new()
@@ -95,7 +101,7 @@ pub fn layer_stats(features: [geojson.InputFeature], name: str, minzoom: u8, max
     let attribute_count: u64 = attributes.len()
     let listed: Vec<AttributeStats> = []
     for a in move attributes {
-        if listed.len() < 100 { listed.push(a) }
+        if listed.len() < LISTED { listed.push(a) }
     }
     LayerStats {
         name: name.clone(),
@@ -129,116 +135,78 @@ priv fn geometry_name(features: [geojson.InputFeature]) -> str {
 
 struct Entry {
     text: str,
-    rank: u8,
     value: StatValue,
 }
 
+fn Entry.rank(e: Entry) -> u8 {
+    match e.value {
+        .Text(_) => 0,
+        .Number(_) => 1,
+        .Flag(_) => 2,
+    }
+}
+
+fn Entry.compare(a: Entry, b: Entry) -> std.Ordering {
+    compare_str(a.text, b.text).then(a.rank().cmp(b.rank()))
+}
+
+/// One attribute while features are being read. `entries` stays sorted and holds each value once.
 struct AttrBuild {
     name: str,
-    has_str: bool,
-    has_num: bool,
-    has_bool: bool,
     has_min: bool,
     min: f64,
     max: f64,
     entries: Vec<Entry>,
-    seen: std.Map<str, u64>,
 }
 
 fn AttrBuild.new(name: str) -> AttrBuild {
-    AttrBuild {
-        name: name.clone(),
-        has_str: false,
-        has_num: false,
-        has_bool: false,
-        has_min: false,
-        min: 0.0,
-        max: 0.0,
-        entries: [],
-        seen: std.Map.new(),
-    }
+    AttrBuild { name: name.clone(), has_min: false, min: 0.0, max: 0.0, entries: [] }
 }
 
 fn AttrBuild.add(mut a: AttrBuild, value: mvt.Value) {
-    let rank: u8 = 0
-    let text: str = ""
-    let stat: StatValue = .Flag(false)
     match value {
-        .String(s) => {
-            a.has_str = true
-            rank = 0
-            text = s.clone()
-            stat = .Text(s.clone())
-        }
-        .Int(i) => {
-            a.note_number(i.to_f64())
-            rank = 1
-            text = float_text(i.to_f64())
-            stat = .Number(i.to_f64())
-        }
-        .Uint(u) => {
-            a.note_number(u.to_f64())
-            rank = 1
-            text = float_text(u.to_f64())
-            stat = .Number(u.to_f64())
-        }
-        .Sint(i) => {
-            a.note_number(i.to_f64())
-            rank = 1
-            text = float_text(i.to_f64())
-            stat = .Number(i.to_f64())
-        }
-        .Float(f) => {
-            let d: f64 = f.to_f64()
-            a.note_number(d)
-            rank = 1
-            text = float_text(d)
-            stat = .Number(d)
-        }
-        .Double(d) => {
-            a.note_number(d)
-            rank = 1
-            text = float_text(d)
-            stat = .Number(d)
-        }
-        .Bool(b) => {
-            a.has_bool = true
-            rank = 2
-            text = if b { "true" } else { "false" }
-            stat = .Flag(b)
-        }
-    }
-    let key = std.bytes.Bytes.new()
-    key.push_byte('0' + rank)
-    key.push_str(text)
-    let key_str: str = key.into_str() ?? ""
-    if !a.seen.contains_str(key_str) {
-        a.seen.insert(key_str, a.entries.len())
-        a.entries.push(Entry { text, rank, value: stat })
+        .String(s) => a.keep(Entry { text: s.clone(), value: .Text(s.clone()) }),
+        .Int(i) => a.add_number(i.to_f64()),
+        .Uint(u) => a.add_number(u.to_f64()),
+        .Sint(i) => a.add_number(i.to_f64()),
+        .Float(f) => a.add_number(f.to_f64()),
+        .Double(d) => a.add_number(d),
+        .Bool(b) => a.keep(Entry { text: if b { "true" } else { "false" }, value: .Flag(b) }),
     }
 }
 
-fn AttrBuild.note_number(mut a: AttrBuild, d: f64) {
-    a.has_num = true
-    if !a.has_min {
-        a.min = d
-        a.max = d
-        a.has_min = true
-    } else {
-        if d < a.min { a.min = d }
-        if d > a.max { a.max = d }
-    }
+fn AttrBuild.add_number(mut a: AttrBuild, d: f64) {
+    if !a.has_min || d < a.min { a.min = d }
+    if !a.has_min || d > a.max { a.max = d }
+    a.has_min = true
+    a.keep(Entry { text: float_text(d), value: .Number(d) })
 }
 
+/// Puts `e` in its place unless it is already there or sorts after the last value there is room for.
+fn AttrBuild.keep(mut a: AttrBuild, move e: Entry) {
+    let low: u64 = 0
+    let high: u64 = a.entries.len()
+    while low < high {
+        let mid: u64 = (low + high) / 2
+        match a.entries[mid].compare(e) {
+            .Equal => return,
+            .Less => low = mid + 1,
+            .Greater => high = mid,
+        }
+    }
+    if low == KEPT { return }
+    // `low` never passes the end, so there is always a place to insert.
+    a.entries.insert(low, move e) catch { std.NotFound { .. } => return }
+    a.entries.truncate(KEPT)
+}
+
+/// The type of the values kept. One that dropped out does not count, as in Tippecanoe.
 fn AttrBuild.kind(a: AttrBuild) -> AttrType {
-    let kinds: u32 = 0
-    if a.has_str { kinds += 1 }
-    if a.has_num { kinds += 1 }
-    if a.has_bool { kinds += 1 }
-    if kinds > 1 { return .Mixed }
-    if a.has_str { return .String }
-    if a.has_num { return .Number }
-    .Boolean
+    let first: u8 = if a.entries.len() == 0 { 2 } else { a.entries[0].rank() }
+    for e in a.entries {
+        if e.rank() != first { return .Mixed }
+    }
+    if first == 0 { .String } else if first == 1 { .Number } else { .Boolean }
 }
 
 fn AttrBuild.finish(move a: AttrBuild, kind: AttrType) -> AttributeStats {
@@ -247,11 +215,9 @@ fn AttrBuild.finish(move a: AttrBuild, kind: AttrType) -> AttributeStats {
     let has_min: bool = a.has_min
     let min: f64 = a.min
     let max: f64 = a.max
-    a.entries.sort_by { (x: Entry, y: Entry) -> std.Ordering => compare_str(x.text, y.text).then(x.rank.cmp(y.rank)) }
     let values: Vec<StatValue> = []
-    let limit: u64 = std.num.min(count, 100)
     for e in move a.entries {
-        if values.len() < limit { values.push(e.value) }
+        if values.len() < LISTED { values.push(e.value) }
     }
     AttributeStats { name: out_name, kind, count, values, has_min, min, max }
 }
