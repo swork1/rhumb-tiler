@@ -2,7 +2,7 @@
 
 ## Grisu2 double formatting
 
-`pkg/build/number_text.blood` implements Grisu2 digit generation following Florian Loitsch's
+`pkg/mvt/number_text.blood` implements Grisu2 digit generation following Florian Loitsch's
 Grisu algorithm as published by Milo Yip in his dtoa-benchmark (`src/milo/dtoa_milo.h`), so that
 the numbers written in tileset metadata match Tippecanoe's JSON output. The cached powers of ten
 are generated from the definition of `10^p` rather than copied.

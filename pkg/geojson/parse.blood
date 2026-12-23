@@ -22,16 +22,16 @@ fn parse_feature(node: std.json.DocNode, line: u64, mut notes: Vec<Note>, mut ou
         }
     }
     let first: u64 = out.len()
-    let properties: Vec<mvt.Property> = if props.is_object() { parse_properties(props) } else { [] }
+    let properties: Vec<Property> = if props.is_object() { parse_properties(props) } else { [] }
     if type_of(geometry) == "GeometryCollection" {
         let list = geometry.get("geometries") ?? geometry
         if !list.is_array() { add_note(mut notes, line, "GeometryCollection without geometries") }
         let it = list.elems()
         while it.next(list) is .Some(g) {
-            add_geometry(g, feature_id(node), properties, line, mut notes, mut out)?
+            add_geometry(g, feature_id(node), feature_text_id(node), properties, line, mut notes, mut out)?
         }
     } else {
-        add_geometry(geometry, feature_id(node), properties, line, mut notes, mut out)?
+        add_geometry(geometry, feature_id(node), feature_text_id(node), properties, line, mut notes, mut out)?
     }
     if node.get("tippecanoe") is .Some(_) {
         for i in first..out.len() { out[i].has_settings = true }
@@ -40,51 +40,50 @@ fn parse_feature(node: std.json.DocNode, line: u64, mut notes: Vec<Note>, mut ou
 
 /// Adds a feature without properties for a geometry that is not in a Feature.
 fn parse_bare_geometry(node: std.json.DocNode, line: u64, mut notes: Vec<Note>, mut out: Vec<InputFeature>) fails { Broken } {
-    add_geometry(node, .None, [], line, mut notes, mut out)?
+    add_geometry(node, .None, .None, [], line, mut notes, mut out)?
 }
 
-/// Properties in input order, without those that are null.
-priv fn parse_properties(node: std.json.DocNode) -> Vec<mvt.Property> {
-    let properties: Vec<mvt.Property> = []
+/// Properties in input order.
+priv fn parse_properties(node: std.json.DocNode) -> Vec<Property> {
+    let properties: Vec<Property> = []
     let it = node.fields()
     while it.next(node) is .Some(f) {
-        if !f.value.is_null() {
-            properties.push(mvt.Property { key: f.key_str(), value: property_value(f.value) })
-        }
+        properties.push(Property { key: f.key_str(), value: if f.value.is_null() { .None } else { .Some(property_value(f.value)) } })
     }
     properties
 }
 
+/// The ID of a feature, if it is a whole number that is not negative.
 priv fn feature_id(node: std.json.DocNode) -> Option<u64> {
-    let id = match node.get("id") {
-        .Some(n) => n,
-        .None => return .None,
-    }
+    let id = node.get("id") ?? return .None
     if !id.is_number() { return .None }
-    if id.as_u64() is .Some(u) { return .Some(u) }
-    if id.as_i64() is .Some(i) {
-        if i >= 0 { return .Some(i.to_u64()) }
-        return .None
+    match number_value(id) {
+        .Int(i) => .Some(i.to_u64()),
+        .Uint(u) => .Some(u),
+        _ => .None,
     }
-    if id.as_f64() is .Some(d) {
-        if d.is_finite() && d >= 0.0 && d == std.f64.floor(d) && d < 18446744073709551616.0 {
-            return .Some(d.to_u64())
-        }
-    }
-    .None
+}
+
+/// The same for an ID written as text, which must look just as the number would.
+priv fn feature_text_id(node: std.json.DocNode) -> Option<u64> {
+    let id = node.get("id") ?? return .None
+    let text = id.as_str() ?? return .None
+    let number: u64 = std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    if "$number" == text { .Some(number) } else { .None }
 }
 
 /// Adds one feature with the geometry in `node`, unless the geometry cannot be used.
 priv fn add_geometry(
     node: std.json.DocNode,
     id: Option<u64>,
-    properties: Vec<mvt.Property>,
+    text_id: Option<u64>,
+    properties: Vec<Property>,
     line: u64,
     mut notes: Vec<Note>,
     mut out: Vec<InputFeature>,
 ) fails { Broken } {
     let geometry = parse_geometry(node, line, mut notes)? ?? return
-    out.push(InputFeature { id, geometry, properties: properties.clone(), has_settings: false })
+    out.push(InputFeature { id, text_id, geometry, properties: properties.clone(), has_settings: false })
 }
 
 priv fn parse_geometry(node: std.json.DocNode, line: u64, mut notes: Vec<Note>) -> Option<Geometry> fails { Broken } {
@@ -217,34 +216,11 @@ priv fn property_value(node: std.json.DocNode) -> mvt.Value {
     .String(node.encode())
 }
 
-/// Picks the MVT value type the way Tippecanoe does: integral numbers become int/uint/sint, other
-/// numbers become float when exactly representable in f32 and double otherwise.
+/// Plain digits stay exact.
 priv fn number_value(node: std.json.DocNode) -> mvt.Value {
-    if node.as_u64() is .Some(u) {
-        if u < 9223372036854775808 { return .Int(u.to_i64()) }
-        return .Uint(u)
-    }
-    if node.as_i64() is .Some(i) {
-        if i < 0 { return .Sint(i) }
-        return .Int(i)
-    }
-    let d: f64 = match node.as_f64() {
-        .Some(v) => v,
-        .None => {
-            let raw = node.raw_bytes()
-            if raw.len() > 0 && raw[0] == '-' { -std.f64.INFINITY } else { std.f64.INFINITY }
-        }
-    }
-    if d.is_finite() && d == std.f64.floor(d) {
-        if d >= 0.0 && d < 18446744073709551616.0 {
-            if d < 9223372036854775808.0 { return .Int(d.to_i64()) }
-            return .Uint(d.to_u64())
-        }
-        if d < 0.0 && d >= -9223372036854775808.0 {
-            return .Sint(d.to_i64())
-        }
-    }
-    let f: f32 = std.f64.to_f32(d)
-    if f.to_f64() == d { return .Float(f) }
-    .Double(d)
+    if node.as_u64() is .Some(u) { return mvt.whole_value(u) }
+    if node.as_i64() is .Some(i) { return if i < 0 { .Sint(i) } else { .Int(i) } }
+    if node.as_f64() is .Some(d) { return mvt.number_value(d) }
+    let raw = node.raw_bytes()
+    mvt.number_value(if raw.len() > 0 && raw[0] == '-' { -std.f64.INFINITY } else { std.f64.INFINITY })
 }

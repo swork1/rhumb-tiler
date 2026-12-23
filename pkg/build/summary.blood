@@ -102,9 +102,9 @@ priv fn push_attribute(mut out: std.bytes.Bytes, attr: AttributeStats) {
     out.push_byte(']')
     if attr.has_min {
         out.push_str(",\"min\":")
-        out.push_str(float_text(attr.min))
+        out.push_str(mvt.float_text(attr.min))
         out.push_str(",\"max\":")
-        out.push_str(float_text(attr.max))
+        out.push_str(mvt.float_text(attr.max))
     }
     out.push_byte('}')
 }

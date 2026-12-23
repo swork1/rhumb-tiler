@@ -1,0 +1,151 @@
+namespace build
+
+/// `text` converted to `kind`: its text, and the type it is stored as.
+fn converted(text: str, kind: AttributeType) -> str { shown(convert(text, kind)) }
+
+fn shown(w: Written) -> str {
+    match w.value {
+        .String(s) => "string $s",
+        .Int(i) => "${w.text} int $i",
+        .Uint(u) => "${w.text} uint $u",
+        .Sint(i) => "${w.text} sint $i",
+        .Float(f) => "${w.text} float ${mvt.float_text(f.to_f64())}",
+        .Double(d) => "${w.text} double ${mvt.float_text(d)}",
+        .Bool(_) => "bool ${w.text}",
+    }
+}
+
+// Expected values observed from Tippecanoe 2.79.0, unless a test says otherwise.
+
+test "numbers become whole through text, rounding halves away from zero" {
+    assert converted("5", .Int) == "5 int 5"
+    assert converted("2.5", .Int) == "3.000000 int 3"
+    assert converted("-2.5", .Int) == "-3.000000 sint -3"
+    assert converted("-0.4", .Int) == "-0.000000 sint 0"
+    assert converted("1e5", .Int) == "100000.000000 int 100000"
+    assert converted("-9007199254740993", .Int) == "-9007199254740992.000000 sint -9007199254740992"
+    assert converted("9007199254740993", .Int) == "9007199254740993 int 9007199254740993"
+    assert converted("18446744073709551615", .Int) == "18446744073709551615 uint 18446744073709551615"
+    assert converted("99999999999999999999", .Int) == "99999999999999999999 double 100000000000000000000"
+    assert converted("1e+30", .Int) == "1000000000000000019884624838656.000000 double 1e+30"
+    assert converted("", .Int) == "0 int 0"
+    assert converted("abc", .Int) == "0.000000 int 0"
+}
+
+test "leading zeros are dropped, where Tippecanoe reads base 8" {
+    assert converted("00012", .Int) == "12 int 12"
+    assert converted("00", .Int) == "0 int 0"
+}
+
+test "numbers become floats in the smallest type that is exact" {
+    assert converted("2.5", .Float) == "2.5 float 2.5"
+    assert converted("0.4", .Float) == "0.4 double 0.4"
+    assert converted("1234567890123456789", .Float) == "1234567890123456800 int 1234567890123456800"
+    assert converted("-9223372036854775808", .Float) == "-9223372036854776000 float -9223372036854776000"
+    assert converted("true", .Float) == "0 int 0"
+    assert converted("null", .Float) == "0 int 0"
+}
+
+test "a number is read from the start of text" {
+    assert leading_number(" 7") == 7.0
+    assert leading_number("\t-3.5abc") == -3.5
+    assert leading_number("+5") == 5.0
+    assert leading_number(".5") == 0.5
+    assert leading_number("5.") == 5.0
+    assert leading_number("-.5e1") == -5.0
+    assert leading_number("1e") == 1.0
+    assert leading_number("1e+") == 1.0
+    assert leading_number("1.5e-2x") == 0.015
+    assert leading_number("1,5") == 1.0
+    for text in ["", "-", ".", "e5", "abc", "-abc", "\u{a0}3"] { assert leading_number(text) == 0.0 }
+}
+
+test "infinity, nan and hexadecimal are not numbers, unlike in Tippecanoe" {
+    for text in ["inf", "-infinity", "nan", "0x1F"] { assert leading_number(text) == 0.0 }
+}
+
+test "only 0, false, null and empty text are false" {
+    for text in ["0", "false", "null", ""] { assert converted(text, .Bool) == "bool false" }
+    for text in ["1", "0.0", "FALSE", "00", " ", "[]"] { assert converted(text, .Bool) == "bool true" }
+}
+
+test "text is that of the value as stored" {
+    assert convert(as_written(.Float(1.5)).text, .Text).text == "1.5"
+    assert convert(as_written(.Double(1e21)).text, .Text).text == "1e+21"
+    assert convert(as_written(.Bool(true)).text, .Text).text == "true"
+}
+
+test "single precision applies to numbers with a decimal point" {
+    assert shown(as_written(.Double(0.1)).shortened()) == "0.10000000149011612 float 0.10000000149011612"
+    assert shown(as_written(.Double(4294967296.5)).shortened()) == "4294967296 int 4294967296"
+    assert shown(as_written(.Double(1e300)).shortened()) == "1e+300 double 1e+300"
+    assert shown(as_written(.String("0.1")).shortened()) == "string 0.1"
+    assert shown(convert("2.5", .Int).shortened()) == "3 int 3"
+    // Tippecanoe makes this one infinite.
+    assert shown(as_written(.Double(3.4028236e38)).shortened()) == "3.4028236e+38 double 3.4028236e+38"
+}
+
+test "an id is a whole number other than 0" {
+    assert as_written(.Int(5)).as_id(false) == .Some(5)
+    assert as_written(.Sint(-5)).as_id(false) == .Some(18_446_744_073_709_551_611)
+    assert as_written(.Int(std.i64.MAX)).as_id(false) == .Some(9_223_372_036_854_775_807)
+    assert as_written(.Int(0)).as_id(false) is .None
+    assert as_written(.Uint(9_223_372_036_854_775_808)).as_id(false) is .None
+    assert as_written(.Float(1.5)).as_id(false) is .None
+    assert as_written(.Bool(true)).as_id(true) is .None
+    // Its text is 3.000000.
+    assert convert("2.5", .Int).as_id(true) is .None
+    assert as_written(.String("7")).as_id(false) is .None
+    assert as_written(.String("7")).as_id(true) == .Some(7)
+    assert as_written(.String("08")).as_id(true) == .Some(8)
+    for text in ["+5", " 8", "8 ", "", "-", "0", "1e3", "18446744073709551615"] { assert as_written(.String(text.clone())).as_id(true) is .None }
+}
+
+fn packed_with(rules: AttributeRules, features: str) -> Features fails { geojson.Broken } {
+    let fs = Features.new(rules.clone(), .Degrees)
+    for f in geojson.parse_text(features)? { fs.add(f) }
+    fs
+}
+
+fn feature_text(members: str) -> str { "{\"type\":\"Feature\",$members,\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}}" }
+
+/// The statistics of features that have these members.
+fn stats_with(rules: AttributeRules, members: str) -> str fails { geojson.Broken } {
+    let fs = packed_with(rules, feature_text(members))?
+    json(summarize(fs, .None, "t", ZoomRange { min: 0, max: 0 }))
+}
+
+test "nulls count only where they get a type" {
+    let rules = AttributeRules.new()
+    rules.types.push(TypeRule { name: "a", kind: .Int })
+    rules.types.push(TypeRule { name: "a", kind: .Text })
+    let text: str = stats_with(rules, "\"properties\":{\"a\":null,\"b\":null}")?
+    assert text.contains("\"fields\":{\"a\":\"Number\"}") && text.contains("\"values\":[0.000000]")
+}
+
+test "the attribute that holds the id is left out where it is one" {
+    let rules = AttributeRules.new()
+    rules.id_from = .Some("v")
+    let used: str = stats_with(rules, "\"id\":9,\"properties\":{\"v\":5}")?
+    assert used.contains("\"fields\":{}") && used.contains("\"attributeCount\":0")
+    assert stats_with(rules, "\"properties\":{\"v\":1.5}")?.contains("\"fields\":{\"v\":\"Number\"}")
+}
+
+/// The ID that a feature with these members gets.
+fn id_with(rules: AttributeRules, members: str) -> Option<u64> fails { geojson.Broken } {
+    let fs = packed_with(rules, feature_text(members))?
+    let packed: [u8] = fs.packed.view_of()
+    let next: u64 = 1
+    if packed[0] & HAS_ID != 0 { .Some(mvt.read_varint(packed, mut next)) } else { .None }
+}
+
+test "an id from an attribute comes before the feature's own" {
+    let rules = AttributeRules.new()
+    assert id_with(rules, "\"id\":\"44\",\"properties\":{}")? is .None
+    rules.text_ids = true
+    assert id_with(rules, "\"id\":\"44\",\"properties\":{}")? == .Some(44)
+    rules.id_from = .Some("v")
+    rules.excluded.push("v")
+    assert id_with(rules, "\"id\":9,\"properties\":{\"v\":\"a\",\"v\":3,\"v\":6}")? == .Some(3)
+    assert id_with(rules, "\"id\":9,\"properties\":{\"v\":1.5}")? == .Some(9)
+}

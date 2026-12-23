@@ -1,0 +1,150 @@
+/// Converts attribute values to the types that the options ask for. Tippecanoe converts them through
+/// text, so the text decides what comes out, and the statistics show it.
+namespace build
+
+@derive(Copy, Eq)
+pub enum AttributeType {
+    Text,
+    Float,
+    Int,
+    Bool,
+}
+
+/// The type to give one attribute.
+pub struct TypeRule {
+    pub name: str,
+    pub kind: AttributeType,
+}
+
+/// A value, and its text in the statistics.
+struct Written {
+    value: mvt.Value,
+    text: str,
+}
+
+/// A value as it is stored without any conversion.
+fn as_written(value: mvt.Value) -> Written {
+    let text: str = match value {
+        .String(s) => s.clone(),
+        .Int(i) => "$i",
+        .Uint(u) => "$u",
+        .Sint(i) => "$i",
+        .Float(f) => mvt.float_text(f.to_f64()),
+        .Double(d) => mvt.float_text(d),
+        .Bool(b) => if b { "true" } else { "false" },
+    }
+    Written { value: value.clone(), text }
+}
+
+/// `text` as a value of type `kind`. The text of a null is "null".
+fn convert(text: str, kind: AttributeType) -> Written {
+    match kind {
+        .Text => Written { value: .String(text.clone()), text: text.clone() },
+        .Bool => {
+            let yes: bool = text != "" && text != "0" && text != "false" && text != "null"
+            Written { value: .Bool(yes), text: if yes { "true" } else { "false" } }
+        }
+        .Float => from_number(leading_number(text)),
+        .Int => to_whole(text),
+    }
+}
+
+/// Rounds to a whole number, halves away from zero. Digits alone stay exact, however many there are.
+priv fn to_whole(text: str) -> Written {
+    if text == "" { return Written { value: .Int(0), text: "0" } }
+    if is_digits(text) {
+        let digits: str = without_leading_zeros(text)
+        let u: u64 = std.num.parse_u64(digits) catch {
+            std.Malformed { .. } | std.Overflow { .. } => {
+                return Written { value: mvt.number_value(leading_number(digits)), text: digits }
+            }
+        }
+        return Written { value: mvt.whole_value(u), text: digits }
+    }
+    let d: f64 = std.f64.round(leading_number(text))
+    if !d.is_finite() { return from_number(d) }
+    let shown: str = std.text.fmt_f64_fixed(d, 6)
+    let value: mvt.Value = if d >= 18446744073709551616.0 || d < -9223372036854775808.0 {
+        mvt.number_value(d)
+    } else if shown.starts_with("-") {
+        // This includes a zero with a sign.
+        .Sint(d.to_i64())
+    } else {
+        mvt.whole_value(d.to_u64())
+    }
+    Written { value, text: shown }
+}
+
+/// Stores a number in single precision if its text has a decimal point. One too large for that stays.
+fn Written.shortened(w: Written) -> Written {
+    let .Some(d) = w.value.number() else { return w.clone() }
+    if !w.text.contains(".") { return w.clone() }
+    let short: f64 = std.f64.to_f32(d).to_f64()
+    if short.is_finite() { from_number(short) } else { w.clone() }
+}
+
+/// The feature ID that a value stands for, if it is a whole number other than 0 that fits in an
+/// `i64`. Text counts only if `text_too`. Tippecanoe turns a negative number into the huge one with
+/// the same bits.
+fn Written.as_id(w: Written, text_too: bool) -> Option<u64> {
+    if !(w.value.number() is .Some(_)) && !(text_too && w.value is .String(_)) { return .None }
+    if w.text.starts_with("+") { return .None }
+    let id: i64 = std.num.parse_i64(w.text) catch {
+        std.Malformed { .. } | std.Overflow { .. } => return .None
+    }
+    if id == 0 { return .None }
+    .Some(if id > 0 { id.to_u64() } else { std.u64.MAX - std.i64.unsigned_abs(id) + 1 })
+}
+
+priv fn from_number(d: f64) -> Written {
+    Written { value: mvt.number_value(d), text: mvt.float_text(d) }
+}
+
+priv fn is_digits(text: str) -> bool {
+    for i in 0..text.len() { if !is_digit(text, i) { return false } }
+    text.len() > 0
+}
+
+/// Whether there is a digit at `at`.
+priv fn is_digit(text: str, at: u64) -> bool {
+    at < text.len() && text.byte(at) >= '0' && text.byte(at) <= '9'
+}
+
+priv fn without_leading_zeros(digits: str) -> str {
+    let at: u64 = 0
+    while at + 1 < digits.len() && digits.byte(at) == '0' { at += 1 }
+    digits[at..digits.len()].clone()
+}
+
+/// The number that `text` starts with, after any spaces, or 0 if there is none. Unlike in
+/// Tippecanoe, "inf", "nan" and hexadecimal do not count as numbers.
+fn leading_number(text: str) -> f64 {
+    let at: u64 = 0
+    while at < text.len() && (text.byte(at) == ' ' || (text.byte(at) >= 9 && text.byte(at) <= 13)) { at += 1 }
+    let negative: bool = at < text.len() && text.byte(at) == '-'
+    if negative || (at < text.len() && text.byte(at) == '+') { at += 1 }
+    let start: u64 = at
+    while is_digit(text, at) { at += 1 }
+    let whole: str = text[start..at].clone()
+    let part: str = ""
+    if at < text.len() && text.byte(at) == '.' {
+        let from: u64 = at + 1
+        at = from
+        while is_digit(text, at) { at += 1 }
+        part = text[from..at].clone()
+    }
+    if whole == "" && part == "" { return 0.0 }
+    let power: str = exponent_at(text, at)
+    let size: f64 = std.num.parse_f64("0$whole.${part}0$power") catch { std.Malformed { .. } => 0.0 }
+    if negative { -size } else { size }
+}
+
+/// The exponent at `at`, such as "e-5", or nothing.
+priv fn exponent_at(text: str, at: u64) -> str {
+    if at >= text.len() || (text.byte(at) != 'e' && text.byte(at) != 'E') { return "" }
+    let digits: u64 = at + 1
+    if digits < text.len() && (text.byte(digits) == '-' || text.byte(digits) == '+') { digits += 1 }
+    let end: u64 = digits
+    while is_digit(text, end) { end += 1 }
+    if end == digits { "" } else { text[at..end].clone() }
+}

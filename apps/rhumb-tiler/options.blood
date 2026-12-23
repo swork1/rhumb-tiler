@@ -96,6 +96,13 @@ priv fn build.AttributeRules.set(mut r: build.AttributeRules, name: str, value: 
             let colon: u64 = value.find(":") ?? fail Stop { status: USAGE, message: "-Y requires attribute:description" }
             r.descriptions.push(build.Description { name: value[0..colon].clone(), text: value[colon + 1..value.len()].clone() })
         }
+        "attribute-type" => {
+            let colon: u64 = value.find(":") ?? fail Stop { status: USAGE, message: "-T$value option must be in the form -Tname:type" }
+            r.types.push(build.TypeRule { name: value[0..colon].clone(), kind: parse_type(value[colon + 1..value.len()])? })
+        }
+        "single-precision" => r.single = true,
+        "use-attribute-for-id" => r.id_from = .Some(value.clone()),
+        "convert-stringified-ids-to-numbers" => r.text_ids = true,
         "maximum-string-attribute-length" => {
             let length: u64 = parse_limit(value, "Maximum string attribute length")?
             // Tippecanoe takes 0 to mean any length.
@@ -106,6 +113,16 @@ priv fn build.AttributeRules.set(mut r: build.AttributeRules, name: str, value: 
         "tile-stats-values-limit" => r.stats.values = parse_limit(value, "--$name")?,
         "tile-stats-sample-values-limit" => r.stats.sampled = parse_limit(value, "--$name")?,
         _ => fail unsupported("option --$name is"),
+    }
+}
+
+priv fn parse_type(text: str) -> build.AttributeType fails { Stop } {
+    match text {
+        "string" => .Text,
+        "float" => .Float,
+        "int" => .Int,
+        "bool" => .Bool,
+        _ => fail Stop { status: USAGE, message: "Attribute type ($text) must be int, float, string, or bool" },
     }
 }
 

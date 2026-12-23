@@ -6,6 +6,14 @@ pub struct AttributeRules {
     pub only_kept: bool,
     pub kept: Vec<str>,
     pub excluded: Vec<str>,
+    /// Types to give attributes. The first one for a name counts.
+    pub types: Vec<TypeRule>,
+    /// Whether to store numbers that are not whole in single precision.
+    pub single: bool,
+    /// The attribute that holds feature IDs. It is left out where it can be one.
+    pub id_from: Option<str>,
+    /// Whether an ID can be a number written as text.
+    pub text_ids: bool,
     /// Longest text in tiles, in bytes. The statistics still see all of it.
     pub longest_text: u64,
     /// What to say about an attribute in place of its type. The first one for a name counts.
@@ -39,14 +47,40 @@ pub fn AttributeRules.new() -> AttributeRules {
         only_kept: false,
         kept: [],
         excluded: [],
+        types: [],
+        single: false,
+        id_from: .None,
+        text_ids: false,
         longest_text: NO_LIMIT,
         descriptions: [],
         stats: StatLimits { enabled: true, attributes: 1000, values: 100, sampled: 1000 },
     }
 }
 
+/// What to do with one attribute.
+@derive(Copy)
+struct Use {
+    /// Whether features keep it.
+    wanted: bool,
+    /// Whether it can hold the feature's ID.
+    holds_id: bool,
+    /// The type to give it, if not its own.
+    kind: Option<AttributeType>,
+}
+
+fn AttributeRules.use_of(r: AttributeRules, name: str) -> Use {
+    let holds_id: bool = false
+    if r.id_from is .Some(from) { holds_id = from == name }
+    Use { wanted: r.keeps(name), holds_id, kind: r.type_of(name) }
+}
+
 fn AttributeRules.keeps(r: AttributeRules, name: str) -> bool {
     if r.only_kept { holds(r.kept, name) } else { !holds(r.excluded, name) }
+}
+
+fn AttributeRules.type_of(r: AttributeRules, name: str) -> Option<AttributeType> {
+    for t in r.types { if t.name == name { return .Some(t.kind) } }
+    .None
 }
 
 fn AttributeRules.description(r: AttributeRules, name: str) -> Option<str> {

@@ -39,7 +39,7 @@ fn strategies(thinned_out: Vec<u64>) -> Option<str> {
 
 /// How low zooms were thinned out. The multiplier is for an option that does not exist yet.
 fn decisions(t: build.Thinning) -> str {
-    "{\"basezoom\":${t.base},\"droprate\":${build.float_text(t.rate)},\"retain_points_multiplier\":1}"
+    "{\"basezoom\":${t.base},\"droprate\":${mvt.float_text(t.rate)},\"retain_points_multiplier\":1}"
 }
 
 priv fn row(name: str, value: str) -> mbtiles.Entry {

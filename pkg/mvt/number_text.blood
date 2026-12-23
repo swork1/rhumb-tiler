@@ -2,7 +2,7 @@
 /// algorithm, in the form Milo Yip published) followed by Tippecanoe's layout: fixed notation for
 /// decimal exponents -6 through 20, scientific outside, an explicit sign on the exponent, and no
 /// negative zero.
-namespace build
+namespace mvt
 
 /// Cached powers of ten from 10^-348 to 10^340 in steps of 8, each as a normalized 64-bit
 /// significand `f` and binary exponent `e` with `f * 2^e` the closest such value to `10^p`.
