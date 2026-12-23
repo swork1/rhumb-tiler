@@ -1,6 +1,6 @@
 # Rhumb Tiler
 
-A vector tile builder written in [Blood](https://blood-lang.org/). There is no tiler code yet, only the tools around it; agree on a plan before adding any.
+A vector tile builder written in [Blood](https://blood-lang.org/). Agree on a plan before adding an app or a package.
 
 ## Route
 

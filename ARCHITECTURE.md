@@ -1,6 +1,6 @@
 # Architecture
 
-**Status: proposed.** Only `bench/` exists so far. Change this file first when the plan changes.
+**Status: in progress.** Some of the apps and packages named here do not exist yet. Change this file first when the plan changes.
 
 ## Shape
 
@@ -39,5 +39,5 @@ pkg/geo    coordinates, tile math, and geometry types
 ## Adding a package
 
 1. Give it one job you can state in a sentence. If the sentence needs "and", make two packages.
-2. Create `package.blood` with the fewest capabilities that work, one file for its public functions, and a test file.
+2. Create `package.blood` with the fewest capabilities that work, one file for its public functions, and a test file. A package inside another, such as `pkg/geojson/read/`, also needs its own entry in `workspace.blood`: `pkg/*` misses it, and `blood check` then skips it without a warning.
 3. Add a row above if it introduces a new kind of thing.

@@ -84,6 +84,7 @@ def prepare(names):
     blood = CACHE / "bin/blood"
     if not blood.exists():
         quiet([ROOT / "scripts/setup-blood.sh"])
+    quiet([blood, "pkg", "fetch"], cwd=ROOT)
     quiet([blood, "build", "bench_data.main", "-o", CACHE / "bin/bench-data"], cwd=ROOT)
     found = {}
     for program in {TESTS[n].program for n in names}:
