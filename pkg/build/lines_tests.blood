@@ -49,12 +49,12 @@ test "lines are not thinned out, and do not take the place of the first point" {
     fs.thin(Thinning { base: 9, rate: 10.0 }, zooms(0, 0))
     let tiles = place_features(mut fs, zooms(0, 0), 0)
     assert tiles.thinned_out == 2
-    let tile = tiles.next(fs) ?? return
+    let tile = tiles.next(fs) ?? fail NotFound {}
     assert tile.len() == 2
 }
 
 test "the fullest tile counts the points of lines" {
     let fs = packed([pt(-100.0, 40.0), pt(-101.0, 40.0), line(1, [(100.0, 40.0), (101.0, 40.0), (102.0, 41.0)])])
-    let best = fullest_in(fs, place_features(mut fs, zooms(1, 1), 1)) ?? return
+    let best = fullest_in(fs, place_features(mut fs, zooms(1, 1), 1)) ?? fail NotFound {}
     assert best == geo.TileId { z: 1, x: 1, y: 0 }
 }

@@ -54,20 +54,27 @@ priv fn read_short(mut words: Vec<Word>, arg: str, rest: [str]) -> u64 fails { S
     for at in 1..arg.len() {
         let letter: u8 = arg.byte(at)
         let grouped: bool = letter == 'p' || letter == 'a'
-        let name: str = if grouped { "" } else { long_name(letter) ?? fail unsupported("option -${arg[at..at + 1]} is") }
+        let name: str = if grouped { "" } else { long_name(letter) ?? fail unsupported("option -${letter_at(arg, at)} is") }
         if !grouped && !(takes_value(name) ?? false) {
             words.push(.Flag { name, value: "" })
             continue
         }
         let used: u64 = if at + 1 < arg.len() { 0 } else { 1 }
         if used > rest.len() {
-            fail Stop { status: USAGE, message: "option requires an argument -- '${arg[at..at + 1]}'" }
+            fail Stop { status: USAGE, message: "option requires an argument -- '${letter_at(arg, at)}'" }
         }
         let value: str = if used == 0 { arg[at + 1..arg.len()].clone() } else { rest[0].clone() }
         if grouped { read_group(mut words, letter, value)? } else { words.push(.Flag { name, value }) }
         return used
     }
     0
+}
+
+/// The whole letter that starts at `at`. One outside ASCII takes more than one byte.
+priv fn letter_at(arg: str, at: u64) -> str {
+    let end: u64 = at + 1
+    while !std.text.is_char_boundary(arg, end) { end += 1 }
+    arg[at..end].clone()
 }
 
 /// Reads the letters after `-p` or `-a`. Each one is an option of its own.

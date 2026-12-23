@@ -47,7 +47,7 @@ printf '%s\n' "$all" | awk -v warn=$DIR_WARN -v max=$DIR_MAX '
         part = i == n ? stem : p[i]
         if (part ~ /^(utils?|helpers?|common|misc|shared)$/) { print "FAIL " $0 ": \"" part "\" says nothing. Name the concept."; break }
       }
-      if (stem ~ /_tests$/ || stem == "package" || stem == "workspace") next
+      if (stem ~ /_tests?$/ || stem == "package" || stem == "workspace") next
       count[dir]++
       if ((u = index(stem, "_")) > 1) family[dir "/" substr(stem, 1, u - 1)]++
     }
@@ -84,10 +84,12 @@ HOME_PATH='(/Users|/home)/[A-Za-z0-9]|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9]'
 SESSION='claude\.ai/(code|chat|share)/|(session|thread)_[A-Za-z0-9-]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\.ts\.net'
 EMAIL='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 EMAIL_OK='(^|:)([^:@]*noreply[^:@]*@[^:]*|[^:@]*@users\.noreply\.github\.com|[^:@]*@example\.(com|org)|git@github\.com)$'
-AI_CREDIT='^by claude|^co-authored-by:.*(claude|anthropic)|generated (with|by) .*claude'
+# Tools with names that people also have, or that are common words, need more than the name.
+AI_TOOL='claude|anthropic|copilot|chatgpt|openai|codex|gpt-?[0-9]|gemini|cursor ?(agent|ai)|devin[- ]ai|aider|windsurf|codeium|tabnine|amazon q'
+AI_CREDIT="^by ($AI_TOOL)|^co-authored-by:.*($AI_TOOL|\\[bot\\])|(generated|written|made) (with|by) (.*[^a-z])?($AI_TOOL)|generated with \\["
 
 # One private word per line, plus this machine's name. The list lives inside .git, so it cannot be committed.
-words=$({ cat "$(git rev-parse --git-common-dir)/info/private-words" 2>/dev/null || true; hostname; } |
+words=$({ cat "$(git rev-parse --git-common-dir)/info/private-words" 2>/dev/null || true; echo; hostname; } |
   tr -d '\r' | tr '[:upper:]' '[:lower:]' | awk 'length > 3')
 words=${words:-no-private-words-set}
 # grep -q stops reading at the first match, which fails the pipe that feeds it. So give it text, not a pipe.

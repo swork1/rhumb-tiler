@@ -62,6 +62,15 @@ test "mistakes stop with Tippecanoe's status" {
     assert stop_of(["--force=yes"]).status == 101
 }
 
+test "flags outside ASCII are named whole" {
+    assert stop_of(["-é", "-o", "o.mbtiles", "in.json"]).message == "option -é is not supported yet"
+    assert stop_of(["-qf–", "-o", "o.mbtiles", "in.json"]).message == "option -– is not supported yet"
+    assert stop_of(["-–z5", "-o", "o.mbtiles", "in.json"]).status == 1
+    assert stop_of(["-p–", "-o", "o.mbtiles", "in.json"]).message == "option -p– is not supported yet"
+    assert stop_of(["--é=ü", "-o", "o.mbtiles", "in.json"]).message == "option --é is not supported yet"
+    assert stop_of(["-Té:ü", "-o", "o.mbtiles", "in.json"]).message == "Attribute type (ü) must be int, float, string, or bool"
+}
+
 test "what would give wrong tiles stops instead" {
     assert stop_of(["-Bg", "-o", "o.mbtiles", "in.json"]).message == "guessing the base zoom is not supported yet"
     assert stop_of(["-rf500", "-o", "o.mbtiles", "in.json"]).message == "guessing the drop rate is not supported yet"
