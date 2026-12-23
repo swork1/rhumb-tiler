@@ -30,7 +30,7 @@ test "nothing is thinned out from the base zoom up" {
 
 /// Points from west to east, one hundredth of a degree apart.
 fn row_of(count: u64) -> Features {
-    let fs = Features.new()
+    let fs = Features.new(AttributeRules.new())
     for i in 0..count { fs.add(pt(10.0 + i.to_f64() * 0.01, 20.0)) }
     fs
 }
@@ -59,7 +59,7 @@ test "features that no zoom keeps are counted" {
 }
 
 test "input order does not change which features stay" {
-    let fs = Features.new()
+    let fs = Features.new(AttributeRules.new())
     for i in 0..10 { fs.add(pt(10.0 - i.to_f64() * 0.5, 1.0)) }
     fs.sort(.Input)
     fs.thin(Thinning { base: 1, rate: 2.5 }, zooms(0, 1))

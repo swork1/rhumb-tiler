@@ -37,7 +37,7 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Sto
             message: "Tileset \"${o.output}\" already exists. You can use --force if you want to delete the old tileset.",
         }
     }
-    let features = read_points(o.inputs)?
+    let features = read_points(o)?
     let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
     features.sort(o.order)
     features.thin(o.thinning(), range)
@@ -57,9 +57,9 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Sto
 }
 
 /// Reads every input, and stops if any feature would be drawn wrongly.
-priv fn read_points(paths: [str]) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
-    let features = build.Features.new()
-    for path in paths { read_file(path, mut features)? }
+priv fn read_points(o: Options) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let features = build.Features.new(o.attributes.clone())
+    for path in o.inputs { read_file(path, mut features)? }
     if features.is_empty() { fail Stop { status: NO_FEATURES, message: "Did not read any valid geometries" } }
     features
 }

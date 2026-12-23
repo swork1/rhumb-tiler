@@ -8,6 +8,8 @@ pub struct Summary {
     pub minzoom: u8,
     pub maxzoom: u8,
     pub layers: Vec<LayerStats>,
+    /// Whether `json` has statistics.
+    pub tilestats: bool,
 }
 
 /// Summarizes one layer of features over `range`. `fullest` is the fullest tile at the highest zoom.
@@ -23,6 +25,7 @@ pub fn summarize(features: Features, fullest: Option<geo.TileId>, layer: str, ra
         minzoom: range.min,
         maxzoom: range.max,
         layers,
+        tilestats: features.rules.stats.enabled && features.rules.stats.values > 0,
     }
 }
 
@@ -45,16 +48,23 @@ pub fn json(summary: Summary) -> str {
             let field = layer.fields[j]
             push_json_str(mut out, field.name)
             out.push_byte(':')
-            push_json_str(mut out, field_name(field.kind))
+            push_json_str(mut out, field.about)
         }
         out.push_str("}}")
     }
-    out.push_str("],\"tilestats\":{\"layerCount\":")
-    out.push_u64(summary.layers.len())
+    out.push_byte(']')
+    if summary.tilestats { push_tilestats(mut out, summary.layers) }
+    out.push_byte('}')
+    out.into_str() ?? ""
+}
+
+priv fn push_tilestats(mut out: std.bytes.Bytes, layers: Vec<LayerStats>) {
+    out.push_str(",\"tilestats\":{\"layerCount\":")
+    out.push_u64(layers.len())
     out.push_str(",\"layers\":[")
-    for i in 0..summary.layers.len() {
+    for i in 0..layers.len() {
         if i > 0 { out.push_byte(',') }
-        let layer = summary.layers[i]
+        let layer = layers[i]
         out.push_str("{\"layer\":")
         push_json_str(mut out, layer.name)
         out.push_str(",\"count\":")
@@ -70,8 +80,7 @@ pub fn json(summary: Summary) -> str {
         }
         out.push_str("]}")
     }
-    out.push_str("]}}")
-    out.into_str() ?? ""
+    out.push_str("]}")
 }
 
 priv fn push_attribute(mut out: std.bytes.Bytes, attr: AttributeStats) {

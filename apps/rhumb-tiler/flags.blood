@@ -1,0 +1,126 @@
+/// Splits the command line into files and options, with Tippecanoe's spellings.
+namespace rhumb_tiler
+
+pub enum Word {
+    File(str),
+    /// An option by its long name. `value` is empty if it takes none.
+    Flag { name: str, value: str },
+}
+
+/// Reads the arguments after the program name. Short flags can share a dash (`-qf`), and a value can
+/// follow directly (`-z0`), after a space, or, for a long flag, after an equals sign.
+pub fn read_words(args: [str]) -> Vec<Word> fails { Stop } {
+    let words: Vec<Word> = []
+    let i: u64 = 0
+    let only_files: bool = false
+    while i < args.len() {
+        let arg: str = args[i].clone()
+        i += 1
+        if only_files || arg.len() < 2 || arg.byte(0) != '-' {
+            words.push(.File(arg))
+        } else if arg == "--" {
+            only_files = true
+        } else if arg.byte(1) == '-' {
+            i += read_long(mut words, arg, args[i..])?
+        } else {
+            i += read_short(mut words, arg, args[i..])?
+        }
+    }
+    words
+}
+
+/// Reads `--name` or `--name=value`. Returns how many of the arguments in `rest` it used.
+priv fn read_long(mut words: Vec<Word>, arg: str, rest: [str]) -> u64 fails { Stop } {
+    let equals: u64 = arg.find("=") ?? arg.len()
+    let shown: str = arg[0..equals].clone()
+    let name: str = arg[2..equals].clone()
+    let takes: bool = takes_value(name) ?? fail unsupported("option $shown is")
+    if !takes {
+        if equals < arg.len() { fail Stop { status: USAGE, message: "option '$shown' doesn't allow an argument" } }
+        words.push(.Flag { name, value: "" })
+        return 0
+    }
+    if equals < arg.len() {
+        words.push(.Flag { name, value: arg[equals + 1..arg.len()].clone() })
+        return 0
+    }
+    if rest.len() == 0 { fail Stop { status: USAGE, message: "option '$shown' requires an argument" } }
+    words.push(.Flag { name, value: rest[0].clone() })
+    1
+}
+
+/// Reads every flag in an argument such as `-qfz0`. Returns how many of the arguments in `rest` it used.
+priv fn read_short(mut words: Vec<Word>, arg: str, rest: [str]) -> u64 fails { Stop } {
+    for at in 1..arg.len() {
+        let letter: u8 = arg.byte(at)
+        let grouped: bool = letter == 'p' || letter == 'a'
+        let name: str = if grouped { "" } else { long_name(letter) ?? fail unsupported("option -${arg[at..at + 1]} is") }
+        if !grouped && !(takes_value(name) ?? false) {
+            words.push(.Flag { name, value: "" })
+            continue
+        }
+        let used: u64 = if at + 1 < arg.len() { 0 } else { 1 }
+        if used > rest.len() {
+            fail Stop { status: USAGE, message: "option requires an argument -- '${arg[at..at + 1]}'" }
+        }
+        let value: str = if used == 0 { arg[at + 1..arg.len()].clone() } else { rest[0].clone() }
+        if grouped { read_group(mut words, letter, value)? } else { words.push(.Flag { name, value }) }
+        return used
+    }
+    0
+}
+
+/// Reads the letters after `-p` or `-a`. Each one is an option of its own.
+priv fn read_group(mut words: Vec<Word>, letter: u8, value: str) fails { Stop } {
+    // Tippecanoe's own tests pass `-a@`, which changes nothing.
+    if letter == 'a' {
+        if value != "@" { fail unsupported("option -a$value is") }
+        return
+    }
+    for i in 0..value.len() {
+        let name: str = match value.byte(i) {
+            'i' => "preserve-input-order",
+            'f' => "no-feature-limit",
+            'k' => "no-tile-size-limit",
+            'g' => "no-tile-stats",
+            _ => fail unsupported("option -p$value is"),
+        }
+        words.push(.Flag { name: name.clone(), value: "" })
+    }
+}
+
+/// The long name of a short flag, if this program has it.
+priv fn long_name(letter: u8) -> Option<str> {
+    match letter {
+        'o' => .Some("output"),
+        'z' => .Some("maximum-zoom"),
+        'Z' => .Some("minimum-zoom"),
+        'B' => .Some("base-zoom"),
+        'r' => .Some("drop-rate"),
+        'l' => .Some("layer"),
+        'n' => .Some("name"),
+        'N' => .Some("description"),
+        'A' => .Some("attribution"),
+        'f' => .Some("force"),
+        'q' => .Some("quiet"),
+        'P' => .Some("read-parallel"),
+        'y' => .Some("include"),
+        'x' => .Some("exclude"),
+        'X' => .Some("exclude-all"),
+        'Y' => .Some("attribute-description"),
+        _ => .None,
+    }
+}
+
+/// Whether an option takes a value, or nothing if this program does not have the option.
+priv fn takes_value(name: str) -> Option<bool> {
+    match name {
+        "output" | "maximum-zoom" | "minimum-zoom" | "base-zoom" | "drop-rate" => .Some(true),
+        "layer" | "name" | "description" | "attribution" => .Some(true),
+        "include" | "exclude" | "attribute-description" | "maximum-string-attribute-length" => .Some(true),
+        "tile-stats-attributes-limit" | "tile-stats-values-limit" | "tile-stats-sample-values-limit" => .Some(true),
+        "force" | "quiet" | "read-parallel" | "preserve-input-order" => .Some(false),
+        "no-feature-limit" | "no-tile-size-limit" | "no-tile-stats" | "exclude-all" => .Some(false),
+        _ => .None,
+    }
+}
