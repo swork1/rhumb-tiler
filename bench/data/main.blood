@@ -1,0 +1,114 @@
+/// `bench-data KIND COUNT OUT [FILES]`: writes made-up map data for the speed tests.
+namespace bench_data
+
+const USAGE: str = "usage: bench-data KIND COUNT OUT [FILES]\n  KIND   roads, tracks, points, coasts, parcels, buildings, or wide\n  COUNT  number of features\n  OUT    a .geojson, .ndjson, or .csv file (.csv is for points only)\n  FILES  split into this many .geojson files, in the folder OUT\n"
+
+/// Bytes held in memory before each write.
+const CHUNK: u64 = 1_048_576
+
+@derive(Copy, Eq)
+pub enum Format {
+    Collection,
+    Lines,
+    Csv,
+}
+
+pub struct Request {
+    pub kind: Kind,
+    pub count: u64,
+    pub out: str,
+    pub format: Format,
+    pub files: u64,
+}
+
+@derive(Copy)
+pub struct Usage {}
+
+pub fn parse_request(args: [str]) -> Request fails { Usage } {
+    if args.len() < 3 || args.len() > 4 { fail Usage {} }
+    let .Some(kind) = Kind.parse(args[0]) else { fail Usage {} }
+    let count: u64 = std.num.parse_u64(args[1]) catch { _ => fail Usage {} }
+    let out: str = args[2].clone()
+    let files: u64 = if args.len() == 4 { std.num.parse_u64(args[3]) catch { _ => fail Usage {} } } else { 1 }
+    let format: Format = if args.len() == 4 || out.ends_with(".geojson") {
+        .Collection
+    } else if out.ends_with(".ndjson") {
+        .Lines
+    } else if out.ends_with(".csv") && kind is .Points {
+        .Csv
+    } else {
+        fail Usage {}
+    }
+    if count == 0 || files == 0 || files > count { fail Usage {} }
+    Request { kind, count, out, format, files }
+}
+
+/// Writes features `from` up to `to` into one file. Parcels use the grid for all `total` features.
+pub fn write_file(path: str, kind: Kind, format: Format, from: u64, to: u64, total: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let width: u64 = grid_width(total)
+    let out = std.bytes.Bytes.with_capacity(CHUNK * 2)
+    let at: u64 = 0
+    std.sys.Fs.write(path, [])?
+    let fd = std.sys.Fs.open(path, .WriteOnly)?
+    defer std.sys.close_quiet(move fd)
+    match format {
+        .Collection => out.push_str("{\"type\":\"FeatureCollection\",\"features\":[\n"),
+        .Csv => out.push_str(CSV_HEADER),
+        .Lines => {}
+    }
+    for i in from..to {
+        match format {
+            .Collection => {
+                push_feature(mut out, kind, i, width)
+                out.push_str(if i + 1 < to { ",\n" } else { "\n]}\n" })
+            }
+            .Lines => {
+                push_feature(mut out, kind, i, width)
+                out.push_byte('\n')
+            }
+            .Csv => push_row(mut out, i),
+        }
+        if out.len() >= CHUNK {
+            write_all(fd, at, out.view_of())?
+            at += out.len()
+            out.clear()
+        }
+    }
+    write_all(fd, at, out.view_of())?
+}
+
+priv fn write_all(fd: std.os.Fd, at: u64, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let done: u64 = 0
+    while done < bytes.len() { done += std.sys.Fs.write_at(fd, at + done, bytes[done..bytes.len()])? }
+}
+
+pub fn run(request: Request) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if request.files == 1 {
+        write_file(request.out, request.kind, request.format, 0, request.count, request.count)?
+        return
+    }
+    std.sys.Fs.make_dir_all(request.out)?
+    for i in 0..request.files {
+        let from: u64 = request.count * i / request.files
+        let to: u64 = request.count * (i + 1) / request.files
+        write_file(std.path.join(request.out, "$i.geojson"), request.kind, .Collection, from, to, request.count)?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            run(parse_request(std.os.args())?)?
+            0
+        } catch {
+            Usage {} => {
+                std.sys.Stdio.eprintln(USAGE)
+                2
+            }
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("bench-data: could not write the output")
+                1
+            }
+        }
+    }
+}

@@ -1,0 +1,121 @@
+/// Made-up geometry. Everything is whole-number arithmetic on millionths of a degree, so a seed gives
+/// the same bytes on every machine.
+namespace bench_data
+
+@derive(Copy)
+pub struct Place {
+    pub lon: i64,
+    pub lat: i64,
+}
+
+/// A number from `-spread` to `spread`.
+pub fn around(mut random: std.rand.Rng, spread: i64) -> i64 {
+    random.below((spread * 2 + 1).to_u64()).to_i64() - spread
+}
+
+/// Appends a coordinate as degrees with six decimals.
+pub fn push_degrees(mut out: std.bytes.Bytes, value: i64) {
+    let size: u64 = if value < 0 { (0 - value).to_u64() } else { value.to_u64() }
+    if value < 0 { out.push_byte('-') }
+    out.push_u64(size / 1_000_000)
+    out.push_byte('.')
+    let digit: u64 = 100_000
+    while digit > 0 {
+        out.push_byte('0' + (size / digit % 10).to_u8())
+        digit /= 10
+    }
+}
+
+pub fn push_place(mut out: std.bytes.Bytes, at: Place) {
+    out.push_byte('[')
+    push_degrees(mut out, at.lon)
+    out.push_byte(',')
+    push_degrees(mut out, at.lat)
+    out.push_byte(']')
+}
+
+/// A spot near one of 200 cities. Low-numbered cities are busier, so some tiles are far denser than others.
+pub fn pick_place(mut random: std.rand.Rng) -> Place {
+    let first: u64 = random.below(200)
+    let second: u64 = random.below(200)
+    let city = std.rand.seeded(std.num.min(first, second) + 1)
+    let lon: i64 = around(mut city, 170_000_000)
+    let lat: i64 = around(mut city, 60_000_000)
+    let east: i64 = around(mut random, 200_000) + around(mut random, 200_000)
+    let north: i64 = around(mut random, 200_000) + around(mut random, 200_000)
+    Place { lon: lon + east, lat: lat + north }
+}
+
+/// A winding line of `count` points. With `timed`, each point also has a height and a time.
+pub fn push_line(mut out: std.bytes.Bytes, mut random: std.rand.Rng, start: Place, count: u64, timed: bool) {
+    let at: Place = start
+    let east: i64 = around(mut random, 300)
+    let north: i64 = around(mut random, 300)
+    let height: i64 = 200_000_000
+    out.push_byte('[')
+    for i in 0..count {
+        if i > 0 { out.push_byte(',') }
+        if timed {
+            out.push_byte('[')
+            push_degrees(mut out, at.lon)
+            out.push_byte(',')
+            push_degrees(mut out, at.lat)
+            out.push_byte(',')
+            push_degrees(mut out, height)
+            out.push_byte(',')
+            out.push_u64(1_700_000_000 + i * 5)
+            out.push_byte(']')
+        } else {
+            push_place(mut out, at)
+        }
+        east = std.num.clamp(east + around(mut random, 60), -400, 400)
+        north = std.num.clamp(north + around(mut random, 60), -400, 400)
+        height += around(mut random, 2_000_000)
+        at = Place { lon: at.lon + east, lat: at.lat + north }
+    }
+    out.push_byte(']')
+}
+
+/// A closed ring of `count` points around `center`. The edge wobbles by up to `wobble` thousandths of `radius`.
+/// Every point is in a different direction from the center, so the ring never crosses itself.
+pub fn push_ring(mut out: std.bytes.Bytes, mut random: std.rand.Rng, center: Place, radius: i64, wobble: i64, count: u64) {
+    let half: i64 = (count / 2).to_i64()
+    let shift: i64 = 0
+    let first: Place = center
+    out.push_byte('[')
+    for i in 0..count / 2 * 2 {
+        // (1 - t*t, 2*t) / (1 + t*t) walks half a circle as t goes from -1 to 1; the other half is its mirror.
+        let step: i64 = i.to_i64()
+        let side: i64 = if step < half { 1 } else { -1 }
+        let t: i64 = (step % half) * 2_000_000 / half - 1_000_000
+        let scale: i64 = 1_000_000_000_000 + t * t
+        let x: i64 = (1_000_000_000_000 - t * t) * 1_000_000 / scale * side
+        let y: i64 = 2_000_000 * t / (scale / 1_000_000) * side
+        shift = std.num.clamp(shift + around(mut random, std.num.max(wobble / 20, 1)), 0 - wobble, wobble)
+        let reach: i64 = radius / 1000 * (1000 + shift)
+        let at = Place { lon: center.lon + x * reach / 1_000_000, lat: center.lat + y * reach / 1_000_000 }
+        if i == 0 { first = at }
+        push_place(mut out, at)
+        out.push_byte(',')
+    }
+    push_place(mut out, first)
+    out.push_byte(']')
+}
+
+/// A small slanted rectangle, about 10 to 40 meters across.
+pub fn push_building(mut out: std.bytes.Bytes, mut random: std.rand.Rng, corner: Place) {
+    let wide: i64 = 100 + random.below(260).to_i64()
+    let tall: i64 = 100 + random.below(260).to_i64()
+    let slant: i64 = around(mut random, 60)
+    out.push_byte('[')
+    push_place(mut out, corner)
+    out.push_byte(',')
+    push_place(mut out, Place { lon: corner.lon + wide, lat: corner.lat + slant })
+    out.push_byte(',')
+    push_place(mut out, Place { lon: corner.lon + wide - slant, lat: corner.lat + slant + tall })
+    out.push_byte(',')
+    push_place(mut out, Place { lon: corner.lon - slant, lat: corner.lat + tall })
+    out.push_byte(',')
+    push_place(mut out, corner)
+    out.push_byte(']')
+}

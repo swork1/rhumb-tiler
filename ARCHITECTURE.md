@@ -1,6 +1,6 @@
 # Architecture
 
-**Status: proposed.** Nothing here is built yet. Change this file first when the plan changes.
+**Status: proposed.** Only `bench/data` exists so far. Change this file first when the plan changes.
 
 ## Shape
 
@@ -32,7 +32,7 @@ pkg/geo    coordinates, tile math, and geometry types
 | Tile encoding or decoding | `pkg/mvt/` |
 | Zoom, tile size, or retry decisions | `pkg/build/` |
 | Projection or tile math | `pkg/geo/` |
-| A compatibility test | `tests/compat/` |
+| Made-up data for speed tests | `bench/data/` |
 | A repository check | `scripts/guardrails.sh`, with a case in `scripts/guardrails_test.sh` |
 
 ## Adding a package
