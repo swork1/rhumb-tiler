@@ -1,0 +1,6 @@
+/// `mvt`: Mapbox Vector Tile encoding.
+Package {
+    name: "mvt"
+    caps: []
+    deps: [Dep { name: "geo" }]
+}

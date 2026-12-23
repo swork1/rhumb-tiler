@@ -1,0 +1,58 @@
+namespace mvt
+
+fn same(got: std.bytes.Bytes, want: [u8]) -> bool {
+    compare_bytes(std.bytes.Bytes.view_of(got), want) == .Equal
+}
+
+/// Points from Tippecanoe 2.79.0 tiles: one point per feature, decoded tile coordinates.
+test "point encodes as one MoveTo" {
+    let out = std.bytes.Bytes.new()
+    encode_geometry(mut out, .Point, [[geo.TilePoint { x: 1165, y: 2931 }]])
+    assert same(out, [0x09, 0x9a, 0x12, 0xe6, 0x2d])
+}
+
+test "multipoint encodes as one MoveTo with a count" {
+    let out = std.bytes.Bytes.new()
+    encode_geometry(mut out, .Point, [[geo.TilePoint { x: 1235, y: 2861 }, geo.TilePoint { x: 1247, y: 2849 }]])
+    assert same(out, [0x11, 0xa6, 0x13, 0xda, 0x2c, 0x18, 0x17])
+}
+
+test "linestring encodes MoveTo then LineTo" {
+    let out = std.bytes.Bytes.new()
+    let line: Vec<geo.TilePoint> = [
+        geo.TilePoint { x: 1188, y: 2908 },
+        geo.TilePoint { x: 1200, y: 2896 },
+        geo.TilePoint { x: 1200, y: 2884 },
+    ]
+    encode_geometry(mut out, .LineString, [line])
+    assert same(out, [0x09, 0xc8, 0x12, 0xb8, 0x2d, 0x12, 0x18, 0x17, 0x00, 0x17])
+}
+
+test "polygon closes each ring and keeps the cursor across rings" {
+    let out = std.bytes.Bytes.new()
+    let outer: Vec<geo.TilePoint> = [
+        geo.TilePoint { x: 1223, y: 2873 },
+        geo.TilePoint { x: 1223, y: 2931 },
+        geo.TilePoint { x: 1165, y: 2931 },
+        geo.TilePoint { x: 1165, y: 2873 },
+    ]
+    let hole: Vec<geo.TilePoint> = [
+        geo.TilePoint { x: 1177, y: 2919 },
+        geo.TilePoint { x: 1212, y: 2919 },
+        geo.TilePoint { x: 1212, y: 2884 },
+        geo.TilePoint { x: 1177, y: 2884 },
+    ]
+    encode_geometry(mut out, .Polygon, [outer, hole])
+    assert same(out, [
+        0x09, 0x8e, 0x13, 0xf2, 0x2c, 0x1a, 0x00, 0x74, 0x73, 0x00, 0x00, 0x73, 0x0f,
+        0x09, 0x18, 0x5c, 0x1a, 0x46, 0x00, 0x00, 0x45, 0x45, 0x00, 0x0f,
+    ])
+}
+
+test "empty parts encode nothing" {
+    let out = std.bytes.Bytes.new()
+    encode_geometry(mut out, .Point, [])
+    encode_geometry(mut out, .LineString, [[]])
+    encode_geometry(mut out, .Polygon, [])
+    assert out.is_empty()
+}
