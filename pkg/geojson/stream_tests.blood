@@ -29,6 +29,7 @@ fn read_by(text: str, size: u64) -> str {
                 .Gzip => "gzip",
                 .Position => "position",
                 .Nested => "nested",
+                .Zoom => "zoom",
             }
             failed = "stopped at $line: $what"
         }

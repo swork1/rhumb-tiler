@@ -1,0 +1,92 @@
+namespace build
+
+/// A point with settings of its own.
+fn set_pt(id: u64, lon: f64, lat: f64, move layer: Option<str>, minzoom: Option<u8>, maxzoom: Option<u8>) -> geojson.InputFeature {
+    let f = pt(lon, lat)
+    f.id = .Some(id)
+    f.settings = geojson.Settings { layer: move layer, minzoom, maxzoom }
+    f
+}
+
+/// The layers of a tile with the number of features in each.
+fn layer_text(tile: Tile) -> str {
+    let out: str = ""
+    for l in tile.layers { out = "$out ${l.drawn.name}:${l.drawn.len()}" }
+    out
+}
+
+/// The same for the first tile of each zoom that has one, after its zoom.
+fn zoom_texts(mut fs: Features, range: ZoomRange) -> str {
+    let out: str = ""
+    for z in range.min..=range.max {
+        let tiles = place_points(mut fs, range, z)
+        if tiles.next(fs) is .Some(tile) { out = "$out $z${layer_text(tile)}" }
+        if !tiles.goes_on { break }
+    }
+    out
+}
+
+test "layers are in order of name, in tiles and in the metadata" {
+    let fs = packed_in([
+        set_pt(1, 1.0, 1.0, .Some("zz"), .None, .None),
+        set_pt(2, 1.0, 2.0, .None, .None, .None),
+        set_pt(3, 1.0, 3.0, .Some("b"), .None, .None),
+        set_pt(4, 1.0, 4.0, .Some("zz"), .None, .None),
+    ], "mine")
+    assert zoom_texts(mut fs, zooms(0, 0)) == " 0 b:1 mine:1 zz:2"
+    let s = summarize(fs, .None, zooms(0, 0))
+    assert s.layers.len() == 3 && s.layers[0].name == "b" && s.layers[2].name == "zz" && s.layers[2].count == 2
+}
+
+test "each layer has its own attributes and geometry" {
+    let a = feature(.None, ["x", "y"])
+    a.settings.layer = .Some("a")
+    let line = feature(.None, ["y"])
+    line.geometry.kind = .LineString
+    line.settings.layer = .Some("b")
+    let fs = packed([a, line])
+    let s = summarize(fs, .None, zooms(0, 0))
+    assert s.layers[0].fields.len() == 2 && s.layers[0].geometry == "Point"
+    assert s.layers[1].fields.len() == 1 && s.layers[1].geometry == "LineString" && s.layers[1].fields[0].name == "y"
+}
+
+test "a feature is drawn only at the zooms it asks for, and later zooms still come" {
+    let fs = packed([set_pt(1, 1.0, 1.0, .None, .Some(2), .Some(3)), set_pt(2, 1.0, 1.0, .None, .None, .Some(0))])
+    assert zoom_texts(mut fs, zooms(0, 5)) == " 0 t:1 2 t:1 3 t:1"
+}
+
+test "the tileset ends after the last zoom that any feature asks for" {
+    let fs = packed([set_pt(1, 1.0, 1.0, .None, .None, .Some(1))])
+    assert place_points(mut fs, zooms(0, 3), 0).goes_on
+    assert !place_points(mut fs, zooms(0, 3), 1).goes_on
+}
+
+test "thinning keeps the first feature of each layer, and those from their own lowest zoom up" {
+    // The rate thins out all of them. The first and last set their own lowest zoom, so the second is the
+    // first of its layer, and only the third goes.
+    let fs = packed([
+        set_pt(1, 10.0, 1.0, .Some("a"), .Some(0), .None),
+        set_pt(2, 11.0, 1.0, .Some("a"), .None, .None),
+        set_pt(3, 12.0, 1.0, .Some("a"), .None, .None),
+        set_pt(4, 13.0, 1.0, .Some("b"), .None, .None),
+        set_pt(5, 14.0, 1.0, .Some("a"), .Some(0), .None),
+    ])
+    fs.thin(Thinning { base: 9, rate: 10.0 }, zooms(0, 0))
+    let tiles = place_points(mut fs, zooms(0, 0), 0)
+    assert tiles.thinned_out == 1
+    let tile = tiles.next(fs) ?? return
+    assert layer_text(tile) == " a:3 b:1"
+}
+
+test "features that no zoom draws are counted by reason" {
+    let fs = packed([
+        set_pt(1, 10.0, 1.0, .None, .None, .None),
+        set_pt(2, 11.0, 1.0, .None, .None, .Some(1)),
+        set_pt(3, 12.0, 1.0, .None, .Some(7), .None),
+        set_pt(4, 13.0, 1.0, .None, .Some(2), .Some(1)),
+    ])
+    fs.thin(Thinning { base: 3, rate: 10.0 }, zooms(0, 3))
+    for z in 0u8..=3 { let _ = place_points(mut fs, zooms(0, 3), z) }
+    let m = fs.missing(zooms(0, 3))
+    assert m.thinned_out == 1 && m.out_of_range == 2
+}

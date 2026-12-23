@@ -7,8 +7,28 @@ pub struct ZoomRange {
     pub max: u8,
 }
 
-/// One tile and the layer that goes into it.
+/// One tile and what goes into it.
 pub struct Tile {
     pub id: geo.TileId,
-    pub layer: mvt.Layer,
+    layers: Vec<TileLayer>,
+}
+
+/// One layer of a tile. `place` is where the layer comes in the tileset.
+struct TileLayer {
+    place: u64,
+    drawn: mvt.Layer,
+}
+
+/// How many features the tile has, in all layers.
+pub fn Tile.len(t: Tile) -> u64 {
+    let count: u64 = 0
+    for l in t.layers { count += l.drawn.len() }
+    count
+}
+
+/// Encodes the tile. `features` are those it was made from.
+pub fn Tile.encode(t: Tile, features: Features) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for l in t.layers { mvt.push_layer(mut out, l.drawn, features.layers[l.place].names.view_of()) }
+    out
 }

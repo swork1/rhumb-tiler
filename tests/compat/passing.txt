@@ -6,6 +6,10 @@ tests/highzoom/out/-z30.json
 tests/longattr/out/-z0.json
 tests/longattr/out/-z0_--maximum-string-attribute-length_20.json
 tests/longjson/out/-z0.json
+tests/minzoom/out/-z6.json
+tests/muni/out/-Z11_-z11.json
+tests/muni/out/-Z11_-z13_-B15.json
+tests/ne_110m_populated_places-minzoom/out/-yNAME_-ySCALERANK_-z5.json
 tests/ne_110m_populated_places/out/-yNAME.json
 tests/ne_110m_populated_places/out/-yNAME_-z4_--no-tile-stats.json
 tests/ne_110m_populated_places/out/-yNAME_-z5.json

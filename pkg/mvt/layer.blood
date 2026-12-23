@@ -24,7 +24,7 @@ pub fn Layer.start_feature(mut l: Layer, id: Option<u64>, geometry: GeometryType
 }
 
 /// Adds a property to the latest feature. `key` is its place in the list of names that
-/// `encode_tile` gets, and `value` comes from `push_value`.
+/// `push_layer` gets, and `value` comes from `push_value`.
 pub fn Layer.add_property(mut l: Layer, key: u64, value: [u8]) {
     let from: u64 = l.values.len()
     l.values.push_bytes(value)
@@ -49,12 +49,10 @@ pub fn Layer.points_of(l: Layer, feature: u64, part: u64) -> [geo.TilePoint] {
     l.points.view_of()[p.from..p.to]
 }
 
-/// Encodes a tile with one layer. `names` lists every property name the keys can refer to.
-pub fn encode_tile(layer: Layer, names: [str]) -> std.bytes.Bytes {
+/// Adds a layer to an encoded tile. `names` lists every property name the keys can refer to.
+pub fn push_layer(mut tile: std.bytes.Bytes, layer: Layer, names: [str]) {
     let body = encode_layer(layer, names)
-    let out = std.bytes.Bytes.with_capacity(body.len() + 12)
-    push_bytes_field(mut out, 3, body.view_of())
-    out
+    push_bytes_field(mut tile, 3, body.view_of())
 }
 
 /// Encodes one Layer message, without the tile's field key.

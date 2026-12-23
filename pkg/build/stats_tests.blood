@@ -6,15 +6,18 @@ fn with_value(move value: mvt.Value) -> geojson.InputFeature {
         geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]] },
         properties: [geojson.Property { key: "a", value: .Some(move value) }],
         text_id: .None,
-        has_settings: false,
+        settings: geojson.Settings.none(),
     }
 }
+
+/// The statistics of the only layer.
+fn stats_in(fs: Features) -> LayerStats { fs.layers[0].stats(fs.rules, zooms(0, 0)) }
 
 /// Stats for one attribute holding `extra` and then the numbers 1 to `count`.
 fn stats_of(move extra: mvt.Value, count: u64) -> AttributeStats {
     let features: Vec<geojson.InputFeature> = [with_value(move extra)]
     for i in 1..=count { features.push(with_value(.Uint(i))) }
-    layer_stats(packed(features), "t", 0, 0).attributes[0].clone()
+    stats_in(packed(features)).attributes[0].clone()
 }
 
 test "distinct values stop at a thousand but the range covers them all" {

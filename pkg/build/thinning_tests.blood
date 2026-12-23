@@ -31,7 +31,7 @@ test "nothing is thinned out from the base zoom up" {
 /// Points from west to east, one hundredth of a degree apart.
 fn row_of(count: u64) -> Features {
     let fs = Features.new(AttributeRules.new(), .Degrees)
-    for i in 0..count { fs.add(pt(10.0 + i.to_f64() * 0.01, 20.0)) }
+    for i in 0..count { fs.add(pt(10.0 + i.to_f64() * 0.01, 20.0), "t") }
     fs
 }
 
@@ -42,10 +42,10 @@ test "every tile keeps its first feature" {
     for z in 0u8..=4 {
         let tiles = place_points(mut fs, zooms(0, 4), z)
         assert tiles.thinned_out == 0
-        let tile = tiles.next(fs, "t") ?? return
-        assert tile.layer.len() == 1
+        let tile = tiles.next(fs) ?? return
+        assert tile.layers[0].drawn.len() == 1
     }
-    assert fs.never_shown(4) == 0
+    assert fs.missing(zooms(0, 4)).thinned_out == 0
 }
 
 test "features that no zoom keeps are counted" {
@@ -55,18 +55,18 @@ test "features that no zoom keeps are counted" {
     let tiles = place_points(mut fs, zooms(2, 2), 2)
     // Every fourth, and the first.
     assert tiles.thinned_out == 7
-    assert fs.never_shown(2) == 7
+    assert fs.missing(zooms(2, 2)).thinned_out == 7
 }
 
 test "input order does not change which features stay" {
     let fs = Features.new(AttributeRules.new(), .Degrees)
-    for i in 0..10 { fs.add(pt(10.0 - i.to_f64() * 0.5, 1.0)) }
+    for i in 0..10 { fs.add(pt(10.0 - i.to_f64() * 0.5, 1.0), "t") }
     fs.sort(.Input)
     fs.thin(Thinning { base: 1, rate: 2.5 }, zooms(0, 1))
     let tiles = place_points(mut fs, zooms(0, 1), 0)
     let xs: Vec<i32> = []
-    while tiles.next(fs, "t") is .Some(tile) {
-        for i in 0..tile.layer.len() { xs.push(tile.layer.points_of(i, 0)[0].x) }
+    while tiles.next(fs) is .Some(tile) {
+        for i in 0..tile.layers[0].drawn.len() { xs.push(tile.layers[0].drawn.points_of(i, 0)[0].x) }
     }
     // West to east, 0, 2, 4, 7 and 9 stay. They are drawn from the east, as in the input.
     assert xs.len() == 5

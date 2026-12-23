@@ -1,0 +1,36 @@
+/// The `tippecanoe` member of a feature, which picks its layer and its zooms.
+namespace geojson
+
+/// What a feature asks for itself. Nothing means that the options decide.
+pub struct Settings {
+    pub layer: Option<str>,
+    /// The lowest and highest zoom that may draw it.
+    pub minzoom: Option<u8>,
+    pub maxzoom: Option<u8>,
+}
+
+pub fn Settings.none() -> Settings { Settings { layer: .None, minzoom: .None, maxzoom: .None } }
+
+/// The highest zoom that a feature can name.
+const LAST_ZOOM: u64 = 32
+
+/// Reads the settings of a Feature that starts on `line`. Settings of other types count as missing,
+/// as in Tippecanoe.
+fn parse_settings(node: std.json.DocNode, line: u64) -> Settings fails { Broken } {
+    if !node.is_object() { return Settings.none() }
+    let layer: Option<str> = .None
+    if node.get("layer") is .Some(l) {
+        if l.as_str() is .Some(s) { layer = .Some(s.clone()) }
+    }
+    Settings { layer, minzoom: zoom_in(node, "minzoom", line)?, maxzoom: zoom_in(node, "maxzoom", line)? }
+}
+
+priv fn zoom_in(node: std.json.DocNode, name: str, line: u64) -> Option<u8> fails { Broken } {
+    let zoom = node.get(name) ?? return .None
+    if !zoom.is_number() { return .None }
+    let number: f64 = zoom.as_f64() ?? fail Broken { line, problem: .Zoom }
+    for z in 0..=LAST_ZOOM {
+        if number == z.to_f64() { return .Some(z.to_u8()) }
+    }
+    fail Broken { line, problem: .Zoom }
+}
