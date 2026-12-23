@@ -1,0 +1,35 @@
+name: Benchmark
+
+# Times our programs against Tippecanoe on one machine, and puts a table in the run's summary.
+# Runs weekly or by hand, never on a pull request: these machines are shared, so times vary too much
+# to judge a change by. For that, run bench/compare.py on your own machine.
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      size:
+        description: Size of the made-up data
+        type: choice
+        options: [small, medium, large]
+        default: large
+
+permissions: {}
+
+env:
+  REPO_URL: https://github.com/${{ github.repository }}.git
+  SHA: ${{ github.sha }}
+  SIZE: ${{ inputs.size || 'large' }}
+  # The tests that our programs can run so far.
+  TESTS: one-zoom-points dense-points
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the repository
+        run: git clone -q "$REPO_URL" . && git checkout -q --detach "$SHA"
+      - name: Build both programs and time them
+        run: bench/compare.py --size "$SIZE" --summary "$GITHUB_STEP_SUMMARY" $TESTS
