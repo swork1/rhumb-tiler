@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs Tippecanoe's own tests against our programs and compares the output.
 #
-# Usage: scripts/compat.sh [--update | --upstream] [TEXT...]
+# Usage: scripts/compat.sh [--update | --report | --upstream] [TEXT...]
 #   (nothing)   every test listed in tests/compat/passing.txt must still pass
 #   --update    run all tests and add the new passes to that list
+#   --report    run all tests, but fail only if a listed one does. On GitHub, the run page shows the counts
 #   --upstream  run all tests with Tippecanoe's own programs, to check this script itself
 #   TEXT        run only the tests whose name contains TEXT, listed or not
 #
@@ -25,8 +26,9 @@ rhumb-enumerate:tippecanoe-enumerate rhumb-json:tippecanoe-json-tool rhumb-overz
 mode=listed
 case "${1:-}" in
   --update) mode=update; shift ;;
+  --report) mode=report; shift ;;
   --upstream) mode=upstream; shift ;;
-  -*) sed -n '4,8s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  -*) sed -n '4,9s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
 if [ "$mode" = listed ] && [ $# -gt 0 ]; then mode=named; fi
 
@@ -108,7 +110,28 @@ only() { sed -n "s/^$1 //p" <<<"$results" | sort; }
 count() { grep -c . <<<"$1" || true; }
 passed=$(only pass)
 failed=$(only fail)
-echo "compat: $(count "$passed") passed, $(count "$failed") failed, $(count "$(only mixed)") still need Tippecanoe's programs"
+mixed=$(only mixed)
+echo "compat: $(count "$passed") passed, $(count "$failed") failed, $(count "$mixed") still need Tippecanoe's programs"
+
+# The counts as Markdown, with the names of tests that need attention.
+summarize() {
+  printf '## Compatibility with Tippecanoe\n\n| Tests | Count |\n| --- | ---: |\n'
+  printf '| Passed | %s |\n| Failed | %s |\n' "$(count "$passed")" "$(count "$failed")"
+  printf "| Still need Tippecanoe's own programs | %s |\n" "$(count "$mixed")"
+  printf '| **Total** | **%s** |\n\n' "$(count "$results")"
+  printf 'Listed tests that no longer pass: %s\n\n' "$(count "$broken")"
+  name_some "$broken"
+  printf 'Passing tests that are not listed yet: %s\n\n' "$(count "$new")"
+  name_some "$new"
+}
+
+# A Markdown list of up to 10 names.
+name_some() {
+  if [ -z "$1" ]; then return; fi
+  head -10 <<<"$1" | sed 's/.*/- `&`/'
+  if [ "$(count "$1")" -gt 10 ]; then echo "- and $(($(count "$1") - 10)) more"; fi
+  echo
+}
 
 # Anything on the list has to pass, whatever else was asked for.
 broken=$(comm -23 <(comm -12 <(listed "$list") <(sort <<<"$names")) <(echo "$passed"))
@@ -117,6 +140,10 @@ if [ "$mode" = update ]; then
   { grep '^#' "$list"; printf '%s\n%s\n' "$before" "$passed" | grep . | sort -u; } >"$root/list" || true
   cp "$root/list" "$list"
   echo "compat: $(($(count "$(listed "$list")") - $(count "$before"))) new passes listed"
+elif [ "$mode" = report ]; then
+  new=$(comm -13 <(listed "$list") <(echo "$passed") | grep . || true)
+  echo "compat: $(count "$new") passing tests are not listed yet"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then summarize >>"$GITHUB_STEP_SUMMARY"; fi
 elif [ "$mode" != upstream ]; then
   broken=$(printf '%s\n%s\n' "$broken" "$failed" | sort -u)
 else

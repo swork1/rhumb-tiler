@@ -39,5 +39,5 @@ jobs:
     steps:
       - name: Check out the pull request
         run: git clone -q "$REPO_URL" . && git fetch -q origin "$HEAD_SHA" && git checkout -q --detach "$HEAD_SHA"
-      - name: Run the listed Tippecanoe tests
-        run: scripts/compat.sh
+      - name: Run Tippecanoe's tests, and fail if a listed one breaks
+        run: scripts/compat.sh --report
