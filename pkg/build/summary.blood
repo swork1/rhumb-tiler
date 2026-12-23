@@ -1,0 +1,123 @@
+/// Tileset metadata computed from input features: bounds, center, fields, and tilestats.
+namespace build
+
+pub struct Summary {
+    pub bounds: Bounds,
+    pub adjusted: Bounds,
+    pub center: Center,
+    pub minzoom: u8,
+    pub maxzoom: u8,
+    pub layers: Vec<LayerStats>,
+}
+
+/// Summarizes one layer of point features over `range`.
+pub fn summarize(features: [geojson.InputFeature], layer: str, range: ZoomRange, buffer_pixels: u32) -> Summary {
+    let extents: Extents = bounds_of(features)
+    let center: Center = center_of(features, range.max, buffer_pixels, extents.bounds)
+    let layers: Vec<LayerStats> = []
+    layers.push(layer_stats(features, layer, range.min, range.max))
+    Summary {
+        bounds: extents.bounds,
+        adjusted: extents.adjusted,
+        center,
+        minzoom: range.min,
+        maxzoom: range.max,
+        layers,
+    }
+}
+
+/// The `json` metadata row: `vector_layers` and `tilestats`, in Tippecanoe's key order.
+pub fn json(summary: Summary) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"vector_layers\":[")
+    for i in 0..summary.layers.len() {
+        if i > 0 { out.push_byte(',') }
+        let layer = summary.layers[i]
+        out.push_str("{\"id\":")
+        push_json_str(mut out, layer.name)
+        out.push_str(",\"description\":\"\",\"minzoom\":")
+        out.push_u64(layer.minzoom.to_u64())
+        out.push_str(",\"maxzoom\":")
+        out.push_u64(layer.maxzoom.to_u64())
+        out.push_str(",\"fields\":{")
+        for j in 0..layer.fields.len() {
+            if j > 0 { out.push_byte(',') }
+            let field = layer.fields[j]
+            push_json_str(mut out, field.name)
+            out.push_byte(':')
+            push_json_str(mut out, field_name(field.kind))
+        }
+        out.push_str("}}")
+    }
+    out.push_str("],\"tilestats\":{\"layerCount\":")
+    out.push_u64(summary.layers.len())
+    out.push_str(",\"layers\":[")
+    for i in 0..summary.layers.len() {
+        if i > 0 { out.push_byte(',') }
+        let layer = summary.layers[i]
+        out.push_str("{\"layer\":")
+        push_json_str(mut out, layer.name)
+        out.push_str(",\"count\":")
+        out.push_u64(layer.count)
+        out.push_str(",\"geometry\":")
+        push_json_str(mut out, layer.geometry)
+        out.push_str(",\"attributeCount\":")
+        out.push_u64(layer.attributes.len())
+        out.push_str(",\"attributes\":[")
+        for j in 0..layer.attributes.len() {
+            if j > 0 { out.push_byte(',') }
+            push_attribute(mut out, layer.attributes[j])
+        }
+        out.push_str("]}")
+    }
+    out.push_str("]}}")
+    out.into_str() ?? ""
+}
+
+priv fn push_attribute(mut out: std.bytes.Bytes, attr: AttributeStats) {
+    out.push_str("{\"attribute\":")
+    push_json_str(mut out, attr.name)
+    out.push_str(",\"count\":")
+    out.push_u64(attr.count)
+    out.push_str(",\"type\":")
+    push_json_str(mut out, stat_name(attr.kind))
+    out.push_str(",\"values\":[")
+    for i in 0..attr.values.len() {
+        if i > 0 { out.push_byte(',') }
+        match attr.values[i] {
+            .Text(s) => push_json_str(mut out, s),
+            .Number(d) => out.push_str(float_text(d)),
+            .Flag(b) => out.push_str(if b { "true" } else { "false" }),
+        }
+    }
+    out.push_byte(']')
+    if attr.has_min {
+        out.push_str(",\"min\":")
+        out.push_str(float_text(attr.min))
+        out.push_str(",\"max\":")
+        out.push_str(float_text(attr.max))
+    }
+    out.push_byte('}')
+}
+
+/// Tippecanoe's JSON string escaping: quotes and backslashes escaped, control bytes as \u00xx,
+/// everything else raw UTF-8.
+pub fn push_json_str(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte('"')
+    for i in 0..s.len() {
+        let c: u8 = s.byte(i)
+        if c == '"' {
+            out.push_str("\\\"")
+        } else if c == '\\' {
+            out.push_str("\\\\")
+        } else if c < 0x20 {
+            out.push_str("\\u00")
+            let hex: str = "0123456789abcdef"
+            out.push_byte(hex.byte((c >> 4).to_u64()))
+            out.push_byte(hex.byte((c & 0xf).to_u64()))
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.push_byte('"')
+}

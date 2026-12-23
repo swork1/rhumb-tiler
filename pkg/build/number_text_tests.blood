@@ -1,0 +1,19 @@
+namespace build
+
+/// Expected strings observed in Tippecanoe 2.79.0 tilestats output.
+test "float_text follows Tippecanoe's JSON number formatting" {
+    assert float_text(0.0) == "0"
+    assert float_text(-0.0) == "0"
+    assert float_text(0.1) == "0.1"
+    assert float_text(1.5) == "1.5"
+    assert float_text(1e-5) == "0.00001"
+    assert float_text(1e-6) == "0.000001"
+    assert float_text(1e-7) == "1e-7"
+    assert float_text(1e20) == "100000000000000000000"
+    assert float_text(1e21) == "1e+21"
+    assert float_text(1e38) == "1e+38"
+    assert float_text(123456789.5) == "123456789.5"
+    assert float_text(3.141592653589793) == "3.141592653589793"
+    assert float_text(-3.0) == "-3"
+    assert float_text(-1e-7) == "-1e-7"
+}

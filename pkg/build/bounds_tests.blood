@@ -1,0 +1,54 @@
+namespace build
+
+fn parse(text: str) -> Vec<geojson.InputFeature> fails { std.Malformed } {
+    geojson.parse_text(text)?
+}
+
+fn points(coords: str) -> Vec<geojson.InputFeature> fails { std.Malformed } {
+    parse("{\"type\":\"FeatureCollection\",\"features\":[${coords}]}")?
+}
+
+fn at(lon: f64, lat: f64) -> str {
+    "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[$lon,$lat]}}"
+}
+
+test "bounds clip to the world and unwrap across the antimeridian" {
+    let fs = points("${at(200.0, 10.0)},${at(-190.0, -95.0)}")?
+    let e = bounds_of(fs)
+    assert bounds_text(e.bounds) == "-180.000000,-85.051129,180.000000,10.000000"
+    assert bounds_text(e.adjusted) == "170.000000,-85.051129,200.000000,10.000000"
+    let line = parse("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[179,10],[-179,10]]}}")?
+    let le = bounds_of(line)
+    assert bounds_text(le.bounds) == "-179.000000,10.000000,179.000000,10.000000"
+    assert bounds_text(le.adjusted) == "179.000000,10.000000,181.000000,10.000000"
+}
+
+test "center picks the fullest buffered tile and clamps to bounds" {
+    let fs = points("${at(10.0, 10.0)},${at(11.0, 11.0)}")?
+    let e = bounds_of(fs)
+    assert center_text(center_of(fs, 4, 5, e.bounds)) == "11.000000,10.971523,4"
+    let fs = points("${at(10.0, 10.0)},${at(15.0, 15.0)}")?
+    let e = bounds_of(fs)
+    assert center_text(center_of(fs, 4, 5, e.bounds)) == "11.250000,10.971523,4"
+    let fs = points("${at(0.1, 0.1)},${at(50.0, 50.0)},${at(0.2, 0.2)}")?
+    let e = bounds_of(fs)
+    assert center_text(center_of(fs, 4, 5, e.bounds)) == "0.100000,10.971523,4"
+    let fs = points("${at(0.1, 0.1)},${at(0.2, 0.2)}")?
+    let e = bounds_of(fs)
+    assert center_text(center_of(fs, 0, 5, e.bounds)) == "0.100000,0.100000,0"
+    let fs = points("${at(-10.0, -10.0)},${at(10.0, 10.0)}")?
+    let e = bounds_of(fs)
+    assert center_text(center_of(fs, 4, 5, e.bounds)) == "-10.000000,-10.000000,4"
+    let fs = points("${at(10.0, 15.0)},${at(10.0, 22.0)}")?
+    let e = bounds_of(fs)
+    assert center_text(center_of(fs, 4, 5, e.bounds)) == "10.000000,15.000000,4"
+    let fs = points("${at(-73.98, 40.75)},${at(-74.0, 40.7)},${at(-73.9, 40.8)}")?
+    let e = bounds_of(fs)
+    assert center_text(center_of(fs, 14, 5, e.bounds)) == "-73.992920,40.705627,14"
+}
+
+test "center at zoom zero clamps the world midpoint to the bounds" {
+    let fs = points("${at(1.0, 1.0)},${at(12.0, 1.0)}")?
+    let e = bounds_of(fs)
+    assert center_text(center_of(fs, 0, 5, e.bounds)) == "1.000000,1.000000,0"
+}
