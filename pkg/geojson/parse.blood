@@ -275,3 +275,18 @@ priv fn number_value(node: std.json.DocNode) -> mvt.Value {
     if f.to_f64() == d { return .Float(f) }
     .Double(d)
 }
+
+/// Parses GeoJSON bytes, unpacking gzip input when it starts with the gzip header.
+pub fn parse_input_bytes(move bytes: Vec<u8>) -> Vec<InputFeature> fails { std.Malformed } {
+    if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
+        let plain = std.compress.gzip.decompress(bytes.view_of(), std.compress.gzip.DEFAULT_MAX_OUT) catch { _ => fail std.Malformed { at: 0 } }
+        return parse_utf8(move plain)?
+    }
+    parse_utf8(move bytes)?
+}
+
+priv fn parse_utf8(move bytes: Vec<u8>) -> Vec<InputFeature> fails { std.Malformed } {
+    let buf = std.bytes.Bytes.from_vec(move bytes)
+    let text = buf.into_str() catch { std.Malformed { .. } => fail std.Malformed { at: 0 } }
+    parse_text(text)?
+}

@@ -1,0 +1,6 @@
+/// `build`: decides what goes into each tile and at which zoom levels.
+Package {
+    name: "build"
+    caps: []
+    deps: [Dep { name: "geo" }, Dep { name: "mvt" }, Dep { name: "geojson", caps: [] }]
+}

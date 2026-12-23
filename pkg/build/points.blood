@@ -1,0 +1,103 @@
+/// Point features: every tile whose buffered box holds a point gets it, at every zoom in range.
+namespace build
+
+/// Builds tiles for point features at every zoom in `range`. Other geometry kinds are skipped
+/// until clipping exists. Features keep input order within each tile; tiles come back sorted by
+/// zoom, column, and row.
+pub fn build_points(features: [geojson.InputFeature], layer: str, range: ZoomRange) -> Vec<Tile> {
+    let ids: Vec<geo.TileId> = []
+    let extents: Vec<u32> = []
+    let tile_features: Vec<Vec<mvt.Feature>> = []
+    let index: std.Map<u64, u64> = std.Map.new()
+    for z in range.min..=range.max {
+        let detail: u8 = geo.detail_at(z)
+        let extent: i64 = 1 << detail.to_i64()
+        let buffer: i64 = extent * 5 / 256
+        let span: i64 = geo.TILE_SPAN >> z.to_i64()
+        let across: i64 = (1u64 << z).to_i64()
+        let unit: i64 = 1 << (32 - z - detail).to_i64()
+        let reach: i64 = buffer * unit
+        for f in features {
+            if f.geometry.kind != .Point { continue }
+            let group_slots: Vec<u64> = []
+            let group_parts: Vec<Vec<geo.TilePoint>> = []
+            for part in f.geometry.parts {
+                for p in part {
+                    let world: geo.WorldPoint = geo.project(p.lon, p.lat)
+                    let tx0: i64 = floor_div(world.x - reach - 1, span)
+                    let tx1: i64 = floor_div(world.x + reach, span)
+                    let ty0: i64 = floor_div(world.y - reach - 1, span)
+                    let ty1: i64 = floor_div(world.y + reach, span)
+                    for ty in ty0..=ty1 {
+                        if ty < 0 || ty >= across { continue }
+                        for tx in tx0..=tx1 {
+                            let wrapped: i64 = wrap(tx, across)
+                            let ox: i64 = wrapped * span
+                            let dx: i64 = nearest_delta(world.x - ox, geo.TILE_SPAN)
+                            let tile = geo.TileId { z, x: wrapped.to_u32(), y: ty.to_u32() }
+                            let at: geo.TilePoint = geo.local(geo.WorldPoint { x: ox + dx, y: world.y }, tile)
+                            if at.x.to_i64() < -buffer || at.x.to_i64() > extent + buffer { continue }
+                            if at.y.to_i64() < -buffer || at.y.to_i64() > extent + buffer { continue }
+                            let key: u64 = (z.to_u64() << 48) | (wrapped.to_u64() << 24) | ty.to_u64()
+                            let slot: u64 = match index.get_cloned(key) {
+                                .Some(i) => i,
+                                .None => {
+                                    let i = ids.len()
+                                    index.insert(key, i)
+                                    ids.push(tile)
+                                    extents.push(extent.to_u32())
+                                    tile_features.push([])
+                                    i
+                                }
+                            }
+                            let group: u64 = group_slots.len()
+                            for g in 0..group_slots.len() {
+                                if group_slots[g] == slot { group = g }
+                            }
+                            if group == group_slots.len() {
+                                group_slots.push(slot)
+                                group_parts.push([])
+                            }
+                            group_parts[group].push(at)
+                        }
+                    }
+                }
+            }
+            for g in 0..group_slots.len() {
+                let slot: u64 = group_slots[g]
+                tile_features[slot].push(mvt.Feature {
+                    id: f.id,
+                    geometry: .Point,
+                    parts: [group_parts[g].clone()],
+                    properties: f.properties.clone(),
+                })
+            }
+        }
+    }
+    let tiles: Vec<Tile> = []
+    for i in 0..ids.len() {
+        tiles.push(Tile {
+            id: ids[i],
+            layer: mvt.Layer { name: layer.clone(), extent: extents[i], features: tile_features[i].clone() },
+        })
+    }
+    tiles.sort_by { (a: Tile, b: Tile) -> std.Ordering =>
+        a.id.z.cmp(b.id.z).then(a.id.x.cmp(b.id.x)).then(a.id.y.cmp(b.id.y))
+    }
+    tiles
+}
+
+priv fn floor_div(a: i64, b: i64) -> i64 {
+    let q: i64 = a / b
+    if a < 0 && a % b != 0 { q - 1 } else { q }
+}
+
+priv fn wrap(v: i64, m: i64) -> i64 {
+    let r: i64 = v % m
+    if r < 0 { r + m } else { r }
+}
+
+/// Shifts `delta` by whole world spans so it is the shortest signed distance to the tile.
+priv fn nearest_delta(delta: i64, span: i64) -> i64 {
+    if delta > span / 2 { delta - span } else if delta < -span / 2 { delta + span } else { delta }
+}

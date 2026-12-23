@@ -1,0 +1,9 @@
+/// Reading GeoJSON files from disk.
+namespace geojson.read
+
+/// Reads a GeoJSON file, plain or gzip-compressed. The format is detected by content, not by
+/// the file name.
+pub fn read_file(path: str) -> Vec<geojson.InputFeature> needs { std.sys.Fs } fails { std.Malformed, std.sys.IoError } {
+    let bytes = std.sys.Fs.read_os(std.path.OsPath.from_str(path))?
+    geojson.parse_input_bytes(move bytes)?
+}
