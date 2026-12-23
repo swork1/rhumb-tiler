@@ -1,0 +1,14 @@
+/// Tiles produced by a build, ready for the encoder.
+namespace build
+
+@derive(Copy, Eq)
+pub struct ZoomRange {
+    pub min: u8,
+    pub max: u8,
+}
+
+/// One tile and the layer that goes into it.
+pub struct Tile {
+    pub id: geo.TileId,
+    pub layer: mvt.Layer,
+}

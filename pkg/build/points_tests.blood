@@ -1,0 +1,190 @@
+namespace build
+
+fn pt(lon: f64, lat: f64) -> geojson.InputFeature {
+    geojson.InputFeature {
+        id: .None,
+        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon, lat }]] },
+        properties: [],
+    }
+}
+
+fn multipoint(lons: [f64], lat: f64) -> geojson.InputFeature {
+    let points: Vec<geojson.LonLat> = []
+    for lon in lons { points.push(geojson.LonLat { lon, lat }) }
+    geojson.InputFeature {
+        id: .None,
+        geometry: geojson.Geometry { kind: .Point, parts: [points] },
+        properties: [],
+    }
+}
+
+fn find(tiles: Vec<Tile>, z: u8, x: u32, y: u32) -> u64 {
+    for i in 0..tiles.len() {
+        let id = tiles[i].id
+        if id.z == z && id.x == x && id.y == y { return i }
+    }
+    1_000_000
+}
+
+fn point_at(tiles: Vec<Tile>, tile: u64, feature: u64) -> geo.TilePoint {
+    tiles[tile].layer.features[feature].parts[0][0]
+}
+
+test "buffer boundary includes points exactly at the buffer distance" {
+    let features = [
+        pt(-179.64165687561035, 0.0000001),
+        pt(-179.64157104492188, 0.0000001),
+        pt(-179.6414852142334, 0.0000001),
+    ]
+    let tiles = build_points(features, "t", ZoomRange { min: 10, max: 10 })
+    assert tiles.len() == 4
+    let left_top = find(tiles, 10, 0, 512)
+    let left_bottom = find(tiles, 10, 0, 511)
+    let right_top = find(tiles, 10, 1, 512)
+    let right_bottom = find(tiles, 10, 1, 511)
+    assert left_top == 1 && left_bottom == 0 && right_top == 3 && right_bottom == 2
+    assert tiles[left_top].layer.features.len() == 2
+    assert point_at(tiles, left_top, 0) == geo.TilePoint { x: 4175, y: 0 }
+    assert point_at(tiles, left_top, 1) == geo.TilePoint { x: 4176, y: 0 }
+    assert tiles[left_bottom].layer.features.len() == 2
+    assert point_at(tiles, left_bottom, 0) == geo.TilePoint { x: 4175, y: 4096 }
+    assert point_at(tiles, left_bottom, 1) == geo.TilePoint { x: 4176, y: 4096 }
+    assert tiles[right_top].layer.features.len() == 3
+    assert point_at(tiles, right_top, 0) == geo.TilePoint { x: 79, y: 0 }
+    assert point_at(tiles, right_top, 1) == geo.TilePoint { x: 80, y: 0 }
+    assert point_at(tiles, right_top, 2) == geo.TilePoint { x: 81, y: 0 }
+    assert tiles[right_bottom].layer.features.len() == 3
+    assert point_at(tiles, right_bottom, 0) == geo.TilePoint { x: 79, y: 4096 }
+    assert point_at(tiles, right_bottom, 1) == geo.TilePoint { x: 80, y: 4096 }
+    assert point_at(tiles, right_bottom, 2) == geo.TilePoint { x: 81, y: 4096 }
+}
+
+test "buffer scales with extent above zoom 20" {
+    let z21 = build_points([
+        pt(-179.9998250696808, 0.0000001),
+        pt(-179.99982498586178, 0.0000001),
+        pt(-179.99982490204275, 0.0000001),
+    ], "t", ZoomRange { min: 21, max: 21 })
+    assert z21.len() == 4
+    let left = find(z21, 21, 0, 1048576)
+    let right = find(z21, 21, 1, 1048576)
+    assert z21[left].layer.features.len() == 2
+    assert point_at(z21, left, 0) == geo.TilePoint { x: 2087, y: -1 }
+    assert point_at(z21, left, 1) == geo.TilePoint { x: 2088, y: -1 }
+    assert z21[right].layer.features.len() == 3
+    assert point_at(z21, right, 0) == geo.TilePoint { x: 39, y: -1 }
+    assert point_at(z21, right, 2) == geo.TilePoint { x: 41, y: -1 }
+    assert point_at(z21, find(z21, 21, 1, 1048575), 0) == geo.TilePoint { x: 39, y: 2047 }
+    let z24 = build_points([
+        pt(-179.99997820705175, 0.0000001),
+        pt(-179.99997812323272, 0.0000001),
+        pt(-179.9999780394137, 0.0000001),
+    ], "t", ZoomRange { min: 24, max: 24 })
+    assert z24.len() == 4
+    let left24 = find(z24, 24, 0, 8388608)
+    let right24 = find(z24, 24, 1, 8388608)
+    assert z24[left24].layer.features.len() == 2
+    assert point_at(z24, left24, 0) == geo.TilePoint { x: 260, y: -1 }
+    assert point_at(z24, left24, 1) == geo.TilePoint { x: 261, y: -1 }
+    assert z24[right24].layer.features.len() == 3
+    assert point_at(z24, right24, 0) == geo.TilePoint { x: 4, y: -1 }
+    assert point_at(z24, right24, 2) == geo.TilePoint { x: 6, y: -1 }
+    assert point_at(z24, find(z24, 24, 1, 8388607), 0) == geo.TilePoint { x: 4, y: 255 }
+}
+
+test "point on a tile corner goes into four tiles" {
+    let tiles = build_points([pt(0.0, 0.0)], "t", ZoomRange { min: 2, max: 2 })
+    assert tiles.len() == 4
+    assert point_at(tiles, find(tiles, 2, 1, 1), 0) == geo.TilePoint { x: 4096, y: 4096 }
+    assert point_at(tiles, find(tiles, 2, 1, 2), 0) == geo.TilePoint { x: 4096, y: 0 }
+    assert point_at(tiles, find(tiles, 2, 2, 1), 0) == geo.TilePoint { x: 0, y: 4096 }
+    assert point_at(tiles, find(tiles, 2, 2, 2), 0) == geo.TilePoint { x: 0, y: 0 }
+}
+
+test "points beyond the pole stay while within the buffer" {
+    let tiles = build_points([
+        pt(0.0000001, 85.05112935103932),
+        pt(0.0000001, 85.05112935827012),
+        pt(0.0000001, 85.05112936550091),
+    ], "t", ZoomRange { min: 20, max: 20 })
+    assert tiles.len() == 2
+    let left = find(tiles, 20, 524287, 0)
+    let right = find(tiles, 20, 524288, 0)
+    assert left < tiles.len() && right < tiles.len()
+    assert tiles[left].layer.features.len() == 2
+    assert point_at(tiles, left, 0) == geo.TilePoint { x: 4097, y: -79 }
+    assert point_at(tiles, left, 1) == geo.TilePoint { x: 4097, y: -80 }
+    assert tiles[right].layer.features.len() == 2
+    assert point_at(tiles, right, 0) == geo.TilePoint { x: 1, y: -79 }
+    assert point_at(tiles, right, 1) == geo.TilePoint { x: 1, y: -80 }
+}
+
+test "MultiPoint splits across tiles and keeps point order" {
+    let tiles = build_points([
+        multipoint([-179.64843833819032, -179.64843666180968, -179.29687416180968], 0.0000001),
+    ], "t", ZoomRange { min: 10, max: 10 })
+    assert tiles.len() == 6
+    let f0 = find(tiles, 10, 0, 512)
+    let f1 = find(tiles, 10, 1, 512)
+    let f2 = find(tiles, 10, 2, 512)
+    assert tiles[f0].layer.features[0].parts[0].len() == 2
+    assert tiles[f0].layer.features[0].parts[0][0] == geo.TilePoint { x: 4096, y: 0 }
+    assert tiles[f0].layer.features[0].parts[0][1] == geo.TilePoint { x: 4096, y: 0 }
+    assert tiles[f1].layer.features[0].parts[0].len() == 3
+    assert tiles[f1].layer.features[0].parts[0][0] == geo.TilePoint { x: 0, y: 0 }
+    assert tiles[f1].layer.features[0].parts[0][1] == geo.TilePoint { x: 0, y: 0 }
+    assert tiles[f1].layer.features[0].parts[0][2] == geo.TilePoint { x: 4096, y: 0 }
+    assert tiles[f2].layer.features[0].parts[0].len() == 1
+    assert point_at(tiles, f2, 0) == geo.TilePoint { x: 0, y: 0 }
+    assert point_at(tiles, find(tiles, 10, 2, 511), 0) == geo.TilePoint { x: 0, y: 4096 }
+}
+
+test "features keep input order within a tile" {
+    let tiles = build_points([
+        pt(0.102, 0.102),
+        pt(0.100, 0.100),
+        pt(0.101, 0.101),
+    ], "t", ZoomRange { min: 10, max: 10 })
+    assert tiles.len() == 1
+    assert tiles[0].id == geo.TileId { z: 10, x: 512, y: 511 }
+    assert tiles[0].layer.features.len() == 3
+    assert point_at(tiles, 0, 0) == geo.TilePoint { x: 1188, y: 2908 }
+    assert point_at(tiles, 0, 1) == geo.TilePoint { x: 1165, y: 2931 }
+    assert point_at(tiles, 0, 2) == geo.TilePoint { x: 1177, y: 2919 }
+}
+
+test "seam points appear in the first and last tiles" {
+    let tiles = build_points([
+        pt(180.0, 0.0000001),
+        pt(-180.0, 0.0000001),
+        pt(179.9999999, 0.0000001),
+        pt(-179.9999999, 0.0000001),
+    ], "t", ZoomRange { min: 2, max: 2 })
+    assert tiles.len() == 4
+    let first_top = find(tiles, 2, 0, 2)
+    let first_bottom = find(tiles, 2, 0, 1)
+    let last_top = find(tiles, 2, 3, 2)
+    let last_bottom = find(tiles, 2, 3, 1)
+    assert tiles[first_top].layer.features.len() == 4
+    assert point_at(tiles, first_top, 0) == geo.TilePoint { x: 0, y: 0 }
+    assert tiles[last_top].layer.features.len() == 4
+    assert point_at(tiles, last_top, 0) == geo.TilePoint { x: 4096, y: 0 }
+    assert point_at(tiles, first_bottom, 0) == geo.TilePoint { x: 0, y: 4096 }
+    assert point_at(tiles, last_bottom, 0) == geo.TilePoint { x: 4096, y: 4096 }
+}
+
+test "empty points and non-point features are skipped" {
+    let line = geojson.InputFeature {
+        id: .None,
+        geometry: geojson.Geometry { kind: .LineString, parts: [[geojson.LonLat { lon: 0.1, lat: 0.1 }, geojson.LonLat { lon: 0.2, lat: 0.2 }]] },
+        properties: [],
+    }
+    let empty = geojson.InputFeature {
+        id: .None,
+        geometry: geojson.Geometry { kind: .Point, parts: [[]] },
+        properties: [],
+    }
+    let tiles = build_points([empty, line, pt(0.1, 0.1)], "t", ZoomRange { min: 10, max: 10 })
+    assert tiles.len() == 1
+    assert tiles[0].layer.features.len() == 1
+}

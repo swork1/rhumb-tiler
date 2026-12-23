@@ -1,0 +1,6 @@
+/// `geojson.read`: the file-reading boundary for GeoJSON input.
+Package {
+    name: "geojson.read"
+    caps: [.Fs]
+    deps: [Dep { name: "geojson" }]
+}

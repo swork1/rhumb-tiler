@@ -17,7 +17,7 @@ pkg/geo    coordinates, tile math, and geometry types
 ```
 
 - A package may use the ones below it, never the ones above or beside it, except that readers and writers may use `pkg/mvt`.
-- Geometry and encoding packages declare `caps: []`, so the compiler stops them from touching files or the network. Only `apps/`, readers, and writers do I/O.
+- Geometry and encoding packages declare `caps: []`, so the compiler stops them from touching files or the network. Only `apps/`, readers, and writers do I/O. A reader keeps parsing in `pkg/<format>/` with `caps: []` and puts file reading in a child package such as `pkg/geojson/read/` with `caps: [.Fs]`, so `pkg/build` can use the parser without reaching the filesystem.
 - Each geometry step is its own package. There is no general "tile" package for everything to pile into.
 
 ## Where does it go?
