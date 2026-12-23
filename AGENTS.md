@@ -9,7 +9,7 @@ Read only what the task needs.
 - **Where code goes:** [ARCHITECTURE.md](ARCHITECTURE.md). Read it before adding a file or package.
 - **Writing Blood:** the [Blood skill](https://github.com/anomalyco/blood/blob/v0.0.19/skills/blood/SKILL.md), [style guide](https://github.com/anomalyco/blood/blob/v0.0.19/docs/blood-style.md), and [compiler errors and fixes](https://github.com/anomalyco/blood/blob/v0.0.19/skills/blood/references/traps.md). Offline: `blood guide`.
 - **Finding code:** `blood map` and `blood show`. Do not write file or function lists into docs.
-- **Merge bot:** [ops/auto-merge/README.md](ops/auto-merge/README.md).
+- **Merging:** [pull-requests.yml](.github/workflows/pull-requests.yml).
 
 ## Pins
 
@@ -63,8 +63,8 @@ In a new clone, run `git config core.hooksPath .githooks` once so the guardrails
 ## Pull requests
 
 - Only `swork1` and the Google Labs Stitch app can open pull requests or create branches.
-- The guardrails run on every pull request.
-- When deployed, the poller in `ops/auto-merge/` squash-merges any non-draft pull request with no failing checks. Open a draft to hold one back.
+- GitHub squash-merges a pull request by itself once the required checks pass. Open a draft to hold one back.
+- If a pull request conflicts with `main`, merge `main` into it and fix the conflict. An hourly job leaves a reminder.
 
 ## This repo is public
 
