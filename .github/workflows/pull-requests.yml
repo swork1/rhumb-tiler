@@ -1,0 +1,41 @@
+name: Pull requests
+
+# Turns on GitHub's auto-merge for allowed authors and closes everyone else's pull requests.
+# GitHub then squash-merges once every required check passes.
+# This job has write access, so it must never check out or run code from the pull request.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Auto-merge or close
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -euo pipefail
+          case "$AUTHOR" in
+            swork1|google-labs-stitch\[bot\]) ;;
+            *)
+              gh pr close "$PR" --comment "Thanks for your interest! Pull requests here are limited to the maintainer. Please open an issue instead."
+              exit 0
+              ;;
+          esac
+
+          if [ "$DRAFT" = true ]; then
+            echo "Draft: it will auto-merge after it is marked ready."
+          else
+            gh pr merge "$PR" --auto --squash
+          fi
