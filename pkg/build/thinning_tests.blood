@@ -50,7 +50,7 @@ test "every tile keeps its first feature" {
     for z in 0u8..=4 {
         let tiles = place_features(mut fs, zooms(0, 4), z)
         assert tiles.thinned_out == 0
-        let tile = tiles.next(fs) ?? return
+        let tile = tiles.next(fs) ?? fail NotFound {}
         assert tile.layers[0].drawn.len() == 1
     }
     assert fs.missing(zooms(0, 4)).thinned_out == 0

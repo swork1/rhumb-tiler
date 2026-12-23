@@ -44,6 +44,6 @@ test "top and bottom come before the sides" {
 test "a line around the world does not overflow" {
     let world: i64 = geo.TILE_SPAN
     let s = Segment { from: at(-world, 0), to: at(world * 3, world * 4) }
-    let c = s.cut(Box { min: at(0, 0), max: at(world, world * 4) }) ?? return
+    let c = s.cut(Box { min: at(0, 0), max: at(world, world * 4) }) ?? fail NotFound {}
     assert c.from == at(0, world) && c.to == at(world, world * 2)
 }

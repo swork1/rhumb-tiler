@@ -86,7 +86,7 @@ test "thinning keeps the first feature of each layer, and those from their own l
     fs.thin(Thinning { base: 9, rate: 10.0 }, zooms(0, 0))
     let tiles = place_features(mut fs, zooms(0, 0), 0)
     assert tiles.thinned_out == 1
-    let tile = tiles.next(fs) ?? return
+    let tile = tiles.next(fs) ?? fail NotFound {}
     assert layer_text(tile) == " a:3 b:1"
 }
 

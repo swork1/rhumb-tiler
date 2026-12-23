@@ -54,7 +54,7 @@ test "attributes left out are in neither the tiles nor the metadata" {
     fs.add(with_attributes(["name-a", "name-b"]), "t")
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0)
-    let tile = tiles.next(fs) ?? return
+    let tile = tiles.next(fs) ?? fail NotFound {}
     let bytes = tile.encode(fs)
     assert has(bytes, "name-a") && !has(bytes, "name-b")
     let stats = stats_in(fs)
@@ -68,7 +68,7 @@ test "text is cut at a whole character, but not in the statistics" {
     fs.add(with_attributes(["a"]), "t")
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0)
-    let tile = tiles.next(fs) ?? return
+    let tile = tiles.next(fs) ?? fail NotFound {}
     let bytes = tile.encode(fs)
     // Two bytes would cut the second letter in half.
     assert has(bytes, "h") && !has(bytes, "héllo")
