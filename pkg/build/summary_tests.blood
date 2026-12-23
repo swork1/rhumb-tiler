@@ -23,14 +23,14 @@ test "value order json matches Tippecanoe" {
 }
 
 /// Tippecanoe prints this huge double as 9.823748927348929e+55; its formatter is not always
-/// shortest, so the last digit differs from our shortest round-trip text (9.823748927348928e+55).
+/// shortest, so the last digit differs from our shortest round-trip text (9.823748927348929e+55).
 test "stringid json matches Tippecanoe" {
     let fs = parse_json(STRINGID)?
     let s = summarize(fs, "in", ZoomRange { min: 0, max: 0 }, 5)
     assert bounds_text(s.bounds) == "1.000000,1.000000,12.000000,1.000000"
     assert bounds_text(s.adjusted) == "1.000000,1.000000,12.000000,1.000000"
     assert center_text(s.center) == "1.000000,1.000000,0"
-    assert json(s) == "{\"vector_layers\":[{\"id\":\"in\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"something\":\"Boolean\",\"special\":\"Mixed\",\"yes\":\"String\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"in\",\"count\":12,\"geometry\":\"Point\",\"attributeCount\":3,\"attributes\":[{\"attribute\":\"something\",\"count\":1,\"type\":\"boolean\",\"values\":[false]},{\"attribute\":\"special\",\"count\":5,\"type\":\"mixed\",\"values\":[\"01005\",\"27\",27,27.5,9.823748927348928e+55],\"min\":27,\"max\":9.823748927348928e+55},{\"attribute\":\"yes\",\"count\":1,\"type\":\"string\",\"values\":[\"no\"]}]}]}}"
+    assert json(s) == "{\"vector_layers\":[{\"id\":\"in\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"something\":\"Boolean\",\"special\":\"Mixed\",\"yes\":\"String\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"in\",\"count\":12,\"geometry\":\"Point\",\"attributeCount\":3,\"attributes\":[{\"attribute\":\"something\",\"count\":1,\"type\":\"boolean\",\"values\":[false]},{\"attribute\":\"special\",\"count\":5,\"type\":\"mixed\",\"values\":[\"01005\",\"27\",27,27.5,9.823748927348929e+55],\"min\":27,\"max\":9.823748927348929e+55},{\"attribute\":\"yes\",\"count\":1,\"type\":\"string\",\"values\":[\"no\"]}]}]}}"
 }
 
 test "many values keep the first hundred in text order" {
@@ -58,4 +58,26 @@ test "many values keep the first hundred in text order" {
         _ => assert false,
     }
     assert attr.min == 0.0 && attr.max == 149.0
+}
+
+test "tilestats lists at most 100 attributes but counts them all" {
+    let feats = std.bytes.Bytes.new()
+    feats.push_str("{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{")
+    for i in 0..150 {
+        if i > 0 { feats.push_byte(',') }
+        feats.push_str("\"a")
+        if i < 100 { feats.push_byte('0') }
+        if i < 10 { feats.push_byte('0') }
+        feats.push_u64(i)
+        feats.push_str("\":1")
+    }
+    feats.push_str("},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}}]}")
+    let text = feats.into_str() ?? ""
+    let fs = parse_json(text)?
+    let s = summarize(fs, "many", ZoomRange { min: 0, max: 0 }, 5)
+    let layer = s.layers[0]
+    assert layer.attribute_count == 150
+    assert layer.attributes.len() == 100
+    assert layer.attributes[0].name == "a000"
+    assert layer.attributes[99].name == "a099"
 }

@@ -1,7 +1,7 @@
 namespace build
 
-/// Expected strings observed in Tippecanoe 2.79.0 tilestats output.
-test "float_text follows Tippecanoe's JSON number formatting" {
+/// Expected strings are the raw text Tippecanoe 2.79.0 wrote into tilestats for the same doubles.
+test "float_text matches Tippecanoe's Grisu2 output" {
     assert float_text(0.0) == "0"
     assert float_text(-0.0) == "0"
     assert float_text(0.1) == "0.1"
@@ -14,6 +14,29 @@ test "float_text follows Tippecanoe's JSON number formatting" {
     assert float_text(1e38) == "1e+38"
     assert float_text(123456789.5) == "123456789.5"
     assert float_text(3.141592653589793) == "3.141592653589793"
+    assert float_text(2.2250738585072014e-308) == "2.2250738585072014e-308"
+    assert float_text(5e-324) == "5e-324"
     assert float_text(-3.0) == "-3"
     assert float_text(-1e-7) == "-1e-7"
+}
+
+/// Grisu2 digits are not always the shortest round-trip, and these cases pin that down.
+test "float_text follows Grisu2 where it differs from shortest" {
+    assert float_text(0.30000000000000004) == "0.30000000000000007"
+    assert float_text(1.2345678901234567) == "1.2345678901234568"
+    assert float_text(9.823748927348928e55) == "9.823748927348929e+55"
+    assert float_text(26.170045) == "26.170044999999999"
+    assert float_text(-26.170045) == "-26.170044999999999"
+    assert float_text(1.2345678901234568e29) == "1.2345678901234568e+29"
+    assert float_text(7.581454333883296e-148) == "7.581454333883297e-148"
+    assert float_text(-1.6170438457610826e-85) == "-1.6170438457610827e-85"
+    assert float_text(3.5764406505883396e16) == "35764406505883397"
+    assert float_text(7.80987149456342e16) == "78098714945634210"
+    assert float_text(2.2865563252720713e28) == "2.2865563252720713e+28"
+    assert float_text(0.045183232059956537) == "0.045183232059956539"
+}
+
+test "float_text prints infinities the way Tippecanoe does" {
+    assert float_text(std.f64.INFINITY) == "inf"
+    assert float_text(-std.f64.INFINITY) == "-inf"
 }
