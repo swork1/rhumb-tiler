@@ -1,0 +1,29 @@
+name: Something is wrong
+description: A crash, an error, or tiles that come out wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The command you ran and what it printed
+      description: Remove anything private first. Issues here are public.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: The smallest input that shows the problem
+      description: Made-up data is fine. Do not post private data.
+  - type: input
+    id: version
+    attributes:
+      label: Version, and your operating system
+    validations:
+      required: true
