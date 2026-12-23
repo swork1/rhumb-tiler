@@ -76,70 +76,19 @@ pub fn bounds_of(features: [geojson.InputFeature]) -> Extents {
     }
 }
 
-/// The center is the midpoint of the tile at `zoom` holding the most point placements (counting
-/// buffer copies, ties to the smallest column then row), clamped to `bounds`.
-pub fn center_of(features: [geojson.InputFeature], zoom: u8, buffer_pixels: u32, bounds: Bounds) -> Center {
-    let detail: u8 = geo.detail_at(zoom)
-    let extent: i64 = 1 << detail.to_i64()
-    let buffer: i64 = extent * buffer_pixels.to_i64() / 256
-    let span: i64 = geo.TILE_SPAN >> zoom.to_i64()
-    let across: i64 = 1 << zoom.to_i64()
-    let unit: i64 = 1 << (32 - zoom - detail).to_i64()
-    let reach: i64 = buffer * unit
-    let keys: Vec<u64> = []
-    let counts: Vec<u64> = []
-    let index: std.Map<u64, u64> = std.Map.new()
-    for f in features {
-        if f.geometry.kind != .Point { continue }
-        for part in f.geometry.parts {
-            for p in part {
-                let world: geo.WorldPoint = geo.project(p.lon, p.lat)
-                let tx0: i64 = floor_div(world.x - reach - 1, span)
-                let tx1: i64 = floor_div(world.x + reach, span)
-                let ty0: i64 = floor_div(world.y - reach - 1, span)
-                let ty1: i64 = floor_div(world.y + reach, span)
-                for ty in ty0..=ty1 {
-                    if ty < 0 || ty >= across { continue }
-                    for tx in tx0..=tx1 {
-                        let wrapped: i64 = wrap(tx, across)
-                        let ox: i64 = wrapped * span
-                        let dx: i64 = nearest_delta(world.x - ox, geo.TILE_SPAN)
-                        let tile = geo.TileId { z: zoom, x: wrapped.to_u32(), y: ty.to_u32() }
-                        let at: geo.TilePoint = geo.local(geo.WorldPoint { x: ox + dx, y: world.y }, tile)
-                        if at.x.to_i64() < -buffer || at.x.to_i64() > extent + buffer { continue }
-                        if at.y.to_i64() < -buffer || at.y.to_i64() > extent + buffer { continue }
-                        let key: u64 = (wrapped.to_u64() << 32) | ty.to_u64()
-                        match index.get_cloned(key) {
-                            .Some(i) => counts[i] += 1,
-                            .None => {
-                                index.insert(key, keys.len())
-                                keys.push(key)
-                                counts.push(1)
-                            }
-                        }
-                    }
-                }
-            }
+/// The center is the midpoint of the fullest tile at `zoom`, clamped to `bounds`.
+pub fn center_of(features: [geojson.InputFeature], zoom: u8, bounds: Bounds) -> Center {
+    let lon: f64 = 0.0
+    let lat: f64 = 0.0
+    match place_points(features, draw_order(features, .Input), ZoomRange { min: zoom, max: zoom }, zoom).fullest() {
+        .Some(tile) => {
+            let side: f64 = geo.tiles_across(zoom).to_f64()
+            let y: f64 = tile.y.to_f64()
+            lon = (tile.x.to_f64() + 0.5) / side * 360.0 - 180.0
+            lat = (merc_lat(y / side) + merc_lat((y + 1.0) / side)) / 2.0
         }
+        .None => {}
     }
-    if keys.len() == 0 {
-        return Center { lon: clamp_center(0.0, bounds.min_lon, bounds.max_lon), lat: clamp_center(0.0, bounds.min_lat, bounds.max_lat), zoom }
-    }
-    let best: u64 = 0
-    for i in 1..keys.len() {
-        let kx: u64 = keys[i] >> 32
-        let ky: u64 = keys[i] & 0xffffffff
-        let bx: u64 = keys[best] >> 32
-        let by: u64 = keys[best] & 0xffffffff
-        if counts[i] > counts[best] || (counts[i] == counts[best] && (kx < bx || (kx == bx && ky < by))) {
-            best = i
-        }
-    }
-    let x: f64 = (keys[best] >> 32).to_f64()
-    let y: f64 = (keys[best] & 0xffffffff).to_f64()
-    let side: f64 = (1u64 << zoom.to_u64()).to_f64()
-    let lon: f64 = (x + 0.5) / side * 360.0 - 180.0
-    let lat: f64 = (merc_lat(y / side) + merc_lat((y + 1.0) / side)) / 2.0
     Center {
         lon: clamp_center(lon, bounds.min_lon, bounds.max_lon),
         lat: clamp_center(lat, bounds.min_lat, bounds.max_lat),

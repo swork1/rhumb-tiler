@@ -31,10 +31,9 @@ pub fn is_valid(t: TileId) -> bool {
     t.z <= MAX_ZOOM && t.x < tiles_across(t.z) && t.y < tiles_across(t.z)
 }
 
-/// Detail at zoom `z`: the full 12, lowered so that `z + detail <= 32`.
-pub fn detail_at(z: u8) -> u8 {
-    if z >= 32 {
-        return 0
-    }
-    std.num.min(FULL_DETAIL, 32 - z)
+/// Detail at zoom `z` in a tileset that ends at `maxzoom`, where a tile is `2^detail` units across.
+/// It is 12 unless that is finer than the world grid. Zooms below `maxzoom` share one detail.
+pub fn detail_at(z: u8, maxzoom: u8) -> u8 {
+    let finest: u8 = if z == maxzoom { maxzoom } else { maxzoom - 1 }
+    std.num.min(FULL_DETAIL, 32 - finest)
 }
