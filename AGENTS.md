@@ -70,9 +70,8 @@ In a new clone, run `git config core.hooksPath .githooks` once so the guardrails
 - Never credit an AI tool as an author or co-author, or add a "Generated with" line, in commits or pull requests.
 - Only `swork1` and the Google Labs Stitch app can open pull requests or create branches.
 - GitHub Actions runs the same checks on every pull request.
-- GitHub squash-merges a pull request by itself once the required checks pass. Open a draft to hold one back.
-- If a pull request conflicts with `main`, merge `main` into it and fix the conflict.
-- Every 15 minutes, [upkeep.yml](.github/workflows/upkeep.yml) asks Stitch to fix its conflicts and failing checks, and deletes merged branches.
+- [pull-requests.yml](.github/workflows/pull-requests.yml) squash-merges what passes, oldest first, and deletes the branch. Open a draft to hold one back.
+- If yours conflicts or fails a check, you get one comment per commit. Fix it and push. For a conflict, merge `main` into your branch; do not force-push.
 
 ## This repo is public
 
