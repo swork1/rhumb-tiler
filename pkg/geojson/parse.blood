@@ -107,12 +107,12 @@ priv fn parse_geometry(node: std.json.DocNode, line: u64, mut notes: Vec<Note>) 
         "MultiPoint" => Geometry { kind: .Point, parts: [into.positions(coords, mut notes)?] },
         "LineString" => Geometry { kind: .LineString, parts: [into.positions(coords, mut notes)?] },
         "MultiLineString" => Geometry { kind: .LineString, parts: into.lines(coords, mut notes)? },
-        "Polygon" => Geometry { kind: .Polygon, parts: close_rings(into.lines(coords, mut notes)?) },
+        "Polygon" => Geometry { kind: .Polygon, parts: open_rings(into.lines(coords, mut notes)?) },
         "MultiPolygon" => {
             let parts: Vec<Vec<LonLat>> = []
             let it = coords.elems()
             while it.next(coords) is .Some(p) {
-                for ring in close_rings(into.lines(p, mut notes)?) { parts.push(ring.clone()) }
+                for ring in open_rings(into.lines(p, mut notes)?) { parts.push(ring.clone()) }
             }
             Geometry { kind: .Polygon, parts }
         }
@@ -178,8 +178,8 @@ priv fn Reading.lines(mut r: Reading, node: std.json.DocNode, mut notes: Vec<Not
     lines
 }
 
-/// Drops the repeated closing point so every ring is open, as the encoder expects.
-priv fn close_rings(rings: Vec<Vec<LonLat>>) -> Vec<Vec<LonLat>> {
+/// Opens each ring by dropping the repeated closing point, as the encoder expects.
+priv fn open_rings(rings: Vec<Vec<LonLat>>) -> Vec<Vec<LonLat>> {
     let out: Vec<Vec<LonLat>> = []
     for ring in rings {
         let open = ring.clone()
