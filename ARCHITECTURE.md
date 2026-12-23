@@ -1,6 +1,6 @@
 # Architecture
 
-**Status: proposed.** Only `bench/data` exists so far. Change this file first when the plan changes.
+**Status: proposed.** Only `bench/` exists so far. Change this file first when the plan changes.
 
 ## Shape
 
@@ -33,7 +33,7 @@ pkg/geo    coordinates, tile math, and geometry types
 | Zoom, tile size, or retry decisions | `pkg/build/` |
 | Projection or tile math | `pkg/geo/` |
 | A test from Tippecanoe's suite | Nothing: `scripts/compat.sh` runs them all |
-| Made-up data for speed tests | `bench/data/` |
+| A speed test | The table in `bench/compare.py`. New kinds of made-up data go in `bench/data/` |
 | A repository check | `scripts/guardrails.sh`, with a case in `scripts/guardrails_test.sh` |
 
 ## Adding a package
