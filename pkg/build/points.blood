@@ -21,21 +21,19 @@ pub struct ZoomTiles {
     done: u64,
 }
 
-/// Places point features in the tiles of zoom `z`, one of those in `range`. `order` comes from
-/// `draw_order`. Other geometry kinds are skipped until clipping exists.
-pub fn place_points(features: [geojson.InputFeature], order: [u32], range: ZoomRange, z: u8) -> ZoomTiles {
+/// Places point features in the tiles of zoom `z`, one of those in `range`. Other geometry kinds are
+/// skipped until clipping exists.
+pub fn place_points(features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
     let detail: u8 = geo.detail_at(z, range.max)
     let placements: Vec<Placement> = []
-    for rank in 0..order.len() {
-        let geometry = features[order[rank].to_u64()].geometry
-        if geometry.kind != .Point { continue }
+    let points: Vec<geo.WorldPoint> = []
+    for rank in 0..features.items.len() {
+        features.read_points(features.items[rank].at, mut points)
         // Longitudes past 180 and buffers across the antimeridian need the points one world over.
         for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
-            for part in geometry.parts {
-                for p in part {
-                    let world: geo.WorldPoint = geo.snap(geo.project(p.lon, p.lat), range.max)
-                    place(mut placements, geo.WorldPoint { x: world.x + shift, y: world.y }, rank.to_u32(), z, detail)
-                }
+            for p in points {
+                let world: geo.WorldPoint = geo.snap(p, range.max)
+                place(mut placements, geo.WorldPoint { x: world.x + shift, y: world.y }, rank.to_u32(), z, detail)
             }
         }
     }
@@ -81,25 +79,24 @@ priv fn tile_id(z: u8, tile: u64) -> geo.TileId {
 }
 
 /// The next tile, by column and then row, or nothing when the zoom is finished. Pass the same
-/// `features` and `order` as to `place_points`.
-pub fn ZoomTiles.next(mut t: ZoomTiles, features: [geojson.InputFeature], order: [u32], layer: str) -> Option<Tile> {
+/// `features` as to `place_points`.
+pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features, name: str) -> Option<Tile> {
     if t.done == t.placements.len() { return .None }
     let tile: u64 = t.placements[t.done].tile
-    let drawn: Vec<mvt.Feature> = []
+    let layer = mvt.Layer.new(name, 1u32 << t.detail)
+    // Never a rank, so the first placement starts a feature.
+    let rank: u64 = features.items.len()
     while t.done < t.placements.len() && t.placements[t.done].tile == tile {
-        let rank: u32 = t.placements[t.done].rank
-        let points: Vec<geo.TilePoint> = []
-        while t.done < t.placements.len() && t.placements[t.done].tile == tile && t.placements[t.done].rank == rank {
-            points.push(t.placements[t.done].at)
-            t.done += 1
+        let p: Placement = t.placements[t.done]
+        if p.rank.to_u64() != rank {
+            rank = p.rank.to_u64()
+            features.start_in(mut layer, features.items[rank].at)
+            layer.start_part()
         }
-        let f = features[order[rank.to_u64()].to_u64()]
-        drawn.push(mvt.Feature { id: f.id, geometry: .Point, parts: [move points], properties: f.properties.clone() })
+        layer.add_point(p.at)
+        t.done += 1
     }
-    .Some(Tile {
-        id: tile_id(t.z, tile),
-        layer: mvt.Layer { name: layer.clone(), extent: 1u32 << t.detail, features: move drawn },
-    })
+    .Some(Tile { id: tile_id(t.z, tile), layer: move layer })
 }
 
 priv fn floor_div(a: i64, b: i64) -> i64 {

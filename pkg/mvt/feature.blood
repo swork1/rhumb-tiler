@@ -1,4 +1,5 @@
-/// A feature as the encoder sees it: geometry in tile units and properties in order.
+/// A feature in a layer. Its tags, parts, and points are in lists that the whole layer shares, so
+/// that a tile full of small features takes only a few allocations.
 namespace mvt
 
 @derive(Copy, Eq)
@@ -8,11 +9,27 @@ pub enum GeometryType {
     Polygon,
 }
 
-pub struct Feature {
-    pub id: Option<u64>,
-    pub geometry: GeometryType,
-    /// Points of a MultiPoint share one part; each polygon ring is its own part, without a repeated
-    /// closing point.
-    pub parts: Vec<Vec<geo.TilePoint>>,
-    pub properties: Vec<Property>,
+@derive(Copy)
+struct Feature {
+    id: Option<u64>,
+    geometry: GeometryType,
+    /// Where its tags and parts start. They end where those of the next feature start.
+    tags: u64,
+    parts: u64,
+}
+
+/// One property: which key, and where its encoded value is in the layer's `values`.
+@derive(Copy)
+struct Tag {
+    key: u64,
+    from: u64,
+    to: u64,
+}
+
+/// Where the points of one part are in the layer's `points`. Points of a MultiPoint share one part;
+/// each polygon ring is its own part, without a repeated closing point.
+@derive(Copy)
+struct Part {
+    from: u64,
+    to: u64,
 }

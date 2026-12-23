@@ -8,45 +8,9 @@ pub enum DrawOrder {
     Input,
 }
 
-@derive(Copy)
-struct Keyed {
-    key: u64,
-    feature: u32,
-}
-
-/// Indexes of the features that have points, in drawing order.
-pub fn draw_order(features: [geojson.InputFeature], order: DrawOrder) -> Vec<u32> {
-    let keyed: Vec<Keyed> = []
-    for i in 0..features.len() {
-        match box_key(features[i].geometry.parts) {
-            .Some(key) => keyed.push(Keyed { key, feature: i.to_u32() }),
-            .None => {}
-        }
-    }
+/// Puts features in drawing order. Call it once, after the last `add`. They start in input order.
+pub fn Features.sort(mut fs: Features, order: DrawOrder) {
     if order == .Geographic {
-        keyed.sort_by { (a: Keyed, b: Keyed) -> std.Ordering => a.key.cmp(b.key) }
+        fs.items.sort_by { (a: Item, b: Item) -> std.Ordering => a.key.cmp(b.key) }
     }
-    let out: Vec<u32> = []
-    for k in keyed { out.push(k.feature) }
-    out
-}
-
-/// Sort key of the box around all points, or nothing when there are none.
-priv fn box_key(parts: Vec<Vec<geojson.LonLat>>) -> Option<u64> {
-    let any: bool = false
-    let min = geo.WorldPoint { x: 0, y: 0 }
-    let max = geo.WorldPoint { x: 0, y: 0 }
-    for part in parts {
-        for p in part {
-            let at: geo.WorldPoint = geo.project(p.lon, p.lat)
-            if !any {
-                min = at
-                max = at
-                any = true
-            }
-            min = geo.WorldPoint { x: std.num.min(min.x, at.x), y: std.num.min(min.y, at.y) }
-            max = geo.WorldPoint { x: std.num.max(max.x, at.x), y: std.num.max(max.y, at.y) }
-        }
-    }
-    if any { .Some(geo.order_key(min, max)) } else { .None }
 }

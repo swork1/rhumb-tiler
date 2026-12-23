@@ -1,4 +1,4 @@
-/// Protobuf varint and field writers for vector tiles.
+/// Protobuf varints, read and written, and field writers for vector tiles.
 namespace mvt
 
 /// Appends `value` as a base-128 varint.
@@ -11,6 +11,19 @@ pub fn push_varint(mut out: std.bytes.Bytes, value: u64) {
     out.push_byte(v.to_u8())
 }
 
+/// Reads a varint at `at` and moves `at` past it. The bytes must come from `push_varint`.
+pub fn read_varint(bytes: [u8], mut at: u64) -> u64 {
+    let value: u64 = 0
+    let shift: u64 = 0
+    loop {
+        let b: u64 = bytes[at].to_u64()
+        at += 1
+        value |= (b & 0x7f) << shift
+        if b < 0x80 { return value }
+        shift += 7
+    }
+}
+
 /// Zigzag encoding: small negative numbers stay small.
 pub fn zigzag(value: i64) -> u64 {
     if value >= 0 {
@@ -19,6 +32,12 @@ pub fn zigzag(value: i64) -> u64 {
         // Adding first keeps the most negative number in range.
         (0 - (value + 1)).to_u64() * 2 + 1
     }
+}
+
+/// Undoes `zigzag`.
+pub fn unzigzag(value: u64) -> i64 {
+    let half: i64 = (value >> 1).to_i64()
+    if value & 1 == 0 { half } else { -half - 1 }
 }
 
 /// Appends the key of field `field` with wire type `wire`.
@@ -44,14 +63,4 @@ pub fn push_str_field(mut out: std.bytes.Bytes, field: u64, s: str) {
     push_tag(mut out, field, 2)
     push_varint(mut out, s.len())
     out.push_str(s)
-}
-
-/// Unsigned byte-lexicographic order. Tippecanoe sorts a tile's value table by the encoded bytes.
-pub fn compare_bytes(a: [u8], b: [u8]) -> std.Ordering {
-    let n: u64 = std.num.min(a.len(), b.len())
-    for i in 0..n {
-        if a[i] < b[i] { return .Less }
-        if a[i] > b[i] { return .Greater }
-    }
-    if a.len() < b.len() { .Less } else if a.len() > b.len() { .Greater } else { .Equal }
 }

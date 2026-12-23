@@ -37,6 +37,7 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Sto
         }
     }
     let features = read_points(o.inputs)?
+    features.sort(o.order)
     let words: Vec<str> = [program_name()]
     for a in args { words.push(a.clone()) }
     // The old tileset goes only once there is something to replace it with.
@@ -49,14 +50,14 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Sto
 }
 
 /// Reads every input, and stops if any feature would be drawn wrongly.
-priv fn read_points(paths: [str]) -> Vec<geojson.InputFeature> needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
-    let features: Vec<geojson.InputFeature> = []
+priv fn read_points(paths: [str]) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let features = build.Features.new()
     for path in paths { read_file(path, mut features)? }
-    if features.len() == 0 { fail Stop { status: NO_FEATURES, message: "Did not read any valid geometries" } }
+    if features.is_empty() { fail Stop { status: NO_FEATURES, message: "Did not read any valid geometries" } }
     features
 }
 
-priv fn read_file(path: str, mut features: Vec<geojson.InputFeature>) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+priv fn read_file(path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
     try {
         let reader = geojson.read.Reader.open(path)?
         defer geojson.read.Reader.close(move reader)
@@ -64,10 +65,10 @@ priv fn read_file(path: str, mut features: Vec<geojson.InputFeature>) needs { st
         while more {
             let piece: Vec<geojson.InputFeature> = []
             more = reader.next(mut piece)?
-            for f in move piece {
+            for f in piece {
                 if f.geometry.kind != .Point { fail unsupported("$path: lines and polygons are") }
                 if f.has_settings { fail unsupported("$path: \"tippecanoe\" settings on a feature are") }
-                features.push(f)
+                features.add(f)
             }
         }
         for n in reader.notes() {
@@ -81,7 +82,7 @@ priv fn read_file(path: str, mut features: Vec<geojson.InputFeature>) needs { st
 }
 
 /// Writes the tileset, and removes it again if anything goes wrong.
-priv fn write_tileset(o: Options, features: [geojson.InputFeature], words: [str]) needs { std.sys.Fs } fails { Stop } {
+priv fn write_tileset(o: Options, features: build.Features, words: [str]) needs { std.sys.Fs } fails { Stop } {
     try {
         write_tiles(o, features, words)?
     } catch {
@@ -105,29 +106,30 @@ priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
     }
 }
 
-priv fn write_tiles(o: Options, features: [geojson.InputFeature], words: [str]) needs { std.sys.Fs } fails { Stop, bsqlite.Error } {
+priv fn write_tiles(o: Options, features: build.Features, words: [str]) needs { std.sys.Fs } fails { Stop, bsqlite.Error } {
     let layer: str = if o.layer == "" { layer_name(o.inputs[0]) } else { o.layer.clone() }
     let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
     let writer = mbtiles.Writer.create(o.output)?
     defer mbtiles.Writer.close(move writer)
-    let order = build.draw_order(features, o.order)
+    let fullest: Option<geo.TileId> = .None
     for z in range.min..=range.max {
-        let tiles = build.place_points(features, order, range, z)
-        while tiles.next(features, order, layer) is .Some(tile) {
-            writer.add_tile(pack(o, move tile)?)?
+        let tiles = build.place_points(features, range, z)
+        if z == range.max { fullest = tiles.fullest() }
+        while tiles.next(features, layer) is .Some(tile) {
+            writer.add_tile(pack(o, tile, features.names())?)?
         }
     }
-    writer.finish(metadata_rows(o, build.summarize(features, layer, range), words))?
+    writer.finish(metadata_rows(o, build.summarize(features, fullest, layer, range), words))?
 }
 
 /// Encodes and compresses one tile, and stops if it is over a limit.
-priv fn pack(o: Options, move tile: build.Tile) -> mbtiles.TileRow fails { Stop } {
+priv fn pack(o: Options, tile: build.Tile, names: [str]) -> mbtiles.TileRow fails { Stop } {
     let id = tile.id
-    let count: u64 = tile.layer.features.len()
+    let count: u64 = tile.layer.len()
     if o.limit_features && count > FEATURE_LIMIT {
         fail unsupported("tile ${id.z}/${id.x}/${id.y} has $count features, over the limit of $FEATURE_LIMIT. Use -pf to allow it. Thinning out features is")
     }
-    let raw = mvt.encode_tile([move tile.layer])
+    let raw = mvt.encode_tile(tile.layer, names)
     let data = std.compress.gzip.compress(raw.view_of())
     if o.limit_size && data.len() > SIZE_LIMIT {
         fail unsupported("tile ${id.z}/${id.x}/${id.y} is ${data.len()} bytes, over the limit of $SIZE_LIMIT. Use -pk to allow it. Shrinking a tile is")

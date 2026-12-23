@@ -1,59 +1,30 @@
 /// MVT geometry commands: MoveTo, LineTo, ClosePath with zigzag deltas from a cursor.
 namespace mvt
 
-/// Appends the packed geometry parameters for `parts`.
-pub fn encode_geometry(mut out: std.bytes.Bytes, kind: GeometryType, parts: Vec<Vec<geo.TilePoint>>) {
-    let cx: i64 = 0
-    let cy: i64 = 0
-    match kind {
-        .Point => {
-            let total: u64 = 0
-            for part in parts { total += part.len() }
-            if total == 0 { return }
-            push_command(mut out, 1, total)
-            for part in parts {
-                for p in part {
-                    push_delta(mut out, p.x.to_i64() - cx, p.y.to_i64() - cy)
-                    cx = p.x.to_i64()
-                    cy = p.y.to_i64()
-                }
-            }
+const MOVE_TO: u64 = 1
+const LINE_TO: u64 = 2
+const CLOSE_PATH: u64 = 7
+
+/// Appends the packed geometry parameters for `parts`, which say where their points are in `points`.
+fn push_geometry(mut out: std.bytes.Bytes, kind: GeometryType, points: [geo.TilePoint], parts: [Part]) {
+    let cursor = geo.TilePoint { x: 0, y: 0 }
+    if kind == .Point {
+        let total: u64 = 0
+        for part in parts { total += part.to - part.from }
+        if total == 0 { return }
+        push_command(mut out, MOVE_TO, total)
+        for part in parts { push_points(mut out, points[part.from..part.to], mut cursor) }
+        return
+    }
+    for part in parts {
+        if part.to == part.from { continue }
+        push_command(mut out, MOVE_TO, 1)
+        push_points(mut out, points[part.from..part.from + 1], mut cursor)
+        if part.to - part.from > 1 {
+            push_command(mut out, LINE_TO, part.to - part.from - 1)
+            push_points(mut out, points[part.from + 1..part.to], mut cursor)
         }
-        .LineString => {
-            for part in parts {
-                if part.len() == 0 { continue }
-                push_command(mut out, 1, 1)
-                push_delta(mut out, part[0].x.to_i64() - cx, part[0].y.to_i64() - cy)
-                cx = part[0].x.to_i64()
-                cy = part[0].y.to_i64()
-                if part.len() > 1 {
-                    push_command(mut out, 2, part.len() - 1)
-                    for i in 1..part.len() {
-                        push_delta(mut out, part[i].x.to_i64() - cx, part[i].y.to_i64() - cy)
-                        cx = part[i].x.to_i64()
-                        cy = part[i].y.to_i64()
-                    }
-                }
-            }
-        }
-        .Polygon => {
-            for part in parts {
-                if part.len() == 0 { continue }
-                push_command(mut out, 1, 1)
-                push_delta(mut out, part[0].x.to_i64() - cx, part[0].y.to_i64() - cy)
-                cx = part[0].x.to_i64()
-                cy = part[0].y.to_i64()
-                if part.len() > 1 {
-                    push_command(mut out, 2, part.len() - 1)
-                    for i in 1..part.len() {
-                        push_delta(mut out, part[i].x.to_i64() - cx, part[i].y.to_i64() - cy)
-                        cx = part[i].x.to_i64()
-                        cy = part[i].y.to_i64()
-                    }
-                }
-                push_command(mut out, 7, 1)
-            }
-        }
+        if kind == .Polygon { push_command(mut out, CLOSE_PATH, 1) }
     }
 }
 
@@ -62,8 +33,11 @@ priv fn push_command(mut out: std.bytes.Bytes, id: u64, count: u64) {
     push_varint(mut out, (id & 7) | (count << 3))
 }
 
-/// Appends one zigzag-encoded point delta.
-priv fn push_delta(mut out: std.bytes.Bytes, dx: i64, dy: i64) {
-    push_varint(mut out, zigzag(dx))
-    push_varint(mut out, zigzag(dy))
+/// Appends each point as zigzag distances from the one before, starting at `cursor`.
+priv fn push_points(mut out: std.bytes.Bytes, points: [geo.TilePoint], mut cursor: geo.TilePoint) {
+    for p in points {
+        push_varint(mut out, zigzag(p.x.to_i64() - cursor.x.to_i64()))
+        push_varint(mut out, zigzag(p.y.to_i64() - cursor.y.to_i64()))
+        cursor = p
+    }
 }

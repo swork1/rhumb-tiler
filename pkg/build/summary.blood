@@ -10,10 +10,10 @@ pub struct Summary {
     pub layers: Vec<LayerStats>,
 }
 
-/// Summarizes one layer of point features over `range`.
-pub fn summarize(features: [geojson.InputFeature], layer: str, range: ZoomRange) -> Summary {
+/// Summarizes one layer of features over `range`. `fullest` is the fullest tile at the highest zoom.
+pub fn summarize(features: Features, fullest: Option<geo.TileId>, layer: str, range: ZoomRange) -> Summary {
     let extents: Extents = bounds_of(features)
-    let center: Center = center_of(features, range.max, extents.bounds)
+    let center: Center = center_of(fullest, range.max, extents.bounds)
     let layers: Vec<LayerStats> = []
     layers.push(layer_stats(features, layer, range.min, range.max))
     Summary {

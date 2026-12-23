@@ -1,0 +1,84 @@
+namespace build
+
+fn feature(id: Option<u64>, names: [str]) -> geojson.InputFeature {
+    let properties: Vec<mvt.Property> = []
+    for i in 0..names.len() { properties.push(mvt.Property { key: names[i].clone(), value: .Uint(i) }) }
+    geojson.InputFeature {
+        id,
+        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]] },
+        properties,
+        has_settings: false,
+    }
+}
+
+/// The only tile of zoom 0, encoded.
+fn tile_of(features: [geojson.InputFeature]) -> std.bytes.Bytes {
+    let fs = packed(features)
+    let tiles = place_points(fs, ZoomRange { min: 0, max: 0 }, 0)
+    let tile: Tile = tiles.next(fs, "t") ?? return std.bytes.Bytes.new()
+    mvt.encode_tile(tile.layer, fs.names())
+}
+
+/// The same tile, built without packing. All of its features are at one place.
+fn expected(features: [geojson.InputFeature], names: [str]) -> std.bytes.Bytes {
+    let layer = mvt.Layer.new("t", 4096)
+    let at: geo.TilePoint = geo.local(geo.snap(geo.project(1.0, 1.0), 0), geo.TileId { z: 0, x: 0, y: 0 }, 12)
+    for f in features {
+        layer.start_feature(f.id, .Point)
+        for p in f.properties {
+            let value = std.bytes.Bytes.new()
+            mvt.push_value(mut value, p.value)
+            for i in 0..names.len() {
+                if names[i] == p.key { layer.add_property(i, value.view_of()) }
+            }
+        }
+        layer.start_part()
+        layer.add_point(at)
+    }
+    mvt.encode_tile(layer, names)
+}
+
+test "ids and properties come back as they were" {
+    let features = [
+        feature(.None, ["a", "b"]),
+        feature(.Some(0), ["b", "a", "c"]),
+        feature(.Some(18446744073709551615), []),
+        feature(.Some(300), ["c"]),
+        feature(.None, ["a", "b"]),
+    ]
+    assert std.bytes.cmp(tile_of(features).view_of(), expected(features, ["a", "b", "c"]).view_of()) == .Equal
+}
+
+test "a tileset can have many property names" {
+    let names: Vec<str> = []
+    for i in 0..300 { names.push("n$i") }
+    let features = [feature(.None, names), feature(.Some(1), ["n299", "n0"])]
+    assert std.bytes.cmp(tile_of(features).view_of(), expected(features, names).view_of()) == .Equal
+}
+
+test "positions come back as they were, across parts" {
+    let f = feature(.Some(9), ["a"])
+    f.geometry.parts = [[geojson.LonLat { lon: -400.0, lat: 95.0 }], [], [geojson.LonLat { lon: 400.0, lat: -95.0 }, geojson.LonLat { lon: 5.0, lat: 5.0 }]]
+    let fs = packed([f])
+    let points: Vec<geo.WorldPoint> = []
+    fs.read_points(fs.items[0].at, mut points)
+    assert points.len() == 3
+    assert points[0] == geo.project(-400.0, 95.0)
+    assert points[1] == geo.project(400.0, -95.0)
+    assert points[2] == geo.project(5.0, 5.0)
+}
+
+test "a feature without positions is ignored" {
+    let f = feature(.None, ["e"])
+    f.geometry.parts = [[]]
+    let fs = packed([f.clone(), feature(.None, ["n"])])
+    let stats = layer_stats(fs, "t", 0, 0)
+    assert stats.count == 1
+    assert stats.attributes.len() == 1 && stats.attributes[0].name == "n"
+    assert packed([f]).is_empty()
+}
+
+test "a small point takes a few dozen bytes" {
+    let fs = packed([feature(.Some(1), ["id", "class", "rank", "population"])])
+    assert fs.packed.len() < 32
+}

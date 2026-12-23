@@ -13,7 +13,7 @@ fn with_value(move value: mvt.Value) -> geojson.InputFeature {
 fn stats_of(move extra: mvt.Value, count: u64) -> AttributeStats {
     let features: Vec<geojson.InputFeature> = [with_value(move extra)]
     for i in 1..=count { features.push(with_value(.Uint(i))) }
-    layer_stats(features, "t", 0, 0).attributes[0].clone()
+    layer_stats(packed(features), "t", 0, 0).attributes[0].clone()
 }
 
 test "distinct values stop at a thousand but the range covers them all" {

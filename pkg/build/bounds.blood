@@ -29,25 +29,32 @@ pub struct Extents {
 
 const MAX_LAT: f64 = 85.05112877980659
 
+/// How far the positions added so far reach.
+@derive(Copy)
+struct Reach {
+    clipped: Range,
+    lats: Range,
+    wrapped: Range,
+    eastward: Range,
+}
+
+fn Reach.new() -> Reach {
+    Reach { clipped: Range.new(), lats: Range.new(), wrapped: Range.new(), eastward: Range.new() }
+}
+
+fn Reach.add(mut r: Reach, p: geojson.LonLat) {
+    r.clipped.add(std.num.clamp(p.lon, -180.0, 180.0))
+    r.lats.add(std.num.clamp(p.lat, -MAX_LAT, MAX_LAT))
+    let lon: f64 = wrap_lon(p.lon)
+    r.wrapped.add(lon)
+    r.eastward.add(if lon < 0.0 { lon + 360.0 } else { lon })
+}
+
 /// Bounds of all feature coordinates, or zeros when there are none.
-pub fn bounds_of(features: [geojson.InputFeature]) -> Extents {
-    let clipped = Range.new()
-    let lats = Range.new()
-    let wrapped = Range.new()
-    let eastward = Range.new()
-    for f in features {
-        for part in f.geometry.parts {
-            for p in part {
-                clipped.add(std.num.clamp(p.lon, -180.0, 180.0))
-                lats.add(std.num.clamp(p.lat, -MAX_LAT, MAX_LAT))
-                let lon: f64 = wrap_lon(p.lon)
-                wrapped.add(lon)
-                eastward.add(if lon < 0.0 { lon + 360.0 } else { lon })
-            }
-        }
-    }
-    let lons: Range = if eastward.max - eastward.min < wrapped.max - wrapped.min { eastward } else { wrapped }
-    Extents { bounds: box_of(clipped, lats), adjusted: box_of(lons, lats) }
+pub fn bounds_of(features: Features) -> Extents {
+    let r: Reach = features.reach
+    let lons: Range = if r.eastward.max - r.eastward.min < r.wrapped.max - r.wrapped.min { r.eastward } else { r.wrapped }
+    Extents { bounds: box_of(r.clipped, r.lats), adjusted: box_of(lons, r.lats) }
 }
 
 /// The smallest and largest of the numbers added.
@@ -75,11 +82,11 @@ priv fn wrap_lon(lon: f64) -> f64 {
     held - 360.0 * std.f64.floor((held + 180.0) / 360.0)
 }
 
-/// The center is the midpoint of the fullest tile at `zoom`, clamped to `bounds`.
-pub fn center_of(features: [geojson.InputFeature], zoom: u8, bounds: Bounds) -> Center {
+/// The center is the midpoint of `fullest`, the fullest tile at `zoom`, clamped to `bounds`.
+pub fn center_of(fullest: Option<geo.TileId>, zoom: u8, bounds: Bounds) -> Center {
     let lon: f64 = 0.0
     let lat: f64 = 0.0
-    match place_points(features, draw_order(features, .Input), ZoomRange { min: zoom, max: zoom }, zoom).fullest() {
+    match fullest {
         .Some(tile) => {
             let side: f64 = geo.tiles_across(zoom).to_f64()
             let y: f64 = tile.y.to_f64()
