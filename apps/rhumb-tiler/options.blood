@@ -15,9 +15,17 @@ pub struct Options {
     pub order: build.DrawOrder,
     pub limit_features: bool,
     pub limit_size: bool,
+    /// The lowest zoom that keeps every feature. Without it, that is the highest zoom.
+    pub base_zoom: Option<u32>,
+    /// Each zoom below the base zoom keeps about one in this many of the features in the zoom above.
+    pub drop_rate: f64,
+    /// What to tell the user before starting.
+    pub notes: Vec<str>,
 }
 
-const HIGHEST_ZOOM: u64 = 24
+const HIGHEST_ZOOM: u8 = 24
+
+const DEFAULT_DROP_RATE: f64 = 2.5
 
 /// Reads the arguments after the program name. Short flags can share a dash (`-qf`), and a value can
 /// follow directly (`-z0`), after a space, or, for a long flag, after an equals sign.
@@ -35,6 +43,9 @@ pub fn parse_options(args: [str]) -> Options fails { Stop } {
         order: .Geographic,
         limit_features: true,
         limit_size: true,
+        base_zoom: .None,
+        drop_rate: DEFAULT_DROP_RATE,
+        notes: [],
     }
     let i: u64 = 0
     let only_files: bool = false
@@ -63,6 +74,8 @@ fn Options.long_flag(mut o: Options, arg: str, rest: [str]) -> u64 fails { Stop 
         "--output" => "o",
         "--maximum-zoom" => "z",
         "--minimum-zoom" => "Z",
+        "--base-zoom" => "B",
+        "--drop-rate" => "r",
         "--layer" => "l",
         "--name" => "n",
         "--description" => "N",
@@ -113,7 +126,7 @@ fn Options.short_flags(mut o: Options, arg: str, rest: [str]) -> u64 fails { Sto
 
 priv fn takes_value(letter: u8) -> bool {
     match letter {
-        'o' | 'z' | 'Z' | 'l' | 'n' | 'N' | 'A' | 'a' | 'p' => true,
+        'o' | 'z' | 'Z' | 'l' | 'n' | 'N' | 'A' | 'a' | 'p' | 'B' | 'r' => true,
         _ => false,
     }
 }
@@ -123,6 +136,8 @@ fn Options.set(mut o: Options, letter: u8, move value: str) fails { Stop } {
         'o' => o.output = move value,
         'z' => o.maxzoom = parse_zoom(value, "Maxzoom")?,
         'Z' => o.minzoom = parse_zoom(value, "Minzoom")?,
+        'B' => o.base_zoom = .Some(parse_base_zoom(value)?),
+        'r' => o.drop_rate = parse_drop_rate(value)?,
         'l' => o.layer = move value,
         'n' => o.name = .Some(move value),
         'N' => o.description = .Some(move value),
@@ -153,18 +168,48 @@ priv fn parse_zoom(text: str, what: str) -> u8 fails { Stop } {
     let zoom: u64 = std.num.parse_u64(text) catch {
         _ => fail Stop { status: USAGE, message: "$what must be a number (got $text)" }
     }
-    if zoom > HIGHEST_ZOOM { fail Stop { status: USAGE, message: "Highest supported zoom is -z$HIGHEST_ZOOM" } }
-    zoom.to_u8()
+    std.num.min(zoom, std.u8.MAX.to_u64()).to_u8()
+}
+
+priv fn parse_base_zoom(text: str) -> u32 fails { Stop } {
+    if text.starts_with("g") || text.starts_with("f") { fail unsupported("guessing the base zoom is") }
+    let zoom: i64 = std.num.parse_i64(text) catch {
+        _ => fail Stop { status: USAGE, message: "Basezoom must be a number (got $text)" }
+    }
+    if zoom < 0 { fail unsupported("a base zoom below 0 is") }
+    std.num.min(zoom, std.u32.MAX.to_i64()).to_u32()
+}
+
+priv fn parse_drop_rate(text: str) -> f64 fails { Stop } {
+    if text.starts_with("g") || text.starts_with("f") { fail unsupported("guessing the drop rate is") }
+    let rate: f64 = std.num.parse_f64(text) catch {
+        _ => fail Stop { status: USAGE, message: "Drop rate must be a number (got $text)" }
+    }
+    if !(rate >= 0.0 && rate < std.f64.INFINITY) { fail unsupported("a drop rate of $text is") }
+    rate
+}
+
+/// How the options thin out features at low zooms.
+pub fn Options.thinning(o: Options) -> build.Thinning {
+    build.Thinning { base: o.base_zoom ?? o.maxzoom.to_u32(), rate: o.drop_rate }
+}
+
+/// Whether the options thin features out as they would without `-B` and `-r`.
+pub fn Options.default_thinning(o: Options) -> bool {
+    (o.base_zoom ?? o.maxzoom.to_u32()) == o.maxzoom.to_u32() && o.drop_rate == DEFAULT_DROP_RATE
 }
 
 /// Checks the options against each other, and stops at combinations that would give wrong tiles.
-fn Options.check(o: Options) fails { Stop } {
+fn Options.check(mut o: Options) fails { Stop } {
     if o.output == "" { fail Stop { status: USAGE, message: "must specify -o out.mbtiles" } }
     if o.output.ends_with(".pmtiles") { fail unsupported("PMTiles output is") }
+    if o.maxzoom > HIGHEST_ZOOM {
+        o.notes.push("Highest supported zoom is -z$HIGHEST_ZOOM")
+        o.maxzoom = HIGHEST_ZOOM
+    }
     if o.minzoom > o.maxzoom {
         fail Stop { status: USAGE, message: "Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}" }
     }
-    if o.minzoom < o.maxzoom { fail unsupported("more than one zoom level (use the same -Z and -z) is") }
     if o.inputs.len() == 0 { fail unsupported("reading from standard input is") }
     if o.inputs.len() > 1 && o.layer == "" { fail unsupported("one layer for each input file (use -l) is") }
 }

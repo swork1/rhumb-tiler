@@ -9,8 +9,11 @@ namespace build
 
 pub struct Features {
     packed: std.bytes.Bytes,
-    /// The features in drawing order.
+    /// The features in geographic order, once sorted.
     items: Vec<Item>,
+    order: DrawOrder,
+    /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
+    lowest: Vec<u8>,
     /// The name of the geometry that every feature has, or "Mixed".
     geometry: str,
     names: Vec<str>,
@@ -25,7 +28,7 @@ pub struct Features {
     properties: std.bytes.Bytes,
 }
 
-/// Where a feature is packed, and its place in geographic order.
+/// Where a feature is packed, and its place in geographic order. Later features are packed further on.
 @derive(Copy)
 struct Item {
     key: u64,
@@ -42,6 +45,8 @@ pub fn Features.new() -> Features {
     Features {
         packed: std.bytes.Bytes.new(),
         items: [],
+        order: .Geographic,
+        lowest: [],
         geometry: "Point",
         names: [],
         numbers: std.Map.new(),
@@ -173,6 +178,8 @@ fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64) {
 
 /// Whether there are no features.
 pub fn Features.is_empty(fs: Features) -> bool { fs.items.len() == 0 }
+
+pub fn Features.len(fs: Features) -> u64 { fs.items.len() }
 
 /// The names that property keys refer to, for `mvt.encode_tile`.
 pub fn Features.names(fs: Features) -> [str] { fs.names.view_of() }

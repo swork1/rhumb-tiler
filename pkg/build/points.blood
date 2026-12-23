@@ -5,7 +5,7 @@ namespace build
 /// Buffer around each tile, in 256ths of its width.
 const BUFFER: i64 = 5
 
-/// One point in one tile. `rank` is the feature's place in the drawing order.
+/// One point in one tile. `rank` is the feature's place in geographic order.
 @derive(Copy)
 struct Placement {
     tile: u64,
@@ -19,15 +19,20 @@ pub struct ZoomTiles {
     detail: u8,
     placements: Vec<Placement>,
     done: u64,
+    /// Features thinned out, as Tippecanoe counts them: once for each tile that looked at them.
+    pub thinned_out: u64,
 }
 
 /// Places point features in the tiles of zoom `z`, one of those in `range`. Other geometry kinds are
 /// skipped until clipping exists.
-pub fn place_points(features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
+pub fn place_points(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
     let detail: u8 = geo.detail_at(z, range.max)
     let placements: Vec<Placement> = []
     let points: Vec<geo.WorldPoint> = []
+    let thinner = Thinner.new()
+    let thins: bool = features.thins_at(z)
     for rank in 0..features.items.len() {
+        let start: u64 = placements.len()
         features.read_points(features.items[rank].at, mut points)
         // Longitudes past 180 and buffers across the antimeridian need the points one world over.
         for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
@@ -36,27 +41,63 @@ pub fn place_points(features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
                 place(mut placements, geo.WorldPoint { x: world.x + shift, y: world.y }, rank.to_u32(), z, detail)
             }
         }
+        if !thins { continue }
+        if features.is_thinned(rank.to_u32(), z) {
+            thinner.skip(mut placements, start)
+            thinner.count_nearby(points, rank.to_u32(), range, z)
+        } else {
+            thinner.keep(placements, start)
+        }
     }
     placements.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.tile.cmp(b.tile) }
-    ZoomTiles { z, detail, placements: move placements, done: 0 }
+    if thins { thinner.finish(mut placements, mut features, z) }
+    if features.order == .Input {
+        placements.sort_by { (a: Placement, b: Placement) -> std.Ordering =>
+            if a.tile != b.tile { a.tile.cmp(b.tile) } else { features.at(a.rank).cmp(features.at(b.rank)) }
+        }
+    }
+    ZoomTiles { z, detail, placements: move placements, done: 0, thinned_out: thinner.thinned_out }
 }
 
+priv fn Features.at(fs: Features, rank: u32) -> u64 { fs.items[rank.to_u64()].at }
+
 /// Adds one placement for each tile whose buffered box holds `world`, edges included.
-priv fn place(mut out: Vec<Placement>, world: geo.WorldPoint, rank: u32, z: u8, detail: u8) {
-    let span: i64 = geo.TILE_SPAN >> z.to_i64()
-    let last: i64 = (1 << z.to_i64()) - 1
-    let unit: i64 = 1 << (32 - z - detail).to_i64()
-    let reach: i64 = (1 << detail.to_i64()) * BUFFER / 256 * unit
-    let west: i64 = std.num.max(floor_div(world.x - reach - 1, span), 0)
-    let east: i64 = std.num.min(floor_div(world.x + reach, span), last)
-    let north: i64 = std.num.max(floor_div(world.y - reach - 1, span), 0)
-    let south: i64 = std.num.min(floor_div(world.y + reach, span), last)
-    for y in north..=south {
-        for x in west..=east {
+fn place(mut out: Vec<Placement>, world: geo.WorldPoint, rank: u32, z: u8, detail: u8) {
+    let near: TileBox = tiles_near(world, world, z, detail)
+    for y in near.north..=near.south {
+        for x in near.west..=near.east {
             let at: geo.TilePoint = geo.local(world, geo.TileId { z, x: x.to_u32(), y: y.to_u32() }, detail)
             out.push(Placement { tile: (x.to_u64() << 32) | y.to_u64(), rank, at })
         }
     }
+}
+
+/// Columns and rows of tiles, ends included. Empty if an end comes before its start.
+@derive(Copy)
+struct TileBox {
+    west: i64,
+    east: i64,
+    north: i64,
+    south: i64,
+}
+
+/// The tiles whose buffered boxes touch the box from `min` to `max`.
+fn tiles_near(min: geo.WorldPoint, max: geo.WorldPoint, z: u8, detail: u8) -> TileBox {
+    let span: i64 = geo.TILE_SPAN >> z.to_i64()
+    let last: i64 = (1 << z.to_i64()) - 1
+    let reach: i64 = buffer_reach(z, detail)
+    TileBox {
+        west: std.num.max(floor_div(min.x - reach - 1, span), 0),
+        east: std.num.min(floor_div(max.x + reach, span), last),
+        north: std.num.max(floor_div(min.y - reach - 1, span), 0),
+        south: std.num.min(floor_div(max.y + reach, span), last),
+    }
+}
+
+/// Width of the buffer in world units.
+fn buffer_reach(z: u8, detail: u8) -> i64 {
+    let unit: i64 = 1 << (32 - z - detail).to_i64()
+    (1 << detail.to_i64()) * BUFFER / 256 * unit
 }
 
 /// The tile with the most points, counting buffer copies. Ties go to the smallest column, then row.

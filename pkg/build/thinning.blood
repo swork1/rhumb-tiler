@@ -1,0 +1,68 @@
+/// Thinning: low zooms keep only some of the features. Each zoom below the base zoom keeps about one
+/// in `rate` of what the zoom above it keeps, spread evenly over the geographic order.
+///
+/// Every zoom counts features, and is due to keep one each time its interval goes by. It takes the
+/// first feature after that which the zoom above keeps too. On top of that, no tile loses its first
+/// feature, which `place_points` sees to.
+namespace build
+
+@derive(Copy)
+pub struct Thinning {
+    /// The lowest zoom that keeps every feature. It can be above the highest zoom of the tileset.
+    pub base: u32,
+    /// 1 or less keeps every feature at every zoom.
+    pub rate: f64,
+}
+
+/// Set on a feature's lowest zoom once it has been kept below that zoom, as the first in its tile.
+const SHOWN: u8 = 0x80
+
+/// Decides the lowest zoom of each feature. Call it once, after `sort`. Without it, every zoom keeps
+/// every feature.
+pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
+    fs.lowest = if thinning.rate <= 1.0 { [] } else { lowest_zooms(fs.items.len(), thinning, range) }
+}
+
+/// The lowest zoom of `count` features in geographic order. Zooms outside `range` take no part, so a
+/// feature that none of its zooms keep gets the one above it. Empty when nothing is thinned out.
+fn lowest_zooms(count: u64, thinning: Thinning, range: ZoomRange) -> Vec<u8> {
+    let min: u64 = range.min.to_u64()
+    let end: u64 = std.num.min(thinning.base.to_u64(), range.max.to_u64() + 1)
+    let lowest: Vec<u8> = []
+    if end <= min { return lowest }
+    let intervals: Vec<f64> = []
+    for z in min..end { intervals.push(interval(thinning.rate, thinning.base - z.to_u32())) }
+    let waited: Vec<f64> = Vec.filled(intervals.len(), 0.0)
+    for _ in 0..count {
+        let kept: u64 = intervals.len()
+        for w in mut waited { w += 1.0 }
+        while kept > 0 && waited[kept - 1] >= intervals[kept - 1] {
+            kept -= 1
+            waited[kept] -= intervals[kept]
+        }
+        lowest.push((min + kept).to_u8())
+    }
+    lowest
+}
+
+/// Whether zoom `z` thins out any feature.
+fn Features.thins_at(fs: Features, z: u8) -> bool {
+    for zoom in fs.lowest { if zoom & ~SHOWN > z { return true } }
+    false
+}
+
+/// Whether zoom `z` thins out the feature at `rank`, unless it is the first in its tile.
+fn Features.is_thinned(fs: Features, rank: u32, z: u8) -> bool {
+    fs.lowest.len() > 0 && fs.lowest[rank.to_u64()] & ~SHOWN > z
+}
+
+/// Notes that a tile kept the feature at `rank` although its zoom thins it out.
+fn Features.mark_shown(mut fs: Features, rank: u32) { fs.lowest[rank.to_u64()] |= SHOWN }
+
+/// How many features no zoom kept, which only happens with a base zoom above the highest zoom. Call
+/// it after `place_points` for every zoom up to `highest`.
+pub fn Features.never_shown(fs: Features, highest: u8) -> u64 {
+    let count: u64 = 0
+    for zoom in fs.lowest { if zoom & SHOWN == 0 && zoom > highest { count += 1 } }
+    count
+}

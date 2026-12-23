@@ -27,6 +27,7 @@ priv fn program_name() -> str needs { std.sys.Env } {
 
 fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stop } {
     let o = parse_options(args)?
+    for note in o.notes { std.sys.Stdio.eprintln(note) }
     let exists: bool = std.sys.Fs.exists(o.output) catch {
         std.sys.IoError { kind, .. } => fail Stop { status: OUTPUT_FAILED, message: "${o.output}: ${kind.message()}" }
     }
@@ -37,7 +38,9 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Sto
         }
     }
     let features = read_points(o.inputs)?
+    let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
     features.sort(o.order)
+    features.thin(o.thinning(), range)
     let words: Vec<str> = [program_name()]
     for a in args { words.push(a.clone()) }
     // The old tileset goes only once there is something to replace it with.
@@ -46,7 +49,11 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Sto
             std.sys.IoError { kind, path } => fail Stop { status: OUTPUT_FAILED, message: "$path: ${kind.message()}" }
         }
     }
-    write_tileset(o, features, words)?
+    write_tileset(o, mut features, range, words)?
+    let missing: u64 = features.never_shown(range.max)
+    if missing > 0 {
+        std.sys.Stdio.eprintln("Left out $missing of ${features.len()} features at every zoom, because the base zoom (-B) is above the highest zoom (-z${range.max}).")
+    }
 }
 
 /// Reads every input, and stops if any feature would be drawn wrongly.
@@ -82,9 +89,9 @@ priv fn read_file(path: str, mut features: build.Features) needs { std.sys.Fs, s
 }
 
 /// Writes the tileset, and removes it again if anything goes wrong.
-priv fn write_tileset(o: Options, features: build.Features, words: [str]) needs { std.sys.Fs } fails { Stop } {
+priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs } fails { Stop } {
     try {
-        write_tiles(o, features, words)?
+        write_tiles(o, mut features, range, words)?
     } catch {
         Stop { status, message } => {
             fail Stop { status, message: remove_partial(o.output, message) }
@@ -106,20 +113,21 @@ priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
     }
 }
 
-priv fn write_tiles(o: Options, features: build.Features, words: [str]) needs { std.sys.Fs } fails { Stop, bsqlite.Error } {
+priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs } fails { Stop, bsqlite.Error } {
     let layer: str = if o.layer == "" { layer_name(o.inputs[0]) } else { o.layer.clone() }
-    let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
     let writer = mbtiles.Writer.create(o.output)?
     defer mbtiles.Writer.close(move writer)
     let fullest: Option<geo.TileId> = .None
+    let thinned_out: Vec<u64> = Vec.filled(range.max.to_u64() + 1, 0)
     for z in range.min..=range.max {
-        let tiles = build.place_points(features, range, z)
+        let tiles = build.place_points(mut features, range, z)
+        thinned_out[z.to_u64()] = tiles.thinned_out
         if z == range.max { fullest = tiles.fullest() }
         while tiles.next(features, layer) is .Some(tile) {
             writer.add_tile(pack(o, tile, features.names())?)?
         }
     }
-    writer.finish(metadata_rows(o, build.summarize(features, fullest, layer, range), words))?
+    writer.finish(metadata_rows(o, build.summarize(features, fullest, layer, range), thinned_out, words))?
 }
 
 /// Encodes and compresses one tile, and stops if it is over a limit.

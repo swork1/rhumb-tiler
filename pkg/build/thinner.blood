@@ -1,0 +1,188 @@
+/// Takes thinned out features out of the tiles of one zoom, except the first of each tile. Which one
+/// is first is only certain once placements are sorted by tile, so doubtful ones wait until then.
+namespace build
+
+struct Thinner {
+    /// Some of the tiles that already have a feature, each at a place worked out from the tile. It
+    /// is there to throw out most features at once, so it does not matter that some tiles share one.
+    begun: Vec<u64>,
+    thinned_out: u64,
+    /// Tiles that looked at a thinned out feature without drawing it, which might not count.
+    unsure: Vec<Look>,
+    /// Scratch space. `tiles` are those that would draw the latest feature.
+    tiles: Vec<u64>,
+    placed: Vec<Placement>,
+    parents: Vec<Drawn>,
+}
+
+@derive(Copy)
+struct Look {
+    tile: u64,
+    rank: u32,
+}
+
+/// The box around what a tile draws of a feature.
+@derive(Copy)
+struct Drawn {
+    tile: u64,
+    min: geo.WorldPoint,
+    max: geo.WorldPoint,
+}
+
+const BEGUN: u64 = 4096
+
+fn Thinner.new() -> Thinner {
+    // No tile has this number.
+    Thinner {
+        begun: Vec.filled(BEGUN, std.u64.MAX),
+        thinned_out: 0,
+        unsure: [],
+        tiles: [],
+        placed: [],
+        parents: [],
+    }
+}
+
+priv fn slot(tile: u64) -> u64 { ((tile >> 32) + (tile & 0xffffffff) * 64) % BEGUN }
+
+/// Notes the tiles of a feature that is kept: the placements from `start` on.
+fn Thinner.keep(mut t: Thinner, placements: Vec<Placement>, start: u64) {
+    for i in start..placements.len() { t.begun[slot(placements[i].tile)] = placements[i].tile }
+}
+
+/// Removes the placements of a thinned out feature, from `start` on, where it cannot be the first.
+fn Thinner.skip(mut t: Thinner, mut placements: Vec<Placement>, start: u64) {
+    t.tiles.clear()
+    let kept: u64 = start
+    for i in start..placements.len() {
+        let p: Placement = placements[i]
+        if !t.tiles.contains(p.tile) { t.tiles.push(p.tile) }
+        if t.begun[slot(p.tile)] != p.tile {
+            placements[kept] = p
+            kept += 1
+        }
+    }
+    placements.truncate(kept)
+    t.thinned_out += t.tiles.len()
+    t.keep(placements, start)
+}
+
+/// Counts the tiles that look at a thinned out feature without drawing any of it. Call it right after
+/// `skip`. Tippecanoe passes a tile the features that its parent draws, if the box around what the
+/// parent draws touches it, and drops them before it looks closer. A tile that has no feature yet
+/// does look closer, and then does not count one that it cannot draw.
+///
+/// With exactly `-Z2` and four or more threads, Tippecanoe counts zoom 2 in another way. That is not
+/// copied, because it would make the count depend on the computer.
+fn Thinner.count_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, rank: u32, range: ZoomRange, z: u8) {
+    if z == 0 {
+        if t.tiles.len() == 0 && zoom_0_looks_at(points, range) { t.look(0, rank) }
+        return
+    }
+    // One point is in the box around itself, unless the antimeridian repeats it, which starts at zoom 0.
+    if points.len() == 1 && z > 1 { return }
+    t.find_parents(points, range, z - 1)
+    if t.placed.len() == 1 { return }
+    let detail: u8 = geo.detail_at(z, range.max)
+    for i in 0..t.parents.len() {
+        let p: Drawn = t.parents[i]
+        let near: TileBox = tiles_near(p.min, p.max, z, detail)
+        let x: i64 = (p.tile >> 32).to_i64() * 2
+        let y: i64 = (p.tile & 0xffffffff).to_i64() * 2
+        for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
+            for column in std.num.max(x, near.west)..=std.num.min(x + 1, near.east) {
+                let tile: u64 = (column.to_u64() << 32) | row.to_u64()
+                if !t.tiles.contains(tile) { t.look(tile, rank) }
+            }
+        }
+    }
+}
+
+/// Finds what each tile of zoom `z` draws of a feature.
+priv fn Thinner.find_parents(mut t: Thinner, points: Vec<geo.WorldPoint>, range: ZoomRange, z: u8) {
+    t.placed.clear()
+    t.parents.clear()
+    let detail: u8 = geo.detail_at(z, range.max)
+    for p in points {
+        let at: geo.WorldPoint = geo.snap(p, range.max)
+        for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
+            let world = geo.WorldPoint { x: at.x + shift, y: at.y }
+            let start: u64 = t.placed.len()
+            place(mut t.placed, world, 0, z, detail)
+            for i in start..t.placed.len() { t.add_parent(t.placed[i].tile, world) }
+        }
+    }
+}
+
+priv fn Thinner.add_parent(mut t: Thinner, tile: u64, at: geo.WorldPoint) {
+    for i in 0..t.parents.len() {
+        let p: Drawn = t.parents[i]
+        if p.tile != tile { continue }
+        let min = geo.WorldPoint { x: std.num.min(p.min.x, at.x), y: std.num.min(p.min.y, at.y) }
+        let max = geo.WorldPoint { x: std.num.max(p.max.x, at.x), y: std.num.max(p.max.y, at.y) }
+        t.parents[i] = Drawn { tile, min, max }
+        return
+    }
+    t.parents.push(Drawn { tile, min: at, max: at })
+}
+
+/// Whether zoom 0 looks at a feature it cannot draw: one whose box touches the tile, or reaches the
+/// antimeridian anywhere, even past the poles.
+priv fn zoom_0_looks_at(points: Vec<geo.WorldPoint>, range: ZoomRange) -> bool {
+    let min: geo.WorldPoint = geo.snap(points[0], range.max)
+    let max = min
+    for p in points {
+        let at: geo.WorldPoint = geo.snap(p, range.max)
+        min = geo.WorldPoint { x: std.num.min(min.x, at.x), y: std.num.min(min.y, at.y) }
+        max = geo.WorldPoint { x: std.num.max(max.x, at.x), y: std.num.max(max.y, at.y) }
+    }
+    let detail: u8 = geo.detail_at(0, range.max)
+    let reach: i64 = buffer_reach(0, detail)
+    if min.x <= reach || max.x >= geo.TILE_SPAN - reach { return true }
+    let near: TileBox = tiles_near(min, max, 0, detail)
+    near.north <= near.south
+}
+
+/// Counts a look at a thinned out feature if `tile` has a feature by now. If that is not certain, it
+/// waits for `finish`.
+priv fn Thinner.look(mut t: Thinner, tile: u64, rank: u32) {
+    if t.begun[slot(tile)] == tile { t.thinned_out += 1 } else { t.unsure.push(Look { tile, rank }) }
+}
+
+/// Removes the thinned out features that turned out not to be the first in their tile. Placements
+/// are sorted by tile, then in geographic order.
+fn Thinner.finish(mut t: Thinner, mut placements: Vec<Placement>, mut features: Features, z: u8) {
+    if placements.len() == 0 { return }
+    let kept: u64 = 0
+    let first: Placement = placements[0]
+    for i in 0..placements.len() {
+        let p: Placement = placements[i]
+        let begins: bool = i == 0 || p.tile != first.tile
+        if begins { first = p }
+        let thinned: bool = features.is_thinned(p.rank, z)
+        if begins && thinned {
+            features.mark_shown(p.rank)
+            t.thinned_out -= 1
+        }
+        if !thinned || p.rank == first.rank {
+            placements[kept] = p
+            kept += 1
+        }
+    }
+    placements.truncate(kept)
+    for look in t.unsure {
+        let i: u64 = first_of(placements, look.tile)
+        if i < placements.len() && placements[i].tile == look.tile && placements[i].rank < look.rank { t.thinned_out += 1 }
+    }
+}
+
+/// Where the placements of `tile` start, or would start.
+priv fn first_of(placements: Vec<Placement>, tile: u64) -> u64 {
+    let low: u64 = 0
+    let high: u64 = placements.len()
+    while low < high {
+        let middle: u64 = low + (high - low) / 2
+        if placements[middle].tile < tile { low = middle + 1 } else { high = middle }
+    }
+    low
+}

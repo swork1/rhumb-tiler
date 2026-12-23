@@ -1,7 +1,9 @@
 # Tippecanoe tests that our programs pass. scripts/compat.sh --update adds to this list; nothing may leave it.
+tests/highzoom/out/-z30.json
 tests/longattr/out/-z0.json
 tests/longjson/out/-z0.json
 tests/overflow/out/-z0.json
 tests/overture-235/out/-z0.json
 tests/stable/out/-z20_-Z20.json
+tests/stable/out/-z3_-B0.json
 tests/stringid/out/-z0.json

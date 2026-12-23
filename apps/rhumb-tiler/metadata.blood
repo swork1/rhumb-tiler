@@ -1,8 +1,9 @@
 /// The rows of the MBTiles `metadata` table.
 namespace rhumb_tiler
 
-/// Rows for one tileset. `words` is the command line, program name first.
-pub fn metadata_rows(o: Options, summary: build.Summary, words: [str]) -> Vec<mbtiles.Entry> {
+/// Rows for one tileset. `thinned_out` counts the features thinned out of the tiles of each zoom from
+/// 0 up. `words` is the command line, program name first.
+pub fn metadata_rows(o: Options, summary: build.Summary, thinned_out: Vec<u64>, words: [str]) -> Vec<mbtiles.Entry> {
     let name: str = o.name ?? o.output
     let rows: Vec<mbtiles.Entry> = [
         row("name", name),
@@ -20,7 +21,25 @@ pub fn metadata_rows(o: Options, summary: build.Summary, words: [str]) -> Vec<mb
         row("generator_options", command_line(words)),
     ]
     if o.attribution is .Some(text) { rows.push(row("attribution", text)) }
+    if strategies(thinned_out) is .Some(text) { rows.push(row("strategies", text)) }
+    if !o.default_thinning() { rows.push(row("tippecanoe_decisions", decisions(o.thinning()))) }
     rows
+}
+
+/// What was left out of each zoom, or nothing if no zoom left anything out.
+fn strategies(thinned_out: Vec<u64>) -> Option<str> {
+    let any: bool = false
+    let zooms: Vec<str> = []
+    for count in thinned_out {
+        if count > 0 { any = true }
+        zooms.push(if count > 0 { "{\"dropped_by_rate\":$count}" } else { "{}" })
+    }
+    if any { .Some("[${std.text.join(zooms, ",")}]") } else { .None }
+}
+
+/// How low zooms were thinned out. The multiplier is for an option that does not exist yet.
+fn decisions(t: build.Thinning) -> str {
+    "{\"basezoom\":${t.base},\"droprate\":${build.float_text(t.rate)},\"retain_points_multiplier\":1}"
 }
 
 priv fn row(name: str, value: str) -> mbtiles.Entry {

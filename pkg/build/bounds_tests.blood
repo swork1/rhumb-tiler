@@ -12,8 +12,8 @@ fn at(lon: f64, lat: f64) -> str {
     "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[$lon,$lat]}}"
 }
 
-fn fullest_at(fs: Features, z: u8) -> Option<geo.TileId> {
-    place_points(fs, ZoomRange { min: z, max: z }, z).fullest()
+fn fullest_at(mut fs: Features, z: u8) -> Option<geo.TileId> {
+    place_points(mut fs, ZoomRange { min: z, max: z }, z).fullest()
 }
 
 test "bounds clip to the world and unwrap across the antimeridian" {
@@ -47,29 +47,29 @@ test "no coordinates give zero bounds" {
 test "center picks the fullest buffered tile and clamps to bounds" {
     let fs = points("${at(10.0, 10.0)},${at(11.0, 11.0)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(fs, 4), 4, e.bounds)) == "11.000000,10.971523,4"
+    assert center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "11.000000,10.971523,4"
     let fs = points("${at(10.0, 10.0)},${at(15.0, 15.0)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(fs, 4), 4, e.bounds)) == "11.250000,10.971523,4"
+    assert center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "11.250000,10.971523,4"
     let fs = points("${at(0.1, 0.1)},${at(50.0, 50.0)},${at(0.2, 0.2)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(fs, 4), 4, e.bounds)) == "0.100000,10.971523,4"
+    assert center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "0.100000,10.971523,4"
     let fs = points("${at(0.1, 0.1)},${at(0.2, 0.2)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(fs, 0), 0, e.bounds)) == "0.100000,0.100000,0"
+    assert center_text(center_of(fullest_at(mut fs, 0), 0, e.bounds)) == "0.100000,0.100000,0"
     let fs = points("${at(-10.0, -10.0)},${at(10.0, 10.0)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(fs, 4), 4, e.bounds)) == "-10.000000,-10.000000,4"
+    assert center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "-10.000000,-10.000000,4"
     let fs = points("${at(10.0, 15.0)},${at(10.0, 22.0)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(fs, 4), 4, e.bounds)) == "10.000000,15.000000,4"
+    assert center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "10.000000,15.000000,4"
     let fs = points("${at(-73.98, 40.75)},${at(-74.0, 40.7)},${at(-73.9, 40.8)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(fs, 14), 14, e.bounds)) == "-73.992920,40.705627,14"
+    assert center_text(center_of(fullest_at(mut fs, 14), 14, e.bounds)) == "-73.992920,40.705627,14"
 }
 
 test "center at zoom zero clamps the world midpoint to the bounds" {
     let fs = points("${at(1.0, 1.0)},${at(12.0, 1.0)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(fs, 0), 0, e.bounds)) == "1.000000,1.000000,0"
+    assert center_text(center_of(fullest_at(mut fs, 0), 0, e.bounds)) == "1.000000,1.000000,0"
 }
