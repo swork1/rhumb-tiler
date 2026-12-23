@@ -32,3 +32,12 @@ jobs:
         run: scripts/setup-blood.sh
       - name: Check, lint, and test
         run: scripts/check.sh
+
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the pull request
+        run: git clone -q "$REPO_URL" . && git fetch -q origin "$HEAD_SHA" && git checkout -q --detach "$HEAD_SHA"
+      - name: Run the listed Tippecanoe tests
+        run: scripts/compat.sh --upstream

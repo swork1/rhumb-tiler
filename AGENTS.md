@@ -8,7 +8,7 @@ Read only what the task needs.
 
 - **Where code goes:** [ARCHITECTURE.md](ARCHITECTURE.md). Read it before adding a file or package.
 - **Writing Blood:** the [Blood skill](https://github.com/anomalyco/blood/blob/v0.0.19/skills/blood/SKILL.md), [style guide](https://github.com/anomalyco/blood/blob/v0.0.19/docs/blood-style.md), and [compiler errors and fixes](https://github.com/anomalyco/blood/blob/v0.0.19/skills/blood/references/traps.md). Offline: `blood guide`.
-- **Commands:** `scripts/setup-blood.sh` installs the compiler as `.cache/bin/blood`. `scripts/check.sh` runs every check.
+- **Commands:** `scripts/setup-blood.sh` installs the compiler as `.cache/bin/blood`. `scripts/check.sh` runs every check. `scripts/compat.sh` runs Tippecanoe's tests against our programs.
 - **Finding code:** `blood map` and `blood show`. Do not write file or function lists into docs.
 - **Merging:** [pull-requests.yml](.github/workflows/pull-requests.yml).
 
@@ -59,8 +59,9 @@ Read only what the task needs.
 ## Before you finish
 
 1. Run `scripts/check.sh`: the guardrails, then `blood check`, `blood lint`, and `blood test`.
-2. If you changed the guardrails, also run `scripts/guardrails_test.sh`.
-3. If you moved a boundary, update `ARCHITECTURE.md` in the same pull request.
+2. If you changed what a program outputs, run `scripts/compat.sh --update` and commit the new passes. `tests/compat/passing.txt` only grows.
+3. If you changed the guardrails, also run `scripts/guardrails_test.sh`.
+4. If you moved a boundary, update `ARCHITECTURE.md` in the same pull request.
 
 In a new clone, run `git config core.hooksPath .githooks` once so the guardrails run before every push.
 
