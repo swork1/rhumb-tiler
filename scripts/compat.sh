@@ -54,6 +54,7 @@ for pair in $PROGRAMS; do
   label=theirs program=$PWD/.cache/tippecanoe/$theirs
   if [ -f "apps/$ours/package.blood" ]; then
     [ -x .cache/bin/blood ] || scripts/setup-blood.sh
+    .cache/bin/blood pkg fetch
     .cache/bin/blood build "${ours//-/_}.main" -o ".cache/bin/$ours"
     label=ours program=$PWD/.cache/bin/$ours ours_found=yes
   fi

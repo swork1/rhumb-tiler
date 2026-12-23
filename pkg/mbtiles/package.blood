@@ -1,4 +1,4 @@
-/// `mbtiles`: reads and writes MBTiles tilesets.
+/// `mbtiles`: writes MBTiles tilesets.
 Package {
     name: "mbtiles"
     caps: [.Clock, .Fs, .Stdio]
