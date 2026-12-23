@@ -1,0 +1,57 @@
+namespace mbtiles
+
+/// What `sql` finds, as rows of text with `|` between the values.
+fn rows_of(mut db: bsqlite.Database, sql: str) -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let out: Vec<str> = []
+    let found = db.query(sql)?
+    for i in 0..found.len() {
+        let row: str = ""
+        for value in found.rows[i].vals {
+            let text: str = match value {
+                .Null => "null",
+                .Int(n) => "$n",
+                .Real(r) => "$r",
+                .Text(t) => std.text.from_utf8_lossy(t.view_of()),
+                .Blob(b) => "${b.len()} bytes",
+            }
+            row = if row == "" { text } else { "$row|$text" }
+        }
+        out.push(row)
+    }
+    out
+}
+
+fn with_schema() -> bsqlite.Database needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_writer("/t.mbtiles", "")?
+    errdefer bsqlite.Database.close(move db)
+    for sql in [CREATE_METADATA, CREATE_MAP, CREATE_IMAGES, CREATE_TILES_VIEW, CREATE_MAP_INDEX, CREATE_IMAGES_INDEX, CREATE_NAME_INDEX] {
+        let _ = db.exec(sql)?
+    }
+    db
+}
+
+test "the schema has the tables, view, and indexes that Tippecanoe makes" {
+    provide { std.sys.MemFs } {
+        let db = with_schema()?
+        defer bsqlite.Database.close(move db)
+        assert rows_of(mut db, "SELECT type, name, tbl_name FROM sqlite_schema ORDER BY type, name")? == [
+            "index|images_id|images",
+            "index|map_index|map",
+            "index|name|metadata",
+            "table|images|images",
+            "table|map|map",
+            "table|metadata|metadata",
+            "view|tiles|tiles",
+        ]
+    }
+}
+
+test "the tiles view joins each tile to its image at the same zoom" {
+    provide { std.sys.MemFs } {
+        let db = with_schema()?
+        defer bsqlite.Database.close(move db)
+        let _ = db.exec("INSERT INTO map VALUES (1, 0, 1, 'a'), (2, 3, 2, 'a'), (2, 0, 0, 'lost')")?
+        let _ = db.exec("INSERT INTO images VALUES (1, x'01', 'a'), (2, x'0203', 'a')")?
+        assert rows_of(mut db, "SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles ORDER BY 1")? == ["1|0|1|1 bytes", "2|3|2|2 bytes"]
+    }
+}

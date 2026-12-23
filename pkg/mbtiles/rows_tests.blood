@@ -14,13 +14,3 @@ test "tile_id joins zoom, column, and row" {
     assert tile_id(10, 512, 511) == "10/512/511"
     assert tile_id(0, 0, 0) == "0/0/0"
 }
-
-test "schema matches the normalized MBTiles layout" {
-    assert CREATE_METADATA.starts_with("CREATE TABLE metadata")
-    assert CREATE_MAP.starts_with("CREATE TABLE map")
-    assert CREATE_IMAGES.starts_with("CREATE TABLE images")
-    assert CREATE_TILES_VIEW.starts_with("CREATE VIEW tiles")
-    assert CREATE_MAP_INDEX.starts_with("CREATE UNIQUE INDEX map_index")
-    assert CREATE_IMAGES_INDEX.starts_with("CREATE UNIQUE INDEX images_id")
-    assert CREATE_NAME_INDEX.starts_with("CREATE UNIQUE INDEX name")
-}
