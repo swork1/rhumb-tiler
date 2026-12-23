@@ -145,9 +145,9 @@ pub fn Options.thinning(o: Options) -> build.Thinning {
     build.Thinning { base: o.base_zoom ?? o.maxzoom.to_u32(), rate: o.drop_rate }
 }
 
-/// Whether the options thin features out as they would without `-B` and `-r`.
-pub fn Options.default_thinning(o: Options) -> bool {
-    (o.base_zoom ?? o.maxzoom.to_u32()) == o.maxzoom.to_u32() && o.drop_rate == DEFAULT_DROP_RATE
+/// Whether tiles up to `highest` are thinned out as they are without `-B` or `-r`.
+pub fn Options.default_thinning(o: Options, highest: u8) -> bool {
+    o.thinning().base == highest.to_u32() && o.drop_rate == DEFAULT_DROP_RATE
 }
 
 /// Checks the options against each other, and stops at combinations that would give wrong tiles.

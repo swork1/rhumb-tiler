@@ -100,6 +100,11 @@ fn buffer_reach(z: u8, detail: u8) -> i64 {
     (1 << detail.to_i64()) * BUFFER / 256 * unit
 }
 
+/// Whether nothing is drawn at this zoom.
+pub fn ZoomTiles.is_empty(t: ZoomTiles) -> bool {
+    t.placements.is_empty()
+}
+
 /// The tile with the most points, counting buffer copies. Ties go to the smallest column, then row.
 pub fn ZoomTiles.fullest(t: ZoomTiles) -> Option<geo.TileId> {
     let best: u64 = 0

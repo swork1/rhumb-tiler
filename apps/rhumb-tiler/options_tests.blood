@@ -34,11 +34,11 @@ test "limits and input order share -p" {
 test "zooms run from 0 to 14, and all but the last are thinned out" {
     let o = parse_options(["-o", "o.mbtiles", "in.json"])?
     assert o.minzoom == 0 && o.maxzoom == 14
-    assert o.default_thinning() && o.thinning().base == 14 && o.thinning().rate == 2.5
+    assert !o.default_thinning(3) && o.default_thinning(o.maxzoom) && o.thinning().base == 14 && o.thinning().rate == 2.5
     let same = parse_options(["-z5", "-B5", "-r2.5", "-o", "o.mbtiles", "in.json"])?
-    assert same.default_thinning()
+    assert same.default_thinning(same.maxzoom)
     let set = parse_options(["-z5", "--base-zoom=3", "--drop-rate", "1e1", "-o", "o.mbtiles", "in.json"])?
-    assert !set.default_thinning() && set.thinning().base == 3 && set.thinning().rate == 10.0
+    assert !set.default_thinning(set.maxzoom) && set.thinning().base == 3 && set.thinning().rate == 10.0
 }
 
 test "zooms past the highest are lowered to it, with a note" {

@@ -134,8 +134,8 @@ priv fn Features.pack_geometry(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>
     for part in parts {
         if !one { mvt.push_varint(mut fs.packed, part.len()) }
         for p in part {
-            fs.reach.add(p)
             let at: geo.WorldPoint = geo.project(p.lon, p.lat)
+            fs.reach.add(at)
             mvt.push_varint(mut fs.packed, mvt.zigzag(at.x - last.x))
             mvt.push_varint(mut fs.packed, mvt.zigzag(at.y - last.y))
             last = at

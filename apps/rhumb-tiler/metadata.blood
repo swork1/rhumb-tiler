@@ -22,7 +22,7 @@ pub fn metadata_rows(o: Options, summary: build.Summary, thinned_out: Vec<u64>, 
     ]
     if o.attribution is .Some(text) { rows.push(row("attribution", text)) }
     if strategies(thinned_out) is .Some(text) { rows.push(row("strategies", text)) }
-    if !o.default_thinning() { rows.push(row("tippecanoe_decisions", decisions(o.thinning()))) }
+    if !o.default_thinning(summary.maxzoom) { rows.push(row("tippecanoe_decisions", decisions(o.thinning()))) }
     rows
 }
 
