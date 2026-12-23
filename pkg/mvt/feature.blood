@@ -1,0 +1,18 @@
+/// A feature as the encoder sees it: geometry in tile units and properties in order.
+namespace mvt
+
+@derive(Copy, Eq)
+pub enum GeometryType {
+    Point,
+    LineString,
+    Polygon,
+}
+
+pub struct Feature {
+    pub id: Option<u64>,
+    pub geometry: GeometryType,
+    /// Points of a MultiPoint share one part; each polygon ring is its own part, without a repeated
+    /// closing point.
+    pub parts: Vec<Vec<geo.TilePoint>>,
+    pub properties: Vec<Property>,
+}

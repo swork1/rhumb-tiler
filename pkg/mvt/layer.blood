@@ -1,0 +1,112 @@
+/// Tile layers: key and value tables, feature messages, and the tile message itself.
+namespace mvt
+
+/// One layer of features to encode.
+pub struct Layer {
+    pub name: str,
+    pub extent: u32,
+    pub features: Vec<Feature>,
+}
+
+/// An encoded value waiting to be sorted into the layer's value table.
+priv struct ValueEntry {
+    bytes: std.bytes.Bytes,
+    pos: u64,
+}
+
+/// Encodes a whole tile: one length-delimited layer field per layer.
+pub fn encode_tile(layers: [Layer]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for layer in layers {
+        let body = encode_layer(layer)
+        push_bytes_field(mut out, 3, std.bytes.Bytes.view_of(body))
+    }
+    out
+}
+
+/// Encodes one Layer message, without the tile's field key.
+pub fn encode_layer(layer: Layer) -> std.bytes.Bytes {
+    let keys: Vec<str> = []
+    let key_index: std.Map<str, u64> = std.Map.new()
+    let entries: Vec<ValueEntry> = []
+    let total: u64 = 0
+    for f in layer.features {
+        for p in f.properties {
+            if !key_index.contains_str(p.key) {
+                key_index.insert(p.key.clone(), keys.len())
+                keys.push(p.key.clone())
+            }
+            entries.push(ValueEntry { bytes: encode_value(p.value), pos: total })
+            total += 1
+        }
+    }
+    entries.sort_by { (a: ValueEntry, b: ValueEntry) -> std.Ordering =>
+        compare_bytes(std.bytes.Bytes.view_of(a.bytes), std.bytes.Bytes.view_of(b.bytes))
+    }
+    let values: Vec<std.bytes.Bytes> = []
+    let value_index: Vec<u64> = []
+    for _ in 0..total { value_index.push(0) }
+    for e in move entries {
+        let pos = e.pos
+        let unique: bool = values.len() == 0
+            || compare_bytes(std.bytes.Bytes.view_of(values[values.len() - 1]), std.bytes.Bytes.view_of(e.bytes)) != .Equal
+        if unique {
+            values.push(move e.bytes)
+        }
+        value_index[pos] = values.len() - 1
+    }
+    let features: Vec<std.bytes.Bytes> = []
+    let pos: u64 = 0
+    for f in layer.features {
+        features.push(encode_feature(f, key_index, value_index, pos))
+        pos += f.properties.len()
+    }
+    let out = std.bytes.Bytes.new()
+    push_uint_field(mut out, 15, 2)
+    push_str_field(mut out, 1, layer.name)
+    push_uint_field(mut out, 5, layer.extent.to_u64())
+    for k in keys {
+        push_str_field(mut out, 3, k)
+    }
+    for v in values {
+        push_bytes_field(mut out, 4, std.bytes.Bytes.view_of(v))
+    }
+    for f in features {
+        push_bytes_field(mut out, 2, std.bytes.Bytes.view_of(f))
+    }
+    out
+}
+
+/// Encodes one Feature message: type, tags, id, then geometry.
+priv fn encode_feature(f: Feature, key_index: std.Map<str, u64>, value_index: Vec<u64>, first: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    push_uint_field(mut out, 3, geometry_code(f.geometry))
+    if f.properties.len() > 0 {
+        let tags = std.bytes.Bytes.new()
+        let pos = first
+        for p in f.properties {
+            let key: u64 = key_index.lookup_str(p.key) ?? 0
+            push_varint(mut tags, key)
+            push_varint(mut tags, value_index[pos])
+            pos += 1
+        }
+        push_bytes_field(mut out, 2, std.bytes.Bytes.view_of(tags))
+    }
+    if f.id is .Some(id) {
+        push_uint_field(mut out, 1, id)
+    }
+    let geom = std.bytes.Bytes.new()
+    encode_geometry(mut geom, f.geometry, f.parts)
+    if !geom.is_empty() {
+        push_bytes_field(mut out, 4, std.bytes.Bytes.view_of(geom))
+    }
+    out
+}
+
+priv fn geometry_code(kind: GeometryType) -> u64 {
+    match kind {
+        .Point => 1,
+        .LineString => 2,
+        .Polygon => 3,
+    }
+}

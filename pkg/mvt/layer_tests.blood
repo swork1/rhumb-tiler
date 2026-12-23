@@ -1,0 +1,141 @@
+namespace mvt
+
+fn unhex(s: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_hex_decoded(s) ?? 0
+    b
+}
+
+fn same_hex(got: std.bytes.Bytes, want_hex: str) -> bool {
+    let want = unhex(want_hex)
+    compare_bytes(std.bytes.Bytes.view_of(got), std.bytes.Bytes.view_of(want)) == .Equal
+}
+
+fn point(x: i32, y: i32) -> geo.TilePoint {
+    geo.TilePoint { x, y }
+}
+
+test "values encode in their MVT field" {
+    assert same_hex(encode_value(.String("a")), "0a0161")
+    assert same_hex(encode_value(.Int(12)), "200c")
+    assert same_hex(encode_value(.Uint(3_000_000_000)), "2880bcc1960b")
+    assert same_hex(encode_value(.Sint(-7)), "300d")
+    assert same_hex(encode_value(.Float(1.5)), "150000c03f")
+    assert same_hex(encode_value(.Double(0.1)), "199a9999999999b93f")
+    assert same_hex(encode_value(.Bool(true)), "3801")
+    assert same_hex(encode_value(.Bool(false)), "3800")
+}
+
+test "values sort by their encoded bytes" {
+    assert compare_bytes([0x0a], [0x15]) == .Less
+    assert compare_bytes([0x20, 0x7f], [0x20, 0x80, 0x01]) == .Less
+    assert compare_bytes([0x20, 0xac, 0x02], [0x20, 0xc8, 0x01]) == .Less
+    assert compare_bytes([0x0a, 0x01, 0x7a], [0x0a, 0x02, 0x61, 0x61]) == .Less
+    assert compare_bytes([0x01], [0x01]) == .Equal
+}
+
+/// Expected bytes are the uncompressed tile Tippecanoe 2.79.0 wrote for the same three points at z10.
+test "layer matches Tippecanoe for three points with shared properties" {
+    let layer = Layer {
+        name: "order",
+        extent: 4096,
+        features: [
+            Feature {
+                id: .None,
+                geometry: .Point,
+                parts: [[point(1165, 2931)]],
+                properties: [Property { key: "name", value: .String("a") }, Property { key: "n", value: .Int(1) }],
+            },
+            Feature {
+                id: .None,
+                geometry: .Point,
+                parts: [[point(1177, 2919)]],
+                properties: [
+                    Property { key: "name", value: .String("b") },
+                    Property { key: "n", value: .Int(2) },
+                    Property { key: "extra", value: .String("x") },
+                ],
+            },
+            Feature {
+                id: .None,
+                geometry: .Point,
+                parts: [[point(1188, 2908)]],
+                properties: [
+                    Property { key: "name", value: .String("c") },
+                    Property { key: "n", value: .Int(1) },
+                    Property { key: "extra", value: .String("y") },
+                ],
+            },
+        ],
+    }
+    let got = encode_tile([layer])
+    assert same_hex(got, "1a7478020a056f726465722880201a046e616d651a016e1a05657874726122030a016122030a016222030a016322030a017822030a01792202200122022002120f18011204000001052205099a12e62d121118011206000101060203220509b212ce2d121118011206000201050204220509c812b82d")
+}
+
+/// Feature ids: numeric ids are written, and the id field follows the tags.
+test "layer matches Tippecanoe for a feature with an id" {
+    let layer = Layer {
+        name: "ids",
+        extent: 4096,
+        features: [
+            Feature {
+                id: .Some(42),
+                geometry: .Point,
+                parts: [[point(1165, 2931)]],
+                properties: [Property { key: "name", value: .String("num") }],
+            },
+            Feature {
+                id: .None,
+                geometry: .Point,
+                parts: [[point(1177, 2919)]],
+                properties: [Property { key: "name", value: .String("none") }],
+            },
+        ],
+    }
+    let got = encode_tile([layer])
+    assert same_hex(got, "1a3f78020a036964732880201a046e616d6522050a036e756d22060a046e6f6e65120f180112020000082a2205099a12e62d120d180112020001220509b212ce2d")
+}
+
+/// Integer values sort as varints, not numerically.
+test "layer matches Tippecanoe for integer value ordering" {
+    let layer = Layer {
+        name: "ints",
+        extent: 4096,
+        features: [Feature {
+            id: .None,
+            geometry: .Point,
+            parts: [[point(1165, 2931)]],
+            properties: [
+                Property { key: "a", value: .Int(127) },
+                Property { key: "b", value: .Int(128) },
+                Property { key: "c", value: .Int(200) },
+                Property { key: "d", value: .Int(255) },
+                Property { key: "e", value: .Int(256) },
+                Property { key: "f", value: .Int(300) },
+                Property { key: "g", value: .Int(16384) },
+                Property { key: "h", value: .Int(16383) },
+            ],
+        }],
+    }
+    let got = encode_tile([layer])
+    assert same_hex(got, "1a6878020a04696e74732880201a01611a01621a01631a01641a01651a01661a01671a01682202207f22032080012203208002220420808001220320ac02220320c801220320ff01220320ff7f121b18011210000001010205030604020504060307072205099a12e62d")
+}
+
+/// A polygon with a hole, encoded ring by ring.
+test "layer matches Tippecanoe for a polygon with a hole" {
+    let layer = Layer {
+        name: "hole",
+        extent: 4096,
+        features: [Feature {
+            id: .None,
+            geometry: .Polygon,
+            parts: [
+                [point(1223, 2873), point(1223, 2931), point(1165, 2931), point(1165, 2873)],
+                [point(1177, 2919), point(1212, 2919), point(1212, 2884), point(1177, 2884)],
+            ],
+            properties: [Property { key: "name", value: .String("hw") }],
+        }],
+    }
+    let got = encode_tile([layer])
+    assert same_hex(got, "1a3978020a04686f6c652880201a046e616d6522040a02687712201803120200002218098e13f22c1a0074730000730f09185c1a4600004545000f")
+}

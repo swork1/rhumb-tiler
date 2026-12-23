@@ -1,0 +1,69 @@
+/// MVT geometry commands: MoveTo, LineTo, ClosePath with zigzag deltas from a cursor.
+namespace mvt
+
+/// Appends the packed geometry parameters for `parts`.
+pub fn encode_geometry(mut out: std.bytes.Bytes, kind: GeometryType, parts: Vec<Vec<geo.TilePoint>>) {
+    let cx: i64 = 0
+    let cy: i64 = 0
+    match kind {
+        .Point => {
+            let total: u64 = 0
+            for part in parts { total += part.len() }
+            if total == 0 { return }
+            push_command(mut out, 1, total)
+            for part in parts {
+                for p in part {
+                    push_delta(mut out, p.x.to_i64() - cx, p.y.to_i64() - cy)
+                    cx = p.x.to_i64()
+                    cy = p.y.to_i64()
+                }
+            }
+        }
+        .LineString => {
+            for part in parts {
+                if part.len() == 0 { continue }
+                push_command(mut out, 1, 1)
+                push_delta(mut out, part[0].x.to_i64() - cx, part[0].y.to_i64() - cy)
+                cx = part[0].x.to_i64()
+                cy = part[0].y.to_i64()
+                if part.len() > 1 {
+                    push_command(mut out, 2, part.len() - 1)
+                    for i in 1..part.len() {
+                        push_delta(mut out, part[i].x.to_i64() - cx, part[i].y.to_i64() - cy)
+                        cx = part[i].x.to_i64()
+                        cy = part[i].y.to_i64()
+                    }
+                }
+            }
+        }
+        .Polygon => {
+            for part in parts {
+                if part.len() == 0 { continue }
+                push_command(mut out, 1, 1)
+                push_delta(mut out, part[0].x.to_i64() - cx, part[0].y.to_i64() - cy)
+                cx = part[0].x.to_i64()
+                cy = part[0].y.to_i64()
+                if part.len() > 1 {
+                    push_command(mut out, 2, part.len() - 1)
+                    for i in 1..part.len() {
+                        push_delta(mut out, part[i].x.to_i64() - cx, part[i].y.to_i64() - cy)
+                        cx = part[i].x.to_i64()
+                        cy = part[i].y.to_i64()
+                    }
+                }
+                push_command(mut out, 7, 1)
+            }
+        }
+    }
+}
+
+/// Appends one command integer: `(id & 7) | (count << 3)`.
+priv fn push_command(mut out: std.bytes.Bytes, id: u64, count: u64) {
+    push_varint(mut out, (id & 7) | (count << 3))
+}
+
+/// Appends one zigzag-encoded point delta.
+priv fn push_delta(mut out: std.bytes.Bytes, dx: i64, dy: i64) {
+    push_varint(mut out, zigzag(dx))
+    push_varint(mut out, zigzag(dy))
+}
