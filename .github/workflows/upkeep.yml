@@ -28,7 +28,7 @@ jobs:
             --jq '.[] | select(.mergeable == "CONFLICTING" and (.isDraft | not)) | "\(.number) \(.headRefOid)"' |
             while read -r pr sha; do
               marker="<!-- conflict:${sha} -->"
-              if gh pr view "$pr" --json comments --jq '.comments[].body' | grep -qF "$marker"; then continue; fi
+              if grep -qF "$marker" <<<"$(gh pr view "$pr" --json comments --jq '.comments[].body')"; then continue; fi
               gh pr comment "$pr" --body "Stitch, please resolve the merge conflicts with \`main\` so this can merge. ${marker}"
             done
       - name: Delete branches with nothing new since they merged

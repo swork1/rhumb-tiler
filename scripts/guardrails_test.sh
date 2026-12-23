@@ -65,6 +65,7 @@ expect "email" 1 "FAIL x.md:1: contains an email" 'echo "someone""@mail.test" >x
 expect "noreply email" 0 "guardrails: ok" 'echo "bot@users.noreply.github.com" >x.md'
 expect "private word" 1 "FAIL x.md:1: contains a private word" 'echo "the SECRET project" >x.md'
 expect "private word in a name" 1 "a file name contains" 'touch "secret project.md"'
+expect "private word before a long message" 1 "the message contains" 'echo x >x.md; git add -A; { echo "secret project"; lines 60000; } | git commit -qF -'
 expect "private word in a commit" 1 "the message contains" 'commit "for secret project"'
 expect "personal commit email" 1 "is not a noreply address" 'commit x -c user.email="me""@mail.test"'
 expect "AI co-author" 1 "credits an AI tool" 'commit "$(printf "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>")"'
