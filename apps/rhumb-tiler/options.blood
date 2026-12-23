@@ -3,7 +3,7 @@ namespace rhumb_tiler
 
 pub struct Options {
     pub output: str,
-    pub inputs: Vec<str>,
+    pub inputs: Vec<std.path.OsPath>,
     /// Empty means the layer is named after the input file.
     pub layer: str,
     pub name: Option<str>,
@@ -32,7 +32,7 @@ const HIGHEST_ZOOM: u8 = 24
 const DEFAULT_DROP_RATE: f64 = 2.5
 
 /// Reads the arguments after the program name.
-pub fn parse_options(args: [str]) -> Options fails { Stop } {
+pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { Stop } {
     let o = Options {
         output: "",
         inputs: [],
@@ -56,7 +56,13 @@ pub fn parse_options(args: [str]) -> Options fails { Stop } {
     for word in read_words(args)? {
         match word {
             .File(path) => o.inputs.push(path.clone()),
-            .Flag { name, value } => o.set(name, value)?,
+            .Flag { name, value } => {
+                // bsqlite opens only names that are valid UTF-8. Changing the name could replace another file.
+                if name == "output" && !std.path.OsPath.from_bytes(value.view_of()).is_valid_utf8() {
+                    fail unsupported("an output file name that is not valid UTF-8 is")
+                }
+                o.set(name, std.text.from_utf8_lossy(value.view_of()))?
+            }
         }
     }
     o.check()?

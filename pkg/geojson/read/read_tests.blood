@@ -11,7 +11,7 @@ fn lines(first: u64, count: u64) -> str {
 
 /// Reads all of "/in.json" into `features`. Returns how many reads it took.
 fn read_all(mut features: Vec<geojson.InputFeature>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, geojson.Broken } {
-    let r = Reader.open("/in.json")?
+    let r = Reader.open(std.path.OsPath.from_str("/in.json"))?
     defer Reader.close(move r)
     let reads: u64 = 1
     while r.next(mut features)? { reads += 1 }
@@ -58,10 +58,23 @@ test "a damaged gzip file stops the reader" {
     assert problem == .Gzip
 }
 
+test "a file name does not have to be UTF-8" {
+    let odd = std.path.OsPath.from_bytes(['/', 'a', 0xff])
+    let features: Vec<geojson.InputFeature> = []
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write_os(odd, std.bytes.of_str(lines(0, 2)))?
+        std.sys.Fs.write("/a\u{fffd}", std.bytes.of_str("another file"))?
+        let r = Reader.open(odd)?
+        defer Reader.close(move r)
+        while r.next(mut features)? {}
+    }
+    assert features.len() == 2
+}
+
 test "a missing file is an error" {
     provide { std.sys.MemFs } {
         let missing: bool = false
-        try { Reader.close(Reader.open("/none.json")?) } catch { std.sys.IoError { .. } => { missing = true } }
+        try { Reader.close(Reader.open(std.path.OsPath.from_str("/none.json"))?) } catch { std.sys.IoError { .. } => { missing = true } }
         assert missing
     }
 }
