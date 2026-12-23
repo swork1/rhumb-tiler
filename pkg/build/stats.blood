@@ -1,0 +1,260 @@
+/// Attribute summaries for vector_layers fields and tilestats.
+namespace build
+
+@derive(Copy, Eq)
+pub enum AttrType {
+    String,
+    Number,
+    Boolean,
+    Mixed,
+}
+
+pub struct FieldType {
+    pub name: str,
+    pub kind: AttrType,
+}
+
+/// One distinct value as tilestats reports it.
+pub enum StatValue {
+    Text(str),
+    Number(f64),
+    Flag(bool),
+}
+
+pub struct AttributeStats {
+    pub name: str,
+    pub kind: AttrType,
+    pub count: u64,
+    pub values: Vec<StatValue>,
+    pub has_min: bool,
+    pub min: f64,
+    pub max: f64,
+}
+
+pub struct LayerStats {
+    pub name: str,
+    pub count: u64,
+    pub geometry: str,
+    pub minzoom: u8,
+    pub maxzoom: u8,
+    pub fields: Vec<FieldType>,
+    pub attributes: Vec<AttributeStats>,
+}
+
+/// The name vector_layers uses for a field type.
+pub fn field_name(kind: AttrType) -> str {
+    match kind {
+        .String => "String",
+        .Number => "Number",
+        .Boolean => "Boolean",
+        .Mixed => "Mixed",
+    }
+}
+
+/// The name tilestats uses for an attribute type.
+pub fn stat_name(kind: AttrType) -> str {
+    match kind {
+        .String => "string",
+        .Number => "number",
+        .Boolean => "boolean",
+        .Mixed => "mixed",
+    }
+}
+
+/// Summarizes the attributes of one layer. Values are kept up to the first 100 in text order,
+/// and counted across all features.
+pub fn layer_stats(features: [geojson.InputFeature], name: str, minzoom: u8, maxzoom: u8) -> LayerStats {
+    let attrs: Vec<AttrBuild> = []
+    let index: std.Map<str, u64> = std.Map.new()
+    for f in features {
+        for p in f.properties {
+            let slot: u64 = match index.get_cloned(p.key) {
+                .Some(i) => i,
+                .None => {
+                    let i = attrs.len()
+                    index.insert(p.key.clone(), i)
+                    attrs.push(AttrBuild.new(p.key.clone()))
+                    i
+                }
+            }
+            attrs[slot].add(p.value)
+        }
+    }
+    let fields: Vec<FieldType> = []
+    let attributes: Vec<AttributeStats> = []
+    for a in move attrs {
+        let kind: AttrType = a.kind()
+        let field: str = a.name.clone()
+        fields.push(FieldType { name: field, kind })
+        attributes.push(a.finish(kind))
+    }
+    fields.sort_by { (x: FieldType, y: FieldType) -> std.Ordering => compare_str(x.name, y.name) }
+    attributes.sort_by { (x: AttributeStats, y: AttributeStats) -> std.Ordering => compare_str(x.name, y.name) }
+    LayerStats {
+        name: name.clone(),
+        count: features.len(),
+        geometry: geometry_name(features),
+        minzoom,
+        maxzoom,
+        fields,
+        attributes,
+    }
+}
+
+priv fn geometry_name(features: [geojson.InputFeature]) -> str {
+    let any: bool = false
+    let first: geojson.GeometryKind = .Point
+    for f in features {
+        if !any {
+            first = f.geometry.kind
+            any = true
+        } else if f.geometry.kind != first {
+            return "Mixed"
+        }
+    }
+    match first {
+        .Point => "Point",
+        .LineString => "LineString",
+        .Polygon => "Polygon",
+    }
+}
+
+struct Entry {
+    text: str,
+    rank: u8,
+    value: StatValue,
+}
+
+struct AttrBuild {
+    name: str,
+    has_str: bool,
+    has_num: bool,
+    has_bool: bool,
+    has_min: bool,
+    min: f64,
+    max: f64,
+    entries: Vec<Entry>,
+    seen: std.Map<str, u64>,
+}
+
+fn AttrBuild.new(name: str) -> AttrBuild {
+    AttrBuild {
+        name: name.clone(),
+        has_str: false,
+        has_num: false,
+        has_bool: false,
+        has_min: false,
+        min: 0.0,
+        max: 0.0,
+        entries: [],
+        seen: std.Map.new(),
+    }
+}
+
+fn AttrBuild.add(mut a: AttrBuild, value: mvt.Value) {
+    let rank: u8 = 0
+    let text: str = ""
+    let stat: StatValue = .Flag(false)
+    match value {
+        .String(s) => {
+            a.has_str = true
+            rank = 0
+            text = s.clone()
+            stat = .Text(s.clone())
+        }
+        .Int(i) => {
+            a.note_number(i.to_f64())
+            rank = 1
+            text = float_text(i.to_f64())
+            stat = .Number(i.to_f64())
+        }
+        .Uint(u) => {
+            a.note_number(u.to_f64())
+            rank = 1
+            text = float_text(u.to_f64())
+            stat = .Number(u.to_f64())
+        }
+        .Sint(i) => {
+            a.note_number(i.to_f64())
+            rank = 1
+            text = float_text(i.to_f64())
+            stat = .Number(i.to_f64())
+        }
+        .Float(f) => {
+            let d: f64 = f.to_f64()
+            a.note_number(d)
+            rank = 1
+            text = float_text(d)
+            stat = .Number(d)
+        }
+        .Double(d) => {
+            a.note_number(d)
+            rank = 1
+            text = float_text(d)
+            stat = .Number(d)
+        }
+        .Bool(b) => {
+            a.has_bool = true
+            rank = 2
+            text = if b { "true" } else { "false" }
+            stat = .Flag(b)
+        }
+    }
+    let key = std.bytes.Bytes.new()
+    key.push_byte('0' + rank)
+    key.push_str(text)
+    let key_str: str = key.into_str() ?? ""
+    if !a.seen.contains_str(key_str) {
+        a.seen.insert(key_str, a.entries.len())
+        a.entries.push(Entry { text, rank, value: stat })
+    }
+}
+
+fn AttrBuild.note_number(mut a: AttrBuild, d: f64) {
+    a.has_num = true
+    if !a.has_min {
+        a.min = d
+        a.max = d
+        a.has_min = true
+    } else {
+        if d < a.min { a.min = d }
+        if d > a.max { a.max = d }
+    }
+}
+
+fn AttrBuild.kind(a: AttrBuild) -> AttrType {
+    let kinds: u32 = 0
+    if a.has_str { kinds += 1 }
+    if a.has_num { kinds += 1 }
+    if a.has_bool { kinds += 1 }
+    if kinds > 1 { return .Mixed }
+    if a.has_str { return .String }
+    if a.has_num { return .Number }
+    .Boolean
+}
+
+fn AttrBuild.finish(move a: AttrBuild, kind: AttrType) -> AttributeStats {
+    let count: u64 = a.entries.len()
+    let out_name: str = a.name.clone()
+    let has_min: bool = a.has_min
+    let min: f64 = a.min
+    let max: f64 = a.max
+    a.entries.sort_by { (x: Entry, y: Entry) -> std.Ordering => compare_str(x.text, y.text).then(x.rank.cmp(y.rank)) }
+    let values: Vec<StatValue> = []
+    let limit: u64 = std.num.min(count, 100)
+    for e in move a.entries {
+        if values.len() < limit { values.push(e.value) }
+    }
+    AttributeStats { name: out_name, kind, count, values, has_min, min, max }
+}
+
+pub fn compare_str(a: str, b: str) -> std.Ordering {
+    let n: u64 = std.num.min(a.len(), b.len())
+    for i in 0..n {
+        let ca: u8 = a.byte(i)
+        let cb: u8 = b.byte(i)
+        if ca < cb { return .Less }
+        if ca > cb { return .Greater }
+    }
+    if a.len() < b.len() { .Less } else if a.len() > b.len() { .Greater } else { .Equal }
+}

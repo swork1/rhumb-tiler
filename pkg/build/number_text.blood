@@ -1,0 +1,78 @@
+/// Formats doubles the way Tippecanoe's JSON does: shortest round-trip digits, fixed notation for
+/// exponents from -6 through 20, scientific notation outside that, and no negative zero.
+namespace build
+
+pub fn float_text(x: f64) -> str {
+    if x == 0.0 { return "0" }
+    let raw: str = "$x"
+    let n: u64 = raw.len()
+    let neg: bool = raw.byte(0) == '-'
+    let start: u64 = if neg { 1 } else { 0 }
+    let epos: u64 = n
+    for i in start..n {
+        if raw.byte(i) == 'e' { epos = i }
+    }
+    let exp_part: i64 = if epos < n { parse_i64(raw[epos + 1..n]) } else { 0 }
+    let digits = std.bytes.Bytes.new()
+    let frac: i64 = 0
+    let dotted: bool = false
+    for i in start..epos {
+        let c: u8 = raw.byte(i)
+        if c == '.' {
+            dotted = true
+        } else {
+            if dotted { frac += 1 }
+            digits.push_byte(c)
+        }
+    }
+    let exp10: i64 = exp_part - frac
+    let dv = std.bytes.Bytes.view_of(digits)
+    let first: u64 = 0
+    while first + 1 < dv.len() && dv[first] == '0' { first += 1 }
+    let last: u64 = dv.len()
+    while last > first + 1 && dv[last - 1] == '0' {
+        last -= 1
+        exp10 += 1
+    }
+    let text = digits.to_str_range(first, last) ?? "0"
+    let e: i64 = exp10 + text.len().to_i64() - 1
+    let out = std.bytes.Bytes.new()
+    if neg { out.push_byte('-') }
+    if e >= -6 && e < 21 {
+        let len: i64 = text.len().to_i64()
+        if e + 1 >= len {
+            out.push_str(text)
+            for _ in 0..(e + 1 - len) { out.push_byte('0') }
+        } else if e < 0 {
+            out.push_str("0.")
+            for _ in 0..(-e - 1) { out.push_byte('0') }
+            out.push_str(text)
+        } else {
+            let cut: u64 = (e + 1).to_u64()
+            out.push_str(text[0..cut])
+            out.push_byte('.')
+            out.push_str(text[cut..text.len()])
+        }
+    } else {
+        out.push_byte(text.byte(0))
+        if text.len() > 1 {
+            out.push_byte('.')
+            out.push_str(text[1..text.len()])
+        }
+        out.push_byte('e')
+        if e >= 0 { out.push_byte('+') } else { out.push_byte('-') }
+        let mag: i64 = if e >= 0 { e } else { -e }
+        out.push_u64(mag.to_u64())
+    }
+    out.into_str() ?? "0"
+}
+
+priv fn parse_i64(s: str) -> i64 {
+    let neg: bool = s.len() > 0 && s.byte(0) == '-'
+    let start: u64 = if neg { 1 } else { 0 }
+    let value: i64 = 0
+    for i in start..s.len() {
+        value = value * 10 + (s.byte(i) - '0').to_i64()
+    }
+    if neg { -value } else { value }
+}
