@@ -101,6 +101,7 @@ priv fn long_name(letter: u8) -> Option<str> {
         'n' => .Some("name"),
         'N' => .Some("description"),
         'A' => .Some("attribution"),
+        's' => .Some("projection"),
         'f' => .Some("force"),
         'q' => .Some("quiet"),
         'P' => .Some("read-parallel"),
@@ -116,7 +117,7 @@ priv fn long_name(letter: u8) -> Option<str> {
 priv fn takes_value(name: str) -> Option<bool> {
     match name {
         "output" | "maximum-zoom" | "minimum-zoom" | "base-zoom" | "drop-rate" => .Some(true),
-        "layer" | "name" | "description" | "attribution" => .Some(true),
+        "layer" | "name" | "description" | "attribution" | "projection" => .Some(true),
         "include" | "exclude" | "attribute-description" | "maximum-string-attribute-length" => .Some(true),
         "tile-stats-attributes-limit" | "tile-stats-values-limit" | "tile-stats-sample-values-limit" => .Some(true),
         "force" | "quiet" | "read-parallel" | "preserve-input-order" => .Some(false),

@@ -21,7 +21,7 @@ fn multipoint(lons: [f64], lat: f64) -> geojson.InputFeature {
 }
 
 fn packed(features: [geojson.InputFeature]) -> Features {
-    let fs = Features.new(AttributeRules.new())
+    let fs = Features.new(AttributeRules.new(), .Degrees)
     for f in features { fs.add(f) }
     fs
 }

@@ -1,4 +1,5 @@
 # Tippecanoe tests that our programs pass. scripts/compat.sh --update adds to this list; nothing may leave it.
+tests/epsg-3857/out/-yNAME_-z5_-sEPSG%3a3857.json
 tests/highzoom/out/-z30.json
 tests/longattr/out/-z0.json
 tests/longattr/out/-z0_--maximum-string-attribute-length_20.json

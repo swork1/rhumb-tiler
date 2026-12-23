@@ -89,3 +89,11 @@ test "limits take a number, and any below zero lifts them" {
     assert !r.stats.enabled && r.stats.values == 5 && r.stats.attributes == build.NO_LIMIT && r.longest_text == 20
     assert stop_of(["--tile-stats-values-limit=x", "-o", "o.mbtiles", "in.json"]).status == 101
 }
+
+test "coordinates are degrees unless -s says web map meters" {
+    assert parse_options(["-o", "o.mbtiles", "in.json"])?.projection == .Degrees
+    assert parse_options(["-s", "EPSG:4326", "-o", "o.mbtiles", "in.json"])?.projection == .Degrees
+    assert parse_options(["-sEPSG:3857", "-o", "o.mbtiles", "in.json"])?.projection == .WebMeters
+    let stop = stop_of(["--projection=EPSG:900913", "-o", "o.mbtiles", "in.json"])
+    assert stop.status == 101 && stop.message == "Unknown projection (-s): EPSG:900913"
+}

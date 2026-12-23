@@ -27,6 +27,21 @@ test "project matches Tippecanoe on known points" {
     assert project(179.9999999, 0.0) == WorldPoint { x: 4_294_967_295, y: 2_147_483_648 }
 }
 
+/// Observed from Tippecanoe 2.79.0 in the same way. The equator is one unit north of where it is in degrees.
+test "web map meters match Tippecanoe on known points" {
+    let p = Projection.WebMeters
+    assert p.place(0.0, 0.0) == WorldPoint { x: 2_147_483_648, y: 2_147_483_647 }
+    assert p.place(1385670.5, 5145012.25) == WorldPoint { x: 2_295_990_373, y: 1_596_076_282 }
+    assert p.place(-8238310.24, 4970071.58) == WorldPoint { x: 1_264_557_676, y: 1_614_825_231 }
+    assert p.place(0.0093, 0.0093) == WorldPoint { x: 2_147_483_649, y: 2_147_483_646 }
+    assert p.place(-20037508.34, 20037508.34) == WorldPoint { x: 0, y: -1 }
+    // Exact halves.
+    assert p.place(5262113.101243407, 5299631.3749487735) == WorldPoint { x: 2_711_441_085, y: 1_579_505_258 }
+    assert p.place(-16551458.701183531, -17629213.09285298) == WorldPoint { x: 373_611_054, y: 4_036_862_616 }
+    assert p.place(1e300, 0.0).x == 1_152_921_504_606_846_976
+    assert Projection.Degrees.place(1.0, 1.0) == project(1.0, 1.0)
+}
+
 test "round_world rounds exact halves up" {
     assert round_world(0.5) == 1
     assert round_world(2.5) == 3

@@ -58,7 +58,7 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Sto
 
 /// Reads every input, and stops if any feature would be drawn wrongly.
 priv fn read_points(o: Options) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
-    let features = build.Features.new(o.attributes.clone())
+    let features = build.Features.new(o.attributes.clone(), o.projection)
     for path in o.inputs { read_file(path, mut features)? }
     if features.is_empty() { fail Stop { status: NO_FEATURES, message: "Did not read any valid geometries" } }
     features
