@@ -1,0 +1,170 @@
+/// One made-up feature at a time, as GeoJSON or CSV.
+namespace bench_data
+
+@derive(Copy, Eq)
+pub enum Kind {
+    /// Winding lines of 10 to 130 points. One in four has several parts.
+    Roads,
+    /// Long recorded lines of 1,000 to 4,000 points, each with a height and a time.
+    Tracks,
+    /// Crowded points with numbers to add up.
+    Points,
+    /// Huge polygons of 20,000 points with three holes.
+    Coasts,
+    /// Neighboring polygons with shared edges.
+    Parcels,
+    /// Tiny rectangles.
+    Buildings,
+    /// Points with 40 attributes each, some of them long.
+    Wide,
+}
+
+const CLASSES: [str; 8] = ["primary", "secondary", "residential", "service", "path", "park", "industrial", "Straße"]
+
+pub const CSV_HEADER: str = "longitude,latitude,id,class,rank,population\n"
+
+pub fn Kind.parse(name: str) -> Option<Kind> {
+    match name {
+        "roads" => .Some(.Roads),
+        "tracks" => .Some(.Tracks),
+        "points" => .Some(.Points),
+        "coasts" => .Some(.Coasts),
+        "parcels" => .Some(.Parcels),
+        "buildings" => .Some(.Buildings),
+        "wide" => .Some(.Wide),
+        _ => .None,
+    }
+}
+
+/// Features depend only on their own number, so splitting them across files does not change them.
+priv fn feature_random(kind: Kind, index: u64) -> std.rand.Rng {
+    let salt: u64 = match kind {
+        .Roads => 1,
+        .Tracks => 2,
+        .Points => 3,
+        .Coasts => 4,
+        .Parcels => 5,
+        .Buildings => 6,
+        .Wide => 7,
+    }
+    std.rand.seeded(index * 8 + salt)
+}
+
+priv fn push_geometry(mut out: std.bytes.Bytes, mut random: std.rand.Rng, kind: Kind, index: u64, width: u64) {
+    let place: Place = pick_place(mut random)
+    match kind {
+        .Roads => {
+            if index % 4 == 0 {
+                let parts: u64 = 2 + random.below(5)
+                out.push_str("\"MultiLineString\",\"coordinates\":[")
+                for part in 0..parts {
+                    if part > 0 { out.push_byte(',') }
+                    let east: i64 = around(mut random, 5_000)
+                    let north: i64 = around(mut random, 5_000)
+                    let count: u64 = 10 + random.below(60)
+                    push_line(mut out, mut random, Place { lon: place.lon + east, lat: place.lat + north }, count, false)
+                }
+                out.push_byte(']')
+            } else {
+                let count: u64 = 10 + random.below(121)
+                out.push_str("\"LineString\",\"coordinates\":")
+                push_line(mut out, mut random, place, count, false)
+            }
+        }
+        .Tracks => {
+            let count: u64 = 1000 + random.below(3001)
+            out.push_str("\"LineString\",\"coordinates\":")
+            push_line(mut out, mut random, place, count, true)
+        }
+        .Points | .Wide => {
+            out.push_str("\"Point\",\"coordinates\":")
+            push_place(mut out, place)
+        }
+        .Coasts => {
+            let radius: i64 = 500_000 + random.below(4_000_000).to_i64()
+            out.push_str("\"Polygon\",\"coordinates\":[")
+            push_ring(mut out, mut random, place, radius, 300, 20_000)
+            for hole in 0..3 {
+                let east: i64 = (hole.to_i64() - 1) * (radius / 4)
+                out.push_byte(',')
+                push_ring(mut out, mut random, Place { lon: place.lon + east, lat: place.lat }, radius / 10, 100, 400)
+            }
+            out.push_byte(']')
+        }
+        .Parcels => {
+            out.push_str("\"Polygon\",\"coordinates\":[")
+            push_parcel(mut out, index, width)
+            out.push_byte(']')
+        }
+        .Buildings => {
+            out.push_str("\"Polygon\",\"coordinates\":[")
+            push_building(mut out, mut random, place)
+            out.push_byte(']')
+        }
+    }
+}
+
+priv fn push_attributes(mut out: std.bytes.Bytes, mut random: std.rand.Rng, kind: Kind, index: u64) {
+    let class: u64 = random.below(8)
+    let rank: u64 = random.below(10)
+    let population: u64 = random.below(100_000)
+    out.push_str("{\"id\":")
+    out.push_u64(index)
+    out.push_str(",\"class\":\"")
+    out.push_str(CLASSES[class])
+    out.push_str("\",\"rank\":")
+    out.push_u64(rank)
+    out.push_str(",\"population\":")
+    out.push_u64(population)
+    if kind is .Wide {
+        for i in 0..36 {
+            out.push_str(",\"field_")
+            out.push_u64(i)
+            out.push_str("\":")
+            if i % 9 == 0 {
+                out.push_byte('"')
+                for _word in 0..20 {
+                    out.push_str(CLASSES[random.below(8)])
+                    out.push_byte(' ')
+                }
+                out.push_byte('"')
+            } else if i % 3 == 0 {
+                out.push_str(if random.below(2) == 0 { "true" } else { "false" })
+            } else {
+                out.push_u64(random.below(1000))
+            }
+        }
+    }
+    out.push_byte('}')
+}
+
+/// Appends feature number `index` as one GeoJSON Feature. `width` is the grid width for parcels.
+pub fn push_feature(mut out: std.bytes.Bytes, kind: Kind, index: u64, width: u64) {
+    let random = feature_random(kind, index)
+    out.push_str("{\"type\":\"Feature\",\"properties\":")
+    push_attributes(mut out, mut random, kind, index)
+    out.push_str(",\"geometry\":{\"type\":")
+    push_geometry(mut out, mut random, kind, index, width)
+    out.push_str("}}")
+}
+
+/// Appends point number `index` as a CSV row.
+pub fn push_row(mut out: std.bytes.Bytes, index: u64) {
+    let random = feature_random(.Points, index)
+    let class: u64 = random.below(8)
+    let rank: u64 = random.below(10)
+    let population: u64 = random.below(100_000)
+    let place: Place = pick_place(mut random)
+    push_degrees(mut out, place.lon)
+    out.push_byte(',')
+    push_degrees(mut out, place.lat)
+    out.push_byte(',')
+    out.push_u64(index)
+    out.push_byte(',')
+    out.push_str(CLASSES[class])
+    out.push_byte(',')
+    out.push_u64(rank)
+    out.push_byte(',')
+    out.push_u64(population)
+    out.push_byte('\n')
+}

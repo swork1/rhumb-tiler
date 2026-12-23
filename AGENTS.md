@@ -1,6 +1,6 @@
 # Rhumb Tiler
 
-A vector tile builder written in [Blood](https://blood-lang.org/). There is no code yet; agree on a plan before adding any.
+A vector tile builder written in [Blood](https://blood-lang.org/). There is no tiler code yet, only the tools around it; agree on a plan before adding any.
 
 ## Route
 
@@ -8,13 +8,16 @@ Read only what the task needs.
 
 - **Where code goes:** [ARCHITECTURE.md](ARCHITECTURE.md). Read it before adding a file or package.
 - **Writing Blood:** the [Blood skill](https://github.com/anomalyco/blood/blob/v0.0.19/skills/blood/SKILL.md), [style guide](https://github.com/anomalyco/blood/blob/v0.0.19/docs/blood-style.md), and [compiler errors and fixes](https://github.com/anomalyco/blood/blob/v0.0.19/skills/blood/references/traps.md). Offline: `blood guide`.
+- **Commands:** `scripts/setup-blood.sh` installs the compiler as `.cache/bin/blood`. `scripts/check.sh` runs every check.
 - **Finding code:** `blood map` and `blood show`. Do not write file or function lists into docs.
 - **Merging:** [pull-requests.yml](.github/workflows/pull-requests.yml).
 
 ## Pins
 
-- **Compiler:** Blood `v0.0.19`, `blood-0.0.19-linux-x86_64.tar.gz`, SHA-256 `1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8`. It needs Linux or WSL2, Clang 16+, and glibc 2.27+.
-- **Compatibility target:** `felt/tippecanoe` `2.79.0` (commit `68ab8dcc229f95b8b25877697d5e8d66783af503`).
+`scripts/pins.sh` holds the exact versions and hashes. Change them only there, in their own pull request.
+
+- **Compiler:** Blood 0.0.19. It needs Linux or WSL2 on x86-64, and glibc 2.27+.
+- **Compatibility target:** `felt/tippecanoe` 2.79.0.
 
 ## Size and shape
 
@@ -48,14 +51,15 @@ Read only what the task needs.
 
 ## Blood notes
 
+- Linking needs LLVM's `lld`. GNU `ld` fails with "TLS definition mismatches non-TLS reference". The setup script handles this.
 - In `f(p, g(mut p))`, `f` can receive `p` after `g` changes it. Copy `p` first.
 - `std.os.args()` leaves out the program name. Use `std.os.argv0_bytes()`.
 - Tile size limits depend on compressed size, so compare `std.compress` with zlib before relying on it.
 
 ## Before you finish
 
-1. Run `scripts/guardrails.sh`. If you changed it, also run `scripts/guardrails_test.sh`.
-2. Once there is code, run `blood check`, `blood lint`, and `blood test`. These run locally; there is no test CI.
+1. Run `scripts/check.sh`: the guardrails, then `blood check`, `blood lint`, and `blood test`.
+2. If you changed the guardrails, also run `scripts/guardrails_test.sh`.
 3. If you moved a boundary, update `ARCHITECTURE.md` in the same pull request.
 
 In a new clone, run `git config core.hooksPath .githooks` once so the guardrails run before every push.
@@ -63,6 +67,7 @@ In a new clone, run `git config core.hooksPath .githooks` once so the guardrails
 ## Pull requests
 
 - Only `swork1` and the Google Labs Stitch app can open pull requests or create branches.
+- GitHub Actions runs the same checks on every pull request.
 - GitHub squash-merges a pull request by itself once the required checks pass. Open a draft to hold one back.
 - If a pull request conflicts with `main`, merge `main` into it and fix the conflict. An hourly job leaves a reminder.
 

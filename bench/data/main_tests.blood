@@ -1,0 +1,58 @@
+namespace bench_data
+
+const KINDS: [str; 7] = ["roads", "tracks", "points", "coasts", "parcels", "buildings", "wide"]
+
+test "every kind writes valid JSON" {
+    for name in KINDS {
+        let .Some(kind) = Kind.parse(name) else {
+            assert false
+            return
+        }
+        for index in 0..4 {
+            let out = std.bytes.Bytes.new()
+            push_feature(mut out, kind, index, 2)
+            assert (try std.json.format_pretty(out.to_str()?)).is_ok()
+        }
+    }
+}
+
+test "requests need a known kind, a count, and a matching format" {
+    assert (try parse_request(["roads", "10", "x.ndjson"])).is_ok()
+    assert (try parse_request(["points", "10", "x.csv"])).is_ok()
+    assert (try parse_request(["roads", "10", "folder", "3"])).is_ok()
+    assert (try parse_request(["roads", "10", "x.csv"])).is_err()
+    assert (try parse_request(["rivers", "10", "x.ndjson"])).is_err()
+    assert (try parse_request(["roads", "0", "x.ndjson"])).is_err()
+    assert (try parse_request(["roads", "2", "folder", "3"])).is_err()
+    assert (try parse_request(["roads", "10"])).is_err()
+}
+
+test "splitting into files keeps every feature the same" {
+    provide { std.sys.MemFs } {
+        run(parse_request(["buildings", "10", "one.geojson"])?)?
+        run(parse_request(["buildings", "10", "many", "3"])?)?
+        let whole: str = std.sys.Fs.read_text("one.geojson")?
+        let found: u64 = 0
+        for i in 0..3 {
+            let part: str = std.sys.Fs.read_text("many/$i.geojson")?
+            assert (try std.json.format_pretty(part)).is_ok()
+            for line in part.lines() {
+                if line.contains("\"Feature\"") {
+                    let feature: str = if line.ends_with(",") { line[0..line.len() - 1].clone() } else { line.clone() }
+                    assert whole.contains(feature)
+                    found += 1
+                }
+            }
+        }
+        assert found == 10
+    }
+}
+
+test "CSV has a header and one row per point" {
+    provide { std.sys.MemFs } {
+        run(parse_request(["points", "5", "x.csv"])?)?
+        let text: str = std.sys.Fs.read_text("x.csv")?
+        assert text.starts_with(CSV_HEADER)
+        assert text.lines().len() == 6
+    }
+}

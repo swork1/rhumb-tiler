@@ -1,0 +1,34 @@
+name: Checks
+
+# Each job runs a script that also works on your own machine. The jobs clone with git because
+# this repository does not allow third-party actions.
+
+on:
+  pull_request:
+
+permissions: {}
+
+env:
+  REPO_URL: https://github.com/${{ github.repository }}.git
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  guardrails:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the pull request
+        run: git clone -q "$REPO_URL" . && git fetch -q origin "$HEAD_SHA" && git checkout -q --detach "$HEAD_SHA"
+      - name: Run the guardrails
+        run: scripts/guardrails.sh && scripts/guardrails_test.sh
+
+  blood:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the pull request
+        run: git clone -q "$REPO_URL" . && git fetch -q origin "$HEAD_SHA" && git checkout -q --detach "$HEAD_SHA"
+      - name: Install Blood
+        run: scripts/setup-blood.sh
+      - name: Check, lint, and test
+        run: scripts/check.sh
