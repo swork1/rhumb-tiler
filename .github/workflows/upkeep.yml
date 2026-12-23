@@ -1,38 +1,46 @@
 name: Upkeep
 
-# Hourly. Asks for a fix when a pull request conflicts with main, because auto-merge then waits silently.
+# Asks Stitch to fix its pull requests when they conflict with main or fail their checks.
 # Deletes merged branches, because GitHub does not when its own bot does the merging.
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  upkeep:
+  ask-stitch:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      checks: read
+      pull-requests: read
+    # Only workflows running on main can read this environment's secret, so a pull request cannot take it.
+    environment:
+      name: stitch
+      deployment: false
     steps:
-      - name: Comment on conflicting pull requests, once per commit
-        run: |
-          set -euo pipefail
-          gh pr list --state open --base main --limit 100 --json number,headRefOid,isDraft,mergeable \
-            --jq '.[] | select(.mergeable == "CONFLICTING" and (.isDraft | not)) | "\(.number) \(.headRefOid)"' |
-            while read -r pr sha; do
-              marker="<!-- conflict:${sha} -->"
-              if grep -qF "$marker" <<<"$(gh pr view "$pr" --json comments --jq '.comments[].body')"; then continue; fi
-              gh pr comment "$pr" --body "Stitch, please resolve the merge conflicts with \`main\` so this can merge. ${marker}"
-            done
+      - name: Check out main
+        run: git clone -q --depth 1 "https://github.com/$GH_REPO.git" .
+      - name: Ask Stitch to fix its pull requests
+        env:
+          COMMENT_TOKEN: ${{ secrets.STITCH_COMMENT_TOKEN }}
+        run: scripts/ask-stitch.sh
+
+  branches:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
       - name: Delete branches with nothing new since they merged
-        if: always()
         run: |
           set -euo pipefail
           gh api --paginate "repos/$GH_REPO/branches" --jq '.[] | select(.name != "main") | "\(.commit.sha) \(.name)"' |
