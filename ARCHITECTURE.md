@@ -1,0 +1,42 @@
+# Architecture
+
+**Status: proposed.** Nothing here is built yet. Change this file first when the plan changes.
+
+## Shape
+
+Features flow one way: read, transform, encode, write.
+
+```text
+apps/      command-line tools: flags, messages, exit codes
+  |
+pkg/build  decides what goes in each tile and retries tiles that are too big
+  |
+pkg/*      one job each: readers, geometry steps, encoders, writers
+  |
+pkg/geo    coordinates, tile math, and geometry types
+```
+
+- A package may use the ones below it, never the ones above or beside it, except that readers and writers may use `pkg/mvt`.
+- Geometry and encoding packages declare `caps: []`, so the compiler stops them from touching files or the network. Only `apps/`, readers, and writers do I/O.
+- Each geometry step is its own package. There is no general "tile" package for everything to pile into.
+
+## Where does it go?
+
+| Adding... | Put it in |
+| --- | --- |
+| A command-line flag | `apps/<tool>/` |
+| An input format | `pkg/<format>/`, such as `pkg/geojson/` |
+| An output format | `pkg/<format>/`, such as `pkg/mbtiles/` or `pkg/pmtiles/` |
+| A change to one geometry step | `pkg/clip/`, `pkg/simplify/`, `pkg/drop/`, or `pkg/cluster/` |
+| Filter expressions | `pkg/filter/` |
+| Tile encoding or decoding | `pkg/mvt/` |
+| Zoom, tile size, or retry decisions | `pkg/build/` |
+| Projection or tile math | `pkg/geo/` |
+| A compatibility test | `tests/compat/` |
+| A repository check | `scripts/guardrails.sh`, with a case in `scripts/guardrails_test.sh` |
+
+## Adding a package
+
+1. Give it one job you can state in a sentence. If the sentence needs "and", make two packages.
+2. Create `package.blood` with the fewest capabilities that work, one file for its public functions, and a test file.
+3. Add a row above if it introduces a new kind of thing.
