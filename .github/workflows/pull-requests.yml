@@ -1,41 +1,45 @@
 name: Pull requests
 
-# Turns on GitHub's auto-merge for allowed authors and closes everyone else's pull requests.
-# GitHub then squash-merges once every required check passes.
-# This job has write access, so it must never check out or run code from the pull request.
+# Merges pull requests that pass, oldest first, and asks for a fix on ones that conflict or fail.
+# Runs when a pull request changes and when its checks finish.
+# This job can write to the repository, so it runs only main's code, never the pull request's.
 
 on:
   pull_request_target:
-    types: [opened, reopened, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+  workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
+
+# One at a time, so two runs never merge at once. The others wait instead of being cancelled.
+concurrency:
+  group: merge-queue
+  queue: max
 
 jobs:
-  triage:
+  queue:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      pull-requests: write
+      statuses: read
+    # Only workflows running on main can read this environment's secret, so a pull request cannot take it.
+    environment:
+      name: stitch
+      deployment: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - name: Auto-merge or close
+      - name: Check out main
+        run: git clone -q --depth 1 --branch main "https://github.com/$GH_REPO.git" .
+      - name: Merge what is ready, oldest first
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          AUTHOR: ${{ github.event.pull_request.user.login }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-        run: |
-          set -euo pipefail
-          case "$AUTHOR" in
-            swork1|google-labs-stitch\[bot\]) ;;
-            *)
-              gh pr close "$PR" --comment "Thanks for your interest! Pull requests here are limited to the maintainer. Please open an issue instead."
-              exit 0
-              ;;
-          esac
-
-          if [ "$DRAFT" = true ]; then
-            echo "Draft: it will auto-merge after it is marked ready."
-          else
-            gh pr merge "$PR" --auto --squash
-          fi
+          COMMENT_TOKEN: ${{ secrets.STITCH_COMMENT_TOKEN }}
+        run: scripts/merge-queue.sh
