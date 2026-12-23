@@ -1,0 +1,30 @@
+name: Conflicts
+
+# Auto-merge waits silently when a pull request conflicts with main. This asks for a fix, once per commit.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  pull-requests: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Comment on conflicting pull requests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh pr list --state open --base main --limit 100 --json number,headRefOid,isDraft,mergeable \
+            --jq '.[] | select(.mergeable == "CONFLICTING" and (.isDraft | not)) | "\(.number) \(.headRefOid)"' |
+            while read -r pr sha; do
+              marker="<!-- conflict:${sha} -->"
+              if gh pr view "$pr" --json comments --jq '.comments[].body' | grep -qF "$marker"; then continue; fi
+              gh pr comment "$pr" --body "Stitch, please resolve the merge conflicts with \`main\` so this can merge. ${marker}"
+            done
