@@ -1,103 +1,108 @@
-/// Point features: every tile whose buffered box holds a point gets it, at every zoom in range.
+/// Point features: every tile whose buffered box holds a point gets it. One zoom is placed at a
+/// time, and each tile is put together only when asked for, so finished tiles never pile up.
 namespace build
 
-/// Builds tiles for point features at every zoom in `range`. Other geometry kinds are skipped
-/// until clipping exists. Features keep input order within each tile; tiles come back sorted by
-/// zoom, column, and row.
-pub fn build_points(features: [geojson.InputFeature], layer: str, range: ZoomRange) -> Vec<Tile> {
-    let ids: Vec<geo.TileId> = []
-    let extents: Vec<u32> = []
-    let tile_features: Vec<Vec<mvt.Feature>> = []
-    let index: std.Map<u64, u64> = std.Map.new()
-    for z in range.min..=range.max {
-        let detail: u8 = geo.detail_at(z)
-        let extent: i64 = 1 << detail.to_i64()
-        let buffer: i64 = extent * 5 / 256
-        let span: i64 = geo.TILE_SPAN >> z.to_i64()
-        let across: i64 = (1u64 << z).to_i64()
-        let unit: i64 = 1 << (32 - z - detail).to_i64()
-        let reach: i64 = buffer * unit
-        for f in features {
-            if f.geometry.kind != .Point { continue }
-            let group_slots: Vec<u64> = []
-            let group_parts: Vec<Vec<geo.TilePoint>> = []
-            for part in f.geometry.parts {
+/// Buffer around each tile, in 256ths of its width.
+const BUFFER: i64 = 5
+
+/// One point in one tile. `rank` is the feature's place in the drawing order.
+@derive(Copy)
+struct Placement {
+    tile: u64,
+    rank: u32,
+    at: geo.TilePoint,
+}
+
+/// The points of one zoom, sorted by tile. `next` hands out the tiles.
+pub struct ZoomTiles {
+    z: u8,
+    detail: u8,
+    placements: Vec<Placement>,
+    done: u64,
+}
+
+/// Places point features in the tiles of zoom `z`, one of those in `range`. `order` comes from
+/// `draw_order`. Other geometry kinds are skipped until clipping exists.
+pub fn place_points(features: [geojson.InputFeature], order: [u32], range: ZoomRange, z: u8) -> ZoomTiles {
+    let detail: u8 = geo.detail_at(z, range.max)
+    let placements: Vec<Placement> = []
+    for rank in 0..order.len() {
+        let geometry = features[order[rank].to_u64()].geometry
+        if geometry.kind != .Point { continue }
+        // Longitudes past 180 and buffers across the antimeridian need the points one world over.
+        for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
+            for part in geometry.parts {
                 for p in part {
-                    let world: geo.WorldPoint = geo.project(p.lon, p.lat)
-                    let tx0: i64 = floor_div(world.x - reach - 1, span)
-                    let tx1: i64 = floor_div(world.x + reach, span)
-                    let ty0: i64 = floor_div(world.y - reach - 1, span)
-                    let ty1: i64 = floor_div(world.y + reach, span)
-                    for ty in ty0..=ty1 {
-                        if ty < 0 || ty >= across { continue }
-                        for tx in tx0..=tx1 {
-                            let wrapped: i64 = wrap(tx, across)
-                            let ox: i64 = wrapped * span
-                            let dx: i64 = nearest_delta(world.x - ox, geo.TILE_SPAN)
-                            let tile = geo.TileId { z, x: wrapped.to_u32(), y: ty.to_u32() }
-                            let at: geo.TilePoint = geo.local(geo.WorldPoint { x: ox + dx, y: world.y }, tile)
-                            if at.x.to_i64() < -buffer || at.x.to_i64() > extent + buffer { continue }
-                            if at.y.to_i64() < -buffer || at.y.to_i64() > extent + buffer { continue }
-                            let key: u64 = (z.to_u64() << 48) | (wrapped.to_u64() << 24) | ty.to_u64()
-                            let slot: u64 = match index.get_cloned(key) {
-                                .Some(i) => i,
-                                .None => {
-                                    let i = ids.len()
-                                    index.insert(key, i)
-                                    ids.push(tile)
-                                    extents.push(extent.to_u32())
-                                    tile_features.push([])
-                                    i
-                                }
-                            }
-                            let group: u64 = group_slots.len()
-                            for g in 0..group_slots.len() {
-                                if group_slots[g] == slot { group = g }
-                            }
-                            if group == group_slots.len() {
-                                group_slots.push(slot)
-                                group_parts.push([])
-                            }
-                            group_parts[group].push(at)
-                        }
-                    }
+                    let world: geo.WorldPoint = geo.snap(geo.project(p.lon, p.lat), range.max)
+                    place(mut placements, geo.WorldPoint { x: world.x + shift, y: world.y }, rank.to_u32(), z, detail)
                 }
-            }
-            for g in 0..group_slots.len() {
-                let slot: u64 = group_slots[g]
-                tile_features[slot].push(mvt.Feature {
-                    id: f.id,
-                    geometry: .Point,
-                    parts: [group_parts[g].clone()],
-                    properties: f.properties.clone(),
-                })
             }
         }
     }
-    let tiles: Vec<Tile> = []
-    for i in 0..ids.len() {
-        tiles.push(Tile {
-            id: ids[i],
-            layer: mvt.Layer { name: layer.clone(), extent: extents[i], features: tile_features[i].clone() },
-        })
+    placements.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.tile.cmp(b.tile) }
+    ZoomTiles { z, detail, placements: move placements, done: 0 }
+}
+
+/// Adds one placement for each tile whose buffered box holds `world`, edges included.
+priv fn place(mut out: Vec<Placement>, world: geo.WorldPoint, rank: u32, z: u8, detail: u8) {
+    let span: i64 = geo.TILE_SPAN >> z.to_i64()
+    let last: i64 = (1 << z.to_i64()) - 1
+    let unit: i64 = 1 << (32 - z - detail).to_i64()
+    let reach: i64 = (1 << detail.to_i64()) * BUFFER / 256 * unit
+    let west: i64 = std.num.max(floor_div(world.x - reach - 1, span), 0)
+    let east: i64 = std.num.min(floor_div(world.x + reach, span), last)
+    let north: i64 = std.num.max(floor_div(world.y - reach - 1, span), 0)
+    let south: i64 = std.num.min(floor_div(world.y + reach, span), last)
+    for y in north..=south {
+        for x in west..=east {
+            let at: geo.TilePoint = geo.local(world, geo.TileId { z, x: x.to_u32(), y: y.to_u32() }, detail)
+            out.push(Placement { tile: (x.to_u64() << 32) | y.to_u64(), rank, at })
+        }
     }
-    tiles.sort_by { (a: Tile, b: Tile) -> std.Ordering =>
-        a.id.z.cmp(b.id.z).then(a.id.x.cmp(b.id.x)).then(a.id.y.cmp(b.id.y))
+}
+
+/// The tile with the most points, counting buffer copies. Ties go to the smallest column, then row.
+pub fn ZoomTiles.fullest(t: ZoomTiles) -> Option<geo.TileId> {
+    let best: u64 = 0
+    let best_count: u64 = 0
+    let start: u64 = 0
+    for i in 0..t.placements.len() {
+        if t.placements[i].tile != t.placements[start].tile { start = i }
+        if i - start + 1 > best_count {
+            best = t.placements[i].tile
+            best_count = i - start + 1
+        }
     }
-    tiles
+    if best_count == 0 { .None } else { .Some(tile_id(t.z, best)) }
+}
+
+priv fn tile_id(z: u8, tile: u64) -> geo.TileId {
+    geo.TileId { z, x: (tile >> 32).to_u32(), y: (tile & 0xffffffff).to_u32() }
+}
+
+/// The next tile, by column and then row, or nothing when the zoom is finished. Pass the same
+/// `features` and `order` as to `place_points`.
+pub fn ZoomTiles.next(mut t: ZoomTiles, features: [geojson.InputFeature], order: [u32], layer: str) -> Option<Tile> {
+    if t.done == t.placements.len() { return .None }
+    let tile: u64 = t.placements[t.done].tile
+    let drawn: Vec<mvt.Feature> = []
+    while t.done < t.placements.len() && t.placements[t.done].tile == tile {
+        let rank: u32 = t.placements[t.done].rank
+        let points: Vec<geo.TilePoint> = []
+        while t.done < t.placements.len() && t.placements[t.done].tile == tile && t.placements[t.done].rank == rank {
+            points.push(t.placements[t.done].at)
+            t.done += 1
+        }
+        let f = features[order[rank.to_u64()].to_u64()]
+        drawn.push(mvt.Feature { id: f.id, geometry: .Point, parts: [move points], properties: f.properties.clone() })
+    }
+    .Some(Tile {
+        id: tile_id(t.z, tile),
+        layer: mvt.Layer { name: layer.clone(), extent: 1u32 << t.detail, features: move drawn },
+    })
 }
 
 priv fn floor_div(a: i64, b: i64) -> i64 {
     let q: i64 = a / b
     if a < 0 && a % b != 0 { q - 1 } else { q }
-}
-
-priv fn wrap(v: i64, m: i64) -> i64 {
-    let r: i64 = v % m
-    if r < 0 { r + m } else { r }
-}
-
-/// Shifts `delta` by whole world spans so it is the shortest signed distance to the tile.
-priv fn nearest_delta(delta: i64, span: i64) -> i64 {
-    if delta > span / 2 { delta - span } else if delta < -span / 2 { delta + span } else { delta }
 }

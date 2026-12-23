@@ -18,6 +18,20 @@ fn multipoint(lons: [f64], lat: f64) -> geojson.InputFeature {
     }
 }
 
+/// Every tile of one zoom, with features in input order.
+fn tiles_at(features: [geojson.InputFeature], z: u8) -> Vec<Tile> { drawn_at(features, .Input, z) }
+
+fn drawn_at(features: [geojson.InputFeature], draw: DrawOrder, z: u8) -> Vec<Tile> { drawn_below(features, draw, z, z) }
+
+/// Every tile of zoom `z` in a tileset that ends at `maxzoom`.
+fn drawn_below(features: [geojson.InputFeature], draw: DrawOrder, maxzoom: u8, z: u8) -> Vec<Tile> {
+    let order = draw_order(features, draw)
+    let placed = place_points(features, order, ZoomRange { min: z, max: maxzoom }, z)
+    let tiles: Vec<Tile> = []
+    while placed.next(features, order, "t") is .Some(tile) { tiles.push(tile) }
+    tiles
+}
+
 fn find(tiles: Vec<Tile>, z: u8, x: u32, y: u32) -> u64 {
     for i in 0..tiles.len() {
         let id = tiles[i].id
@@ -36,7 +50,7 @@ test "buffer boundary includes points exactly at the buffer distance" {
         pt(-179.64157104492188, 0.0000001),
         pt(-179.6414852142334, 0.0000001),
     ]
-    let tiles = build_points(features, "t", ZoomRange { min: 10, max: 10 })
+    let tiles = tiles_at(features, 10)
     assert tiles.len() == 4
     let left_top = find(tiles, 10, 0, 512)
     let left_bottom = find(tiles, 10, 0, 511)
@@ -60,11 +74,11 @@ test "buffer boundary includes points exactly at the buffer distance" {
 }
 
 test "buffer scales with extent above zoom 20" {
-    let z21 = build_points([
+    let z21 = tiles_at([
         pt(-179.9998250696808, 0.0000001),
         pt(-179.99982498586178, 0.0000001),
         pt(-179.99982490204275, 0.0000001),
-    ], "t", ZoomRange { min: 21, max: 21 })
+    ], 21)
     assert z21.len() == 4
     let left = find(z21, 21, 0, 1048576)
     let right = find(z21, 21, 1, 1048576)
@@ -75,11 +89,11 @@ test "buffer scales with extent above zoom 20" {
     assert point_at(z21, right, 0) == geo.TilePoint { x: 39, y: -1 }
     assert point_at(z21, right, 2) == geo.TilePoint { x: 41, y: -1 }
     assert point_at(z21, find(z21, 21, 1, 1048575), 0) == geo.TilePoint { x: 39, y: 2047 }
-    let z24 = build_points([
+    let z24 = tiles_at([
         pt(-179.99997820705175, 0.0000001),
         pt(-179.99997812323272, 0.0000001),
         pt(-179.9999780394137, 0.0000001),
-    ], "t", ZoomRange { min: 24, max: 24 })
+    ], 24)
     assert z24.len() == 4
     let left24 = find(z24, 24, 0, 8388608)
     let right24 = find(z24, 24, 1, 8388608)
@@ -93,7 +107,7 @@ test "buffer scales with extent above zoom 20" {
 }
 
 test "point on a tile corner goes into four tiles" {
-    let tiles = build_points([pt(0.0, 0.0)], "t", ZoomRange { min: 2, max: 2 })
+    let tiles = tiles_at([pt(0.0, 0.0)], 2)
     assert tiles.len() == 4
     assert point_at(tiles, find(tiles, 2, 1, 1), 0) == geo.TilePoint { x: 4096, y: 4096 }
     assert point_at(tiles, find(tiles, 2, 1, 2), 0) == geo.TilePoint { x: 4096, y: 0 }
@@ -102,11 +116,11 @@ test "point on a tile corner goes into four tiles" {
 }
 
 test "points beyond the pole stay while within the buffer" {
-    let tiles = build_points([
+    let tiles = tiles_at([
         pt(0.0000001, 85.05112935103932),
         pt(0.0000001, 85.05112935827012),
         pt(0.0000001, 85.05112936550091),
-    ], "t", ZoomRange { min: 20, max: 20 })
+    ], 20)
     assert tiles.len() == 2
     let left = find(tiles, 20, 524287, 0)
     let right = find(tiles, 20, 524288, 0)
@@ -120,9 +134,9 @@ test "points beyond the pole stay while within the buffer" {
 }
 
 test "MultiPoint splits across tiles and keeps point order" {
-    let tiles = build_points([
+    let tiles = tiles_at([
         multipoint([-179.64843833819032, -179.64843666180968, -179.29687416180968], 0.0000001),
-    ], "t", ZoomRange { min: 10, max: 10 })
+    ], 10)
     assert tiles.len() == 6
     let f0 = find(tiles, 10, 0, 512)
     let f1 = find(tiles, 10, 1, 512)
@@ -139,12 +153,12 @@ test "MultiPoint splits across tiles and keeps point order" {
     assert point_at(tiles, find(tiles, 10, 2, 511), 0) == geo.TilePoint { x: 0, y: 4096 }
 }
 
-test "features keep input order within a tile" {
-    let tiles = build_points([
+test "features can keep input order within a tile" {
+    let tiles = tiles_at([
         pt(0.102, 0.102),
         pt(0.100, 0.100),
         pt(0.101, 0.101),
-    ], "t", ZoomRange { min: 10, max: 10 })
+    ], 10)
     assert tiles.len() == 1
     assert tiles[0].id == geo.TileId { z: 10, x: 512, y: 511 }
     assert tiles[0].layer.features.len() == 3
@@ -154,12 +168,12 @@ test "features keep input order within a tile" {
 }
 
 test "seam points appear in the first and last tiles" {
-    let tiles = build_points([
+    let tiles = tiles_at([
         pt(180.0, 0.0000001),
         pt(-180.0, 0.0000001),
         pt(179.9999999, 0.0000001),
         pt(-179.9999999, 0.0000001),
-    ], "t", ZoomRange { min: 2, max: 2 })
+    ], 2)
     assert tiles.len() == 4
     let first_top = find(tiles, 2, 0, 2)
     let first_bottom = find(tiles, 2, 0, 1)
@@ -184,7 +198,60 @@ test "empty points and non-point features are skipped" {
         geometry: geojson.Geometry { kind: .Point, parts: [[]] },
         properties: [],
     }
-    let tiles = build_points([empty, line, pt(0.1, 0.1)], "t", ZoomRange { min: 10, max: 10 })
+    let tiles = tiles_at([empty, line, pt(0.1, 0.1)], 10)
     assert tiles.len() == 1
     assert tiles[0].layer.features.len() == 1
+}
+
+test "features draw in geographic order, with ties in input order" {
+    let tiles = drawn_at([pt(100.0, -40.0), pt(10.0, 10.0), pt(-100.0, -40.0), pt(-100.0, 40.0), pt(10.0, 10.0)], .Geographic, 0)
+    assert tiles.len() == 1
+    let xs: Vec<i32> = []
+    for f in tiles[0].layer.features { xs.push(f.parts[0][0].x) }
+    assert xs.len() == 5
+    assert xs[0] == 910 && xs[1] == 910
+    assert xs[2] == 2162 && xs[3] == 2162
+    assert xs[4] == 3186
+    assert point_at(tiles, 0, 0).y < point_at(tiles, 0, 1).y
+}
+
+test "tiles come back by column, then row" {
+    let tiles = drawn_at([pt(100.0, 40.0), pt(-100.0, -40.0), pt(-100.0, 40.0)], .Geographic, 1)
+    assert tiles.len() == 3
+    assert tiles[0].id == geo.TileId { z: 1, x: 0, y: 0 }
+    assert tiles[1].id == geo.TileId { z: 1, x: 0, y: 1 }
+    assert tiles[2].id == geo.TileId { z: 1, x: 1, y: 0 }
+}
+
+test "points at the poles are outside every tile" {
+    assert tiles_at([pt(10.0, 90.0), pt(10.0, -90.0), pt(10.0, 95.0), pt(10.0, -95.0)], 0).len() == 0
+}
+
+test "zoom 0 repeats points near the antimeridian on the other side" {
+    let tiles = tiles_at([multipoint([179.9, 5.0, -179.9], 10.0), pt(170.0, 10.0)], 0)
+    assert tiles.len() == 1
+    let points = tiles[0].layer.features[0].parts[0]
+    assert points.len() == 5
+    assert points[0].x == 4095 && points[1].x == 2105 && points[2].x == 1
+    assert points[3].x == 4097 && points[4].x == -1
+    assert tiles[0].layer.features[1].parts[0].len() == 1
+    assert point_at(tiles, 0, 1) == geo.TilePoint { x: 3982, y: 1934 }
+}
+
+test "zoom 1 buffers reach across the middle and the antimeridian" {
+    let middle = tiles_at([pt(3.5, 10.0)], 1)
+    assert middle.len() == 2
+    assert point_at(middle, 0, 0).x == 4176 && point_at(middle, 1, 0).x == 80
+    let edge = tiles_at([pt(177.0, 10.0)], 1)
+    assert edge.len() == 2
+    assert point_at(edge, 0, 0).x == -68 && point_at(edge, 1, 0).x == 4028
+}
+
+test "lower zooms round positions already rounded to the maximum zoom" {
+    let features = [pt(172.92921882274516, -17.44811158771428)]
+    let alone = drawn_below(features, .Input, 0, 0)[0].layer.features[0].parts[0]
+    let below = drawn_below(features, .Input, 4, 0)[0].layer.features[0].parts[0]
+    // Snapped to zoom 0 it reaches the buffer and repeats. Snapped to zoom 4 it falls just short.
+    assert alone.len() == 2 && alone[1].x == -80
+    assert below.len() == 1 && below[0].x == 4016
 }

@@ -15,15 +15,27 @@ pub struct TilePoint {
     pub y: i32,
 }
 
-/// Projects `lon` and `lat` in degrees to the world grid. Longitude wraps into [-180, 180);
-/// latitude is not clamped, so points past the poles fall outside the world.
+/// Latitudes are held to this limit either side of the equator, as Tippecanoe does, so the poles
+/// stay finite. It is far enough past the edge of the map that points there still fall outside it.
+const LAT_LIMIT: f64 = 89.9
+
+/// Projects `lon` and `lat` in degrees to the world grid. Nothing wraps: a longitude past 180 falls
+/// outside the world, and is held to one extra turn either way. A latitude past the edge of the map
+/// falls outside too.
 pub fn project(lon: f64, lat: f64) -> WorldPoint {
-    let wrapped: f64 = lon - 360.0 * std.f64.floor((lon + 180.0) / 360.0)
-    let x: f64 = (wrapped + 180.0) / 360.0 * TILE_SPAN.to_f64()
-    let radians: f64 = lat * (std.f64.PI / 180.0)
+    let x: f64 = (std.num.clamp(lon, -360.0, 360.0) + 180.0) / 360.0 * TILE_SPAN.to_f64()
+    let radians: f64 = std.num.clamp(lat, -LAT_LIMIT, LAT_LIMIT) * (std.f64.PI / 180.0)
     let mercator: f64 = std.f64.ln(std.f64.tan(radians) + 1.0 / std.f64.cos(radians))
     let y: f64 = (1.0 - mercator / std.f64.PI) / 2.0 * TILE_SPAN.to_f64()
     WorldPoint { x: round_world(x), y: round_world(y) }
+}
+
+/// Rounds `p` to the finest position a tile at `maxzoom` can hold. Tippecanoe does this before it
+/// makes any tile, so lower zooms round an already rounded position.
+pub fn snap(p: WorldPoint, maxzoom: u8) -> WorldPoint {
+    let shift: u8 = 32 - maxzoom - detail_at(maxzoom, maxzoom)
+    let unit: i64 = 1 << shift.to_i64()
+    WorldPoint { x: round_local(p.x, shift) * unit, y: round_local(p.y, shift) * unit }
 }
 
 /// Nearest integer, with exact halves going up. Tippecanoe rounds projected coordinates this way.
@@ -41,10 +53,9 @@ pub fn tile_at(p: WorldPoint, z: u8) -> TileId {
     TileId { z, x: x.to_u32(), y: y.to_u32() }
 }
 
-/// Position of `p` inside tile `t`, in tile units, rounded to nearest with exact halves away
-/// from zero. Points in the tile buffer land outside `0 .. extent`.
-pub fn local(p: WorldPoint, t: TileId) -> TilePoint {
-    let detail: u8 = detail_at(t.z)
+/// Position of `p` inside tile `t`, which is `2^detail` units across, rounded to nearest with exact
+/// halves away from zero. Points in the tile buffer land outside `0 .. 2^detail`.
+pub fn local(p: WorldPoint, t: TileId, detail: u8) -> TilePoint {
     let shift: u8 = 32 - t.z - detail
     let span: i64 = TILE_SPAN >> t.z.to_i64()
     let ox: i64 = t.x.to_i64() * span

@@ -1,0 +1,25 @@
+/// Geographic order: where a feature sorts among the others in a tile.
+namespace geo
+
+/// Sort key for a feature whose points span `min` to `max`. Features sort by the middle
+/// of that box: by quarter of the world, west before east and then north before south, then by
+/// quarter of that quarter, and so on.
+pub fn order_key(min: WorldPoint, max: WorldPoint) -> u64 {
+    (spread(middle(min.x, max.x)) << 1) | spread(middle(min.y, max.y))
+}
+
+/// Halfway from `a` to `b`, wrapped onto the world. Tippecanoe halves before it adds, so the
+/// lowest bit does not count: points one unit apart can tie and keep their input order.
+priv fn middle(a: i64, b: i64) -> u64 {
+    ((a / 2 + b / 2) & (TILE_SPAN - 1)).to_u64()
+}
+
+/// Moves bit `i` of a 32-bit value to bit `2i`, leaving room for another value in between.
+priv fn spread(v: u64) -> u64 {
+    let s: u64 = v
+    s = (s | (s << 16)) & 0x0000ffff0000ffff
+    s = (s | (s << 8)) & 0x00ff00ff00ff00ff
+    s = (s | (s << 4)) & 0x0f0f0f0f0f0f0f0f
+    s = (s | (s << 2)) & 0x3333333333333333
+    (s | (s << 1)) & 0x5555555555555555
+}

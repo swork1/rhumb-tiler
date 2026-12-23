@@ -17,10 +17,17 @@ test "is_valid checks zoom and both axes" {
 }
 
 test "detail drops so zoom plus detail stays at 32" {
-    assert detail_at(0) == 12
-    assert detail_at(20) == 12
-    assert detail_at(21) == 11
-    assert detail_at(22) == 10
-    assert detail_at(23) == 9
-    assert detail_at(24) == 8
+    assert detail_at(0, 0) == 12
+    assert detail_at(20, 20) == 12
+    assert detail_at(21, 21) == 11
+    assert detail_at(22, 22) == 10
+    assert detail_at(23, 23) == 9
+    assert detail_at(24, 24) == 8
+}
+
+test "zooms below the maximum share one detail" {
+    assert detail_at(0, 20) == 12
+    assert detail_at(0, 21) == 12
+    assert detail_at(20, 22) == 11 && detail_at(21, 22) == 11
+    assert detail_at(0, 24) == 9
 }

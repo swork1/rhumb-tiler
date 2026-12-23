@@ -16,37 +16,52 @@ pub struct TileRow {
     pub data: Vec<u8>,
 }
 
-/// Creates a new MBTiles file with Tippecanoe's schema, the metadata rows, and the tiles.
-pub fn write(path: str, metadata: [Entry], tiles: [TileRow]) needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError } {
-    let db = bsqlite.Database.open_writer(path, "")?
-    defer bsqlite.Database.close(move db)
-    let _ = db.exec(CREATE_METADATA)?
-    let _ = db.exec(CREATE_MAP)?
-    let _ = db.exec(CREATE_IMAGES)?
-    let _ = db.exec(CREATE_TILES_VIEW)?
-    let _ = db.exec("BEGIN")?
+/// An MBTiles file being written. `close` it on every path, or the compiler objects.
+pub linear struct Writer {
+    db: bsqlite.Database,
+}
+
+/// Creates a new MBTiles file with Tippecanoe's schema and no tiles yet.
+pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.Error } {
+    let w = Writer { db: bsqlite.Database.open_writer(path, "")? }
+    errdefer Writer.close(move w)
+    for sql in [CREATE_METADATA, CREATE_MAP, CREATE_IMAGES, CREATE_TILES_VIEW, "BEGIN"] {
+        let _ = w.db.exec(sql)?
+    }
+    w
+}
+
+/// Stores one tile. Tiles can come in any order, but each only once.
+pub fn Writer.add_tile(mut w: Writer, t: TileRow) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let id: str = tile_id(t.z, t.x, t.y)
+    let _ = w.db.exec_params("INSERT INTO map (zoom_level, tile_column, tile_row, tile_id) VALUES (?, ?, ?, ?)", [
+        bsqlite.OwnedVal.Int(t.z.to_i64()),
+        bsqlite.OwnedVal.Int(t.x.to_i64()),
+        bsqlite.OwnedVal.Int(tms_row(t.z, t.y).to_i64()),
+        bsqlite.OwnedVal.text(id),
+    ])?
+    let _ = w.db.exec_params("INSERT INTO images (zoom_level, tile_data, tile_id) VALUES (?, ?, ?)", [
+        bsqlite.OwnedVal.Int(t.z.to_i64()),
+        bsqlite.OwnedVal.Blob(t.data.clone()),
+        bsqlite.OwnedVal.text(id),
+    ])?
+}
+
+/// Stores the metadata rows, saves everything, and builds the indexes. Call it once, after the last tile.
+pub fn Writer.finish(mut w: Writer, metadata: [Entry]) needs { std.sys.Fs } fails { bsqlite.Error } {
     for e in metadata {
-        let _ = db.exec_params("INSERT INTO metadata (name, value) VALUES (?, ?)", [
+        let _ = w.db.exec_params("INSERT INTO metadata (name, value) VALUES (?, ?)", [
             bsqlite.OwnedVal.text(e.name),
             bsqlite.OwnedVal.text(e.value),
         ])?
     }
-    for t in tiles {
-        let id: str = tile_id(t.z, t.x, t.y)
-        let _ = db.exec_params("INSERT INTO map (zoom_level, tile_column, tile_row, tile_id) VALUES (?, ?, ?, ?)", [
-            bsqlite.OwnedVal.Int(t.z.to_i64()),
-            bsqlite.OwnedVal.Int(t.x.to_i64()),
-            bsqlite.OwnedVal.Int(tms_row(t.z, t.y).to_i64()),
-            bsqlite.OwnedVal.text(id),
-        ])?
-        let _ = db.exec_params("INSERT INTO images (zoom_level, tile_data, tile_id) VALUES (?, ?, ?)", [
-            bsqlite.OwnedVal.Int(t.z.to_i64()),
-            bsqlite.OwnedVal.Blob(t.data.clone()),
-            bsqlite.OwnedVal.text(id),
-        ])?
+    for sql in ["COMMIT", CREATE_MAP_INDEX, CREATE_IMAGES_INDEX, CREATE_NAME_INDEX] {
+        let _ = w.db.exec(sql)?
     }
-    let _ = db.exec("COMMIT")?
-    let _ = db.exec(CREATE_MAP_INDEX)?
-    let _ = db.exec(CREATE_IMAGES_INDEX)?
-    let _ = db.exec(CREATE_NAME_INDEX)?
+}
+
+/// Closes the file. Tiles added since `create` are lost unless `finish` succeeded.
+pub fn Writer.close(move w: Writer) needs { std.sys.Fs } {
+    let Writer { db } = move w
+    bsqlite.Database.close(move db)
 }
