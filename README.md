@@ -1,3 +1,5 @@
+<img src="assets/icon.svg" width="96" alt="Rhumb icon: four map tiles around a compass needle pointing north">
+
 # Rhumb Tiler
 
 A vector tile builder written in [Blood](https://blood-lang.org/). It will turn GeoJSON and CSV into vector tiles, saved as MBTiles, PMTiles, or a directory of tiles.
