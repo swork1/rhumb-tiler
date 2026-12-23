@@ -67,6 +67,11 @@ expect "private word" 1 "FAIL x.md:1: contains a private word" 'echo "the SECRET
 expect "private word in a name" 1 "a file name contains" 'touch "secret project.md"'
 expect "private word in a commit" 1 "the message contains" 'commit "for secret project"'
 expect "personal commit email" 1 "is not a noreply address" 'commit x -c user.email="me""@mail.test"'
+expect "AI co-author" 1 "credits an AI tool" 'commit "$(printf "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>")"'
+expect "AI tool line" 1 "credits an AI tool" 'commit "x. Generated with [Claude Code]"'
+expect "AI author" 1 "credits an AI tool" 'commit x -c user.name=Claude'
+expect "human co-author" 0 "guardrails: ok" 'commit "$(printf "x\n\nCo-Authored-By: Someone <someone@users.noreply.github.com>")"'
+expect "commit about CLAUDE.md" 0 "guardrails: ok" 'commit "Shorten CLAUDE.md"'
 wait
 
 cat "$tmp"/out/*
