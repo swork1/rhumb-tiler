@@ -38,6 +38,8 @@ pub struct LayerStats {
     pub minzoom: u8,
     pub maxzoom: u8,
     pub fields: Vec<FieldType>,
+    /// Number of attributes in the layer; `attributes` lists at most the first 100 by name.
+    pub attribute_count: u64,
     pub attributes: Vec<AttributeStats>,
 }
 
@@ -90,6 +92,11 @@ pub fn layer_stats(features: [geojson.InputFeature], name: str, minzoom: u8, max
     }
     fields.sort_by { (x: FieldType, y: FieldType) -> std.Ordering => compare_str(x.name, y.name) }
     attributes.sort_by { (x: AttributeStats, y: AttributeStats) -> std.Ordering => compare_str(x.name, y.name) }
+    let attribute_count: u64 = attributes.len()
+    let listed: Vec<AttributeStats> = []
+    for a in move attributes {
+        if listed.len() < 100 { listed.push(a) }
+    }
     LayerStats {
         name: name.clone(),
         count: features.len(),
@@ -97,7 +104,8 @@ pub fn layer_stats(features: [geojson.InputFeature], name: str, minzoom: u8, max
         minzoom,
         maxzoom,
         fields,
-        attributes,
+        attribute_count,
+        attributes: listed,
     }
 }
 

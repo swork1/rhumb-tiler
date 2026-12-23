@@ -62,7 +62,7 @@ pub fn json(summary: Summary) -> str {
         out.push_str(",\"geometry\":")
         push_json_str(mut out, layer.geometry)
         out.push_str(",\"attributeCount\":")
-        out.push_u64(layer.attributes.len())
+        out.push_u64(layer.attribute_count)
         out.push_str(",\"attributes\":[")
         for j in 0..layer.attributes.len() {
             if j > 0 { out.push_byte(',') }
