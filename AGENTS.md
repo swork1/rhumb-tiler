@@ -70,7 +70,7 @@ In a new clone, run `git config core.hooksPath .githooks` once so the guardrails
 - Only `swork1` and the Google Labs Stitch app can open pull requests or create branches.
 - GitHub Actions runs the same checks on every pull request.
 - GitHub squash-merges a pull request by itself once the required checks pass. Open a draft to hold one back.
-- If a pull request conflicts with `main`, merge `main` into it and fix the conflict. An hourly job leaves a reminder.
+- If a pull request conflicts with `main`, merge `main` into it and fix the conflict. An hourly job leaves a reminder, and deletes merged branches.
 
 ## This repo is public
 
