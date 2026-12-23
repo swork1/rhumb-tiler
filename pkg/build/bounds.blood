@@ -20,81 +20,87 @@ pub struct Center {
 
 @derive(Copy)
 pub struct Extents {
-    /// Clipped to the world: longitude in [-180, 180], latitude in the Mercator limit.
+    /// Clipped to the world, latitudes at the edge of the map. A position at longitude 180 or past
+    /// either end makes it as wide as the world.
     pub bounds: Bounds,
     /// Longitudes run from -180 to 180 or from 0 to 360, whichever gives the narrower box, so
     /// features on both sides of the antimeridian stay together.
     pub adjusted: Bounds,
 }
 
-const MAX_LAT: f64 = 85.05112877980659
-
-/// How far the positions added so far reach.
+/// How far the positions added so far reach, in world units.
 @derive(Copy)
 struct Reach {
     clipped: Range,
-    lats: Range,
+    rows: Range,
     wrapped: Range,
     eastward: Range,
 }
 
 fn Reach.new() -> Reach {
-    Reach { clipped: Range.new(), lats: Range.new(), wrapped: Range.new(), eastward: Range.new() }
+    Reach { clipped: Range.new(), rows: Range.new(), wrapped: Range.new(), eastward: Range.new() }
 }
 
-fn Reach.add(mut r: Reach, p: geojson.LonLat) {
-    r.clipped.add(std.num.clamp(p.lon, -180.0, 180.0))
-    r.lats.add(std.num.clamp(p.lat, -MAX_LAT, MAX_LAT))
-    let lon: f64 = wrap_lon(p.lon)
-    r.wrapped.add(lon)
-    r.eastward.add(if lon < 0.0 { lon + 360.0 } else { lon })
+fn Reach.add(mut r: Reach, p: geo.WorldPoint) {
+    if p.x >= 0 && p.x < geo.TILE_SPAN {
+        r.clipped.add(p.x)
+    } else {
+        // Its copies one world over can be on both edges of the map, so Tippecanoe takes all of it.
+        r.clipped.add(0)
+        r.clipped.add(geo.TILE_SPAN)
+    }
+    r.rows.add(std.num.clamp(p.y, 0, geo.TILE_SPAN))
+    let turned: i64 = p.x % geo.TILE_SPAN
+    let x: i64 = if turned < 0 { turned + geo.TILE_SPAN } else { turned }
+    r.wrapped.add(x)
+    r.eastward.add(if x < geo.TILE_SPAN / 2 { x + geo.TILE_SPAN } else { x })
 }
 
 /// Bounds of all feature coordinates, or zeros when there are none.
 pub fn bounds_of(features: Features) -> Extents {
     let r: Reach = features.reach
-    let lons: Range = if r.eastward.max - r.eastward.min < r.wrapped.max - r.wrapped.min { r.eastward } else { r.wrapped }
-    Extents { bounds: box_of(r.clipped, r.lats), adjusted: box_of(lons, r.lats) }
+    let columns: Range = if r.eastward.max - r.eastward.min < r.wrapped.max - r.wrapped.min { r.eastward } else { r.wrapped }
+    Extents { bounds: box_of(r.clipped, r.rows), adjusted: box_of(columns, r.rows) }
 }
 
-/// The smallest and largest of the numbers added.
+/// The smallest and largest of the numbers added. Without any, `min` is above `max`.
 @derive(Copy)
 struct Range {
-    min: f64,
-    max: f64,
+    min: i64,
+    max: i64,
 }
 
-fn Range.new() -> Range { Range { min: std.f64.INFINITY, max: -std.f64.INFINITY } }
+fn Range.new() -> Range { Range { min: 1, max: 0 } }
 
-fn Range.add(mut r: Range, v: f64) {
+fn Range.add(mut r: Range, v: i64) {
+    if r.min > r.max {
+        r.min = v
+        r.max = v
+    }
     if v < r.min { r.min = v }
     if v > r.max { r.max = v }
 }
 
-priv fn box_of(lons: Range, lats: Range) -> Bounds {
-    if lons.min > lons.max { return Bounds { min_lon: 0.0, min_lat: 0.0, max_lon: 0.0, max_lat: 0.0 } }
-    Bounds { min_lon: lons.min, min_lat: lats.min, max_lon: lons.max, max_lat: lats.max }
-}
-
-/// Wraps a longitude into [-180, 180), after holding it to one extra turn as `geo.project` does.
-priv fn wrap_lon(lon: f64) -> f64 {
-    let held: f64 = std.num.clamp(lon, -360.0, 360.0)
-    held - 360.0 * std.f64.floor((held + 180.0) / 360.0)
-}
-
-/// The center is the midpoint of `fullest`, the fullest tile at `zoom`, clamped to `bounds`.
-pub fn center_of(fullest: Option<geo.TileId>, zoom: u8, bounds: Bounds) -> Center {
-    let lon: f64 = 0.0
-    let lat: f64 = 0.0
-    match fullest {
-        .Some(tile) => {
-            let side: f64 = geo.tiles_across(zoom).to_f64()
-            let y: f64 = tile.y.to_f64()
-            lon = (tile.x.to_f64() + 0.5) / side * 360.0 - 180.0
-            lat = (merc_lat(y / side) + merc_lat((y + 1.0) / side)) / 2.0
-        }
-        .None => {}
+/// The box in degrees. Rows count from the north, so the last one is the lowest latitude.
+priv fn box_of(columns: Range, rows: Range) -> Bounds {
+    if columns.min > columns.max { return Bounds { min_lon: 0.0, min_lat: 0.0, max_lon: 0.0, max_lat: 0.0 } }
+    let side: f64 = geo.TILE_SPAN.to_f64()
+    Bounds {
+        min_lon: columns.min.to_f64() / side * 360.0 - 180.0,
+        min_lat: merc_lat(rows.max.to_f64() / side),
+        max_lon: columns.max.to_f64() / side * 360.0 - 180.0,
+        max_lat: merc_lat(rows.min.to_f64() / side),
     }
+}
+
+/// The center is the midpoint of `fullest`, the fullest tile at `zoom`, clamped to `bounds`. Without
+/// any tiles it is that of the first tile.
+pub fn center_of(fullest: Option<geo.TileId>, zoom: u8, bounds: Bounds) -> Center {
+    let tile: geo.TileId = fullest ?? geo.TileId { z: zoom, x: 0, y: 0 }
+    let side: f64 = geo.tiles_across(zoom).to_f64()
+    let y: f64 = tile.y.to_f64()
+    let lon: f64 = (tile.x.to_f64() + 0.5) / side * 360.0 - 180.0
+    let lat: f64 = (merc_lat(y / side) + merc_lat((y + 1.0) / side)) / 2.0
     Center {
         lon: clamp_center(lon, bounds.min_lon, bounds.max_lon),
         lat: clamp_center(lat, bounds.min_lat, bounds.max_lat),

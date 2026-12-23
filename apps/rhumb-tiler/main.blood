@@ -118,16 +118,22 @@ priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomR
     let writer = mbtiles.Writer.create(o.output)?
     defer mbtiles.Writer.close(move writer)
     let fullest: Option<geo.TileId> = .None
+    let shown = build.ZoomRange { min: range.min, max: range.max }
     let thinned_out: Vec<u64> = Vec.filled(range.max.to_u64() + 1, 0)
     for z in range.min..=range.max {
         let tiles = build.place_points(mut features, range, z)
         thinned_out[z.to_u64()] = tiles.thinned_out
+        if tiles.is_empty() {
+            // Points past the poles reach only the low zooms. Tippecanoe names the first empty zoom as the highest.
+            shown.max = z
+            break
+        }
         if z == range.max { fullest = tiles.fullest() }
         while tiles.next(features, layer) is .Some(tile) {
             writer.add_tile(pack(o, tile, features.names())?)?
         }
     }
-    writer.finish(metadata_rows(o, build.summarize(features, fullest, layer, range), thinned_out, words))?
+    writer.finish(metadata_rows(o, build.summarize(features, fullest, layer, shown), thinned_out, words))?
 }
 
 /// Encodes and compresses one tile, and stops if it is over a limit.

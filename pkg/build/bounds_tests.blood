@@ -73,3 +73,28 @@ test "center at zoom zero clamps the world midpoint to the bounds" {
     let e = bounds_of(fs)
     assert center_text(center_of(fullest_at(mut fs, 0), 0, e.bounds)) == "1.000000,1.000000,0"
 }
+
+fn bounds_at(lon: f64, lat: f64) -> str {
+    let r = Reach.new()
+    r.add(geo.project(lon, lat))
+    bounds_text(box_of(r.clipped, r.rows))
+}
+
+test "bounds come from positions on the world grid" {
+    // Each of these would round the other way without going through the grid.
+    assert bounds_at(114.0129993001737, -46.943069490370455) == "114.012999,-46.943070,114.012999,-46.943070"
+    assert bounds_at(-51.130987512461004, 16.856439945764947) == "-51.130987,16.856440,-51.130987,16.856440"
+}
+
+test "a position at 180 or past either end takes the whole width of the world" {
+    assert bounds_at(180.0, 10.0) == "-180.000000,10.000000,180.000000,10.000000"
+    assert bounds_at(-180.0001, 10.0) == "-180.000000,10.000000,180.000000,10.000000"
+    assert bounds_at(-180.0, 10.0) == "-180.000000,10.000000,-180.000000,10.000000"
+}
+
+test "without tiles the center comes from the first tile" {
+    let fs = points("${at(-124.0, -90.0)},${at(50.0, 90.0)}")?
+    assert place_points(mut fs, ZoomRange { min: 0, max: 1 }, 0).is_empty()
+    let e = bounds_of(fs)
+    assert center_text(center_of(fullest_at(mut fs, 1), 1, e.bounds)) == "-90.000000,42.525564,1"
+}
