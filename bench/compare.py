@@ -4,10 +4,11 @@
 Each test runs both programs in turn, on the same input with the same options. A time counts only
 if both made the same tiles. Until a program of ours exists, only Tippecanoe's numbers are shown.
 
-Usage: bench/compare.py [--size small|medium|large] [--runs N] [--save] [TEST...]
+Usage: bench/compare.py [--size small|medium|large] [--runs N] [--save] [--summary FILE] [TEST...]
   --size   small takes seconds per test, medium is for speed work, large is for releases
   --runs   timed runs per program; the fastest one counts (default 3)
   --save   keep these results as the baseline that later runs on this machine are checked against
+  --summary  add the results to FILE as a Markdown table
   TEST     names from the TESTS table below (default: all)
 """
 import argparse
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import time
 import zlib
+from datetime import datetime, timezone
 from itertools import zip_longest
 from pathlib import Path
 
@@ -183,12 +185,47 @@ def row(name, who, r, note=""):
     print(f"{name:<16} {who:<11} {r['seconds']:>8.2f} s {r['cpu']:>8.1f} s {r['memory']:>7.0f} MB {r['size']:>8.1f} MB  {note}", flush=True)
 
 
+def text_of(command):
+    return subprocess.run([str(c) for c in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT, text=True, check=True).stdout.strip()
+
+
+def write_summary(path, args, results):
+    """Adds the results to a Markdown file. `results` is (test name, Tippecanoe's numbers, ours)."""
+    cpu = next((line.split(":")[1].strip() for line in open("/proc/cpuinfo") if line.startswith("model name")), "unknown CPU")
+    theirs_version = text_of([upstream("tippecanoe"), "--version"]).splitlines()[0].removeprefix("tippecanoe ")
+    lines = [
+        "| Test | Time, Tippecanoe | Time, Rhumb Tiler | Ratio | Memory, Tippecanoe | Memory, Rhumb Tiler | Ratio |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for name, theirs, mine in results:
+        lines.append(
+            f"| {name} | {theirs['seconds']:.1f} s | {mine['seconds']:.1f} s | {theirs['seconds'] / mine['seconds']:.2f} "
+            f"| {theirs['memory']:,.0f} MB | {mine['memory']:,.0f} MB | {theirs['memory'] / mine['memory']:.2f} |"
+        )
+    lines += [
+        "",
+        "Each ratio is Tippecanoe's number divided by Rhumb Tiler's.",
+        "",
+        f"- **Date:** {datetime.now(timezone.utc):%Y-%m-%d}",
+        f"- **Versions:** Rhumb Tiler {text_of(['git', 'rev-parse', '--short', 'HEAD'])}, Tippecanoe {theirs_version}",
+        f"- **Machine:** {cpu}, {os.cpu_count()} threads",
+        f"- **Method:** both programs ran in turn on the same made-up data with the same options, {args.runs} times each. "
+        "The fastest run counts, and only if both made the same tiles.",
+    ]
+    for name, *_ in results:
+        test = TESTS[name]
+        lines.append(f"- **{name}:** {test.counts[SIZES.index(args.size)]:,} {test.data[0]}, `{' '.join(test.options)}`")
+    with open(path, "a") as out:
+        out.write("\n".join(lines) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tests", nargs="*", metavar="TEST")
     parser.add_argument("--size", choices=SIZES, default="small")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--save", action="store_true")
+    parser.add_argument("--summary", metavar="FILE")
     args = parser.parse_args()
     unknown = [t for t in args.tests if t not in TESTS]
     if unknown or args.runs < 1:
@@ -199,6 +236,7 @@ def main():
     baseline_path = WORK / "baseline.json"
     baseline = json.loads(baseline_path.read_text()) if baseline_path.exists() else {}
     problems = []
+    compared = []
     print(f"{'test':<16} {'program':<11} {'time':>10} {'cpu':>10} {'memory':>10} {'output':>11}", flush=True)
     for name in names:
         test = TESTS[name]
@@ -218,6 +256,7 @@ def main():
         if not same:
             problems.append(f"{name}: the output differs from Tippecanoe's")
             continue
+        compared.append((name, theirs, mine))
         # Time is judged against Tippecanoe's in the same run, so a busy computer does not look like a slowdown.
         key = f"{name} {args.size}"
         now = {"time, in multiples of Tippecanoe's,": mine["seconds"] / theirs["seconds"], "memory in MB": mine["memory"]}
@@ -229,6 +268,8 @@ def main():
     shutil.rmtree(WORK / "out", ignore_errors=True)
     if args.save:
         baseline_path.write_text(json.dumps(baseline, indent=1))
+    if args.summary and compared:
+        write_summary(args.summary, args, compared)
     for problem in problems:
         print("FAIL " + problem)
     sys.exit(1 if problems else 0)
