@@ -4,6 +4,11 @@ fn parse_json(text: str) -> Vec<geojson.InputFeature> fails { geojson.Broken } {
     geojson.parse_text(text)?
 }
 
+fn summary_of(features: [geojson.InputFeature], layer: str, range: ZoomRange) -> Summary {
+    let fs = packed(features)
+    summarize(fs, place_points(fs, range, range.max).fullest(), layer, range)
+}
+
 const TYPES: str = "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"s\":\"a\",\"n\":1,\"b\":true,\"m\":\"x\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}},{\"type\":\"Feature\",\"properties\":{\"s\":\"b\",\"n\":2.5,\"b\":false,\"m\":5},\"geometry\":{\"type\":\"Point\",\"coordinates\":[2,1]}},{\"type\":\"Feature\",\"properties\":{\"s\":\"a\",\"n\":3,\"m\":true},\"geometry\":{\"type\":\"Point\",\"coordinates\":[3,1]}},{\"type\":\"Feature\",\"properties\":{\"only\":\"here\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[4,1]}}]}"
 
 const ORDER: str = "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"v\":\"10\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}},{\"type\":\"Feature\",\"properties\":{\"v\":\"2\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1.1,1]}},{\"type\":\"Feature\",\"properties\":{\"v\":10},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1.2,1]}},{\"type\":\"Feature\",\"properties\":{\"v\":2},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1.3,1]}},{\"type\":\"Feature\",\"properties\":{\"v\":2.5},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1.4,1]}},{\"type\":\"Feature\",\"properties\":{\"v\":true},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1.5,1]}},{\"type\":\"Feature\",\"properties\":{\"v\":false},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1.6,1]}},{\"type\":\"Feature\",\"properties\":{\"v\":\"a\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1.7,1]}},{\"type\":\"Feature\",\"properties\":{\"v\":-3},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1.8,1]}}]}"
@@ -12,13 +17,13 @@ const STRINGID: str = "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\
 
 test "types json matches Tippecanoe" {
     let fs = parse_json(TYPES)?
-    let s = summarize(fs, "types", ZoomRange { min: 0, max: 0 })
+    let s = summary_of(fs, "types", ZoomRange { min: 0, max: 0 })
     assert json(s) == "{\"vector_layers\":[{\"id\":\"types\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"b\":\"Boolean\",\"m\":\"Mixed\",\"n\":\"Number\",\"only\":\"String\",\"s\":\"String\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"types\",\"count\":4,\"geometry\":\"Point\",\"attributeCount\":5,\"attributes\":[{\"attribute\":\"b\",\"count\":2,\"type\":\"boolean\",\"values\":[false,true]},{\"attribute\":\"m\",\"count\":3,\"type\":\"mixed\",\"values\":[5,true,\"x\"],\"min\":5,\"max\":5},{\"attribute\":\"n\",\"count\":3,\"type\":\"number\",\"values\":[1,2.5,3],\"min\":1,\"max\":3},{\"attribute\":\"only\",\"count\":1,\"type\":\"string\",\"values\":[\"here\"]},{\"attribute\":\"s\",\"count\":2,\"type\":\"string\",\"values\":[\"a\",\"b\"]}]}]}}"
 }
 
 test "value order json matches Tippecanoe" {
     let fs = parse_json(ORDER)?
-    let s = summarize(fs, "order", ZoomRange { min: 0, max: 0 })
+    let s = summary_of(fs, "order", ZoomRange { min: 0, max: 0 })
     assert json(s) == "{\"vector_layers\":[{\"id\":\"order\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"v\":\"Mixed\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"order\",\"count\":9,\"geometry\":\"Point\",\"attributeCount\":1,\"attributes\":[{\"attribute\":\"v\",\"count\":9,\"type\":\"mixed\",\"values\":[-3,\"10\",10,\"2\",2,2.5,\"a\",false,true],\"min\":-3,\"max\":10}]}]}}"
 }
 
@@ -26,7 +31,7 @@ test "value order json matches Tippecanoe" {
 /// shortest, so the last digit differs from our shortest round-trip text (9.823748927348929e+55).
 test "stringid json matches Tippecanoe" {
     let fs = parse_json(STRINGID)?
-    let s = summarize(fs, "in", ZoomRange { min: 0, max: 0 })
+    let s = summary_of(fs, "in", ZoomRange { min: 0, max: 0 })
     assert bounds_text(s.bounds) == "1.000000,1.000000,12.000000,1.000000"
     assert bounds_text(s.adjusted) == "1.000000,1.000000,12.000000,1.000000"
     assert center_text(s.center) == "1.000000,1.000000,0"
@@ -45,7 +50,7 @@ test "many values keep the first hundred in text order" {
     feats.push_str("]}")
     let text = feats.into_str() ?? ""
     let fs = parse_json(text)?
-    let s = summarize(fs, "many", ZoomRange { min: 0, max: 0 })
+    let s = summary_of(fs, "many", ZoomRange { min: 0, max: 0 })
     let attr = s.layers[0].attributes[0]
     assert attr.count == 150
     assert attr.values.len() == 100
@@ -74,7 +79,7 @@ test "tilestats lists at most 100 attributes but counts them all" {
     feats.push_str("},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}}]}")
     let text = feats.into_str() ?? ""
     let fs = parse_json(text)?
-    let s = summarize(fs, "many", ZoomRange { min: 0, max: 0 })
+    let s = summary_of(fs, "many", ZoomRange { min: 0, max: 0 })
     let layer = s.layers[0]
     assert layer.attribute_count == 150
     assert layer.attributes.len() == 100

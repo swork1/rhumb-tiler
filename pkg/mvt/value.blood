@@ -18,9 +18,8 @@ pub struct Property {
     pub value: Value,
 }
 
-/// Encodes `value` as an MVT Value message.
-pub fn encode_value(value: Value) -> std.bytes.Bytes {
-    let out = std.bytes.Bytes.new()
+/// Appends `value` as an MVT Value message.
+pub fn push_value(mut out: std.bytes.Bytes, value: Value) {
     match value {
         .String(s) => push_str_field(mut out, 1, s),
         .Int(v) => push_uint_field(mut out, 4, v.to_u64()),
@@ -36,5 +35,4 @@ pub fn encode_value(value: Value) -> std.bytes.Bytes {
         }
         .Bool(v) => push_uint_field(mut out, 7, if v { 1 } else { 0 }),
     }
-    out
 }

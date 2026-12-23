@@ -5,6 +5,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Stdio]
     deps: [
         Dep { name: "build", caps: [] },
+        Dep { name: "geo", caps: [] },
         Dep { name: "geojson", caps: [] },
         Dep { name: "geojson.read", caps: [.Fs] },
         Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },

@@ -1,0 +1,194 @@
+/// Every feature of a tileset, packed into one block of memory. A small point takes a few dozen
+/// bytes. What the metadata needs is worked out as features are added, so nothing has to go over
+/// them again.
+///
+/// Each feature is packed as: a byte of flags, its id if it has one, the size of its properties, its
+/// properties, and its geometry. A property is the number of its name, then the size and bytes of its
+/// encoded value. Positions are in world units, each as the distance from the one before.
+namespace build
+
+pub struct Features {
+    packed: std.bytes.Bytes,
+    /// The features in drawing order.
+    items: Vec<Item>,
+    /// The name of the geometry that every feature has, or "Mixed".
+    geometry: str,
+    names: Vec<str>,
+    numbers: std.Map<str, u64>,
+    /// The numbers of the names in the latest feature. The next one often has the same names.
+    usual: Vec<u64>,
+    /// What tilestats needs, by the number of the name.
+    attributes: Vec<AttrBuild>,
+    reach: Reach,
+    /// Scratch space.
+    value: std.bytes.Bytes,
+    properties: std.bytes.Bytes,
+}
+
+/// Where a feature is packed, and its place in geographic order.
+@derive(Copy)
+struct Item {
+    key: u64,
+    at: u64,
+}
+
+// Flags. The lowest two bits hold the kind of geometry.
+const KIND: u8 = 3
+const HAS_ID: u8 = 4
+/// Only one position follows, without counts.
+const ONE_POSITION: u8 = 8
+
+pub fn Features.new() -> Features {
+    Features {
+        packed: std.bytes.Bytes.new(),
+        items: [],
+        geometry: "Point",
+        names: [],
+        numbers: std.Map.new(),
+        usual: [],
+        attributes: [],
+        reach: Reach.new(),
+        value: std.bytes.Bytes.new(),
+        properties: std.bytes.Bytes.new(),
+    }
+}
+
+/// Adds a feature after those already there. One without any positions is ignored.
+pub fn Features.add(mut fs: Features, f: geojson.InputFeature) {
+    let positions: u64 = 0
+    for part in f.geometry.parts { positions += part.len() }
+    if positions == 0 { return }
+    let at: u64 = fs.packed.len()
+    let name: str = geometry_name(f.geometry.kind)
+    if fs.items.len() == 0 { fs.geometry = name } else if fs.geometry != name { fs.geometry = "Mixed" }
+    fs.pack_properties(f.properties)
+    let one: bool = f.geometry.parts.len() == 1 && positions == 1
+    let flags: u8 = kind_code(f.geometry.kind) | (if f.id is .Some(_) { HAS_ID } else { 0 }) | (if one { ONE_POSITION } else { 0 })
+    fs.packed.push_byte(flags)
+    if f.id is .Some(id) { mvt.push_varint(mut fs.packed, id) }
+    mvt.push_varint(mut fs.packed, fs.properties.len())
+    fs.packed.push_bytes(fs.properties.view_of())
+    let key: u64 = fs.pack_geometry(f.geometry.parts, one)
+    fs.items.push(Item { key, at })
+}
+
+/// Packs properties into `fs.properties`, and counts them in the statistics.
+priv fn Features.pack_properties(mut fs: Features, properties: Vec<mvt.Property>) {
+    fs.properties.clear()
+    for i in 0..properties.len() {
+        let number: u64 = fs.number_of(properties[i].key, i)
+        fs.attributes[number].add(properties[i].value)
+        fs.value.clear()
+        mvt.push_value(mut fs.value, properties[i].value)
+        mvt.push_varint(mut fs.properties, number)
+        mvt.push_varint(mut fs.properties, fs.value.len())
+        fs.properties.push_bytes(fs.value.view_of())
+    }
+}
+
+/// The number of a name, which is new if the name is. `place` is where it came in the feature.
+priv fn Features.number_of(mut fs: Features, name: str, place: u64) -> u64 {
+    if place < fs.usual.len() && fs.names[fs.usual[place]] == name { return fs.usual[place] }
+    let number: u64 = match fs.numbers.get_cloned(name) {
+        .Some(known) => known,
+        .None => {
+            let next: u64 = fs.names.len()
+            fs.numbers.insert(name.clone(), next)
+            fs.names.push(name.clone())
+            fs.attributes.push(AttrBuild.new(name))
+            next
+        }
+    }
+    if place < fs.usual.len() { fs.usual[place] = number } else { fs.usual.push(number) }
+    number
+}
+
+/// Packs positions, of which there is at least one. Returns the feature's place in geographic order.
+priv fn Features.pack_geometry(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>, one: bool) -> u64 {
+    if !one { mvt.push_varint(mut fs.packed, parts.len()) }
+    let any: bool = false
+    let last = geo.WorldPoint { x: 0, y: 0 }
+    let min = last
+    let max = last
+    for part in parts {
+        if !one { mvt.push_varint(mut fs.packed, part.len()) }
+        for p in part {
+            fs.reach.add(p)
+            let at: geo.WorldPoint = geo.project(p.lon, p.lat)
+            mvt.push_varint(mut fs.packed, mvt.zigzag(at.x - last.x))
+            mvt.push_varint(mut fs.packed, mvt.zigzag(at.y - last.y))
+            last = at
+            if !any {
+                min = at
+                max = at
+                any = true
+            }
+            min = geo.WorldPoint { x: std.num.min(min.x, at.x), y: std.num.min(min.y, at.y) }
+            max = geo.WorldPoint { x: std.num.max(max.x, at.x), y: std.num.max(max.y, at.y) }
+        }
+    }
+    geo.order_key(min, max)
+}
+
+/// Replaces `out` with all positions of the feature packed at `at`, or with none if it is not made
+/// of points.
+fn Features.read_points(fs: Features, at: u64, mut out: Vec<geo.WorldPoint>) {
+    out.clear()
+    let packed: [u8] = fs.packed.view_of()
+    let next: u64 = at
+    let flags: u8 = packed[next]
+    if flags & KIND != kind_code(.Point) { return }
+    next += 1
+    if flags & HAS_ID != 0 { let _ = mvt.read_varint(packed, mut next) }
+    let size: u64 = mvt.read_varint(packed, mut next)
+    next += size
+    let one: bool = flags & ONE_POSITION != 0
+    let parts: u64 = if one { 1 } else { mvt.read_varint(packed, mut next) }
+    let p = geo.WorldPoint { x: 0, y: 0 }
+    for _ in 0..parts {
+        let points: u64 = if one { 1 } else { mvt.read_varint(packed, mut next) }
+        for _ in 0..points {
+            p.x += mvt.unzigzag(mvt.read_varint(packed, mut next))
+            p.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
+            out.push(p)
+        }
+    }
+}
+
+/// Starts a point feature in `layer` with the id and properties of the one packed at `at`.
+fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64) {
+    let packed: [u8] = fs.packed.view_of()
+    let next: u64 = at + 1
+    let id: Option<u64> = if packed[at] & HAS_ID != 0 { .Some(mvt.read_varint(packed, mut next)) } else { .None }
+    layer.start_feature(id, .Point)
+    let size: u64 = mvt.read_varint(packed, mut next)
+    let end: u64 = next + size
+    while next < end {
+        let number: u64 = mvt.read_varint(packed, mut next)
+        let length: u64 = mvt.read_varint(packed, mut next)
+        layer.add_property(number, packed[next..next + length])
+        next += length
+    }
+}
+
+/// Whether there are no features.
+pub fn Features.is_empty(fs: Features) -> bool { fs.items.len() == 0 }
+
+/// The names that property keys refer to, for `mvt.encode_tile`.
+pub fn Features.names(fs: Features) -> [str] { fs.names.view_of() }
+
+priv fn kind_code(kind: geojson.GeometryKind) -> u8 {
+    match kind {
+        .Point => 0,
+        .LineString => 1,
+        .Polygon => 2,
+    }
+}
+
+priv fn geometry_name(kind: geojson.GeometryKind) -> str {
+    match kind {
+        .Point => "Point",
+        .LineString => "LineString",
+        .Polygon => "Polygon",
+    }
+}
