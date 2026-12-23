@@ -4,30 +4,33 @@ namespace rhumb_tiler
 const ENDINGS: [str; 5] = [".gz", ".json", ".geojson", ".csv", ".mbtiles"]
 
 /// The file name without its folder and known endings, keeping only letters, digits, underscores,
-/// and anything outside ASCII.
-pub fn layer_name(path: str) -> str {
+/// and anything outside ASCII. If that leaves nothing, or is not valid UTF-8, the layer is named after
+/// the place of the file among the inputs.
+pub fn layer_name(file: std.path.OsPath, place: u64) -> str {
+    let path: [u8] = file.view_of()
     let start: u64 = 0
     for i in 0..path.len() {
-        if path.byte(i) == '/' { start = i + 1 }
+        if path[i] == '/' { start = i + 1 }
     }
     let end: u64 = stem_end(path, start)
     let out = std.bytes.Bytes.new()
     for i in start..end {
-        let c: u8 = path.byte(i)
+        let c: u8 = path[i]
         let digit: bool = c >= '0' && c <= '9'
         let letter: bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
         if digit || letter || c == '_' || c >= 0x80 { out.push_byte(c) }
     }
-    out.into_str() ?? ""
+    let name: str = out.into_str() ?? ""
+    if name == "" { "unknown$place" } else { name }
 }
 
 /// Where the name ends once every known ending is gone. An ending that is the whole name stays.
-priv fn stem_end(path: str, start: u64) -> u64 {
+priv fn stem_end(path: [u8], start: u64) -> u64 {
     let end: u64 = path.len()
     loop {
         let before: u64 = end
         for ending in ENDINGS {
-            if end - start > ending.len() && path[start..end].ends_with(ending) { end -= ending.len() }
+            if end - start > ending.len() && std.bytes.ends_with(path[start..end], std.bytes.of_str(ending).view_of()) { end -= ending.len() }
         }
         if end == before { return end }
     }

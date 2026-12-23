@@ -1,8 +1,10 @@
 namespace rhumb_tiler
 
+fn options_of(args: [str]) -> Options fails { Stop } { parse_options(arguments(args))? }
+
 fn stop_of(args: [str]) -> Stop {
     try {
-        let _ = parse_options(args)?
+        let _ = options_of(args)?
         Stop { status: 0, message: "" }
     } catch {
         Stop { status, message } => Stop { status, message }
@@ -10,45 +12,45 @@ fn stop_of(args: [str]) -> Stop {
 }
 
 test "short flags take values joined on or after a space" {
-    let o = parse_options(["-q", "-a@", "-f", "-o", "out.mbtiles", "-z0", "in.json"])?
+    let o = options_of(["-q", "-a@", "-f", "-o", "out.mbtiles", "-z0", "in.json"])?
     assert o.output == "out.mbtiles" && o.force
     assert o.minzoom == 0 && o.maxzoom == 0
-    assert o.inputs.len() == 1 && o.inputs[0] == "in.json"
-    let joined = parse_options(["-qfz", "3", "-Z3", "-oout.mbtiles", "in.json"])?
+    assert o.inputs.len() == 1 && o.inputs[0].to_str_lossy() == "in.json"
+    let joined = options_of(["-qfz", "3", "-Z3", "-oout.mbtiles", "in.json"])?
     assert joined.force && joined.maxzoom == 3 && joined.output == "out.mbtiles"
 }
 
 test "long flags take values after an equals sign or a space" {
-    let o = parse_options(["--output=o.mbtiles", "--maximum-zoom", "4", "--minimum-zoom=4", "--name=a=b", "in.json"])?
+    let o = options_of(["--output=o.mbtiles", "--maximum-zoom", "4", "--minimum-zoom=4", "--name=a=b", "in.json"])?
     assert o.output == "o.mbtiles" && o.maxzoom == 4
     assert (o.name ?? "") == "a=b"
 }
 
 test "limits, input order, and simplification share -p" {
-    let o = parse_options(["-pkf", "-pi", "-ps", "-o", "o.mbtiles", "-z0", "in.json"])?
+    let o = options_of(["-pkf", "-pi", "-ps", "-o", "o.mbtiles", "-z0", "in.json"])?
     assert !o.limit_size && !o.limit_features && o.order == .Input && !o.simplify
-    let long = parse_options(["--no-feature-limit", "-o", "o.mbtiles", "-z0", "in.json"])?
+    let long = options_of(["--no-feature-limit", "-o", "o.mbtiles", "-z0", "in.json"])?
     assert long.limit_size && !long.limit_features
 }
 
 test "zooms run from 0 to 14, and all but the last are thinned out" {
-    let o = parse_options(["-o", "o.mbtiles", "in.json"])?
+    let o = options_of(["-o", "o.mbtiles", "in.json"])?
     assert o.minzoom == 0 && o.maxzoom == 14
     assert !o.default_thinning(3) && o.default_thinning(o.maxzoom) && o.thinning().base == 14 && o.thinning().rate == 2.5
-    let same = parse_options(["-z5", "-B5", "-r2.5", "-o", "o.mbtiles", "in.json"])?
+    let same = options_of(["-z5", "-B5", "-r2.5", "-o", "o.mbtiles", "in.json"])?
     assert same.default_thinning(same.maxzoom)
-    let set = parse_options(["-z5", "--base-zoom=3", "--drop-rate", "1e1", "-o", "o.mbtiles", "in.json"])?
+    let set = options_of(["-z5", "--base-zoom=3", "--drop-rate", "1e1", "-o", "o.mbtiles", "in.json"])?
     assert !set.default_thinning(set.maxzoom) && set.thinning().base == 3 && set.thinning().rate == 10.0
 }
 
 test "zooms past the highest are lowered to it, with a note" {
-    let o = parse_options(["-z30", "-o", "o.mbtiles", "in.json"])?
+    let o = options_of(["-z30", "-o", "o.mbtiles", "in.json"])?
     assert o.maxzoom == 24 && o.notes.len() == 1
 }
 
 test "files can follow two dashes" {
-    let o = parse_options(["-z0", "-o", "o.mbtiles", "--", "-odd.json"])?
-    assert o.inputs.len() == 1 && o.inputs[0] == "-odd.json"
+    let o = options_of(["-z0", "-o", "o.mbtiles", "--", "-odd.json"])?
+    assert o.inputs.len() == 1 && o.inputs[0].to_str_lossy() == "-odd.json"
 }
 
 test "mistakes stop with Tippecanoe's status" {
@@ -71,6 +73,14 @@ test "flags outside ASCII are named whole" {
     assert stop_of(["-Té:ü", "-o", "o.mbtiles", "in.json"]).message == "Attribute type (ü) must be int, float, string, or bool"
 }
 
+test "an output name that is not UTF-8 stops before any file is touched" {
+    let args: Vec<std.bytes.Bytes> = arguments(["-f", "in.json", "-oo"])
+    args[2].push_byte(0xff)
+    let message: str = ""
+    try { let _ = parse_options(args)? } catch { Stop { message: m, .. } => { message = m.clone() } }
+    assert message == "an output file name that is not valid UTF-8 is not supported yet"
+}
+
 test "what would give wrong tiles stops instead" {
     assert stop_of(["-Bg", "-o", "o.mbtiles", "in.json"]).message == "guessing the base zoom is not supported yet"
     assert stop_of(["-rf500", "-o", "o.mbtiles", "in.json"]).message == "guessing the drop rate is not supported yet"
@@ -83,31 +93,31 @@ test "what would give wrong tiles stops instead" {
 }
 
 test "attributes are kept, left out, and described by name" {
-    let o = parse_options(["-yNAME", "-y", "a,b", "-xc", "--exclude=d", "-YNAME:City: big", "-o", "o.mbtiles", "in.json"])?
+    let o = options_of(["-yNAME", "-y", "a,b", "-xc", "--exclude=d", "-YNAME:City: big", "-o", "o.mbtiles", "in.json"])?
     let r = o.attributes
     assert r.only_kept && r.kept.len() == 2 && r.kept[1] == "a,b" && r.excluded.len() == 2
     assert r.descriptions[0].name == "NAME" && r.descriptions[0].text == "City: big"
-    assert parse_options(["-X", "-o", "o.mbtiles", "in.json"])?.attributes.only_kept
+    assert options_of(["-X", "-o", "o.mbtiles", "in.json"])?.attributes.only_kept
     assert stop_of(["-YNAME", "-o", "o.mbtiles", "in.json"]).message == "-Y requires attribute:description"
 }
 
 test "limits take a number, and any below zero lifts them" {
-    let o = parse_options(["-pg", "--tile-stats-values-limit=5", "--tile-stats-attributes-limit", "-1", "--maximum-string-attribute-length=20", "-o", "o.mbtiles", "in.json"])?
+    let o = options_of(["-pg", "--tile-stats-values-limit=5", "--tile-stats-attributes-limit", "-1", "--maximum-string-attribute-length=20", "-o", "o.mbtiles", "in.json"])?
     let r = o.attributes
     assert !r.stats.enabled && r.stats.values == 5 && r.stats.attributes == build.NO_LIMIT && r.longest_text == 20
     assert stop_of(["--tile-stats-values-limit=x", "-o", "o.mbtiles", "in.json"]).status == 101
 }
 
 test "coordinates are degrees unless -s says web map meters" {
-    assert parse_options(["-o", "o.mbtiles", "in.json"])?.projection == .Degrees
-    assert parse_options(["-s", "EPSG:4326", "-o", "o.mbtiles", "in.json"])?.projection == .Degrees
-    assert parse_options(["-sEPSG:3857", "-o", "o.mbtiles", "in.json"])?.projection == .WebMeters
+    assert options_of(["-o", "o.mbtiles", "in.json"])?.projection == .Degrees
+    assert options_of(["-s", "EPSG:4326", "-o", "o.mbtiles", "in.json"])?.projection == .Degrees
+    assert options_of(["-sEPSG:3857", "-o", "o.mbtiles", "in.json"])?.projection == .WebMeters
     let stop = stop_of(["--projection=EPSG:900913", "-o", "o.mbtiles", "in.json"])
     assert stop.status == 101 && stop.message == "Unknown projection (-s): EPSG:900913"
 }
 
 test "attributes get types and hold ids" {
-    let r = parse_options(["-Ta:int", "--attribute-type=b:string", "-pkN", "-aI", "--use-attribute-for-id=osm_id", "-o", "o.mbtiles", "in.json"])?.attributes
+    let r = options_of(["-Ta:int", "--attribute-type=b:string", "-pkN", "-aI", "--use-attribute-for-id=osm_id", "-o", "o.mbtiles", "in.json"])?.attributes
     assert r.types.len() == 2 && r.types[0].name == "a" && r.types[0].kind == .Int && r.types[1].kind == .Text
     assert r.single && r.text_ids && r.id_from == .Some("osm_id")
     assert stop_of(["-Ta", "-o", "o.mbtiles", "in.json"]).message == "-Ta option must be in the form -Tname:type"

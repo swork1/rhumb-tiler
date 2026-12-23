@@ -9,7 +9,7 @@ const SIZE_LIMIT: u64 = 500_000
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         try {
-            run(std.os.args())?
+            run(std.os.args_bytes())?
             0
         } catch {
             Stop { status, message } => {
@@ -25,7 +25,7 @@ priv fn program_name() -> str needs { std.sys.Env } {
     std.text.from_utf8_lossy(name.view_of())
 }
 
-fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stop } {
+fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stop } {
     let o = parse_options(args)?
     for note in o.notes { std.sys.Stdio.eprintln(note) }
     let exists: bool = std.sys.Fs.exists(o.output) catch {
@@ -42,7 +42,7 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Sto
     features.sort(o.order)
     features.thin(o.thinning(), range)
     let words: Vec<str> = [program_name()]
-    for a in args { words.push(a.clone()) }
+    for a in args { words.push(std.text.from_utf8_lossy(a.view_of())) }
     // The old tileset goes only once there is something to replace it with.
     if exists {
         std.sys.Fs.remove(o.output) catch {
@@ -62,16 +62,18 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Sto
 /// Reads every input, and stops if any feature would be drawn wrongly.
 priv fn read_features(o: Options) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
     let features = build.Features.new(o.attributes.clone(), o.projection, o.maxzoom)
-    for path in o.inputs {
-        if o.layer == "" { read_file(o, path, layer_name(path), mut features)? } else { read_file(o, path, o.layer, mut features)? }
+    for i in 0..o.inputs.len() {
+        let file: std.path.OsPath = o.inputs[i]
+        if o.layer == "" { read_file(o, file, layer_name(file, i), mut features)? } else { read_file(o, file, o.layer, mut features)? }
     }
     if features.is_empty() { fail Stop { status: NO_FEATURES, message: "Did not read any valid geometries" } }
     features
 }
 
-priv fn read_file(o: Options, path: str, layer: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let path: str = file.to_str_lossy()
     try {
-        let reader = geojson.read.Reader.open(path)?
+        let reader = geojson.read.Reader.open(file)?
         defer geojson.read.Reader.close(move reader)
         let more: bool = true
         while more {

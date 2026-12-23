@@ -17,9 +17,9 @@ pub linear struct Reader {
 
 /// Opens a GeoJSON file, plain or gzip-compressed. The format is detected by content, not by the
 /// file name.
-pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn Reader.open(path: std.path.OsPath) -> Reader needs { std.sys.Fs } fails { std.sys.IoError } {
     Reader {
-        fd: std.sys.Fs.open(path, .Read)?,
+        fd: std.sys.Fs.open_os(path, .Read)?,
         raw: std.bytes.Bytes.new(),
         plain: [],
         started: false,
