@@ -2,6 +2,14 @@ namespace build
 
 fn zooms(min: u8, max: u8) -> ZoomRange { ZoomRange { min, max } }
 
+/// The lowest zoom of `count` features.
+fn lowest_zooms(count: u64, thinning: Thinning, range: ZoomRange) -> Vec<u8> {
+    let counter = Counter.new(thinning, range)
+    let lowest: Vec<u8> = []
+    for _ in 0..count { lowest.push(counter.next()) }
+    lowest
+}
+
 /// Which of `count` features zoom `z` keeps, by the count alone.
 fn kept_at(lowest: Vec<u8>, z: u8) -> Vec<u64> {
     let kept: Vec<u64> = []
@@ -24,13 +32,13 @@ test "even counts go the way Tippecanoe's do" {
 }
 
 test "nothing is thinned out from the base zoom up" {
-    assert lowest_zooms(9, Thinning { base: 4, rate: 2.5 }, zooms(4, 6)).len() == 0
-    assert lowest_zooms(9, Thinning { base: 0, rate: 2.5 }, zooms(0, 6)).len() == 0
+    assert Counter.new(Thinning { base: 4, rate: 2.5 }, zooms(4, 6)).intervals.len() == 0
+    assert Counter.new(Thinning { base: 0, rate: 2.5 }, zooms(0, 6)).intervals.len() == 0
 }
 
 /// Points from west to east, one hundredth of a degree apart.
 fn row_of(count: u64) -> Features {
-    let fs = Features.new(AttributeRules.new(), .Degrees)
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
     for i in 0..count { fs.add(pt(10.0 + i.to_f64() * 0.01, 20.0), "t") }
     fs
 }
@@ -40,7 +48,7 @@ test "every tile keeps its first feature" {
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 9, rate: 10.0 }, zooms(0, 4))
     for z in 0u8..=4 {
-        let tiles = place_points(mut fs, zooms(0, 4), z)
+        let tiles = place_features(mut fs, zooms(0, 4), z)
         assert tiles.thinned_out == 0
         let tile = tiles.next(fs) ?? return
         assert tile.layers[0].drawn.len() == 1
@@ -52,18 +60,18 @@ test "features that no zoom keeps are counted" {
     let fs = row_of(10)
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 4, rate: 2.0 }, zooms(2, 2))
-    let tiles = place_points(mut fs, zooms(2, 2), 2)
+    let tiles = place_features(mut fs, zooms(2, 2), 2)
     // Every fourth, and the first.
     assert tiles.thinned_out == 7
     assert fs.missing(zooms(2, 2)).thinned_out == 7
 }
 
 test "input order does not change which features stay" {
-    let fs = Features.new(AttributeRules.new(), .Degrees)
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
     for i in 0..10 { fs.add(pt(10.0 - i.to_f64() * 0.5, 1.0), "t") }
     fs.sort(.Input)
     fs.thin(Thinning { base: 1, rate: 2.5 }, zooms(0, 1))
-    let tiles = place_points(mut fs, zooms(0, 1), 0)
+    let tiles = place_features(mut fs, zooms(0, 1), 0)
     let xs: Vec<i32> = []
     while tiles.next(fs) is .Some(tile) {
         for i in 0..tile.layers[0].drawn.len() { xs.push(tile.layers[0].drawn.points_of(i, 0)[0].x) }
@@ -78,7 +86,7 @@ fn thinned_at(features: [geojson.InputFeature], z: u8) -> u64 {
     let fs = packed(features)
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 40, rate: 2.5 }, zooms(0, 4))
-    place_points(mut fs, zooms(0, 4), z).thinned_out
+    place_features(mut fs, zooms(0, 4), z).thinned_out
 }
 
 test "a tile counts what its parent draws around it" {

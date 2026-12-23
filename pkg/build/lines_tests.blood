@@ -1,0 +1,60 @@
+namespace build
+
+/// A line through the positions, with an id.
+fn line(id: u64, positions: [(f64, f64)]) -> geojson.InputFeature {
+    let points: Vec<geojson.LonLat> = []
+    for (lon, lat) in positions { points.push(geojson.LonLat { lon, lat }) }
+    let f = pt(0.0, 0.0)
+    f.id = .Some(id)
+    f.geometry = geojson.Geometry { kind: .LineString, parts: [points] }
+    f
+}
+
+test "each tile that a line crosses gets its part" {
+    let tiles = tiles_at([line(1, [(-10.0, 20.0), (10.0, 20.0)])], 1)
+    assert tiles.len() == 2
+    let left = tiles[0].layers[0].drawn.points_of(0, 0)
+    let right = tiles[1].layers[0].drawn.points_of(0, 0)
+    assert left.len() == 2 && left[0].x == 3868 && left[1].x == 4176
+    assert right.len() == 2 && right[0].x == -80 && right[1].x == 228
+    assert left[0].y == right[0].y
+}
+
+test "a line sorts by one of its points, which all of them decide" {
+    // At zoom 0 the points are in units of a 4096th of the world.
+    let fs = Features.new(AttributeRules.new(), .Degrees, 0)
+    let parts: Vec<Vec<geojson.LonLat>> = [[geojson.LonLat { lon: -180.0, lat: 0.0 }, geojson.LonLat { lon: 0.0, lat: 0.0 }], [geojson.LonLat { lon: 90.0, lat: 0.0 }]]
+    // 0 + 2048, 2048 + 2048, and 3072 + 2048 come to 11264, which leaves 2 over.
+    let third: geo.WorldPoint = geo.project(90.0, 0.0)
+    assert fs.line_key(parts, 3) == geo.order_key(third, third)
+}
+
+test "a dot is counted but not drawn, and the zooms go on" {
+    let fs = packed([line(1, [(10.0, 10.0)]), line(2, [(10.0, 10.0), (10.0, 10.0)])])
+    let tiles = place_features(mut fs, zooms(0, 3), 0)
+    assert tiles.goes_on && tiles.next(fs) is .None
+    assert stats_in(fs).count == 2
+}
+
+test "a line outside its own zooms is not drawn" {
+    let a = line(1, [(10.0, 10.0), (20.0, 20.0)])
+    a.settings.minzoom = .Some(1)
+    a.settings.maxzoom = .Some(2)
+    assert zoom_texts(mut packed([a]), zooms(0, 5)) == " 1 t:1 2 t:1"
+}
+
+test "lines are not thinned out, and do not take the place of the first point" {
+    let far = line(1, [(-100.0, 40.0), (-90.0, 40.0)])
+    let fs = packed([far, pt(10.0, -10.0), pt(11.0, -10.0), pt(12.0, -10.0)])
+    fs.thin(Thinning { base: 9, rate: 10.0 }, zooms(0, 0))
+    let tiles = place_features(mut fs, zooms(0, 0), 0)
+    assert tiles.thinned_out == 2
+    let tile = tiles.next(fs) ?? return
+    assert tile.len() == 2
+}
+
+test "the fullest tile counts the points of lines" {
+    let fs = packed([pt(-100.0, 40.0), pt(-101.0, 40.0), line(1, [(100.0, 40.0), (101.0, 40.0), (102.0, 41.0)])])
+    let best = fullest_in(fs, place_features(mut fs, zooms(1, 1), 1)) ?? return
+    assert best == geo.TileId { z: 1, x: 1, y: 0 }
+}

@@ -13,7 +13,7 @@ fn at(lon: f64, lat: f64) -> str {
 }
 
 fn fullest_at(mut fs: Features, z: u8) -> Option<geo.TileId> {
-    place_points(mut fs, ZoomRange { min: z, max: z }, z).fullest()
+    fullest_in(fs, place_features(mut fs, ZoomRange { min: z, max: z }, z))
 }
 
 test "bounds clip to the world and unwrap across the antimeridian" {
@@ -39,7 +39,7 @@ test "adjusted bounds pick the narrower way around the world" {
 }
 
 test "no coordinates give zero bounds" {
-    let none = bounds_of(Features.new(AttributeRules.new(), .Degrees))
+    let none = bounds_of(Features.new(AttributeRules.new(), .Degrees, 14))
     assert bounds_text(none.bounds) == "0.000000,0.000000,0.000000,0.000000"
     assert bounds_text(none.adjusted) == "0.000000,0.000000,0.000000,0.000000"
 }
@@ -94,7 +94,7 @@ test "a position at 180 or past either end takes the whole width of the world" {
 
 test "without tiles the center comes from the first tile" {
     let fs = points("${at(-124.0, -90.0)},${at(50.0, 90.0)}")?
-    assert !place_points(mut fs, ZoomRange { min: 0, max: 1 }, 0).goes_on
+    assert !place_features(mut fs, ZoomRange { min: 0, max: 1 }, 0).goes_on
     let e = bounds_of(fs)
     assert center_text(center_of(fullest_at(mut fs, 1), 1, e.bounds)) == "-90.000000,42.525564,1"
 }

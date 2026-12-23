@@ -93,12 +93,12 @@ fn layer_stats(layers: Vec<LayerBuild>, rules: AttributeRules) -> Vec<LayerStats
     for l in layers { names.push(l.name.clone()) }
     let stats: Vec<LayerStats> = []
     for group in group_names(names) {
-        let count: u64 = 0
-        for m in group.members { count += layers[m].count }
+        let kinds = KindCounts.new()
+        for m in group.members { kinds.add_all(layers[m].kinds) }
         let s = LayerStats {
             name: group.name.clone(),
-            count,
-            geometry: layers[group.members[0]].geometry.clone(),
+            count: kinds.total(),
+            geometry: kinds.most_common(),
             attribute_count: 0,
             attributes: [],
         }

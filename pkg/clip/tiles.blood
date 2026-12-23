@@ -1,0 +1,107 @@
+/// Cutting lines to the tiles of one zoom.
+///
+/// Tippecanoe makes a tile from what its parent holds, buffer and all, so a line is cut at every zoom
+/// on the way down, and rounded after each cut but the last. Those steps show in the result, so they
+/// are all taken here too, except where the line is in one tile and nothing would be cut.
+///
+/// With `-Z`, Tippecanoe skips some of those zooms, depending on the number of processors and on how far
+/// all of the input reaches. That moves some cuts by one unit. Here every zoom always cuts, as
+/// Tippecanoe does with one processor, but for lines past the north pole.
+namespace clip
+
+/// Cuts the lines to the tiles of zoom `z`, buffers included. The tiles are all those that look for a
+/// part of the lines: each one that the box around what its parent holds touches. Before, they are whole, with positions
+/// from `geo.snap` and at least two points in each. `spare` is scratch space.
+pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, maxzoom: u8) {
+    p.tiles.clear()
+    if p.lines.len() == 0 { return }
+    p.finish_tile(0, 0, 0)
+    for zoom in p.enter(z)..=z {
+        spare.clear()
+        for i in 0..p.tiles.len() { spare.cut_children(p, p.tiles[i], zoom, if zoom < z { .Some(maxzoom) } else { .None }) }
+        std.mem.swap(mut p, mut spare)
+    }
+}
+
+/// Whether every line from `from` on goes nowhere.
+priv fn Pieces.is_dots(p: Pieces, from: u64) -> bool {
+    for l in from..p.lines.len() {
+        let line: Line = p.lines[l]
+        for i in line.from + 1..line.to { if p.points[i] != p.points[line.from] { return false } }
+    }
+    true
+}
+
+/// Finds the first zoom, up to `z`, that has to cut the lines, or the one after `z` if none has to.
+/// Before it, all of them are in one tile. Near the antimeridian, that is zoom 0, which also gets
+/// copies of them one world over.
+priv fn Pieces.enter(mut p: Pieces, z: u8) -> u8 {
+    let around: Box = p.tiles[0].around
+    let reach: i64 = geo.buffer_reach(0)
+    if around.min.x <= reach || around.max.x >= geo.TILE_SPAN - reach {
+        p.add_copies()
+        return 0
+    }
+    if around.min.y < 0 || around.max.y > geo.TILE_SPAN { return 0 }
+    let zoom: u8 = z
+    while true {
+        let near: geo.TileBox = geo.tiles_near(around.min, around.max, zoom)
+        if near.west == near.east && near.north == near.south {
+            p.tiles[0].x = near.west.to_u32()
+            p.tiles[0].y = near.north.to_u32()
+            return zoom + 1
+        }
+        zoom -= 1
+    }
+    0
+}
+
+/// Adds the lines again one world to the east, and then one to the west.
+priv fn Pieces.add_copies(mut p: Pieces) {
+    let lines: u64 = p.lines.len()
+    for shift in [geo.TILE_SPAN, -geo.TILE_SPAN] {
+        for l in 0..lines {
+            let line: Line = p.lines[l]
+            p.start_line()
+            for i in line.from..line.to { p.add_point(geo.WorldPoint { x: p.points[i].x + shift, y: p.points[i].y }) }
+        }
+    }
+    p.tiles.clear()
+    p.finish_tile(0, 0, 0)
+}
+
+/// Cuts what `parent` has in `whole` to the tiles of `zoom` inside it. Positions are rounded for
+/// `maxzoom`, if it is given.
+priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: u8, maxzoom: Option<u8>) {
+    if parent.from == parent.to { return }
+    let near: geo.TileBox = geo.tiles_near(parent.around.min, parent.around.max, zoom)
+    let x: i64 = parent.x.to_i64() * 2
+    let y: i64 = parent.y.to_i64() * 2
+    let span: i64 = geo.TILE_SPAN >> zoom.to_i64()
+    let reach: i64 = geo.buffer_reach(zoom)
+    for column in std.num.max(x, near.west)..=std.num.min(x + 1, near.east) {
+        for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
+            let inner = Box {
+                min: geo.WorldPoint { x: column * span, y: row * span },
+                max: geo.WorldPoint { x: (column + 1) * span, y: (row + 1) * span },
+            }
+            let box = Box {
+                min: geo.WorldPoint { x: inner.min.x - reach, y: inner.min.y - reach },
+                max: geo.WorldPoint { x: inner.max.x + reach, y: inner.max.y + reach },
+            }
+            let from: u64 = p.lines.len()
+            let start: u64 = p.points.len()
+            p.cut(whole, parent, box)
+            // Dots stay only in a tile that holds all of the feature. Nothing draws them, but the zooms go
+            // on as long as there are any.
+            if !inner.holds(parent.around) && p.is_dots(from) {
+                p.points.truncate(start)
+                p.lines.truncate(from)
+            }
+            if maxzoom is .Some(m) {
+                for i in start..p.points.len() { p.points[i] = geo.snap(p.points[i], m) }
+            }
+            p.finish_tile(column.to_u32(), row.to_u32(), from)
+        }
+    }
+}

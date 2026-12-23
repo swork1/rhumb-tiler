@@ -1,0 +1,6 @@
+/// `clip`: cuts geometry to the tiles that it crosses.
+Package {
+    name: "clip"
+    caps: []
+    deps: [Dep { name: "geo" }]
+}

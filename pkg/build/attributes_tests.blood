@@ -23,7 +23,7 @@ fn has(bytes: std.bytes.Bytes, text: str) -> bool {
 
 /// The `json` row for two features with the attributes a, b and c, then b.
 fn json_with(move rules: AttributeRules) -> str {
-    let fs = Features.new(move rules, .Degrees)
+    let fs = Features.new(move rules, .Degrees, 14)
     fs.add(with_attributes(["a", "b", "c"]), "t")
     fs.add(with_attributes(["b"]), "t")
     json(summarize(fs, .None, ZoomRange { min: 0, max: 0 }))
@@ -50,10 +50,10 @@ test "named attributes win over excluded ones" {
 test "attributes left out are in neither the tiles nor the metadata" {
     let rules = AttributeRules.new()
     rules.excluded = ["name-b"]
-    let fs = Features.new(move rules, .Degrees)
+    let fs = Features.new(move rules, .Degrees, 14)
     fs.add(with_attributes(["name-a", "name-b"]), "t")
     fs.sort(.Geographic)
-    let tiles = place_points(mut fs, ZoomRange { min: 0, max: 0 }, 0)
+    let tiles = place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0)
     let tile = tiles.next(fs) ?? return
     let bytes = tile.encode(fs)
     assert has(bytes, "name-a") && !has(bytes, "name-b")
@@ -64,10 +64,10 @@ test "attributes left out are in neither the tiles nor the metadata" {
 test "text is cut at a whole character, but not in the statistics" {
     let rules = AttributeRules.new()
     rules.longest_text = 2
-    let fs = Features.new(move rules, .Degrees)
+    let fs = Features.new(move rules, .Degrees, 14)
     fs.add(with_attributes(["a"]), "t")
     fs.sort(.Geographic)
-    let tiles = place_points(mut fs, ZoomRange { min: 0, max: 0 }, 0)
+    let tiles = place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0)
     let tile = tiles.next(fs) ?? return
     let bytes = tile.encode(fs)
     // Two bytes would cut the second letter in half.

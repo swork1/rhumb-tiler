@@ -15,6 +15,8 @@ pub struct Options {
     pub order: build.DrawOrder,
     pub limit_features: bool,
     pub limit_size: bool,
+    /// Whether to leave out points that a line hardly needs.
+    pub simplify: bool,
     /// The lowest zoom that keeps every feature. Without it, that is the highest zoom.
     pub base_zoom: Option<u32>,
     /// Each zoom below the base zoom keeps about one in this many of the features in the zoom above.
@@ -44,6 +46,7 @@ pub fn parse_options(args: [str]) -> Options fails { Stop } {
         order: .Geographic,
         limit_features: true,
         limit_size: true,
+        simplify: true,
         base_zoom: .None,
         drop_rate: DEFAULT_DROP_RATE,
         attributes: build.AttributeRules.new(),
@@ -79,6 +82,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { Stop } {
         "preserve-input-order" => o.order = .Input,
         "no-feature-limit" => o.limit_features = false,
         "no-tile-size-limit" => o.limit_size = false,
+        "no-line-simplification" => o.simplify = false,
         _ => o.attributes.set(name, value)?,
     }
 }

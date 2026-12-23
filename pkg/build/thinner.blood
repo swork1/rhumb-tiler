@@ -112,10 +112,9 @@ fn Thinner.count_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, rank: u32, 
     if points.len() == 1 && z > 1 { return }
     t.find_parents(points, range, z - 1)
     if t.placed.len() == 1 { return }
-    let detail: u8 = geo.detail_at(z, range.max)
     for i in 0..t.parents.len() {
         let p: Drawn = t.parents[i]
-        let near: TileBox = tiles_near(p.min, p.max, z, detail)
+        let near: geo.TileBox = geo.tiles_near(p.min, p.max, z)
         let x: i64 = (p.tile >> 32).to_i64() * 2
         let y: i64 = (p.tile & 0xffffffff).to_i64() * 2
         for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
@@ -165,16 +164,15 @@ priv fn zoom_0_looks_at(points: Vec<geo.WorldPoint>, range: ZoomRange) -> bool {
         min = geo.WorldPoint { x: std.num.min(min.x, at.x), y: std.num.min(min.y, at.y) }
         max = geo.WorldPoint { x: std.num.max(max.x, at.x), y: std.num.max(max.y, at.y) }
     }
-    let detail: u8 = geo.detail_at(0, range.max)
-    let reach: i64 = buffer_reach(0, detail)
+    let reach: i64 = geo.buffer_reach(0)
     if min.x <= reach || max.x >= geo.TILE_SPAN - reach { return true }
-    let near: TileBox = tiles_near(min, max, 0, detail)
+    let near: geo.TileBox = geo.tiles_near(min, max, 0)
     near.north <= near.south
 }
 
 /// Counts a look at a thinned out feature if the layer has its first feature by now. If that is not
 /// certain, it waits for `finish`.
-priv fn Thinner.look(mut t: Thinner, look: Look) {
+fn Thinner.look(mut t: Thinner, look: Look) {
     if t.begun[look.group.slot()] != look.group {
         t.unsure.push(look)
     } else if look.thinned {
@@ -224,7 +222,7 @@ fn Thinner.finish(mut t: Thinner, mut placements: Vec<Placement>, mut features: 
             features.mark_shown(p.rank)
             t.thinned_out -= 1
         }
-        progress.drawn = true
+        if !features.is_line(p.rank) { progress.drawn = true }
         if !features.starts_itself(p.rank) { progress.let_through = true }
         placements[kept] = p
         kept += 1

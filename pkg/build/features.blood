@@ -15,6 +15,8 @@ pub struct Features {
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
     projection: geo.Projection,
+    /// The highest zoom, which decides how positions are rounded.
+    maxzoom: u8,
     rules: AttributeRules,
     /// The layers with features in them, in order of name once sorted.
     layers: Vec<LayerBuild>,
@@ -25,6 +27,7 @@ pub struct Features {
     latest: u64,
     /// Whether any feature sets its own lowest or highest zoom.
     has_zooms: bool,
+    has_lines: bool,
     reach: Reach,
     /// Scratch space.
     value: std.bytes.Bytes,
@@ -38,9 +41,10 @@ struct Item {
     at: u64,
 }
 
-pub fn Features.new(move rules: AttributeRules, projection: geo.Projection) -> Features {
+pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxzoom: u8) -> Features {
     Features {
         projection,
+        maxzoom,
         rules: move rules,
         packed: std.bytes.Bytes.new(),
         items: [],
@@ -51,6 +55,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection) -> F
         places: [],
         latest: 0,
         has_zooms: false,
+        has_lines: false,
         reach: Reach.new(),
         value: std.bytes.Bytes.new(),
         properties: std.bytes.Bytes.new(),
@@ -68,15 +73,17 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
         .Some(name) => fs.layer_of(name),
         .None => fs.layer_of(layer),
     }
-    fs.layers[number.to_u64()].count_feature(geometry_name(f.geometry.kind))
+    fs.layers[number.to_u64()].kinds.add(f.geometry.kind)
     let id: Option<u64> = fs.pack_properties(f.properties, number.to_u64())
     if id is .None { id = f.id }
     if id is .None && fs.rules.text_ids { id = f.text_id }
     let one: bool = f.geometry.parts.len() == 1 && positions == 1
     if f.settings.minzoom is .Some(_) || f.settings.maxzoom is .Some(_) { fs.has_zooms = true }
+    if f.geometry.kind == .LineString { fs.has_lines = true }
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
-    let key: u64 = fs.pack_geometry(f.geometry.parts, one)
+    let box_key: u64 = fs.pack_geometry(f.geometry.parts, one)
+    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts, positions) } else { box_key }
     fs.items.push(Item { key, at })
 }
 
@@ -139,7 +146,8 @@ priv fn Features.pack_value(mut fs: Features, value: mvt.Value) {
     mvt.push_value(mut fs.value, value)
 }
 
-/// Packs positions, of which there is at least one. Returns the feature's place in geographic order.
+/// Packs positions, of which there is at least one. Returns where the box around them
+/// comes in geographic order.
 priv fn Features.pack_geometry(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>, one: bool) -> u64 {
     if !one { mvt.push_varint(mut fs.packed, parts.len()) }
     let any: bool = false
@@ -166,6 +174,50 @@ priv fn Features.pack_geometry(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>
     geo.order_key(min, max)
 }
 
+/// The place of a line in geographic order: that of one of its `count` positions. Which one depends on
+/// all of them, as in Tippecanoe.
+fn Features.line_key(fs: Features, parts: Vec<Vec<geojson.LonLat>>, count: u64) -> u64 {
+    let unit: i64 = geo.finest_unit(fs.maxzoom)
+    let sum: u64 = 0
+    for part in parts {
+        for p in part {
+            let at: geo.WorldPoint = geo.snap(fs.projection.place(p.lon, p.lat), fs.maxzoom)
+            sum = sum.wrapping_add((at.x / unit).to_u64()).wrapping_add((at.y / unit).to_u64())
+        }
+    }
+    let left: u64 = sum % count
+    for part in parts {
+        if left < part.len() {
+            let p: geojson.LonLat = part[left]
+            let at: geo.WorldPoint = geo.snap(fs.projection.place(p.lon, p.lat), fs.maxzoom)
+            return geo.order_key(at, at)
+        }
+        left -= part.len()
+    }
+    0
+}
+
+/// Replaces `out` with the lines of the feature that `head` starts, rounded for `maxzoom`.
+fn Features.read_lines(fs: Features, head: Head, maxzoom: u8, mut out: clip.Pieces) {
+    out.clear()
+    let packed: [u8] = fs.packed.view_of()
+    let next: u64 = head.geometry
+    let one: bool = head.flags & ONE_POSITION != 0
+    let lines: u64 = if one { 1 } else { mvt.read_varint(packed, mut next) }
+    let p = geo.WorldPoint { x: 0, y: 0 }
+    for _ in 0..lines {
+        let points: u64 = if one { 1 } else { mvt.read_varint(packed, mut next) }
+        if points > 0 { out.start_line() }
+        for _ in 0..points {
+            p.x += mvt.unzigzag(mvt.read_varint(packed, mut next))
+            p.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
+            out.add_point(geo.snap(p, maxzoom))
+        }
+        // A line of one position goes nowhere, like one whose positions are all the same.
+        if points == 1 { out.add_point(geo.snap(p, maxzoom)) }
+    }
+}
+
 /// Replaces `out` with all positions of the feature that `head` starts, or with none if it is not
 /// made of points.
 fn Features.read_points(fs: Features, head: Head, mut out: Vec<geo.WorldPoint>) {
@@ -186,11 +238,11 @@ fn Features.read_points(fs: Features, head: Head, mut out: Vec<geo.WorldPoint>) 
     }
 }
 
-/// Starts a point feature in `layer` with the id and properties of the one packed at `at`.
-fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64) {
+/// Starts a feature in `layer` with the id and properties of the one packed at `at`. Returns its kind.
+fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64) -> mvt.GeometryType {
     let packed: [u8] = fs.packed.view_of()
     let head: Head = fs.head(at)
-    layer.start_feature(head.id, .Point)
+    layer.start_feature(head.id, head.kind())
     let next: u64 = head.properties
     while next < head.geometry {
         let number: u64 = mvt.read_varint(packed, mut next)
@@ -198,6 +250,7 @@ fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64) {
         layer.add_property(number, packed[next..next + length])
         next += length
     }
+    head.kind()
 }
 
 /// Whether there are no features.
@@ -210,13 +263,5 @@ priv fn kind_code(kind: geojson.GeometryKind) -> u8 {
         .Point => 0,
         .LineString => 1,
         .Polygon => 2,
-    }
-}
-
-priv fn geometry_name(kind: geojson.GeometryKind) -> str {
-    match kind {
-        .Point => "Point",
-        .LineString => "LineString",
-        .Polygon => "Polygon",
     }
 }

@@ -6,7 +6,7 @@ fn parse_json(text: str) -> Vec<geojson.InputFeature> fails { geojson.Broken } {
 
 fn summary_of(features: [geojson.InputFeature], layer: str, range: ZoomRange) -> Summary {
     let fs = packed_in(features, layer)
-    summarize(fs, place_points(mut fs, range, range.max).fullest(), range)
+    summarize(fs, fullest_in(fs, place_features(mut fs, range, range.max)), range)
 }
 
 const TYPES: str = "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"s\":\"a\",\"n\":1,\"b\":true,\"m\":\"x\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}},{\"type\":\"Feature\",\"properties\":{\"s\":\"b\",\"n\":2.5,\"b\":false,\"m\":5},\"geometry\":{\"type\":\"Point\",\"coordinates\":[2,1]}},{\"type\":\"Feature\",\"properties\":{\"s\":\"a\",\"n\":3,\"m\":true},\"geometry\":{\"type\":\"Point\",\"coordinates\":[3,1]}},{\"type\":\"Feature\",\"properties\":{\"only\":\"here\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[4,1]}}]}"

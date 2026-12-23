@@ -81,6 +81,7 @@ priv fn read_group(mut words: Vec<Word>, letter: u8, value: str) fails { Stop } 
             ('p', 'f') => "no-feature-limit",
             ('p', 'k') => "no-tile-size-limit",
             ('p', 'g') => "no-tile-stats",
+            ('p', 's') => "no-line-simplification",
             ('p', 'N') => "single-precision",
             _ => fail unsupported("option -${if letter == 'a' { "a" } else { "p" }}$value is"),
         }
@@ -121,7 +122,7 @@ priv fn takes_value(name: str) -> Option<bool> {
         "include" | "exclude" | "attribute-description" | "attribute-type" | "use-attribute-for-id" | "maximum-string-attribute-length" => .Some(true),
         "tile-stats-attributes-limit" | "tile-stats-values-limit" | "tile-stats-sample-values-limit" => .Some(true),
         "force" | "quiet" | "read-parallel" | "preserve-input-order" => .Some(false),
-        "no-feature-limit" | "no-tile-size-limit" | "no-tile-stats" | "exclude-all" | "single-precision" | "convert-stringified-ids-to-numbers" => .Some(false),
+        "no-feature-limit" | "no-tile-size-limit" | "no-line-simplification" | "no-tile-stats" | "exclude-all" | "single-precision" | "convert-stringified-ids-to-numbers" => .Some(false),
         _ => .None,
     }
 }

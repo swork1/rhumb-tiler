@@ -62,10 +62,13 @@ priv fn from_middle(meters: f64) -> f64 {
 /// Rounds `p` to the finest position a tile at `maxzoom` can hold. Tippecanoe does this before it
 /// makes any tile, so lower zooms round an already rounded position.
 pub fn snap(p: WorldPoint, maxzoom: u8) -> WorldPoint {
+    let unit: i64 = finest_unit(maxzoom)
     let shift: u8 = 32 - maxzoom - detail_at(maxzoom, maxzoom)
-    let unit: i64 = 1 << shift.to_i64()
     WorldPoint { x: round_local(p.x, shift) * unit, y: round_local(p.y, shift) * unit }
 }
+
+/// The distance between the finest positions a tile at `maxzoom` can hold, in world units.
+pub fn finest_unit(maxzoom: u8) -> i64 { 1 << (32 - maxzoom - detail_at(maxzoom, maxzoom)).to_i64() }
 
 /// Nearest integer, with exact halves going up. Tippecanoe rounds projected coordinates this way.
 pub fn round_world(v: f64) -> i64 {
@@ -115,7 +118,7 @@ priv fn wrap(v: i64, m: i64) -> i64 {
 }
 
 /// `a / b` rounded down, for `b > 0`.
-priv fn floor_div(a: i64, b: i64) -> i64 {
+fn floor_div(a: i64, b: i64) -> i64 {
     let q: i64 = a / b
     if a < 0 && a % b != 0 { q - 1 } else { q }
 }

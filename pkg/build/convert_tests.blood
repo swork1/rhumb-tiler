@@ -102,7 +102,7 @@ test "an id is a whole number other than 0" {
 }
 
 fn packed_with(rules: AttributeRules, features: str) -> Features fails { geojson.Broken } {
-    let fs = Features.new(rules.clone(), .Degrees)
+    let fs = Features.new(rules.clone(), .Degrees, 14)
     for f in geojson.parse_text(features)? { fs.add(f, "t") }
     fs
 }

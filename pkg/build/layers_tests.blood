@@ -19,7 +19,7 @@ fn layer_text(tile: Tile) -> str {
 fn zoom_texts(mut fs: Features, range: ZoomRange) -> str {
     let out: str = ""
     for z in range.min..=range.max {
-        let tiles = place_points(mut fs, range, z)
+        let tiles = place_features(mut fs, range, z)
         if tiles.next(fs) is .Some(tile) { out = "$out $z${layer_text(tile)}" }
         if !tiles.goes_on { break }
     }
@@ -50,6 +50,18 @@ test "each layer has its own attributes and geometry" {
     assert s.layers[1].fields.len() == 1 && s.stats[1].geometry == "LineString" && s.layers[1].fields[0].name == "y"
 }
 
+test "a layer is named for its most common geometry, and points win a tie" {
+    let c = KindCounts.new()
+    c.add(.LineString)
+    assert c.most_common() == "LineString"
+    c.add(.Point)
+    assert c.most_common() == "Point"
+    let more = KindCounts.new()
+    more.add(.LineString)
+    c.add_all(more)
+    assert c.most_common() == "LineString" && c.total() == 3
+}
+
 test "a feature is drawn only at the zooms it asks for, and later zooms still come" {
     let fs = packed([set_pt(1, 1.0, 1.0, .None, .Some(2), .Some(3)), set_pt(2, 1.0, 1.0, .None, .None, .Some(0))])
     assert zoom_texts(mut fs, zooms(0, 5)) == " 0 t:1 2 t:1 3 t:1"
@@ -57,8 +69,8 @@ test "a feature is drawn only at the zooms it asks for, and later zooms still co
 
 test "the tileset ends after the last zoom that any feature asks for" {
     let fs = packed([set_pt(1, 1.0, 1.0, .None, .None, .Some(1))])
-    assert place_points(mut fs, zooms(0, 3), 0).goes_on
-    assert !place_points(mut fs, zooms(0, 3), 1).goes_on
+    assert place_features(mut fs, zooms(0, 3), 0).goes_on
+    assert !place_features(mut fs, zooms(0, 3), 1).goes_on
 }
 
 test "thinning keeps the first feature of each layer, and those from their own lowest zoom up" {
@@ -72,7 +84,7 @@ test "thinning keeps the first feature of each layer, and those from their own l
         set_pt(5, 14.0, 1.0, .Some("a"), .Some(0), .None),
     ])
     fs.thin(Thinning { base: 9, rate: 10.0 }, zooms(0, 0))
-    let tiles = place_points(mut fs, zooms(0, 0), 0)
+    let tiles = place_features(mut fs, zooms(0, 0), 0)
     assert tiles.thinned_out == 1
     let tile = tiles.next(fs) ?? return
     assert layer_text(tile) == " a:3 b:1"
@@ -86,7 +98,7 @@ test "features that no zoom draws are counted by reason" {
         set_pt(4, 13.0, 1.0, .None, .Some(2), .Some(1)),
     ])
     fs.thin(Thinning { base: 3, rate: 10.0 }, zooms(0, 3))
-    for z in 0u8..=3 { let _ = place_points(mut fs, zooms(0, 3), z) }
+    for z in 0u8..=3 { let _ = place_features(mut fs, zooms(0, 3), z) }
     let m = fs.missing(zooms(0, 3))
     assert m.thinned_out == 1 && m.out_of_range == 2
 }
