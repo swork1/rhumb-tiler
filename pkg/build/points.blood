@@ -10,10 +10,12 @@ const BUFFER: i64 = 5
 struct Placement {
     tile: u64,
     rank: u32,
+    /// The place of its layer in the tileset.
+    layer: u32,
     at: geo.TilePoint,
 }
 
-/// The points of one zoom, sorted by tile. `next` hands out the tiles.
+/// The points of one zoom, sorted by tile, then by layer. `next` hands out the tiles.
 pub struct ZoomTiles {
     z: u8,
     detail: u8,
@@ -21,6 +23,8 @@ pub struct ZoomTiles {
     done: u64,
     /// Features thinned out, as Tippecanoe counts them: once for each tile that looked at them.
     pub thinned_out: u64,
+    /// Whether the next zoom can have anything to draw. Without it the tileset ends here.
+    pub goes_on: bool,
 }
 
 /// Places point features in the tiles of zoom `z`, one of those in `range`. Other geometry kinds are
@@ -31,43 +35,61 @@ pub fn place_points(mut features: Features, range: ZoomRange, z: u8) -> ZoomTile
     let points: Vec<geo.WorldPoint> = []
     let thinner = Thinner.new()
     let thins: bool = features.thins_at(z)
+    let goes_on: bool = false
     for rank in 0..features.items.len() {
         let start: u64 = placements.len()
-        features.read_points(features.items[rank].at, mut points)
+        let head: Head = features.head(features.items[rank].at)
+        let layer: u32 = features.places[head.layer.to_u64()]
+        features.read_points(head, mut points)
         // Longitudes past 180 and buffers across the antimeridian need the points one world over.
         for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
             for p in points {
                 let world: geo.WorldPoint = geo.snap(p, range.max)
-                place(mut placements, geo.WorldPoint { x: world.x + shift, y: world.y }, rank.to_u32(), z, detail)
+                place(mut placements, geo.WorldPoint { x: world.x + shift, y: world.y }, rank.to_u32(), layer, z, detail)
             }
+        }
+        // What this zoom could draw, the next one can too, even if the feature starts at a higher zoom.
+        if placements.len() > start && z < head.zooms.max { goes_on = true }
+        if z < head.zooms.min || z > head.zooms.max {
+            placements.truncate(start)
+            continue
         }
         if !thins { continue }
         if features.is_thinned(rank.to_u32(), z) {
             thinner.skip(mut placements, start)
-            thinner.count_nearby(points, rank.to_u32(), range, z)
-        } else {
+            thinner.count_nearby(points, rank.to_u32(), layer, true, range, z)
+        } else if !features.starts_itself(rank.to_u32()) {
+            if features.has_zooms {
+                thinner.list_tiles(placements, start)
+                thinner.count_nearby(points, rank.to_u32(), layer, false, range, z)
+            }
             thinner.keep(placements, start)
         }
     }
-    placements.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.tile.cmp(b.tile) }
+    // Comparing only tiles is faster, which shows with millions of points.
+    if features.layers.len() == 1 {
+        placements.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.tile.cmp(b.tile) }
+    } else {
+        placements.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.group().compare(b.group()) }
+    }
     if thins { thinner.finish(mut placements, mut features, z) }
     if features.order == .Input {
         placements.sort_by { (a: Placement, b: Placement) -> std.Ordering =>
-            if a.tile != b.tile { a.tile.cmp(b.tile) } else { features.at(a.rank).cmp(features.at(b.rank)) }
+            a.group().compare(b.group()).then(features.at(a.rank).cmp(features.at(b.rank)))
         }
     }
-    ZoomTiles { z, detail, placements: move placements, done: 0, thinned_out: thinner.thinned_out }
+    ZoomTiles { z, detail, placements: move placements, done: 0, thinned_out: thinner.thinned_out, goes_on }
 }
 
 priv fn Features.at(fs: Features, rank: u32) -> u64 { fs.items[rank.to_u64()].at }
 
 /// Adds one placement for each tile whose buffered box holds `world`, edges included.
-fn place(mut out: Vec<Placement>, world: geo.WorldPoint, rank: u32, z: u8, detail: u8) {
+fn place(mut out: Vec<Placement>, world: geo.WorldPoint, rank: u32, layer: u32, z: u8, detail: u8) {
     let near: TileBox = tiles_near(world, world, z, detail)
     for y in near.north..=near.south {
         for x in near.west..=near.east {
             let at: geo.TilePoint = geo.local(world, geo.TileId { z, x: x.to_u32(), y: y.to_u32() }, detail)
-            out.push(Placement { tile: (x.to_u64() << 32) | y.to_u64(), rank, at })
+            out.push(Placement { tile: (x.to_u64() << 32) | y.to_u64(), rank, layer, at })
         }
     }
 }
@@ -100,11 +122,6 @@ fn buffer_reach(z: u8, detail: u8) -> i64 {
     (1 << detail.to_i64()) * BUFFER / 256 * unit
 }
 
-/// Whether nothing is drawn at this zoom.
-pub fn ZoomTiles.is_empty(t: ZoomTiles) -> bool {
-    t.placements.is_empty()
-}
-
 /// The tile with the most points, counting buffer copies. Ties go to the smallest column, then row.
 pub fn ZoomTiles.fullest(t: ZoomTiles) -> Option<geo.TileId> {
     let best: u64 = 0
@@ -126,14 +143,24 @@ priv fn tile_id(z: u8, tile: u64) -> geo.TileId {
 
 /// The next tile, by column and then row, or nothing when the zoom is finished. Pass the same
 /// `features` as to `place_points`.
-pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features, name: str) -> Option<Tile> {
+pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
     if t.done == t.placements.len() { return .None }
     let tile: u64 = t.placements[t.done].tile
-    let layer = mvt.Layer.new(name, 1u32 << t.detail)
+    let layers: Vec<TileLayer> = []
+    while t.done < t.placements.len() && t.placements[t.done].tile == tile { layers.push(t.next_layer(features)) }
+    .Some(Tile { id: tile_id(t.z, tile), layers })
+}
+
+/// The next layer of a tile that is not finished.
+priv fn ZoomTiles.next_layer(mut t: ZoomTiles, features: Features) -> TileLayer {
+    let first: Placement = t.placements[t.done]
+    let place: u64 = first.layer.to_u64()
+    let layer = mvt.Layer.new(features.layers[place].name, 1u32 << t.detail)
     // Never a rank, so the first placement starts a feature.
     let rank: u64 = features.items.len()
-    while t.done < t.placements.len() && t.placements[t.done].tile == tile {
+    while t.done < t.placements.len() {
         let p: Placement = t.placements[t.done]
+        if p.tile != first.tile || p.layer != first.layer { break }
         if p.rank.to_u64() != rank {
             rank = p.rank.to_u64()
             features.start_in(mut layer, features.items[rank].at)
@@ -142,7 +169,7 @@ pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features, name: str) -> Option
         layer.add_point(p.at)
         t.done += 1
     }
-    .Some(Tile { id: tile_id(t.z, tile), layer: move layer })
+    TileLayer { place, drawn: move layer }
 }
 
 priv fn floor_div(a: i64, b: i64) -> i64 {

@@ -94,7 +94,7 @@ test "a position at 180 or past either end takes the whole width of the world" {
 
 test "without tiles the center comes from the first tile" {
     let fs = points("${at(-124.0, -90.0)},${at(50.0, 90.0)}")?
-    assert place_points(mut fs, ZoomRange { min: 0, max: 1 }, 0).is_empty()
+    assert !place_points(mut fs, ZoomRange { min: 0, max: 1 }, 0).goes_on
     let e = bounds_of(fs)
     assert center_text(center_of(fullest_at(mut fs, 1), 1, e.bounds)) == "-90.000000,42.525564,1"
 }

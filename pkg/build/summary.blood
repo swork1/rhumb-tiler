@@ -12,12 +12,12 @@ pub struct Summary {
     pub tilestats: bool,
 }
 
-/// Summarizes one layer of features over `range`. `fullest` is the fullest tile at the highest zoom.
-pub fn summarize(features: Features, fullest: Option<geo.TileId>, layer: str, range: ZoomRange) -> Summary {
+/// Summarizes the features, once sorted, over `range`. `fullest` is the fullest tile at the highest zoom.
+pub fn summarize(features: Features, fullest: Option<geo.TileId>, range: ZoomRange) -> Summary {
     let extents: Extents = bounds_of(features)
     let center: Center = center_of(fullest, range.max, extents.bounds)
     let layers: Vec<LayerStats> = []
-    layers.push(layer_stats(features, layer, range.min, range.max))
+    for layer in features.layers { layers.push(layer.stats(features.rules, range)) }
     Summary {
         bounds: extents.bounds,
         adjusted: extents.adjusted,

@@ -8,7 +8,7 @@ fn with_attributes(names: [str]) -> geojson.InputFeature {
         geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]] },
         properties,
         text_id: .None,
-        has_settings: false,
+        settings: geojson.Settings.none(),
     }
 }
 
@@ -24,9 +24,9 @@ fn has(bytes: std.bytes.Bytes, text: str) -> bool {
 /// The `json` row for two features with the attributes a, b and c, then b.
 fn json_with(move rules: AttributeRules) -> str {
     let fs = Features.new(move rules, .Degrees)
-    fs.add(with_attributes(["a", "b", "c"]))
-    fs.add(with_attributes(["b"]))
-    json(summarize(fs, .None, "t", ZoomRange { min: 0, max: 0 }))
+    fs.add(with_attributes(["a", "b", "c"]), "t")
+    fs.add(with_attributes(["b"]), "t")
+    json(summarize(fs, .None, ZoomRange { min: 0, max: 0 }))
 }
 
 fn names_kept(only_kept: bool, move kept: Vec<str>, move excluded: Vec<str>) -> str {
@@ -51,12 +51,13 @@ test "attributes left out are in neither the tiles nor the metadata" {
     let rules = AttributeRules.new()
     rules.excluded = ["name-b"]
     let fs = Features.new(move rules, .Degrees)
-    fs.add(with_attributes(["name-a", "name-b"]))
+    fs.add(with_attributes(["name-a", "name-b"]), "t")
+    fs.sort(.Geographic)
     let tiles = place_points(mut fs, ZoomRange { min: 0, max: 0 }, 0)
-    let tile = tiles.next(fs, "t") ?? return
-    let bytes = mvt.encode_tile(tile.layer, fs.names())
+    let tile = tiles.next(fs) ?? return
+    let bytes = tile.encode(fs)
     assert has(bytes, "name-a") && !has(bytes, "name-b")
-    let stats = layer_stats(fs, "t", 0, 0)
+    let stats = stats_in(fs)
     assert stats.attribute_count == 1 && stats.fields.len() == 1 && stats.attributes.len() == 1
 }
 
@@ -64,13 +65,14 @@ test "text is cut at a whole character, but not in the statistics" {
     let rules = AttributeRules.new()
     rules.longest_text = 2
     let fs = Features.new(move rules, .Degrees)
-    fs.add(with_attributes(["a"]))
+    fs.add(with_attributes(["a"]), "t")
+    fs.sort(.Geographic)
     let tiles = place_points(mut fs, ZoomRange { min: 0, max: 0 }, 0)
-    let tile = tiles.next(fs, "t") ?? return
-    let bytes = mvt.encode_tile(tile.layer, fs.names())
+    let tile = tiles.next(fs) ?? return
+    let bytes = tile.encode(fs)
     // Two bytes would cut the second letter in half.
     assert has(bytes, "h") && !has(bytes, "héllo")
-    match layer_stats(fs, "t", 0, 0).attributes[0].values[0] {
+    match stats_in(fs).attributes[0].values[0] {
         .Text(s) => assert s == "héllo",
         _ => assert false,
     }

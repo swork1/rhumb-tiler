@@ -50,21 +50,26 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Sto
         }
     }
     write_tileset(o, mut features, range, words)?
-    let missing: u64 = features.never_shown(range.max)
-    if missing > 0 {
-        std.sys.Stdio.eprintln("Left out $missing of ${features.len()} features at every zoom, because the base zoom (-B) is above the highest zoom (-z${range.max}).")
+    let missing: build.Missing = features.missing(range)
+    if missing.thinned_out > 0 {
+        std.sys.Stdio.eprintln("Thinned out ${missing.thinned_out} of ${features.len()} features at every zoom they could be at. A base zoom (-B) within their zooms keeps them.")
+    }
+    if missing.out_of_range > 0 {
+        std.sys.Stdio.eprintln("Left out ${missing.out_of_range} of ${features.len()} features, because their own \"minzoom\" and \"maxzoom\" leave no zoom from -Z${range.min} to -z${range.max}.")
     }
 }
 
 /// Reads every input, and stops if any feature would be drawn wrongly.
 priv fn read_points(o: Options) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
     let features = build.Features.new(o.attributes.clone(), o.projection)
-    for path in o.inputs { read_file(path, mut features)? }
+    for path in o.inputs {
+        if o.layer == "" { read_file(path, layer_name(path), mut features)? } else { read_file(path, o.layer, mut features)? }
+    }
     if features.is_empty() { fail Stop { status: NO_FEATURES, message: "Did not read any valid geometries" } }
     features
 }
 
-priv fn read_file(path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+priv fn read_file(path: str, layer: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
     try {
         let reader = geojson.read.Reader.open(path)?
         defer geojson.read.Reader.close(move reader)
@@ -74,8 +79,7 @@ priv fn read_file(path: str, mut features: build.Features) needs { std.sys.Fs, s
             more = reader.next(mut piece)?
             for f in piece {
                 if f.geometry.kind != .Point { fail unsupported("$path: lines and polygons are") }
-                if f.has_settings { fail unsupported("$path: \"tippecanoe\" settings on a feature are") }
-                features.add(f)
+                features.add(f, layer)
             }
         }
         for n in reader.notes() {
@@ -114,36 +118,33 @@ priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
 }
 
 priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs } fails { Stop, bsqlite.Error } {
-    let layer: str = if o.layer == "" { layer_name(o.inputs[0]) } else { o.layer.clone() }
     let writer = mbtiles.Writer.create(o.output)?
     defer mbtiles.Writer.close(move writer)
     let fullest: Option<geo.TileId> = .None
-    let shown = build.ZoomRange { min: range.min, max: range.max }
+    let shown: build.ZoomRange = range
     let thinned_out: Vec<u64> = Vec.filled(range.max.to_u64() + 1, 0)
     for z in range.min..=range.max {
         let tiles = build.place_points(mut features, range, z)
         thinned_out[z.to_u64()] = tiles.thinned_out
-        if tiles.is_empty() {
-            // Points past the poles reach only the low zooms. Tippecanoe names the first empty zoom as the highest.
+        if z == range.max { fullest = tiles.fullest() }
+        while tiles.next(features) is .Some(tile) { writer.add_tile(pack(o, tile, features)?)? }
+        if !tiles.goes_on {
+            // Points past the poles reach only the low zooms, and features can set their own highest zoom.
             shown.max = z
             break
         }
-        if z == range.max { fullest = tiles.fullest() }
-        while tiles.next(features, layer) is .Some(tile) {
-            writer.add_tile(pack(o, tile, features.names())?)?
-        }
     }
-    writer.finish(metadata_rows(o, build.summarize(features, fullest, layer, shown), thinned_out, words))?
+    writer.finish(metadata_rows(o, build.summarize(features, fullest, shown), thinned_out, words))?
 }
 
 /// Encodes and compresses one tile, and stops if it is over a limit.
-priv fn pack(o: Options, tile: build.Tile, names: [str]) -> mbtiles.TileRow fails { Stop } {
+priv fn pack(o: Options, tile: build.Tile, features: build.Features) -> mbtiles.TileRow fails { Stop } {
     let id = tile.id
-    let count: u64 = tile.layer.len()
+    let count: u64 = tile.len()
     if o.limit_features && count > FEATURE_LIMIT {
         fail unsupported("tile ${id.z}/${id.x}/${id.y} has $count features, over the limit of $FEATURE_LIMIT. Use -pf to allow it. Thinning out features is")
     }
-    let raw = mvt.encode_tile(tile.layer, names)
+    let raw = tile.encode(features)
     let data = std.compress.gzip.compress(raw.view_of())
     if o.limit_size && data.len() > SIZE_LIMIT {
         fail unsupported("tile ${id.z}/${id.x}/${id.y} is ${data.len()} bytes, over the limit of $SIZE_LIMIT. Use -pk to allow it. Shrinking a tile is")

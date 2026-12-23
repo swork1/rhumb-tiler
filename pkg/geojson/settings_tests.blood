@@ -1,0 +1,50 @@
+namespace geojson
+
+fn with_settings(settings: str) -> str {
+    "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]},\"tippecanoe\":$settings}"
+}
+
+/// The layer, lowest zoom, and highest zoom that the settings give a feature.
+fn read_settings(settings: str) -> str fails { Broken } {
+    let s = parse_text(with_settings(settings))?[0].settings.clone()
+    let min: str = if s.minzoom is .Some(z) { "$z" } else { "-" }
+    let max: str = if s.maxzoom is .Some(z) { "$z" } else { "-" }
+    let layer: str = if s.layer is .Some(name) { "'$name'" } else { "-" }
+    "$layer $min $max"
+}
+
+test "a feature sets its own layer and zooms" {
+    assert read_settings("{\"layer\":\"a b\",\"minzoom\":2,\"maxzoom\":1e1}")? == "'a b' 2 10"
+    assert read_settings("{\"layer\":\"\",\"minzoom\":0.0}")? == "'' 0 -"
+    assert read_settings("{\"minzoom\":32,\"maxzoom\":-0}")? == "- 32 0"
+}
+
+test "settings of other types count as missing" {
+    for settings in ["{}", "5", "[]", "null", "\"x\"", "{\"layer\":5,\"minzoom\":\"2\",\"maxzoom\":null}", "{\"other\":1}"] {
+        assert read_settings(settings)? == "- - -"
+    }
+}
+
+/// Whether the settings stop the reading at their first line because of a zoom.
+fn stops_at_zoom(settings: str) -> bool {
+    try {
+        let _ = parse_text(with_settings(settings))?
+        false
+    } catch {
+        Broken { line, problem } => line == 1 && problem == .Zoom
+    }
+}
+
+test "a zoom that cannot be one stops the reading" {
+    for zoom in ["2.7", "-1", "33", "1e300", "1e999"] {
+        assert stops_at_zoom("{\"maxzoom\":$zoom}") && stops_at_zoom("{\"minzoom\":$zoom}")
+    }
+    assert !stops_at_zoom("{\"minzoom\":3}")
+}
+
+test "every part of a collection has the settings, and one without a geometry needs none" {
+    let both = parse_text("{\"type\":\"Feature\",\"properties\":{},\"tippecanoe\":{\"layer\":\"c\"},\"geometry\":{\"type\":\"GeometryCollection\",\"geometries\":[{\"type\":\"Point\",\"coordinates\":[1,1]},{\"type\":\"Point\",\"coordinates\":[2,1]}]}}")?
+    assert both.len() == 2
+    for f in both { assert f.settings.layer == .Some("c") }
+    assert parse_text("{\"type\":\"Feature\",\"properties\":{},\"geometry\":null,\"tippecanoe\":{\"minzoom\":1.5}}")?.len() == 0
+}

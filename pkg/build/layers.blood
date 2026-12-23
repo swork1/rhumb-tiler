@@ -1,0 +1,77 @@
+/// The layers of a tileset. Each one has its own attribute names and statistics.
+namespace build
+
+struct LayerBuild {
+    name: str,
+    /// How packed features refer to the layer. The first one is 0.
+    number: u32,
+    count: u64,
+    /// The name of the geometry that every feature has, or "Mixed".
+    geometry: str,
+    /// Every attribute name in the input, even those left out.
+    names: Vec<str>,
+    numbers: std.Map<str, u64>,
+    /// The numbers of the names in the latest feature. The next one often has the same names.
+    usual: Vec<u64>,
+    /// What tilestats needs, by the number of the name.
+    attributes: Vec<AttrBuild>,
+}
+
+fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
+    LayerBuild {
+        name: name.clone(),
+        number,
+        count: 0,
+        geometry: "",
+        names: [],
+        numbers: std.Map.new(),
+        usual: [],
+        attributes: [],
+    }
+}
+
+/// Counts a feature with this kind of geometry.
+fn LayerBuild.count_feature(mut l: LayerBuild, geometry: str) {
+    if l.count == 0 { l.geometry = geometry.clone() } else if l.geometry != geometry { l.geometry = "Mixed" }
+    l.count += 1
+}
+
+/// The number of an attribute name, which is new if the name is. `place` is where it came in the feature.
+fn LayerBuild.number_of(mut l: LayerBuild, name: str, place: u64, rules: AttributeRules) -> u64 {
+    if place < l.usual.len() && l.names[l.usual[place]] == name { return l.usual[place] }
+    let number: u64 = match l.numbers.get_cloned(name) {
+        .Some(known) => known,
+        .None => {
+            let next: u64 = l.names.len()
+            l.numbers.insert(name.clone(), next)
+            l.names.push(name.clone())
+            l.attributes.push(AttrBuild.new(name, rules.use_of(name), rules.stats.remembered()))
+            next
+        }
+    }
+    if place < l.usual.len() { l.usual[place] = number } else { l.usual.push(number) }
+    number
+}
+
+/// The number of the layer called `name`, which is new if the name is.
+fn Features.layer_of(mut fs: Features, name: str) -> u32 {
+    // Most features are in the same layer as the one before.
+    if fs.latest < fs.layers.len() && fs.layers[fs.latest].name == name { return fs.latest.to_u32() }
+    fs.latest = match fs.layer_numbers.get_cloned(name) {
+        .Some(known) => known,
+        .None => {
+            let next: u64 = fs.layers.len()
+            fs.layer_numbers.insert(name.clone(), next)
+            fs.layers.push(LayerBuild.new(name, next.to_u32()))
+            next
+        }
+    }
+    fs.latest.to_u32()
+}
+
+/// Puts the layers in the order that tiles and metadata list them: by name.
+fn Features.sort_layers(mut fs: Features) {
+    fs.layers.sort_by { (a: LayerBuild, b: LayerBuild) -> std.Ordering => compare_str(a.name, b.name) }
+    fs.places = Vec.filled(fs.layers.len(), 0)
+    for i in 0..fs.layers.len() { fs.places[fs.layers[i].number.to_u64()] = i.to_u32() }
+}

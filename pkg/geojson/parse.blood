@@ -33,8 +33,8 @@ fn parse_feature(node: std.json.DocNode, line: u64, mut notes: Vec<Note>, mut ou
     } else {
         add_geometry(geometry, feature_id(node), feature_text_id(node), properties, line, mut notes, mut out)?
     }
-    if node.get("tippecanoe") is .Some(_) {
-        for i in first..out.len() { out[i].has_settings = true }
+    if node.get("tippecanoe") is .Some(settings) {
+        for i in first..out.len() { out[i].settings = parse_settings(settings, line)? }
     }
 }
 
@@ -83,7 +83,7 @@ priv fn add_geometry(
     mut out: Vec<InputFeature>,
 ) fails { Broken } {
     let geometry = parse_geometry(node, line, mut notes)? ?? return
-    out.push(InputFeature { id, text_id, geometry, properties: properties.clone(), has_settings: false })
+    out.push(InputFeature { id, text_id, geometry, properties: properties.clone(), settings: Settings.none() })
 }
 
 priv fn parse_geometry(node: std.json.DocNode, line: u64, mut notes: Vec<Note>) -> Option<Geometry> fails { Broken } {

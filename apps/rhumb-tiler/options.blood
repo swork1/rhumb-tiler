@@ -190,5 +190,4 @@ fn Options.check(mut o: Options) fails { Stop } {
         fail Stop { status: USAGE, message: "Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}" }
     }
     if o.inputs.len() == 0 { fail unsupported("reading from standard input is") }
-    if o.inputs.len() > 1 && o.layer == "" { fail unsupported("one layer for each input file (use -l) is") }
 }

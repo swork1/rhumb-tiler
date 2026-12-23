@@ -68,29 +68,29 @@ pub fn stat_name(kind: AttrType) -> str {
 /// Longest text listed, in UTF-16 units. Longer text is still counted.
 const LONGEST: u64 = 256
 
-/// Summarizes the attributes of one layer, within the limits of the features' rules. The lists hold
-/// the first ones in text order, and the counts can go further.
-pub fn layer_stats(features: Features, name: str, minzoom: u8, maxzoom: u8) -> LayerStats {
-    let limits: StatLimits = features.rules.stats
+/// Summarizes the attributes of a layer drawn over `range`, within the limits of `rules`. The lists
+/// hold the first ones in text order, and the counts can go further.
+fn LayerBuild.stats(layer: LayerBuild, rules: AttributeRules, range: ZoomRange) -> LayerStats {
+    let limits: StatLimits = rules.stats
     let sorted: Vec<u64> = []
-    for i in 0..features.attributes.len() { if features.attributes[i].seen { sorted.push(i) } }
-    sorted.sort_by { (x: u64, y: u64) -> std.Ordering => compare_str(features.names[x], features.names[y]) }
+    for i in 0..layer.attributes.len() { if layer.attributes[i].seen { sorted.push(i) } }
+    sorted.sort_by { (x: u64, y: u64) -> std.Ordering => compare_str(layer.names[x], layer.names[y]) }
     let fields: Vec<Field> = []
     let attributes: Vec<AttributeStats> = []
     for i in sorted {
-        let a = features.attributes[i]
+        let a = layer.attributes[i]
         // Tippecanoe lists one field even if the limit is 0.
         if fields.len() < std.num.max(limits.attributes, 1) {
-            fields.push(Field { name: a.name.clone(), about: features.rules.description(a.name) ?? field_name(a.kind()).clone() })
+            fields.push(Field { name: a.name.clone(), about: rules.description(a.name) ?? field_name(a.kind()).clone() })
         }
         if limits.enabled && attributes.len() < limits.values { attributes.push(a.finish(limits.values)) }
     }
     LayerStats {
-        name: name.clone(),
-        count: features.items.len(),
-        geometry: features.geometry.clone(),
-        minzoom,
-        maxzoom,
+        name: layer.name.clone(),
+        count: layer.count,
+        geometry: layer.geometry.clone(),
+        minzoom: range.min,
+        maxzoom: range.max,
         fields,
         attribute_count: std.num.min(sorted.len(), limits.attributes),
         attributes,

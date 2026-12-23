@@ -70,7 +70,6 @@ test "what would give wrong tiles stops instead" {
     assert stop_of(["-z0", "--coalesce", "-o", "o.mbtiles", "in.json"]).message == "option --coalesce is not supported yet"
     assert stop_of(["-z0", "-pd", "-o", "o.mbtiles", "in.json"]).message == "option -pd is not supported yet"
     assert stop_of(["-z0", "-o", "o.pmtiles", "in.json"]).status == 1
-    assert stop_of(["-z0", "-o", "o.mbtiles", "a.json", "b.json"]).status == 1
     assert stop_of(["-z0", "-o", "o.mbtiles"]).status == 1
 }
 

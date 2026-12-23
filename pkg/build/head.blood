@@ -1,0 +1,71 @@
+/// The start of a packed feature: what comes before its properties and geometry.
+namespace build
+
+@derive(Copy)
+struct Head {
+    flags: u8,
+    id: Option<u64>,
+    /// The number of its layer.
+    layer: u32,
+    /// The zooms that may draw it.
+    zooms: ZoomRange,
+    /// Where its properties start, and where its geometry does.
+    properties: u64,
+    geometry: u64,
+}
+
+// Flags. The lowest two bits hold the kind of geometry.
+const KIND: u8 = 3
+const HAS_ID: u8 = 4
+/// Only one position follows, without counts.
+const ONE_POSITION: u8 = 8
+/// In a layer other than the first.
+const HAS_LAYER: u8 = 16
+/// The feature sets its own lowest or highest zoom.
+const HAS_MIN: u8 = 32
+const HAS_MAX: u8 = 64
+
+/// Reads the head of the feature packed at `at`.
+fn Features.head(fs: Features, at: u64) -> Head {
+    let packed: [u8] = fs.packed.view_of()
+    let flags: u8 = packed[at]
+    let next: u64 = at + 1
+    let id: Option<u64> = if flags & HAS_ID != 0 { .Some(mvt.read_varint(packed, mut next)) } else { .None }
+    let layer: u64 = if flags & HAS_LAYER != 0 { mvt.read_varint(packed, mut next) } else { 0 }
+    let zooms = ZoomRange { min: 0, max: std.u8.MAX }
+    if flags & HAS_MIN != 0 {
+        zooms.min = packed[next]
+        next += 1
+    }
+    if flags & HAS_MAX != 0 {
+        zooms.max = packed[next]
+        next += 1
+    }
+    let size: u64 = mvt.read_varint(packed, mut next)
+    Head { flags, id, layer: layer.to_u32(), zooms, properties: next, geometry: next + size }
+}
+
+/// Packs the head of a feature whose properties are in `fs.properties`.
+fn Features.pack_head(mut fs: Features, kind: u8, id: Option<u64>, layer: u32, settings: geojson.Settings) {
+    let at: u64 = fs.packed.len()
+    let flags: u8 = kind
+    fs.packed.push_byte(0)
+    if id is .Some(n) {
+        flags |= HAS_ID
+        mvt.push_varint(mut fs.packed, n)
+    }
+    if layer != 0 {
+        flags |= HAS_LAYER
+        mvt.push_varint(mut fs.packed, layer.to_u64())
+    }
+    if settings.minzoom is .Some(z) {
+        flags |= HAS_MIN
+        fs.packed.push_byte(z)
+    }
+    if settings.maxzoom is .Some(z) {
+        flags |= HAS_MAX
+        fs.packed.push_byte(z)
+    }
+    mvt.push_varint(mut fs.packed, fs.properties.len())
+    fs.packed.set(at, flags)
+}

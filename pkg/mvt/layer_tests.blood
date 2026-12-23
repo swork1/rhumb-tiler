@@ -63,7 +63,9 @@ fn encode(d: Drawing) -> std.bytes.Bytes {
             for p in part { layer.add_point(p) }
         }
     }
-    encode_tile(layer, names)
+    let tile = std.bytes.Bytes.new()
+    push_layer(mut tile, layer, names)
+    tile
 }
 
 test "values encode in their MVT field" {
