@@ -1,0 +1,77 @@
+/// How many features it takes to keep one, as a power of the drop rate.
+///
+/// Tippecanoe's results show that it works this out as e to the power of (zooms * ln(rate)), and that
+/// the last bit decides which feature is kept when the counts come out even. So the logarithm and
+/// the exponential here are rounded correctly. `std.f64` can be one bit off.
+namespace build
+
+/// A number held as the sum of two, for about twice the usual precision.
+@derive(Copy)
+struct Pair {
+    hi: f64,
+    lo: f64,
+}
+
+const LN_2: Pair = Pair { hi: 0.6931471805599453, lo: 0.000000000000000023190468138462996 }
+
+/// Terms of the series for e^x. The last ones are too small to matter when x is at most ln(2) / 2.
+const TERMS: u64 = 26
+
+/// `rate` to the power of `zooms`, with Tippecanoe's rounding. `rate` is above 1.
+fn interval(rate: f64, zooms: u32) -> f64 {
+    let x: f64 = natural_log(rate) * zooms.to_f64()
+    // Past the largest number. Nothing is ever counted that far.
+    if x > 709.0 { return std.f64.INFINITY }
+    exponential(x).hi
+}
+
+/// ln(v), rounded correctly: one step of Newton's method from the library's answer.
+fn natural_log(v: f64) -> f64 {
+    let near: f64 = std.f64.ln(v)
+    let inverse: Pair = exponential(-near)
+    let product: f64 = v * inverse.hi
+    let error: f64 = std.f64.fma(v, inverse.hi, -product)
+    near + ((product - 1.0) + error + v * inverse.lo)
+}
+
+/// e^x. The high part is the correctly rounded answer.
+fn exponential(x: f64) -> Pair {
+    // e^x = 2^doublings * e^rest, where the rest is small enough for the series.
+    let doublings: f64 = std.f64.round(x / LN_2.hi)
+    let rest: Pair = sum(Pair { hi: x, lo: 0.0 }, product_of(LN_2, Pair { hi: -doublings, lo: 0.0 }))
+    let e = Pair { hi: 1.0, lo: 0.0 }
+    let term: u64 = TERMS
+    while term > 0 {
+        e = sum(Pair { hi: 1.0, lo: 0.0 }, quotient(product_of(e, rest), term.to_f64()))
+        term -= 1
+    }
+    let factor: f64 = if doublings < 0.0 { 0.5 } else { 2.0 }
+    let left: f64 = std.f64.abs(doublings)
+    while left > 0.0 {
+        e = Pair { hi: e.hi * factor, lo: e.lo * factor }
+        left -= 1.0
+    }
+    e
+}
+
+/// a + b, exactly.
+priv fn exact_sum(a: f64, b: f64) -> Pair {
+    let s: f64 = a + b
+    let used: f64 = s - a
+    Pair { hi: s, lo: (a - (s - used)) + (b - used) }
+}
+
+priv fn sum(a: Pair, b: Pair) -> Pair {
+    let s: Pair = exact_sum(a.hi, b.hi)
+    exact_sum(s.hi, s.lo + a.lo + b.lo)
+}
+
+priv fn product_of(a: Pair, b: Pair) -> Pair {
+    let p: f64 = a.hi * b.hi
+    exact_sum(p, std.f64.fma(a.hi, b.hi, -p) + a.hi * b.lo + a.lo * b.hi)
+}
+
+priv fn quotient(a: Pair, by: f64) -> Pair {
+    let q: f64 = a.hi / by
+    exact_sum(q, (std.f64.fma(-q, by, a.hi) + a.lo) / by)
+}

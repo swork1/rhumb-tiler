@@ -31,6 +31,21 @@ test "limits and input order share -p" {
     assert long.limit_size && !long.limit_features
 }
 
+test "zooms run from 0 to 14, and all but the last are thinned out" {
+    let o = parse_options(["-o", "o.mbtiles", "in.json"])?
+    assert o.minzoom == 0 && o.maxzoom == 14
+    assert o.default_thinning() && o.thinning().base == 14 && o.thinning().rate == 2.5
+    let same = parse_options(["-z5", "-B5", "-r2.5", "-o", "o.mbtiles", "in.json"])?
+    assert same.default_thinning()
+    let set = parse_options(["-z5", "--base-zoom=3", "--drop-rate", "1e1", "-o", "o.mbtiles", "in.json"])?
+    assert !set.default_thinning() && set.thinning().base == 3 && set.thinning().rate == 10.0
+}
+
+test "zooms past the highest are lowered to it, with a note" {
+    let o = parse_options(["-z30", "-o", "o.mbtiles", "in.json"])?
+    assert o.maxzoom == 24 && o.notes.len() == 1
+}
+
 test "files can follow two dashes" {
     let o = parse_options(["-z0", "-o", "o.mbtiles", "--", "-odd.json"])?
     assert o.inputs.len() == 1 && o.inputs[0] == "-odd.json"
@@ -40,13 +55,18 @@ test "mistakes stop with Tippecanoe's status" {
     assert stop_of(["-z0", "in.json"]).status == 101
     assert stop_of(["-zx", "-o", "o.mbtiles", "in.json"]).message == "Maxzoom must be a number (got x)"
     assert stop_of(["-z3", "-Z5", "-o", "o.mbtiles", "in.json"]).message == "Minimum zoom -Z5 cannot be greater than maxzoom -z3"
+    assert stop_of(["-z30", "-Z30", "-o", "o.mbtiles", "in.json"]).status == 101
+    assert stop_of(["-Bx", "-o", "o.mbtiles", "in.json"]).message == "Basezoom must be a number (got x)"
+    assert stop_of(["-r2x", "-o", "o.mbtiles", "in.json"]).message == "Drop rate must be a number (got 2x)"
     assert stop_of(["-z0", "-o"]).message == "option requires an argument -- 'o'"
     assert stop_of(["--force=yes"]).status == 101
 }
 
 test "what would give wrong tiles stops instead" {
-    assert stop_of(["-o", "o.mbtiles", "in.json"]).status == 1
-    assert stop_of(["-z0", "-r1", "-o", "o.mbtiles", "in.json"]).message == "option -r is not supported yet"
+    assert stop_of(["-Bg", "-o", "o.mbtiles", "in.json"]).message == "guessing the base zoom is not supported yet"
+    assert stop_of(["-rf500", "-o", "o.mbtiles", "in.json"]).message == "guessing the drop rate is not supported yet"
+    assert stop_of(["-B-1", "-o", "o.mbtiles", "in.json"]).status == 1
+    assert stop_of(["-r-2", "-o", "o.mbtiles", "in.json"]).status == 1
     assert stop_of(["-z0", "--coalesce", "-o", "o.mbtiles", "in.json"]).message == "option --coalesce is not supported yet"
     assert stop_of(["-z0", "-pd", "-o", "o.mbtiles", "in.json"]).message == "option -pd is not supported yet"
     assert stop_of(["-z0", "-o", "o.pmtiles", "in.json"]).status == 1

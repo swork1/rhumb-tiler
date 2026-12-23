@@ -9,3 +9,13 @@ test "other words are quoted for a shell" {
     assert command_line(["A 'b'"]) == "'A '\"'\"'b'\"'\"''"
     assert command_line(["-n", "", "x"]) == "-n  x"
 }
+
+test "strategies list every zoom, if any was thinned out" {
+    assert (strategies([292, 281, 0]) ?? "") == "[{\"dropped_by_rate\":292},{\"dropped_by_rate\":281},{}]"
+    assert strategies([0, 0]) == .None
+}
+
+test "decisions name the base zoom and drop rate" {
+    assert decisions(build.Thinning { base: 4, rate: 2.123456789 }) == "{\"basezoom\":4,\"droprate\":2.123456789,\"retain_points_multiplier\":1}"
+    assert decisions(build.Thinning { base: 14, rate: 1.0 }) == "{\"basezoom\":14,\"droprate\":1,\"retain_points_multiplier\":1}"
+}

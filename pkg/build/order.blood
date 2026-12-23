@@ -8,9 +8,9 @@ pub enum DrawOrder {
     Input,
 }
 
-/// Puts features in drawing order. Call it once, after the last `add`. They start in input order.
+/// Puts features in geographic order, which thinning needs, and sets the order in which tiles draw
+/// them. Call it once, after the last `add`.
 pub fn Features.sort(mut fs: Features, order: DrawOrder) {
-    if order == .Geographic {
-        fs.items.sort_by { (a: Item, b: Item) -> std.Ordering => a.key.cmp(b.key) }
-    }
+    fs.order = order
+    fs.items.sort_by { (a: Item, b: Item) -> std.Ordering => a.key.cmp(b.key) }
 }

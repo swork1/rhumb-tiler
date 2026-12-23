@@ -4,7 +4,7 @@
 
 A vector tile builder written in [Blood](https://blood-lang.org/). It will turn GeoJSON and CSV into vector tiles, saved as MBTiles, PMTiles, or a directory of tiles.
 
-> **Status: pre-alpha.** So far it tiles points at one zoom level, into MBTiles. It stops with a message at anything it cannot do yet.
+> **Status: pre-alpha.** So far it tiles points, thinning them out at low zooms, into MBTiles. It stops with a message at anything it cannot do yet.
 
 ## Goals
 
