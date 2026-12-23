@@ -39,7 +39,7 @@ test "adjusted bounds pick the narrower way around the world" {
 }
 
 test "no coordinates give zero bounds" {
-    let none = bounds_of(Features.new(AttributeRules.new()))
+    let none = bounds_of(Features.new(AttributeRules.new(), .Degrees))
     assert bounds_text(none.bounds) == "0.000000,0.000000,0.000000,0.000000"
     assert bounds_text(none.adjusted) == "0.000000,0.000000,0.000000,0.000000"
 }

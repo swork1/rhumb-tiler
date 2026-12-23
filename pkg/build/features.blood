@@ -14,6 +14,7 @@ pub struct Features {
     order: DrawOrder,
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
+    projection: geo.Projection,
     rules: AttributeRules,
     /// The name of the geometry that every feature has, or "Mixed".
     geometry: str,
@@ -43,8 +44,9 @@ const HAS_ID: u8 = 4
 /// Only one position follows, without counts.
 const ONE_POSITION: u8 = 8
 
-pub fn Features.new(move rules: AttributeRules) -> Features {
+pub fn Features.new(move rules: AttributeRules, projection: geo.Projection) -> Features {
     Features {
+        projection,
         rules: move rules,
         packed: std.bytes.Bytes.new(),
         items: [],
@@ -134,7 +136,7 @@ priv fn Features.pack_geometry(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>
     for part in parts {
         if !one { mvt.push_varint(mut fs.packed, part.len()) }
         for p in part {
-            let at: geo.WorldPoint = geo.project(p.lon, p.lat)
+            let at: geo.WorldPoint = fs.projection.place(p.lon, p.lat)
             fs.reach.add(at)
             mvt.push_varint(mut fs.packed, mvt.zigzag(at.x - last.x))
             mvt.push_varint(mut fs.packed, mvt.zigzag(at.y - last.y))

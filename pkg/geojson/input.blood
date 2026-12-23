@@ -1,6 +1,7 @@
 /// What the reader produces: one feature with coordinates in degrees and properties typed for the encoder.
 namespace geojson
 
+/// A position as written: degrees, or meters if the input is in EPSG:3857.
 @derive(Copy)
 pub struct LonLat {
     pub lon: f64,

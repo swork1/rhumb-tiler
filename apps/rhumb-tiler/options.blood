@@ -20,6 +20,7 @@ pub struct Options {
     /// Each zoom below the base zoom keeps about one in this many of the features in the zoom above.
     pub drop_rate: f64,
     pub attributes: build.AttributeRules,
+    pub projection: geo.Projection,
     /// What to tell the user before starting.
     pub notes: Vec<str>,
 }
@@ -46,6 +47,7 @@ pub fn parse_options(args: [str]) -> Options fails { Stop } {
         base_zoom: .None,
         drop_rate: DEFAULT_DROP_RATE,
         attributes: build.AttributeRules.new(),
+        projection: .Degrees,
         notes: [],
     }
     for word in read_words(args)? {
@@ -70,6 +72,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { Stop } {
         "name" => o.name = .Some(value.clone()),
         "description" => o.description = .Some(value.clone()),
         "attribution" => o.attribution = .Some(value.clone()),
+        "projection" => o.projection = parse_projection(value)?,
         "force" => o.force = true,
         // Nothing is reported but errors, and reading in parallel gives the same tiles.
         "quiet" | "read-parallel" => {}
@@ -138,6 +141,14 @@ priv fn parse_drop_rate(text: str) -> f64 fails { Stop } {
     }
     if !(rate >= 0.0 && rate < std.f64.INFINITY) { fail unsupported("a drop rate of $text is") }
     rate
+}
+
+priv fn parse_projection(text: str) -> geo.Projection fails { Stop } {
+    match text {
+        "EPSG:4326" => .Degrees,
+        "EPSG:3857" => .WebMeters,
+        _ => fail Stop { status: USAGE, message: "Unknown projection (-s): $text" },
+    }
 }
 
 /// How the options thin out features at low zooms.

@@ -30,6 +30,35 @@ pub fn project(lon: f64, lat: f64) -> WorldPoint {
     WorldPoint { x: round_world(x), y: round_world(y) }
 }
 
+/// How input coordinates are given.
+@derive(Copy, Eq)
+pub enum Projection {
+    /// Longitude and latitude (EPSG:4326).
+    Degrees,
+    /// Meters east and north of 0,0 on a web map (EPSG:3857).
+    WebMeters,
+}
+
+/// Radius of the web map's globe, in meters.
+const RADIUS: f64 = 6378137.0
+
+/// Farthest position from the edge of the world, so that distances between positions fit in an `i64`.
+const FARTHEST: f64 = 1152921504606846976.0
+
+/// The place of an input position on the world grid.
+pub fn Projection.place(p: Projection, x: f64, y: f64) -> WorldPoint {
+    match p {
+        .Degrees => project(x, y),
+        .WebMeters => WorldPoint { x: round_world(from_middle(x)), y: round_world(TILE_SPAN.to_f64() - 1.0 - from_middle(y)) },
+    }
+}
+
+/// World units from meters. In this order the last bit, which decides halves, is as in Tippecanoe.
+priv fn from_middle(meters: f64) -> f64 {
+    let half: f64 = (TILE_SPAN / 2).to_f64()
+    std.num.clamp(meters * half / RADIUS / std.f64.PI + half, -FARTHEST, FARTHEST)
+}
+
 /// Rounds `p` to the finest position a tile at `maxzoom` can hold. Tippecanoe does this before it
 /// makes any tile, so lower zooms round an already rounded position.
 pub fn snap(p: WorldPoint, maxzoom: u8) -> WorldPoint {
