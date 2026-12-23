@@ -3,8 +3,8 @@
 ///
 /// Every zoom counts features, and is due to keep one each time its interval goes by. It takes the
 /// first feature after that which the zoom above keeps too. On top of that, no layer of a tile loses
-/// its first feature, which `place_points` sees to. A feature that sets its own lowest zoom is counted
-/// too, but stays from that zoom up.
+/// its first feature, which `place_features` sees to. A feature that sets its own lowest zoom is counted
+/// too, but stays from that zoom up. Lines are neither counted nor thinned out.
 namespace build
 
 @derive(Copy)
@@ -19,39 +19,56 @@ pub struct Thinning {
 const SHOWN: u8 = 0x80
 /// Set on the lowest zoom of a feature that sets one itself.
 const OWN: u8 = 0x40
-const ZOOM: u8 = 0x3f
+/// Set on the lowest zoom of a line.
+const LINE: u8 = 0x20
+const ZOOM: u8 = 0x1f
 
 /// Decides the lowest zoom of each feature. Call it once, after `sort`. Without it, every zoom keeps
 /// every feature.
 pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
-    fs.lowest = if thinning.rate <= 1.0 { [] } else { lowest_zooms(fs.items.len(), thinning, range) }
-    if !fs.has_zooms { return }
-    for rank in 0..fs.lowest.len() {
-        let head: Head = fs.head(fs.items[rank].at)
-        if head.flags & HAS_MIN != 0 { fs.lowest[rank] = std.num.min(fs.lowest[rank], head.zooms.min) | OWN }
+    fs.lowest = []
+    if thinning.rate <= 1.0 { return }
+    let counter = Counter.new(thinning, range)
+    if counter.intervals.len() == 0 { return }
+    fs.lowest.reserve(fs.items.len())
+    if !fs.has_zooms && !fs.has_lines {
+        for _ in 0..fs.items.len() { fs.lowest.push(counter.next()) }
+        return
+    }
+    for item in fs.items {
+        let head: Head = fs.head(item.at)
+        let lowest: u8 = if head.kind() == .LineString { LINE } else { counter.next() }
+        if head.flags & HAS_MIN != 0 { lowest = std.num.min(lowest & ZOOM, head.zooms.min) | (lowest & LINE) | OWN }
+        fs.lowest.push(lowest)
     }
 }
 
-/// The lowest zoom of `count` features in geographic order. Zooms outside `range` take no part, so a
-/// feature that none of its zooms keep gets the one above it. Empty when nothing is thinned out.
-fn lowest_zooms(count: u64, thinning: Thinning, range: ZoomRange) -> Vec<u8> {
-    let min: u64 = range.min.to_u64()
-    let end: u64 = std.num.min(thinning.base.to_u64(), range.max.to_u64() + 1)
-    let lowest: Vec<u8> = []
-    if end <= min { return lowest }
+/// Counts features in geographic order, and says which zooms keep each one. Zooms outside `range` take
+/// no part, so a feature that none of its zooms keep gets the one above it.
+struct Counter {
+    min: u64,
+    /// One for each zoom that thins out features, from `min` up.
+    intervals: Vec<f64>,
+    waited: Vec<f64>,
+}
+
+fn Counter.new(thinning: Thinning, range: ZoomRange) -> Counter {
     let intervals: Vec<f64> = []
-    for z in min..end { intervals.push(interval(thinning.rate, thinning.base - z.to_u32())) }
+    let end: u64 = std.num.min(thinning.base.to_u64(), range.max.to_u64() + 1)
+    for z in range.min.to_u64()..end { intervals.push(interval(thinning.rate, thinning.base - z.to_u32())) }
     let waited: Vec<f64> = Vec.filled(intervals.len(), 0.0)
-    for _ in 0..count {
-        let kept: u64 = intervals.len()
-        for w in mut waited { w += 1.0 }
-        while kept > 0 && waited[kept - 1] >= intervals[kept - 1] {
-            kept -= 1
-            waited[kept] -= intervals[kept]
-        }
-        lowest.push((min + kept).to_u8())
+    Counter { min: range.min.to_u64(), intervals: move intervals, waited: move waited }
+}
+
+/// The lowest zoom of the next feature.
+fn Counter.next(mut c: Counter) -> u8 {
+    let kept: u64 = c.intervals.len()
+    for w in mut c.waited { w += 1.0 }
+    while kept > 0 && c.waited[kept - 1] >= c.intervals[kept - 1] {
+        kept -= 1
+        c.waited[kept] -= c.intervals[kept]
     }
-    lowest
+    (c.min + kept).to_u8()
 }
 
 /// Whether zoom `z` thins out any feature.
@@ -70,6 +87,11 @@ fn Features.starts_itself(fs: Features, rank: u32) -> bool {
     fs.lowest.len() > 0 && fs.lowest[rank.to_u64()] & OWN != 0
 }
 
+/// Whether the feature at `rank` is a line. Only certain when something is thinned out.
+fn Features.is_line(fs: Features, rank: u32) -> bool {
+    fs.lowest.len() > 0 && fs.lowest[rank.to_u64()] & LINE != 0
+}
+
 /// Notes that a tile kept the feature at `rank` although its zoom thins it out.
 fn Features.mark_shown(mut fs: Features, rank: u32) { fs.lowest[rank.to_u64()] |= SHOWN }
 
@@ -82,7 +104,7 @@ pub struct Missing {
     pub out_of_range: u64,
 }
 
-/// Counts the features that no zoom drew. Call it after `place_points` for every zoom in `range`.
+/// Counts the features that no zoom drew. Call it after `place_features` for every zoom in `range`.
 pub fn Features.missing(fs: Features, range: ZoomRange) -> Missing {
     let missing = Missing { thinned_out: 0, out_of_range: 0 }
     if fs.lowest.len() == 0 && !fs.has_zooms { return missing }

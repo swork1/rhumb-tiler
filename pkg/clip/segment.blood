@@ -1,0 +1,84 @@
+/// Cutting one straight segment to a box, in whole numbers.
+namespace clip
+
+@derive(Copy)
+struct Segment {
+    from: geo.WorldPoint,
+    to: geo.WorldPoint,
+}
+
+/// A box, edges included.
+@derive(Copy)
+struct Box {
+    min: geo.WorldPoint,
+    max: geo.WorldPoint,
+}
+
+/// Whether all of `other` is inside.
+fn Box.holds(b: Box, other: Box) -> bool {
+    other.min.x >= b.min.x && other.min.y >= b.min.y && other.max.x <= b.max.x && other.max.y <= b.max.y
+}
+
+/// The part of `s` inside `box`, if any. An end outside moves to the edge it is past, top or bottom
+/// first, and again if it is then past a side. This is the Cohen-Sutherland method. Each move rounds
+/// toward the start of what is left of the segment, so the order shows in the result.
+fn Segment.cut(s: Segment, box: Box) -> Option<Segment> {
+    let from: geo.WorldPoint = s.from
+    let to: geo.WorldPoint = s.to
+    while true {
+        let a: Side = box.side_of(from)
+        let b: Side = box.side_of(to)
+        if a.x * b.x > 0 || a.y * b.y > 0 { return .None }
+        if a.is_outside() {
+            from = meet(from, to, a, box)
+        } else if b.is_outside() {
+            to = meet(from, to, b, box)
+        } else {
+            break
+        }
+    }
+    .Some(Segment { from, to })
+}
+
+/// Which side of a box a point is on, each way: -1 before it, 0 in it, 1 past it.
+@derive(Copy)
+priv struct Side {
+    x: i64,
+    y: i64,
+}
+
+priv fn Side.is_outside(s: Side) -> bool { s.x != 0 || s.y != 0 }
+
+priv fn Box.side_of(b: Box, p: geo.WorldPoint) -> Side {
+    Side { x: side(p.x, b.min.x, b.max.x), y: side(p.y, b.min.y, b.max.y) }
+}
+
+priv fn side(v: i64, min: i64, max: i64) -> i64 {
+    if v < min { -1 } else if v > max { 1 } else { 0 }
+}
+
+/// Where the line through two points meets the edge that `side` is past.
+priv fn meet(from: geo.WorldPoint, to: geo.WorldPoint, side: Side, box: Box) -> geo.WorldPoint {
+    if side.y != 0 {
+        let y: i64 = if side.y > 0 { box.max.y } else { box.min.y }
+        return geo.WorldPoint { x: from.x + scale(to.x - from.x, y - from.y, to.y - from.y), y }
+    }
+    let x: i64 = if side.x > 0 { box.max.x } else { box.min.x }
+    geo.WorldPoint { x, y: from.y + scale(to.y - from.y, x - from.x, to.x - from.x) }
+}
+
+/// `length * part / whole` without the fraction. `part` is no longer than `whole`, which is not 0.
+priv fn scale(length: i64, part: i64, whole: i64) -> i64 {
+    // Lines as long as the world make products of more than 64 bits.
+    let product = std.u64.mul_wide(length.unsigned_abs(), part.unsigned_abs())
+    let size: i64 = if product.hi == 0 {
+        (product.lo / whole.unsigned_abs()).to_i64()
+    } else {
+        let (quotient, _) = std.u64.div_rem_wide(product, whole.unsigned_abs()) catch {
+            // Neither can happen, as `part` is no longer than `whole`.
+            std.DivByZero | std.Overflow => return 0
+        }
+        quotient.to_i64()
+    }
+    if (length < 0) != ((part < 0) != (whole < 0)) { -size } else { size }
+}

@@ -1,0 +1,98 @@
+/// Lines cut into pieces, with the tile that each piece is in.
+namespace clip
+
+/// The pieces of one feature. Points and lines are in lists that all tiles share.
+pub struct Pieces {
+    points: Vec<geo.WorldPoint>,
+    lines: Vec<Line>,
+    tiles: Vec<InTile>,
+}
+
+/// Where the points of one line are.
+@derive(Copy)
+struct Line {
+    from: u64,
+    to: u64,
+}
+
+/// Where the lines in one tile are, and the box around them. A tile near a line can turn out to have
+/// none of it.
+@derive(Copy)
+struct InTile {
+    x: u32,
+    y: u32,
+    from: u64,
+    to: u64,
+    around: Box,
+}
+
+pub fn Pieces.new() -> Pieces { Pieces { points: [], lines: [], tiles: [] } }
+
+pub fn Pieces.clear(mut p: Pieces) {
+    p.points.clear()
+    p.lines.clear()
+    p.tiles.clear()
+}
+
+/// Starts another line.
+pub fn Pieces.start_line(mut p: Pieces) {
+    let at: u64 = p.points.len()
+    p.lines.push(Line { from: at, to: at })
+}
+
+/// Adds a point to the latest line.
+pub fn Pieces.add_point(mut p: Pieces, at: geo.WorldPoint) {
+    p.points.push(at)
+    p.lines[p.lines.len() - 1].to = p.points.len()
+}
+
+/// Puts the lines from `from` on in a tile.
+fn Pieces.finish_tile(mut p: Pieces, x: u32, y: u32, from: u64) {
+    let none = geo.WorldPoint { x: 0, y: 0 }
+    let around = Box { min: none, max: none }
+    if from < p.lines.len() {
+        let start: u64 = p.lines[from].from
+        around = Box { min: p.points[start], max: p.points[start] }
+        for i in start..p.points.len() { around.add(p.points[i]) }
+    }
+    p.tiles.push(InTile { x, y, from, to: p.lines.len(), around })
+}
+
+/// Makes the box hold `at`.
+fn Box.add(mut b: Box, at: geo.WorldPoint) {
+    b.min = geo.WorldPoint { x: std.num.min(b.min.x, at.x), y: std.num.min(b.min.y, at.y) }
+    b.max = geo.WorldPoint { x: std.num.max(b.max.x, at.x), y: std.num.max(b.max.y, at.y) }
+}
+
+/// Adds what is inside `box` of every line that `tile` has in `whole`. A line that leaves the box and
+/// comes back somewhere else becomes two.
+fn Pieces.cut(mut p: Pieces, whole: Pieces, tile: InTile, box: Box) {
+    for l in tile.from..tile.to {
+        let line: Line = whole.lines[l]
+        // Whether the latest line comes from this one.
+        let begun: bool = false
+        for i in line.from + 1..line.to {
+            let s = Segment { from: whole.points[i - 1], to: whole.points[i] }
+            if s.cut(box) is .Some(inside) {
+                if !begun || p.points[p.points.len() - 1] != inside.from {
+                    p.start_line()
+                    p.add_point(inside.from)
+                    begun = true
+                }
+                p.add_point(inside.to)
+            }
+        }
+    }
+}
+
+/// How many tiles are near the feature.
+pub fn Pieces.tile_count(p: Pieces) -> u64 { p.tiles.len() }
+
+/// Whether any tile holds a part of the feature.
+pub fn Pieces.is_anywhere(p: Pieces) -> bool {
+    for t in p.tiles { if t.from < t.to { return true } }
+    false
+}
+
+/// The column and row of tile `i`.
+pub fn Pieces.tile_at(p: Pieces, i: u64) -> (u32, u32) { (p.tiles[i].x, p.tiles[i].y) }

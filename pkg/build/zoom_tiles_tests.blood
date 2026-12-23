@@ -26,7 +26,7 @@ fn packed(features: [geojson.InputFeature]) -> Features { packed_in(features, "t
 
 /// The features, sorted, with those that do not name a layer in `layer`.
 fn packed_in(features: [geojson.InputFeature], layer: str) -> Features {
-    let fs = Features.new(AttributeRules.new(), .Degrees)
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
     for f in features { fs.add(f, layer) }
     fs.sort(.Geographic)
     fs
@@ -41,10 +41,16 @@ fn drawn_at(features: [geojson.InputFeature], draw: DrawOrder, z: u8) -> Vec<Til
 fn drawn_below(features: [geojson.InputFeature], draw: DrawOrder, maxzoom: u8, z: u8) -> Vec<Tile> {
     let fs = packed(features)
     fs.sort(draw)
-    let placed = place_points(mut fs, ZoomRange { min: z, max: maxzoom }, z)
+    let placed = place_features(mut fs, ZoomRange { min: z, max: maxzoom }, z)
     let tiles: Vec<Tile> = []
     while placed.next(fs) is .Some(tile) { tiles.push(tile) }
     tiles
+}
+
+/// The tile with the most points.
+fn fullest_in(fs: Features, move tiles: ZoomTiles) -> Option<geo.TileId> {
+    while tiles.next(fs) is .Some(_) {}
+    tiles.fullest
 }
 
 fn find(tiles: Vec<Tile>, z: u8, x: u32, y: u32) -> u64 {
@@ -202,10 +208,10 @@ test "seam points appear in the first and last tiles" {
     assert point_at(tiles, last_bottom, 0) == geo.TilePoint { x: 4096, y: 4096 }
 }
 
-test "empty points and non-point features are skipped" {
-    let line = geojson.InputFeature {
+test "empty points and polygons are skipped" {
+    let polygon = geojson.InputFeature {
         id: .None,
-        geometry: geojson.Geometry { kind: .LineString, parts: [[geojson.LonLat { lon: 0.1, lat: 0.1 }, geojson.LonLat { lon: 0.2, lat: 0.2 }]] },
+        geometry: geojson.Geometry { kind: .Polygon, parts: [[geojson.LonLat { lon: 0.1, lat: 0.1 }, geojson.LonLat { lon: 0.2, lat: 0.2 }]] },
         properties: [],
         text_id: .None,
         settings: geojson.Settings.none(),
@@ -217,7 +223,7 @@ test "empty points and non-point features are skipped" {
         text_id: .None,
         settings: geojson.Settings.none(),
     }
-    let tiles = tiles_at([empty, line, pt(0.1, 0.1)], 10)
+    let tiles = tiles_at([empty, polygon, pt(0.1, 0.1)], 10)
     assert tiles.len() == 1
     assert tiles[0].layers[0].drawn.len() == 1
 }

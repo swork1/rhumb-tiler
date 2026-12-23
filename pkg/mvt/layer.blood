@@ -19,6 +19,9 @@ pub fn Layer.new(name: str, extent: u32) -> Layer {
 /// How many features the layer has.
 pub fn Layer.len(l: Layer) -> u64 { l.features.len() }
 
+/// How many points all of its features have.
+pub fn Layer.point_count(l: Layer) -> u64 { l.points.len() }
+
 pub fn Layer.start_feature(mut l: Layer, id: Option<u64>, geometry: GeometryType) {
     l.features.push(Feature { id, geometry, tags: l.tags.len(), parts: l.parts.len() })
 }

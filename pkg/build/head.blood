@@ -25,6 +25,15 @@ const HAS_LAYER: u8 = 16
 const HAS_MIN: u8 = 32
 const HAS_MAX: u8 = 64
 
+/// The kind of geometry that follows.
+fn Head.kind(h: Head) -> mvt.GeometryType {
+    match h.flags & KIND {
+        0 => .Point,
+        1 => .LineString,
+        _ => .Polygon,
+    }
+}
+
 /// Reads the head of the feature packed at `at`.
 fn Features.head(fs: Features, at: u64) -> Head {
     let packed: [u8] = fs.packed.view_of()

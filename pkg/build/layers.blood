@@ -5,9 +5,7 @@ struct LayerBuild {
     name: str,
     /// How packed features refer to the layer. The first one is 0.
     number: u32,
-    count: u64,
-    /// The name of the geometry that every feature has, or "Mixed".
-    geometry: str,
+    kinds: KindCounts,
     /// Every attribute name in the input, even those left out.
     names: Vec<str>,
     numbers: std.Map<str, u64>,
@@ -21,8 +19,7 @@ fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
     LayerBuild {
         name: name.clone(),
         number,
-        count: 0,
-        geometry: "",
+        kinds: KindCounts.new(),
         names: [],
         numbers: std.Map.new(),
         usual: [],
@@ -30,10 +27,36 @@ fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
     }
 }
 
-/// Counts a feature with this kind of geometry.
-fn LayerBuild.count_feature(mut l: LayerBuild, geometry: str) {
-    if l.count == 0 { l.geometry = geometry.clone() } else if l.geometry != geometry { l.geometry = "Mixed" }
-    l.count += 1
+/// How many features have each kind of geometry.
+@derive(Copy)
+struct KindCounts {
+    points: u64,
+    lines: u64,
+    polygons: u64,
+}
+
+fn KindCounts.new() -> KindCounts { KindCounts { points: 0, lines: 0, polygons: 0 } }
+
+fn KindCounts.add(mut c: KindCounts, kind: geojson.GeometryKind) {
+    match kind {
+        .Point => c.points += 1,
+        .LineString => c.lines += 1,
+        .Polygon => c.polygons += 1,
+    }
+}
+
+fn KindCounts.add_all(mut c: KindCounts, more: KindCounts) {
+    c.points += more.points
+    c.lines += more.lines
+    c.polygons += more.polygons
+}
+
+fn KindCounts.total(c: KindCounts) -> u64 { c.points + c.lines + c.polygons }
+
+/// The name of the most common kind. Points win a tie, and then lines.
+fn KindCounts.most_common(c: KindCounts) -> str {
+    if c.points >= c.lines && c.points >= c.polygons { return "Point" }
+    if c.lines >= c.polygons { "LineString" } else { "Polygon" }
 }
 
 /// The number of an attribute name, which is new if the name is. `place` is where it came in the feature.

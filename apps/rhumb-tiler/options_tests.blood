@@ -24,9 +24,9 @@ test "long flags take values after an equals sign or a space" {
     assert (o.name ?? "") == "a=b"
 }
 
-test "limits and input order share -p" {
-    let o = parse_options(["-pkf", "-pi", "-o", "o.mbtiles", "-z0", "in.json"])?
-    assert !o.limit_size && !o.limit_features && o.order == .Input
+test "limits, input order, and simplification share -p" {
+    let o = parse_options(["-pkf", "-pi", "-ps", "-o", "o.mbtiles", "-z0", "in.json"])?
+    assert !o.limit_size && !o.limit_features && o.order == .Input && !o.simplify
     let long = parse_options(["--no-feature-limit", "-o", "o.mbtiles", "-z0", "in.json"])?
     assert long.limit_size && !long.limit_features
 }

@@ -1,0 +1,49 @@
+namespace clip
+
+fn at(x: i64, y: i64) -> geo.WorldPoint { geo.WorldPoint { x, y } }
+
+/// What is left between the two points in the box from 0,0 to 100,100, as text.
+fn cut_text(from: geo.WorldPoint, to: geo.WorldPoint) -> str {
+    let s = Segment { from, to }
+    match s.cut(Box { min: at(0, 0), max: at(100, 100) }) {
+        .Some(c) => "${c.from.x},${c.from.y} ${c.to.x},${c.to.y}",
+        .None => "none",
+    }
+}
+
+test "a segment inside stays as it is, edges included" {
+    assert cut_text(at(0, 0), at(100, 100)) == "0,0 100,100"
+    assert cut_text(at(7, 7), at(7, 7)) == "7,7 7,7"
+}
+
+test "a segment outside is gone, even past a corner" {
+    assert cut_text(at(-5, 10), at(-1, 90)) == "none"
+    assert cut_text(at(-20, 90), at(20, 130)) == "none"
+}
+
+test "both ends move to the edges" {
+    assert cut_text(at(-50, 50), at(150, 50)) == "0,50 100,50"
+    assert cut_text(at(50, 150), at(50, -50)) == "50,100 50,0"
+}
+
+test "a touch at a corner leaves a dot" {
+    assert cut_text(at(-10, 10), at(10, -10)) == "0,0 0,0"
+}
+
+test "each cut rounds toward the start of the segment" {
+    // Exactly, it crosses the top at 33.3 and the bottom at 66.7.
+    assert cut_text(at(0, -100), at(100, 200)) == "33,0 66,100"
+    assert cut_text(at(100, 200), at(0, -100)) == "67,100 34,0"
+}
+
+test "top and bottom come before the sides" {
+    // Cut at the left side first, it would start at 0,9.
+    assert cut_text(at(-27, -15), at(77, 80)) == "0,10 77,80"
+}
+
+test "a line around the world does not overflow" {
+    let world: i64 = geo.TILE_SPAN
+    let s = Segment { from: at(-world, 0), to: at(world * 3, world * 4) }
+    let c = s.cut(Box { min: at(0, 0), max: at(world, world * 4) }) ?? return
+    assert c.from == at(0, world) && c.to == at(world, world * 2)
+}

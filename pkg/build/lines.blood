@@ -1,0 +1,80 @@
+/// The lines of one zoom, cut to its tiles and packed until each tile is put together.
+///
+/// Each one is packed as: how many lines it has in the tile, then for each the number of its points
+/// and the points, in tile units, each as the distance from the one before.
+namespace build
+
+struct Lines {
+    packed: std.bytes.Bytes,
+    /// Scratch space.
+    pieces: clip.Pieces,
+    spare: clip.Pieces,
+    drawn: clip.Drawn,
+    /// The tiles near the latest feature that draw none of it.
+    undrawn: Vec<u64>,
+}
+
+fn Lines.new() -> Lines {
+    Lines { packed: std.bytes.Bytes.new(), pieces: clip.Pieces.new(), spare: clip.Pieces.new(), drawn: clip.Drawn.new(), undrawn: [] }
+}
+
+/// Cuts the feature that `head` starts to the tiles of zoom `z`. Returns whether any of them holds a
+/// part of it, even if that part is too small to draw.
+fn Lines.cut(mut l: Lines, features: Features, head: Head, z: u8, maxzoom: u8) -> bool {
+    features.read_lines(head, maxzoom, mut l.pieces)
+    l.pieces.cut_to_tiles(mut l.spare, z, maxzoom)
+    l.pieces.is_anywhere()
+}
+
+/// Adds a placement for each tile that draws something of the feature cut last.
+fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, z: u8, detail: u8) {
+    l.undrawn.clear()
+    for i in 0..l.pieces.tile_count() {
+        l.pieces.draw(i, z, detail, mut l.drawn)
+        let (x, y) = l.pieces.tile_at(i)
+        let tile: u64 = (x.to_u64() << 32) | y.to_u64()
+        if l.drawn.len() == 0 {
+            l.undrawn.push(tile)
+        } else {
+            out.push(Placement { tile, rank, layer, at: l.pack() })
+        }
+    }
+}
+
+/// Notes the tiles that looked at the feature placed last without drawing any of it. Call it for one
+/// that does not set its own lowest zoom.
+fn Lines.look(l: Lines, mut thinner: Thinner, rank: u32, layer: u32) {
+    for tile in l.undrawn { thinner.look(Look { group: Group { tile, layer }, rank, thinned: false }) }
+}
+
+/// Packs `drawn`. Returns where it starts.
+priv fn Lines.pack(mut l: Lines) -> u64 {
+    let at: u64 = l.packed.len()
+    let last = geo.TilePoint { x: 0, y: 0 }
+    mvt.push_varint(mut l.packed, l.drawn.len())
+    for i in 0..l.drawn.len() {
+        let points: [geo.TilePoint] = l.drawn.points_of(i)
+        mvt.push_varint(mut l.packed, points.len())
+        for p in points {
+            mvt.push_varint(mut l.packed, mvt.zigzag((p.x - last.x).to_i64()))
+            mvt.push_varint(mut l.packed, mvt.zigzag((p.y - last.y).to_i64()))
+            last = p
+        }
+    }
+    at
+}
+
+/// Adds the lines packed at `at` to the latest feature of `layer`.
+fn Lines.read(l: Lines, at: u64, mut layer: mvt.Layer) {
+    let packed: [u8] = l.packed.view_of()
+    let next: u64 = at
+    let p = geo.TilePoint { x: 0, y: 0 }
+    for _ in 0..mvt.read_varint(packed, mut next) {
+        layer.start_part()
+        for _ in 0..mvt.read_varint(packed, mut next) {
+            p.x += mvt.unzigzag(mvt.read_varint(packed, mut next)).to_i32()
+            p.y += mvt.unzigzag(mvt.read_varint(packed, mut next)).to_i32()
+            layer.add_point(p)
+        }
+    }
+}
