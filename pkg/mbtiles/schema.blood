@@ -1,0 +1,11 @@
+/// The MBTiles schema, matching Tippecanoe's normalized layout: `map` rows point at `images`, and
+/// the `tiles` view joins them back together.
+namespace mbtiles
+
+pub const CREATE_METADATA: str = "CREATE TABLE metadata (name text, value text)"
+pub const CREATE_MAP: str = "CREATE TABLE map (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_id TEXT)"
+pub const CREATE_IMAGES: str = "CREATE TABLE images (zoom_level integer, tile_data blob, tile_id text)"
+pub const CREATE_TILES_VIEW: str = "CREATE VIEW tiles AS SELECT map.zoom_level AS zoom_level, map.tile_column AS tile_column, map.tile_row AS tile_row, images.tile_data AS tile_data FROM map JOIN images ON images.tile_id = map.tile_id and images.zoom_level = map.zoom_level"
+pub const CREATE_MAP_INDEX: str = "CREATE UNIQUE INDEX map_index ON map (zoom_level, tile_column, tile_row)"
+pub const CREATE_IMAGES_INDEX: str = "CREATE UNIQUE INDEX images_id ON images (zoom_level, tile_id)"
+pub const CREATE_NAME_INDEX: str = "CREATE UNIQUE INDEX name on metadata (name)"

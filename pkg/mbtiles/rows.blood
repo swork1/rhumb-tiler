@@ -1,0 +1,13 @@
+/// Pure conversions between our north-origin tile rows and the rows MBTiles stores.
+namespace mbtiles
+
+/// Converts a north-origin tile row to TMS, the south-origin order MBTiles stores rows in.
+pub fn tms_row(z: u8, y: u32) -> u32 {
+    let across: u64 = 1 << z.to_u64()
+    (across - 1 - y.to_u64()).to_u32()
+}
+
+/// The text key that ties a `map` row to its `images` row.
+pub fn tile_id(z: u8, x: u32, y: u32) -> str {
+    "$z/$x/$y"
+}

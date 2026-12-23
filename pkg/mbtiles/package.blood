@@ -1,0 +1,6 @@
+/// `mbtiles`: reads and writes MBTiles tilesets.
+Package {
+    name: "mbtiles"
+    caps: [.Clock, .Fs, .Stdio]
+    deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
+}

@@ -1,0 +1,26 @@
+namespace mbtiles
+
+test "tms_row flips north-origin rows" {
+    assert tms_row(0, 0) == 0
+    assert tms_row(2, 0) == 3
+    assert tms_row(2, 1) == 2
+    assert tms_row(2, 2) == 1
+    assert tms_row(2, 3) == 0
+    assert tms_row(10, 511) == 512
+    assert tms_row(24, 0) == 16_777_215
+}
+
+test "tile_id joins zoom, column, and row" {
+    assert tile_id(10, 512, 511) == "10/512/511"
+    assert tile_id(0, 0, 0) == "0/0/0"
+}
+
+test "schema matches the normalized MBTiles layout" {
+    assert CREATE_METADATA.starts_with("CREATE TABLE metadata")
+    assert CREATE_MAP.starts_with("CREATE TABLE map")
+    assert CREATE_IMAGES.starts_with("CREATE TABLE images")
+    assert CREATE_TILES_VIEW.starts_with("CREATE VIEW tiles")
+    assert CREATE_MAP_INDEX.starts_with("CREATE UNIQUE INDEX map_index")
+    assert CREATE_IMAGES_INDEX.starts_with("CREATE UNIQUE INDEX images_id")
+    assert CREATE_NAME_INDEX.starts_with("CREATE UNIQUE INDEX name")
+}

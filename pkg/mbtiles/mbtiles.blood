@@ -1,0 +1,52 @@
+/// Writing MBTiles files over bsqlite.
+namespace mbtiles
+
+/// One metadata row, stored as name and value text.
+pub struct Entry {
+    pub name: str,
+    pub value: str,
+}
+
+/// One tile to store. `y` counts from the north; the writer converts it to TMS.
+pub struct TileRow {
+    pub z: u8,
+    pub x: u32,
+    pub y: u32,
+    /// Exact bytes to store: gzip-compressed by the caller when compression is on.
+    pub data: Vec<u8>,
+}
+
+/// Creates a new MBTiles file with Tippecanoe's schema, the metadata rows, and the tiles.
+pub fn write(path: str, metadata: [Entry], tiles: [TileRow]) needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError } {
+    let db = bsqlite.Database.open_writer(path, "")?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec(CREATE_METADATA)?
+    let _ = db.exec(CREATE_MAP)?
+    let _ = db.exec(CREATE_IMAGES)?
+    let _ = db.exec(CREATE_TILES_VIEW)?
+    let _ = db.exec("BEGIN")?
+    for e in metadata {
+        let _ = db.exec_params("INSERT INTO metadata (name, value) VALUES (?, ?)", [
+            bsqlite.OwnedVal.text(e.name),
+            bsqlite.OwnedVal.text(e.value),
+        ])?
+    }
+    for t in tiles {
+        let id: str = tile_id(t.z, t.x, t.y)
+        let _ = db.exec_params("INSERT INTO map (zoom_level, tile_column, tile_row, tile_id) VALUES (?, ?, ?, ?)", [
+            bsqlite.OwnedVal.Int(t.z.to_i64()),
+            bsqlite.OwnedVal.Int(t.x.to_i64()),
+            bsqlite.OwnedVal.Int(tms_row(t.z, t.y).to_i64()),
+            bsqlite.OwnedVal.text(id),
+        ])?
+        let _ = db.exec_params("INSERT INTO images (zoom_level, tile_data, tile_id) VALUES (?, ?, ?)", [
+            bsqlite.OwnedVal.Int(t.z.to_i64()),
+            bsqlite.OwnedVal.Blob(t.data.clone()),
+            bsqlite.OwnedVal.text(id),
+        ])?
+    }
+    let _ = db.exec("COMMIT")?
+    let _ = db.exec(CREATE_MAP_INDEX)?
+    let _ = db.exec(CREATE_IMAGES_INDEX)?
+    let _ = db.exec(CREATE_NAME_INDEX)?
+}
