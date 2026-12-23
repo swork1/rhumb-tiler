@@ -25,7 +25,7 @@ priv fn program_name() -> str needs { std.sys.Env } {
     std.text.from_utf8_lossy(name.view_of())
 }
 
-fn run(args: [str]) needs { std.sys.Env, std.sys.Fs } fails { Stop } {
+fn run(args: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stop } {
     let o = parse_options(args)?
     let exists: bool = std.sys.Fs.exists(o.output) catch {
         std.sys.IoError { kind, .. } => fail Stop { status: OUTPUT_FAILED, message: "${o.output}: ${kind.message()}" }
@@ -48,22 +48,36 @@ fn run(args: [str]) needs { std.sys.Env, std.sys.Fs } fails { Stop } {
     write_tileset(o, features, words)?
 }
 
-/// Reads every input, and stops if any feature would be left out or drawn wrongly.
-priv fn read_points(paths: [str]) -> Vec<geojson.InputFeature> needs { std.sys.Fs } fails { Stop } {
+/// Reads every input, and stops if any feature would be drawn wrongly.
+priv fn read_points(paths: [str]) -> Vec<geojson.InputFeature> needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
     let features: Vec<geojson.InputFeature> = []
-    for path in paths {
-        let read = geojson.read.read_file(path) catch {
-            std.sys.IoError { kind, .. } => fail Stop { status: NO_FEATURES, message: "$path: ${kind.message()}" }
-            std.Malformed { .. } => fail Stop { status: NO_FEATURES, message: "$path: not valid GeoJSON" }
-        }
-        for f in move read {
-            if f.geometry.kind != .Point { fail unsupported("$path: lines and polygons are") }
-            if f.has_settings { fail unsupported("$path: \"tippecanoe\" settings on a feature are") }
-            features.push(f)
-        }
-    }
+    for path in paths { read_file(path, mut features)? }
     if features.len() == 0 { fail Stop { status: NO_FEATURES, message: "Did not read any valid geometries" } }
     features
+}
+
+priv fn read_file(path: str, mut features: Vec<geojson.InputFeature>) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    try {
+        let reader = geojson.read.Reader.open(path)?
+        defer geojson.read.Reader.close(move reader)
+        let more: bool = true
+        while more {
+            let piece: Vec<geojson.InputFeature> = []
+            more = reader.next(mut piece)?
+            for f in move piece {
+                if f.geometry.kind != .Point { fail unsupported("$path: lines and polygons are") }
+                if f.has_settings { fail unsupported("$path: \"tippecanoe\" settings on a feature are") }
+                features.push(f)
+            }
+        }
+        for n in reader.notes() {
+            std.sys.Stdio.eprintln("$path:${n.line}: left out: ${n.reason}. Others like it are not listed.")
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => fail Stop { status: NO_FEATURES, message: "$path: ${kind.message()}" }
+        geojson.Broken { line, problem } => fail broken(path, line, problem)
+        Stop { status, message } => fail Stop { status, message: message.clone() }
+    }
 }
 
 /// Writes the tileset, and removes it again if anything goes wrong.

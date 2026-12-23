@@ -1,0 +1,371 @@
+/// Finds features in GeoJSON text that arrives in pieces. Only the feature being read has to be in
+/// memory, however long the text is.
+///
+/// Features can be anywhere: one after another, in lists, or in collections inside collections. As
+/// Tippecanoe does, it also allows commas between values at the top level, a comma after the last
+/// feature of a list, byte-order marks, and record separators.
+namespace geojson
+
+/// What an object is, going by its first `type`.
+@derive(Copy, Eq)
+priv enum Role {
+    Unknown,
+    Feature,
+    Geometry,
+    Other,
+}
+
+/// What a member's key says about its value.
+@derive(Copy, Eq)
+priv enum Key {
+    Type,
+    /// Belongs to the feature or geometry around it, so no features are looked for in there.
+    Content,
+    Other,
+}
+
+/// What may come next in an object or a list.
+@derive(Copy, Eq)
+priv enum Expect {
+    /// An item, or the end.
+    First,
+    /// An item, after a comma.
+    Item,
+    Colon,
+    Value,
+    /// A comma, or the end.
+    Next,
+}
+
+/// An object or list that is still open.
+@derive(Copy)
+priv struct Open {
+    list: bool,
+    expect: Expect,
+    role: Role,
+    key: Key,
+    start: u64,
+    line: u64,
+    /// Whether a feature inside it has been read.
+    used: bool,
+    /// Whether its latest item was a feature or a geometry.
+    after_feature: bool,
+}
+
+/// A value being passed over by counting brackets.
+@derive(Copy)
+priv struct Skipped {
+    start: u64,
+    depth: u64,
+    quoted: bool,
+    escaped: bool,
+}
+
+pub struct Stream {
+    text: std.bytes.Bytes,
+    at: u64,
+    line: u64,
+    open: Vec<Open>,
+    skipped: Skipped,
+    /// What was left out so far.
+    pub notes: Vec<Note>,
+}
+
+pub fn Stream.new() -> Stream {
+    Stream {
+        text: std.bytes.Bytes.new(),
+        at: 0,
+        line: 1,
+        open: [],
+        skipped: Skipped { start: 0, depth: 0, quoted: false, escaped: false },
+        notes: [],
+    }
+}
+
+/// Reads the next piece of text, and adds the features that end in it to `out`.
+pub fn Stream.feed(mut s: Stream, piece: [u8], mut out: Vec<InputFeature>) fails { Broken } {
+    s.text.push_bytes(piece)
+    s.advance(false, mut out)?
+    s.forget()
+}
+
+/// Call this after the last piece. It fails if the text ends too early.
+pub fn Stream.finish(mut s: Stream, mut out: Vec<InputFeature>) fails { Broken } {
+    s.advance(true, mut out)?
+    if s.skipped.depth > 0 || s.open.len() > 0 { fail s.broken(.CutOff) }
+}
+
+priv fn Stream.broken(s: Stream, problem: Problem) -> Broken {
+    Broken { line: s.line, problem }
+}
+
+/// Goes as far as the text allows. `last` means no more is coming.
+priv fn Stream.advance(mut s: Stream, last: bool, mut out: Vec<InputFeature>) fails { Broken } {
+    loop {
+        if s.skipped.depth > 0 {
+            if !s.skip_on() { return }
+            s.end_content()?
+            continue
+        }
+        if !s.skip_space(last)? { return }
+        let c: u8 = s.text.byte(s.at)
+        let n: u64 = s.open.len()
+        if n == 0 {
+            if c == ',' {
+                s.at += 1
+            } else if !s.begin_value(c, last)? {
+                return
+            }
+            continue
+        }
+        let top: Open = s.open[n - 1]
+        match top.expect {
+            .Next => {
+                if c == ',' {
+                    s.at += 1
+                    s.open[n - 1].expect = .Item
+                } else {
+                    s.close(c, mut out)?
+                }
+            }
+            .Colon => {
+                if c != ':' { fail s.broken(.Json) }
+                s.at += 1
+                s.open[n - 1].expect = .Value
+            }
+            .Value => {
+                if !s.begin_value(c, last)? { return }
+            }
+            .First | .Item => {
+                let may_end: bool = top.expect == .First || (top.list && top.after_feature)
+                if may_end && (c == ']' || c == '}') {
+                    s.close(c, mut out)?
+                } else if top.list {
+                    if !s.begin_value(c, last)? { return }
+                } else if !s.read_key(c, last)? {
+                    return
+                }
+            }
+        }
+    }
+}
+
+/// Moves to the next character that means something. Returns false when there is none yet.
+priv fn Stream.skip_space(mut s: Stream, last: bool) -> bool fails { Broken } {
+    while s.at < s.text.len() {
+        let c: u8 = s.text.byte(s.at)
+        if c == '\n' { s.line += 1 }
+        if c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == 0x1e {
+            s.at += 1
+        } else if c == 0xef {
+            // A byte-order mark is three bytes.
+            if s.text.len() - s.at < 3 {
+                if last { fail s.broken(.Json) }
+                return false
+            }
+            if s.text.byte(s.at + 1) != 0xbb || s.text.byte(s.at + 2) != 0xbf { fail s.broken(.Json) }
+            s.at += 3
+        } else {
+            return true
+        }
+    }
+    false
+}
+
+/// Starts the value whose first character is `c`. Returns false when a short one is not all there.
+priv fn Stream.begin_value(mut s: Stream, c: u8, last: bool) -> bool fails { Broken } {
+    let n: u64 = s.open.len()
+    if c == '{' || c == '[' {
+        if n > 0 && s.open[n - 1].key == .Content {
+            s.skipped = Skipped { start: s.at, depth: 1, quoted: false, escaped: false }
+        } else {
+            s.open.push(Open {
+                list: c == '[',
+                expect: .First,
+                role: .Unknown,
+                key: .Other,
+                start: s.at,
+                line: s.line,
+                used: false,
+                after_feature: false,
+            })
+        }
+        s.at += 1
+        return true
+    }
+    let end: u64 = s.scalar_end(c, last)? ?? return false
+    if n == 0 || s.open[n - 1].role == .Unknown || s.open[n - 1].role == .Other { s.check(s.at, end)? }
+    if n > 0 && s.open[n - 1].key == .Type && s.open[n - 1].role == .Unknown {
+        s.open[n - 1].role = role_of(s.text.view_range(s.at, end))
+    }
+    s.at = end
+    s.value_done(false)
+    true
+}
+
+/// Where the string, number, or word starting here ends, or nothing when more text is needed.
+priv fn Stream.scalar_end(s: Stream, c: u8, last: bool) -> Option<u64> fails { Broken } {
+    let i: u64 = s.at + 1
+    if c == '"' {
+        while i < s.text.len() {
+            let b: u8 = s.text.byte(i)
+            if b == '\\' {
+                i += 2
+            } else if b == '"' {
+                return .Some(i + 1)
+            } else {
+                i += 1
+            }
+        }
+        if last { fail s.broken(.CutOff) }
+        return .None
+    }
+    while i < s.text.len() {
+        match s.text.byte(i) {
+            ' ' | '\n' | '\r' | '\t' | ',' | ':' | ']' | '}' | '[' | '{' | '"' | 0x1e | 0xef => return .Some(i),
+            _ => i += 1,
+        }
+    }
+    if last { .Some(i) } else { .None }
+}
+
+/// Reads a member's key. Returns false when it is not all there.
+priv fn Stream.read_key(mut s: Stream, c: u8, last: bool) -> bool fails { Broken } {
+    if c != '"' { fail s.broken(.Json) }
+    let end: u64 = s.scalar_end(c, last)? ?? return false
+    let top: u64 = s.open.len() - 1
+    if s.open[top].role == .Unknown || s.open[top].role == .Other { s.check(s.at, end)? }
+    s.open[top].key = key_of(s.text.view_range(s.at, end))
+    s.open[top].expect = .Colon
+    s.at = end
+    true
+}
+
+/// Fails unless the text from `from` to `to` is one JSON value.
+priv fn Stream.check(s: Stream, from: u64, to: u64) fails { Broken } {
+    let _ = parse_json(s.text.view_range(from, to), s.line)?
+}
+
+priv fn parse_json(value: [u8], line: u64) -> std.json.Doc from { value } fails { Broken } {
+    if !std.bytes.is_valid_utf8(value) { fail Broken { line, problem: .Json } }
+    std.json.Doc.parse_bytes(value) catch { std.json.Bad { .. } => fail Broken { line, problem: .Json } }
+}
+
+/// Passes over a value until its brackets close. Returns false when the text runs out first.
+priv fn Stream.skip_on(mut s: Stream) -> bool {
+    let k: Skipped = s.skipped
+    let text: [u8] = s.text.view_of()
+    let lines: u64 = 0
+    let i: u64 = s.at
+    while i < text.len && k.depth > 0 {
+        let c: u8 = text[i]
+        i += 1
+        if k.escaped {
+            k.escaped = false
+        } else if k.quoted {
+            if c == '\\' { k.escaped = true } else if c == '"' { k.quoted = false }
+        } else if c == '"' {
+            k.quoted = true
+        } else if c == '{' || c == '[' {
+            k.depth += 1
+        } else if c == '}' || c == ']' {
+            k.depth -= 1
+        } else if c == '\n' {
+            lines += 1
+        }
+    }
+    s.at = i
+    s.line += lines
+    s.skipped = k
+    k.depth == 0
+}
+
+/// Finishes a value that was passed over. Those in features and geometries are checked later, when
+/// the whole object is parsed.
+priv fn Stream.end_content(mut s: Stream) fails { Broken } {
+    let role: Role = s.open[s.open.len() - 1].role
+    if role == .Unknown || role == .Other { s.check(s.skipped.start, s.at)? }
+    s.value_done(false)
+}
+
+priv fn Stream.value_done(mut s: Stream, feature: bool) {
+    let n: u64 = s.open.len()
+    if n == 0 { return }
+    s.open[n - 1].expect = .Next
+    s.open[n - 1].after_feature = feature
+}
+
+/// Closes the innermost object or list with `c`, and reads it if it is a feature or a geometry.
+priv fn Stream.close(mut s: Stream, c: u8, mut out: Vec<InputFeature>) fails { Broken } {
+    let o: Open = s.open.pop() ?? fail s.broken(.Json)
+    if c != (if o.list { ']' } else { '}' }) { fail s.broken(.Json) }
+    s.at += 1
+    let wanted: bool = o.role == .Feature || o.role == .Geometry
+    if wanted {
+        if o.used { fail Broken { line: o.line, problem: .Nested } }
+        let doc = parse_json(s.text.view_range(o.start, s.at), o.line)?
+        let inside: bool = false
+        for outer in s.open {
+            if outer.role == .Feature || outer.role == .Geometry { inside = true }
+        }
+        let loose: bool = s.open.len() == 0 || s.open[s.open.len() - 1].list
+        if o.role == .Feature {
+            if inside { fail Broken { line: o.line, problem: .Nested } }
+            parse_feature(doc.root(), o.line, mut s.notes, mut out)?
+        } else if loose && !inside {
+            parse_bare_geometry(doc.root(), o.line, mut s.notes, mut out)?
+        }
+        if o.role == .Feature {
+            for outer in mut s.open { outer.used = true }
+        }
+    }
+    s.value_done(wanted)
+}
+
+/// Drops the text that is no longer needed: everything before the first object that could still turn
+/// out to be a feature.
+priv fn Stream.forget(mut s: Stream) {
+    let keep: u64 = if s.skipped.depth > 0 { s.skipped.start } else { s.at }
+    for o in s.open {
+        if !o.list && !o.used && o.role != .Other { keep = std.num.min(keep, o.start) }
+    }
+    if keep == 0 { return }
+    let left: u64 = s.text.len() - keep
+    s.text.copy_within(0, keep, left)
+    s.text.truncate(left)
+    s.at -= keep
+    s.skipped.start = s.skipped.start.saturating_sub(keep)
+    for o in mut s.open { o.start = o.start.saturating_sub(keep) }
+}
+
+/// `raw` is a JSON string or other short value, quotes included.
+priv fn role_of(raw: [u8]) -> Role {
+    match plain(raw) {
+        "Feature" => .Feature,
+        "Point" | "MultiPoint" | "LineString" | "MultiLineString" | "Polygon" | "MultiPolygon" | "GeometryCollection" => .Geometry,
+        _ => .Other,
+    }
+}
+
+priv fn key_of(raw: [u8]) -> Key {
+    match plain(raw) {
+        "type" => .Type,
+        "properties" | "geometry" | "coordinates" | "geometries" | "tippecanoe" => .Content,
+        _ => .Other,
+    }
+}
+
+/// The text of a JSON string, or nothing for other values.
+priv fn plain(raw: [u8]) -> str {
+    std.json.decode_bytes<str>(raw) ?? ""
+}
+
+/// Reads a whole text at once.
+pub fn parse_text(text: str) -> Vec<InputFeature> fails { Broken } {
+    let features: Vec<InputFeature> = []
+    let s = Stream.new()
+    let bytes: Vec<u8> = std.bytes.of_str(text)
+    s.feed(bytes.view_of(), mut features)?
+    s.finish(mut features)?
+    features
+}

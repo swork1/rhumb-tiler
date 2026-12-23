@@ -3,4 +3,5 @@ tests/longattr/out/-z0.json
 tests/longjson/out/-z0.json
 tests/overflow/out/-z0.json
 tests/overture-235/out/-z0.json
+tests/stable/out/-z20_-Z20.json
 tests/stringid/out/-z0.json

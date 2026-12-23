@@ -1,0 +1,67 @@
+namespace geojson.read
+
+/// `count` point features, one on each line, with ids counting up from `first`.
+fn lines(first: u64, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in first..first + count {
+        out.push_str("{\"type\":\"Feature\",\"id\":$i,\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}}\n")
+    }
+    out.into_str() ?? ""
+}
+
+/// Reads all of "/in.json" into `features`. Returns how many reads it took.
+fn read_all(mut features: Vec<geojson.InputFeature>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, geojson.Broken } {
+    let r = Reader.open("/in.json")?
+    defer Reader.close(move r)
+    let reads: u64 = 1
+    while r.next(mut features)? { reads += 1 }
+    reads
+}
+
+/// Checks that a file with these bytes holds features with the ids 0 to `count`. Returns how many
+/// reads it took.
+fn check_file(bytes: Vec<u8>, count: u64) -> u64 fails { std.sys.IoError, geojson.Broken } {
+    let features: Vec<geojson.InputFeature> = []
+    let reads: u64 = 0
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/in.json", bytes)?
+        reads = read_all(mut features)?
+    }
+    assert features.len() == count
+    for i in 0..features.len() { assert features[i].id == .Some(i) }
+    reads
+}
+
+fn packed(text: str) -> Vec<u8> {
+    let bytes: Vec<u8> = std.bytes.of_str(text)
+    std.compress.gzip.compress(bytes.view_of())
+}
+
+test "plain files are read in pieces" {
+    assert check_file(std.bytes.of_str(lines(0, 3)), 3)? >= 1
+    assert check_file(std.bytes.of_str(lines(0, 25000)), 25000)? > 2
+    assert check_file([], 0)? == 1
+}
+
+test "gzip files are unpacked, in one part or several" {
+    let _ = check_file(packed(lines(0, 25000)), 25000)?
+    let two: Vec<u8> = packed(lines(0, 3))
+    two.append_copy(packed(lines(3, 2)))
+    let _ = check_file(two, 5)?
+}
+
+test "a damaged gzip file stops the reader" {
+    let whole: Vec<u8> = packed(lines(0, 100))
+    whole.truncate(whole.len() - 12)
+    let problem: geojson.Problem = .Json
+    try { let _ = check_file(whole, 100)? } catch { geojson.Broken { problem: p, .. } => { problem = p }, _ => ? }
+    assert problem == .Gzip
+}
+
+test "a missing file is an error" {
+    provide { std.sys.MemFs } {
+        let missing: bool = false
+        try { Reader.close(Reader.open("/none.json")?) } catch { std.sys.IoError { .. } => { missing = true } }
+        assert missing
+    }
+}
