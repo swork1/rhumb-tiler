@@ -1,81 +1,58 @@
-/// Turns GeoJSON text into features. Invalid features are skipped, as Tippecanoe does.
+/// Turns one parsed Feature or geometry into features. What cannot be used is left out with a note.
 namespace geojson
 
-/// Parses a stream of GeoJSON values: FeatureCollections, Features, or bare geometries, one after
-/// another, as in NDJSON. Malformed JSON fails; a malformed feature is left out.
-pub fn parse_text(text: str) -> Vec<InputFeature> fails { std.Malformed } {
-    let features: Vec<InputFeature> = []
-    let buf = std.bytes.of_str(text)
-    let cursor = std.json.Cursor.new(buf.view_of())
-    loop {
-        let next = cursor.next_doc() catch { std.json.Bad { .. } => fail std.Malformed { at: 0 } }
-        match next {
-            .Some(node) => {
-                let raw = node.raw() catch { std.json.Bad { .. } => fail std.Malformed { at: 0 } }
-                let doc = std.json.Doc.parse_bytes(raw) catch { std.json.Bad { .. } => fail std.Malformed { at: 0 } }
-                parse_root(doc.root(), mut features)
-            }
-            .None => break,
-        }
-    }
-    features
-}
-
-priv fn parse_root(node: std.json.DocNode, mut out: Vec<InputFeature>) {
-    if !node.is_object() {
-        add_geometries(node, .None, [], mut out)
-        return
-    }
-    match type_of(node) {
-        "FeatureCollection" => {
-            if node.get("features") is .Some(list) {
-                if list.is_array() {
-                    let it = list.elems()
-                    loop {
-                        let item = it.next(list)
-                        match item {
-                            .Some(f) => parse_feature(f, mut out),
-                            .None => break,
-                        }
-                    }
-                }
-            }
-        }
-        "Feature" => parse_feature(node, mut out),
-        _ => add_geometries(node, .None, [], mut out),
-    }
-}
-
-priv fn parse_feature(node: std.json.DocNode, mut out: Vec<InputFeature>) {
+/// Adds the feature for a Feature object that starts on `line`.
+fn parse_feature(node: std.json.DocNode, line: u64, mut notes: Vec<Note>, mut out: Vec<InputFeature>) fails { Broken } {
     let props = match node.get("properties") {
         .Some(p) => p,
-        .None => return,
+        .None => {
+            add_note(mut notes, line, "feature without properties")
+            return
+        }
     }
-    if !props.is_object() { return }
-    let geom = match node.get("geometry") {
+    if !props.is_object() && !props.is_null() {
+        add_note(mut notes, line, "feature without properties")
+        return
+    }
+    let geometry = match node.get("geometry") {
         .Some(g) => g,
-        .None => return,
-    }
-    if !geom.is_object() { return }
-    let properties: Vec<mvt.Property> = []
-    let it = props.fields()
-    loop {
-        let field = it.next(props)
-        match field {
-            .Some(f) => {
-                let value = f.value
-                if !value.is_null() {
-                    properties.push(mvt.Property { key: f.key_str(), value: property_value(value) })
-                }
-            }
-            .None => break,
+        .None => {
+            add_note(mut notes, line, "feature without a geometry")
+            return
         }
     }
     let first: u64 = out.len()
-    add_geometries(geom, feature_id(node), properties, mut out)
+    let properties: Vec<mvt.Property> = if props.is_object() { parse_properties(props) } else { [] }
+    if type_of(geometry) == "GeometryCollection" {
+        let list = geometry.get("geometries") ?? geometry
+        if !list.is_array() { add_note(mut notes, line, "GeometryCollection without geometries") }
+        let it = list.elems()
+        while it.next(list) is .Some(g) {
+            add_geometry(g, feature_id(node), properties, line, mut notes, mut out)?
+        }
+    } else {
+        add_geometry(geometry, feature_id(node), properties, line, mut notes, mut out)?
+    }
     if node.get("tippecanoe") is .Some(_) {
         for i in first..out.len() { out[i].has_settings = true }
     }
+}
+
+/// Adds a feature without properties for a geometry that is not in a Feature.
+fn parse_bare_geometry(node: std.json.DocNode, line: u64, mut notes: Vec<Note>, mut out: Vec<InputFeature>) fails { Broken } {
+    add_geometry(node, .None, [], line, mut notes, mut out)?
+}
+
+/// Properties in input order, without those that are null.
+priv fn parse_properties(node: std.json.DocNode) -> Vec<mvt.Property> {
+    let properties: Vec<mvt.Property> = []
+    let it = node.fields()
+    while it.next(node) is .Some(f) {
+        if !f.value.is_null() {
+            properties.push(mvt.Property { key: f.key_str(), value: property_value(f.value) })
+        }
+    }
+    properties
 }
 
 priv fn feature_id(node: std.json.DocNode) -> Option<u64> {
@@ -97,117 +74,109 @@ priv fn feature_id(node: std.json.DocNode) -> Option<u64> {
     .None
 }
 
-/// Adds the feature for `node`, expanding a GeometryCollection into one feature per geometry.
-priv fn add_geometries(node: std.json.DocNode, id: Option<u64>, properties: Vec<mvt.Property>, mut out: Vec<InputFeature>) {
-    if type_of(node) == "GeometryCollection" {
-        if node.get("geometries") is .Some(list) {
-            if list.is_array() {
-                let it = list.elems()
-                loop {
-                    let item = it.next(list)
-                    match item {
-                        .Some(g) => add_geometries(g, id, properties, mut out),
-                        .None => break,
-                    }
-                }
-            }
-        }
-        return
-    }
-    let geometry = parse_geometry(node) ?? return
+/// Adds one feature with the geometry in `node`, unless the geometry cannot be used.
+priv fn add_geometry(
+    node: std.json.DocNode,
+    id: Option<u64>,
+    properties: Vec<mvt.Property>,
+    line: u64,
+    mut notes: Vec<Note>,
+    mut out: Vec<InputFeature>,
+) fails { Broken } {
+    let geometry = parse_geometry(node, line, mut notes)? ?? return
     out.push(InputFeature { id, geometry, properties: properties.clone(), has_settings: false })
 }
 
-priv fn parse_geometry(node: std.json.DocNode) -> Option<Geometry> {
-    let coords = match node.get("coordinates") {
-        .Some(c) => c,
-        .None => return .None,
+priv fn parse_geometry(node: std.json.DocNode, line: u64, mut notes: Vec<Note>) -> Option<Geometry> fails { Broken } {
+    let kind: str = type_of(node)
+    if kind == "" {
+        add_note(mut notes, line, "null geometry")
+        return .None
     }
-    match type_of(node) {
-        "Point" => {
-            let p = parse_position(coords) ?? return .None
-            .Some(Geometry { kind: .Point, parts: [[p]] })
-        }
-        "MultiPoint" => {
-            let points = parse_positions(coords) ?? return .None
-            .Some(Geometry { kind: .Point, parts: [points] })
-        }
-        "LineString" => {
-            let line = parse_positions(coords) ?? return .None
-            .Some(Geometry { kind: .LineString, parts: [line] })
-        }
-        "MultiLineString" => {
-            let lines = parse_rings(coords) ?? return .None
-            .Some(Geometry { kind: .LineString, parts: lines })
-        }
-        "Polygon" => {
-            let rings = parse_rings(coords) ?? return .None
-            .Some(Geometry { kind: .Polygon, parts: close_rings(rings) })
-        }
+    if kind == "GeometryCollection" {
+        add_note(mut notes, line, "GeometryCollection that is not a feature's own geometry")
+        return .None
+    }
+    let coords = node.get("coordinates") ?? node
+    if !coords.is_array() {
+        add_note(mut notes, line, "geometry without coordinates")
+        return .None
+    }
+    let into = Reading { line, unusable: false }
+    let geometry = match kind {
+        "Point" => Geometry { kind: .Point, parts: [[into.position(coords)?]] },
+        "MultiPoint" => Geometry { kind: .Point, parts: [into.positions(coords, mut notes)?] },
+        "LineString" => Geometry { kind: .LineString, parts: [into.positions(coords, mut notes)?] },
+        "MultiLineString" => Geometry { kind: .LineString, parts: into.lines(coords, mut notes)? },
+        "Polygon" => Geometry { kind: .Polygon, parts: close_rings(into.lines(coords, mut notes)?) },
         "MultiPolygon" => {
             let parts: Vec<Vec<LonLat>> = []
-            if !coords.is_array() { return .None }
-            let polys = coords.elems()
-            loop {
-                let poly = polys.next(coords)
-                match poly {
-                    .Some(p) => {
-                        let rings = parse_rings(p) ?? return .None
-                        let closed = close_rings(rings)
-                        for ring in move closed { parts.push(ring) }
-                    }
-                    .None => break,
-                }
+            let it = coords.elems()
+            while it.next(coords) is .Some(p) {
+                for ring in close_rings(into.lines(p, mut notes)?) { parts.push(ring.clone()) }
             }
-            .Some(Geometry { kind: .Polygon, parts })
+            Geometry { kind: .Polygon, parts }
         }
-        _ => .None,
+        _ => {
+            add_note(mut notes, line, "unknown geometry type")
+            return .None
+        }
     }
+    if into.unusable {
+        add_note(mut notes, line, "coordinate out of range")
+        return .None
+    }
+    .Some(geometry)
 }
 
-/// A position with at least two numbers; extra dimensions are ignored.
-priv fn parse_position(node: std.json.DocNode) -> Option<LonLat> {
-    if !node.is_array() || node.len() < 2 { return .None }
-    let x = match node.at(0) { .Some(n) => n, .None => return .None }
-    let y = match node.at(1) { .Some(n) => n, .None => return .None }
-    if !x.is_number() || !y.is_number() { return .None }
-    let lon = x.as_f64() ?? return .None
-    let lat = y.as_f64() ?? return .None
-    .Some(LonLat { lon, lat })
+/// Coordinates being read, for the feature on `line`.
+@derive(Copy)
+priv struct Reading {
+    line: u64,
+    /// Whether a number was too large to hold.
+    unusable: bool,
 }
 
-priv fn parse_positions(node: std.json.DocNode) -> Option<Vec<LonLat>> {
-    if !node.is_array() { return .None }
+/// The first two numbers of a position. More dimensions are ignored.
+priv fn Reading.position(mut r: Reading, node: std.json.DocNode) -> LonLat fails { Broken } {
+    let x = node.at(0) ?? fail Broken { line: r.line, problem: .Position }
+    let y = node.at(1) ?? fail Broken { line: r.line, problem: .Position }
+    if !x.is_number() || !y.is_number() { fail Broken { line: r.line, problem: .Position } }
+    if x.as_f64() is .Some(lon) {
+        if y.as_f64() is .Some(lat) { return LonLat { lon, lat } }
+    }
+    r.unusable = true
+    LonLat { lon: 0.0, lat: 0.0 }
+}
+
+/// A list of positions. Items that are not lists are left out.
+priv fn Reading.positions(mut r: Reading, node: std.json.DocNode, mut notes: Vec<Note>) -> Vec<LonLat> fails { Broken } {
     let points: Vec<LonLat> = []
+    if !node.is_array() {
+        add_note(mut notes, r.line, "coordinates that are not a list")
+        return points
+    }
     let it = node.elems()
-    loop {
-        let item = it.next(node)
-        match item {
-            .Some(p) => {
-                let at = parse_position(p) ?? return .None
-                points.push(at)
-            }
-            .None => break,
+    while it.next(node) is .Some(p) {
+        if p.is_array() {
+            points.push(r.position(p)?)
+        } else {
+            add_note(mut notes, r.line, "coordinates that are not a list")
         }
     }
-    .Some(points)
+    points
 }
 
-priv fn parse_rings(node: std.json.DocNode) -> Option<Vec<Vec<LonLat>>> {
-    if !node.is_array() { return .None }
-    let rings: Vec<Vec<LonLat>> = []
-    let it = node.elems()
-    loop {
-        let item = it.next(node)
-        match item {
-            .Some(r) => {
-                let ring = parse_positions(r) ?? return .None
-                rings.push(ring)
-            }
-            .None => break,
-        }
+/// A list of lines or rings.
+priv fn Reading.lines(mut r: Reading, node: std.json.DocNode, mut notes: Vec<Note>) -> Vec<Vec<LonLat>> fails { Broken } {
+    let lines: Vec<Vec<LonLat>> = []
+    if !node.is_array() {
+        add_note(mut notes, r.line, "coordinates that are not a list")
+        return lines
     }
-    .Some(rings)
+    let it = node.elems()
+    while it.next(node) is .Some(l) { lines.push(r.positions(l, mut notes)?) }
+    lines
 }
 
 /// Drops the repeated closing point so every ring is open, as the encoder expects.
@@ -278,19 +247,4 @@ priv fn number_value(node: std.json.DocNode) -> mvt.Value {
     let f: f32 = std.f64.to_f32(d)
     if f.to_f64() == d { return .Float(f) }
     .Double(d)
-}
-
-/// Parses GeoJSON bytes, unpacking gzip input when it starts with the gzip header.
-pub fn parse_input_bytes(move bytes: Vec<u8>) -> Vec<InputFeature> fails { std.Malformed } {
-    if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
-        let plain = std.compress.gzip.decompress(bytes.view_of(), std.compress.gzip.DEFAULT_MAX_OUT) catch { _ => fail std.Malformed { at: 0 } }
-        return parse_utf8(move plain)?
-    }
-    parse_utf8(move bytes)?
-}
-
-priv fn parse_utf8(move bytes: Vec<u8>) -> Vec<InputFeature> fails { std.Malformed } {
-    let buf = std.bytes.Bytes.from_vec(move bytes)
-    let text = buf.into_str() catch { std.Malformed { .. } => fail std.Malformed { at: 0 } }
-    parse_text(text)?
 }

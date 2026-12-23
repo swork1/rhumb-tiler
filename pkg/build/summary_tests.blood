@@ -1,6 +1,6 @@
 namespace build
 
-fn parse_json(text: str) -> Vec<geojson.InputFeature> fails { std.Malformed } {
+fn parse_json(text: str) -> Vec<geojson.InputFeature> fails { geojson.Broken } {
     geojson.parse_text(text)?
 }
 

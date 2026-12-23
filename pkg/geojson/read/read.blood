@@ -1,9 +1,73 @@
-/// Reading GeoJSON files from disk.
+/// Reading GeoJSON files from disk, a piece at a time.
 namespace geojson.read
 
-/// Reads a GeoJSON file, plain or gzip-compressed. The format is detected by content, not by
-/// the file name.
-pub fn read_file(path: str) -> Vec<geojson.InputFeature> needs { std.sys.Fs } fails { std.Malformed, std.sys.IoError } {
-    let bytes = std.sys.Fs.read_os(std.path.OsPath.from_str(path))?
-    geojson.parse_input_bytes(move bytes)?
+/// How much to read before looking for features.
+const PIECE: u64 = 1048576
+
+/// A GeoJSON file being read. `close` it on every path, or the compiler objects.
+pub linear struct Reader {
+    fd: std.os.Fd,
+    raw: std.bytes.Bytes,
+    plain: Vec<u8>,
+    started: bool,
+    packed: bool,
+    gzip: std.compress.gzip.Decoder,
+    stream: geojson.Stream,
+}
+
+/// Opens a GeoJSON file, plain or gzip-compressed. The format is detected by content, not by the
+/// file name.
+pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError } {
+    Reader {
+        fd: std.sys.Fs.open(path, .Read)?,
+        raw: std.bytes.Bytes.new(),
+        plain: [],
+        started: false,
+        packed: false,
+        gzip: std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: 0xffffffffffffffff }),
+        stream: geojson.Stream.new(),
+    }
+}
+
+/// Reads the next piece and adds its features to `out`. Returns false once the file has been read.
+pub fn Reader.next(mut r: Reader, mut out: Vec<geojson.InputFeature>) -> bool needs { std.sys.Fs } fails { std.sys.IoError, geojson.Broken } {
+    r.raw.clear()
+    let more: bool = true
+    while more && r.raw.len() < PIECE { more = std.sys.Fs.read_some(r.fd, mut r.raw)? > 0 }
+    if !r.started {
+        r.started = true
+        r.packed = r.raw.len() >= 2 && r.raw.byte(0) == 0x1f && r.raw.byte(1) == 0x8b
+    }
+    if r.packed { r.unpack(more, mut out)? } else { r.stream.feed(r.raw.view_of(), mut out)? }
+    if !more { r.stream.finish(mut out)? }
+    more
+}
+
+/// Unpacks the piece just read, a bounded amount at a time.
+priv fn Reader.unpack(mut r: Reader, more: bool, mut out: Vec<geojson.InputFeature>) fails { geojson.Broken } {
+    let damaged = geojson.Broken { line: 0, problem: .Gzip }
+    let used: u64 = 0
+    while used < r.raw.len() {
+        r.plain.clear()
+        let (took, _) = r.gzip.push_bounded(r.raw.view_range(used, r.raw.len()), PIECE, mut r.plain) catch { _ => fail damaged }
+        used += took
+        r.stream.feed(r.plain.view_of(), mut out)?
+    }
+    if more { return }
+    loop {
+        r.plain.clear()
+        let made: u64 = r.gzip.finish_bounded(PIECE, mut r.plain) catch { _ => fail damaged }
+        r.stream.feed(r.plain.view_of(), mut out)?
+        if made == 0 { return }
+    }
+}
+
+/// What was left out so far.
+pub fn Reader.notes(r: Reader) -> [geojson.Note] {
+    r.stream.notes.view_of()
+}
+
+pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
+    let Reader { fd, .. } = move r
+    std.sys.Fs.close_quiet(move fd)
 }

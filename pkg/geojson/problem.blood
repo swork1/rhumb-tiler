@@ -1,0 +1,36 @@
+/// What can be wrong with GeoJSON input, and on which line.
+namespace geojson
+
+@derive(Copy, Eq)
+pub enum Problem {
+    /// Not valid JSON.
+    Json,
+    /// The input ends before its last value does.
+    CutOff,
+    /// Gzip data that cannot be unpacked.
+    Gzip,
+    /// A position that does not start with two numbers.
+    Position,
+    /// A feature inside another feature.
+    Nested,
+}
+
+/// Why reading stopped. Nothing read so far should be used, because the rest is missing.
+@derive(Copy)
+pub struct Broken {
+    pub line: u64,
+    pub problem: Problem,
+}
+
+/// Something left out of the result. Only the first one for each reason is kept.
+pub struct Note {
+    pub line: u64,
+    pub reason: str,
+}
+
+fn add_note(mut notes: Vec<Note>, line: u64, reason: str) {
+    for n in notes {
+        if n.reason == reason { return }
+    }
+    notes.push(Note { line, reason: reason.clone() })
+}

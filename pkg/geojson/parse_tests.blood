@@ -49,7 +49,7 @@ fn is_bool(v: mvt.Value, want: bool) -> bool {
     }
 }
 
-fn one(text: str) -> InputFeature fails { std.Malformed } {
+fn one(text: str) -> InputFeature fails { Broken } {
     let fs = parse_text(text)?
     assert fs.len() == 1
     fs[0].clone()
@@ -135,10 +135,9 @@ test "bare features, bare geometries, and streams are all read" {
     assert is_string(stream[1].properties[0].value, "two")
 }
 
-test "extra coordinate dimensions are ignored and short ones reject the feature" {
-    let fs = parse_text("{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"n\":\"z\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.2,123.5]}},{\"type\":\"Feature\",\"properties\":{\"n\":\"s\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1]}}]}")?
-    assert fs.len() == 1
-    assert fs[0].geometry.parts[0][0].lon == 0.1 && fs[0].geometry.parts[0][0].lat == 0.2
+test "extra coordinate dimensions are ignored" {
+    let f = one("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.2,123.5]}}")?
+    assert f.geometry.parts[0][0].lon == 0.1 && f.geometry.parts[0][0].lat == 0.2
 }
 
 test "polygon rings are kept open" {
