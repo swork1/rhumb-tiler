@@ -1,0 +1,166 @@
+namespace geojson
+
+fn is_string(v: mvt.Value, want: str) -> bool {
+    match v {
+        .String(s) => s == want,
+        _ => false,
+    }
+}
+
+fn is_int(v: mvt.Value, want: i64) -> bool {
+    match v {
+        .Int(x) => x == want,
+        _ => false,
+    }
+}
+
+fn is_uint(v: mvt.Value, want: u64) -> bool {
+    match v {
+        .Uint(x) => x == want,
+        _ => false,
+    }
+}
+
+fn is_sint(v: mvt.Value, want: i64) -> bool {
+    match v {
+        .Sint(x) => x == want,
+        _ => false,
+    }
+}
+
+fn is_float(v: mvt.Value, want: f32) -> bool {
+    match v {
+        .Float(x) => x == want,
+        _ => false,
+    }
+}
+
+fn is_double(v: mvt.Value, want: f64) -> bool {
+    match v {
+        .Double(x) => x == want,
+        _ => false,
+    }
+}
+
+fn is_bool(v: mvt.Value, want: bool) -> bool {
+    match v {
+        .Bool(x) => x == want,
+        _ => false,
+    }
+}
+
+fn one(text: str) -> InputFeature fails { std.Malformed } {
+    let fs = parse_text(text)?
+    assert fs.len() == 1
+    fs[0].clone()
+}
+
+test "property values use the types Tippecanoe writes" {
+    let f = one("{\"type\":\"Feature\",\"properties\":{\"i\":12,\"u\":3000000000,\"s\":-7,\"f\":1.5,\"d\":0.1,\"b\":true,\"str\":\"x\",\"n\":null,\"imax\":9223372036854775807,\"umax\":18446744073709551615},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
+    assert f.properties.len() == 9
+    assert f.properties[0].key == "i" && is_int(f.properties[0].value, 12)
+    assert f.properties[1].key == "u" && is_int(f.properties[1].value, 3_000_000_000)
+    assert f.properties[2].key == "s" && is_sint(f.properties[2].value, -7)
+    assert f.properties[3].key == "f" && is_float(f.properties[3].value, 1.5)
+    assert f.properties[4].key == "d" && is_double(f.properties[4].value, 0.1)
+    assert f.properties[5].key == "b" && is_bool(f.properties[5].value, true)
+    assert f.properties[6].key == "str" && is_string(f.properties[6].value, "x")
+    assert f.properties[7].key == "imax" && is_int(f.properties[7].value, 9_223_372_036_854_775_807)
+    assert f.properties[8].key == "umax" && is_uint(f.properties[8].value, 18_446_744_073_709_551_615)
+}
+
+test "integral numbers become ints" {
+    let f = one("{\"type\":\"Feature\",\"properties\":{\"a\":2.0,\"b\":1e10,\"c\":-0.0,\"d\":1e-400,\"e\":-3.0},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
+    assert is_int(f.properties[0].value, 2)
+    assert is_int(f.properties[1].value, 10_000_000_000)
+    assert is_int(f.properties[2].value, 0)
+    assert is_int(f.properties[3].value, 0)
+    assert is_sint(f.properties[4].value, -3)
+}
+
+test "overflow and out-of-range numbers follow the double rules" {
+    let f = one("{\"type\":\"Feature\",\"properties\":{\"inf\":1e400,\"huge\":123456789012345678901234567890,\"e20\":1e20},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
+    match f.properties[0].value {
+        .Float(x) => assert x > 3.0e38,
+        _ => assert false,
+    }
+    assert is_double(f.properties[1].value, 1.2345678901234568e29)
+    assert is_double(f.properties[2].value, 1e20)
+}
+
+test "nested objects and arrays become compact JSON strings" {
+    let f = one("{\"type\":\"Feature\",\"properties\":{\"o\":{\"a\":1,\"b\":[1,\"x\",{\"k\":2}]},\"arr\":[1,\"x\",{\"b\":2}]},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
+    assert is_string(f.properties[0].value, "{\"a\":1,\"b\":[1,\"x\",{\"k\":2}]}")
+    assert is_string(f.properties[1].value, "[1,\"x\",{\"b\":2}]")
+}
+
+test "duplicate keys, unicode, and empty strings are kept" {
+    let f = one("{\"type\":\"Feature\",\"properties\":{\"a\":1,\"a\":2,\"u\":\"Stra\u{df}e \u{6771}\u{4eac}\",\"e\":\"\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
+    assert f.properties.len() == 4
+    assert f.properties[0].key == "a" && is_int(f.properties[0].value, 1)
+    assert f.properties[1].key == "a" && is_int(f.properties[1].value, 2)
+    assert f.properties[2].key == "u" && is_string(f.properties[2].value, "Stra\u{df}e \u{6771}\u{4eac}")
+    assert f.properties[3].key == "e" && is_string(f.properties[3].value, "")
+}
+
+test "feature ids keep numeric u64 values and drop the rest" {
+    let fs = parse_text("{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"id\":42,\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}},{\"type\":\"Feature\",\"id\":0,\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}},{\"type\":\"Feature\",\"id\":18446744073709551615,\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}},{\"type\":\"Feature\",\"id\":-5,\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}},{\"type\":\"Feature\",\"id\":1.5,\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}},{\"type\":\"Feature\",\"id\":\"0\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}]}")?
+    assert fs.len() == 6
+    assert fs[0].id == .Some(42)
+    assert fs[1].id == .Some(0)
+    assert fs[2].id == .Some(18_446_744_073_709_551_615)
+    assert fs[3].id == .None
+    assert fs[4].id == .None
+    assert fs[5].id == .None
+}
+
+test "a GeometryCollection becomes one feature per geometry with shared properties" {
+    let fs = parse_text("{\"type\":\"Feature\",\"properties\":{\"n\":\"gc\"},\"geometry\":{\"type\":\"GeometryCollection\",\"geometries\":[{\"type\":\"Point\",\"coordinates\":[0.1,0.1]},{\"type\":\"LineString\",\"coordinates\":[[0.101,0.101],[0.102,0.102]]}]}}")?
+    assert fs.len() == 2
+    assert fs[0].geometry.kind == .Point
+    assert fs[0].properties.len() == 1 && fs[0].properties[0].key == "n" && is_string(fs[0].properties[0].value, "gc")
+    assert fs[1].geometry.kind == .LineString
+    assert fs[1].geometry.parts[0].len() == 2
+    assert fs[1].properties.len() == 1 && is_string(fs[1].properties[0].value, "gc")
+}
+
+test "bare features, bare geometries, and streams are all read" {
+    let bare_feature = parse_text("{\"type\":\"Feature\",\"properties\":{\"n\":\"bare\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
+    assert bare_feature.len() == 1 && is_string(bare_feature[0].properties[0].value, "bare")
+    let bare_geometry = parse_text("{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}")?
+    assert bare_geometry.len() == 1 && bare_geometry[0].properties.len() == 0
+    let stream = parse_text("{\"type\":\"Feature\",\"properties\":{\"n\":\"one\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}\n\n{\"type\":\"Feature\",\"properties\":{\"n\":\"two\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
+    assert stream.len() == 2
+    assert is_string(stream[0].properties[0].value, "one")
+    assert is_string(stream[1].properties[0].value, "two")
+}
+
+test "extra coordinate dimensions are ignored and short ones reject the feature" {
+    let fs = parse_text("{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"n\":\"z\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.2,123.5]}},{\"type\":\"Feature\",\"properties\":{\"n\":\"s\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1]}}]}")?
+    assert fs.len() == 1
+    assert fs[0].geometry.parts[0][0].lon == 0.1 && fs[0].geometry.parts[0][0].lat == 0.2
+}
+
+test "polygon rings are kept open" {
+    let open_ring = parse_text("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0.1,0.1],[0.1,0.2],[0.2,0.2],[0.2,0.1]]]}}")?
+    assert open_ring[0].geometry.parts[0].len() == 4
+    let closed_ring = parse_text("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0.1,0.1],[0.1,0.2],[0.2,0.2],[0.2,0.1],[0.1,0.1]]]}}")?
+    assert closed_ring[0].geometry.parts[0].len() == 4
+    let hole = parse_text("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0.1,0.1],[0.1,0.2],[0.2,0.2],[0.2,0.1],[0.1,0.1]],[[0.12,0.12],[0.12,0.15],[0.15,0.15],[0.15,0.12]]]}}")?
+    assert hole[0].geometry.parts.len() == 2 && hole[0].geometry.parts[1].len() == 4
+}
+
+test "MultiLineString and MultiPolygon flatten into parts" {
+    let lines = parse_text("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"MultiLineString\",\"coordinates\":[[[0.1,0.1],[0.2,0.2]],[[0.3,0.3],[0.4,0.4],[0.5,0.5]]]}}")?
+    assert lines[0].geometry.kind == .LineString && lines[0].geometry.parts.len() == 2
+    assert lines[0].geometry.parts[1].len() == 3
+    let polys = parse_text("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"MultiPolygon\",\"coordinates\":[[[[0.1,0.1],[0.1,0.2],[0.2,0.2],[0.2,0.1],[0.1,0.1]]],[[[0.3,0.3],[0.3,0.4],[0.4,0.4],[0.4,0.3]]]]}}")?
+    assert polys[0].geometry.kind == .Polygon && polys[0].geometry.parts.len() == 2
+    assert polys[0].geometry.parts[0].len() == 4 && polys[0].geometry.parts[1].len() == 4
+}
+
+test "invalid features are skipped and the rest kept" {
+    let fs = parse_text("{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"n\":\"good\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}},{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}},{\"type\":\"Feature\",\"properties\":{\"n\":\"null\"},\"geometry\":null}]}")?
+    assert fs.len() == 1
+    assert is_string(fs[0].properties[0].value, "good")
+}

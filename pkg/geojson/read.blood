@@ -1,0 +1,24 @@
+/// File reading for GeoJSON input.
+namespace geojson
+
+/// Reads a GeoJSON file, plain or gzip-compressed. The format is detected by content, not by
+/// the file name.
+pub fn read_file(path: str) -> Vec<InputFeature> needs { std.sys.Fs } fails { std.Malformed, std.sys.IoError } {
+    let bytes = std.sys.Fs.read_os(std.path.OsPath.from_str(path))?
+    parse_input_bytes(move bytes)?
+}
+
+/// Parses GeoJSON bytes, unpacking gzip input when it starts with the gzip header.
+pub fn parse_input_bytes(move bytes: Vec<u8>) -> Vec<InputFeature> fails { std.Malformed } {
+    if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
+        let plain = std.compress.gzip.decompress(bytes.view_of(), std.compress.gzip.DEFAULT_MAX_OUT) catch { _ => fail std.Malformed { at: 0 } }
+        return parse_utf8(move plain)?
+    }
+    parse_utf8(move bytes)?
+}
+
+priv fn parse_utf8(move bytes: Vec<u8>) -> Vec<InputFeature> fails { std.Malformed } {
+    let buf = std.bytes.Bytes.from_vec(move bytes)
+    let text = buf.into_str() catch { std.Malformed { .. } => fail std.Malformed { at: 0 } }
+    parse_text(text)?
+}

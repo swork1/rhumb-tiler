@@ -1,0 +1,17 @@
+namespace geojson
+
+const POINT: str = "{\"type\":\"Feature\",\"properties\":{\"n\":\"one\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}"
+
+test "parse_input_bytes reads plain GeoJSON" {
+    let fs = parse_input_bytes(std.bytes.of_str(POINT))?
+    assert fs.len() == 1
+    assert fs[0].properties.len() == 1 && fs[0].properties[0].key == "n"
+}
+
+test "parse_input_bytes unpacks gzip input" {
+    let plain = std.bytes.of_str(POINT)
+    let packed = std.compress.gzip.compress(plain.view_of())
+    let fs = parse_input_bytes(move packed)?
+    assert fs.len() == 1
+    assert fs[0].properties.len() == 1 && fs[0].properties[0].key == "n"
+}
