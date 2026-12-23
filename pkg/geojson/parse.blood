@@ -1,0 +1,277 @@
+/// Turns GeoJSON text into features. Invalid features are skipped, as Tippecanoe does.
+namespace geojson
+
+/// Parses a stream of GeoJSON values: FeatureCollections, Features, or bare geometries, one after
+/// another, as in NDJSON. Malformed JSON fails; a malformed feature is left out.
+pub fn parse_text(text: str) -> Vec<InputFeature> fails { std.Malformed } {
+    let features: Vec<InputFeature> = []
+    let buf = std.bytes.of_str(text)
+    let cursor = std.json.Cursor.new(buf.view_of())
+    loop {
+        let next = cursor.next_doc() catch { std.json.Bad { .. } => fail std.Malformed { at: 0 } }
+        match next {
+            .Some(node) => {
+                let raw = node.raw() catch { std.json.Bad { .. } => fail std.Malformed { at: 0 } }
+                let doc = std.json.Doc.parse_bytes(raw) catch { std.json.Bad { .. } => fail std.Malformed { at: 0 } }
+                parse_root(doc.root(), mut features)
+            }
+            .None => break,
+        }
+    }
+    features
+}
+
+priv fn parse_root(node: std.json.DocNode, mut out: Vec<InputFeature>) {
+    if !node.is_object() {
+        add_geometries(node, .None, [], mut out)
+        return
+    }
+    match type_of(node) {
+        "FeatureCollection" => {
+            if node.get("features") is .Some(list) {
+                if list.is_array() {
+                    let it = list.elems()
+                    loop {
+                        let item = it.next(list)
+                        match item {
+                            .Some(f) => parse_feature(f, mut out),
+                            .None => break,
+                        }
+                    }
+                }
+            }
+        }
+        "Feature" => parse_feature(node, mut out),
+        _ => add_geometries(node, .None, [], mut out),
+    }
+}
+
+priv fn parse_feature(node: std.json.DocNode, mut out: Vec<InputFeature>) {
+    let props = match node.get("properties") {
+        .Some(p) => p,
+        .None => return,
+    }
+    if !props.is_object() { return }
+    let geom = match node.get("geometry") {
+        .Some(g) => g,
+        .None => return,
+    }
+    if !geom.is_object() { return }
+    let properties: Vec<mvt.Property> = []
+    let it = props.fields()
+    loop {
+        let field = it.next(props)
+        match field {
+            .Some(f) => {
+                let value = f.value
+                if !value.is_null() {
+                    properties.push(mvt.Property { key: f.key_str(), value: property_value(value) })
+                }
+            }
+            .None => break,
+        }
+    }
+    add_geometries(geom, feature_id(node), properties, mut out)
+}
+
+priv fn feature_id(node: std.json.DocNode) -> Option<u64> {
+    let id = match node.get("id") {
+        .Some(n) => n,
+        .None => return .None,
+    }
+    if !id.is_number() { return .None }
+    if id.as_u64() is .Some(u) { return .Some(u) }
+    if id.as_i64() is .Some(i) {
+        if i >= 0 { return .Some(i.to_u64()) }
+        return .None
+    }
+    if id.as_f64() is .Some(d) {
+        if d.is_finite() && d >= 0.0 && d == std.f64.floor(d) && d < 18446744073709551616.0 {
+            return .Some(d.to_u64())
+        }
+    }
+    .None
+}
+
+/// Adds the feature for `node`, expanding a GeometryCollection into one feature per geometry.
+priv fn add_geometries(node: std.json.DocNode, id: Option<u64>, properties: Vec<mvt.Property>, mut out: Vec<InputFeature>) {
+    if type_of(node) == "GeometryCollection" {
+        if node.get("geometries") is .Some(list) {
+            if list.is_array() {
+                let it = list.elems()
+                loop {
+                    let item = it.next(list)
+                    match item {
+                        .Some(g) => add_geometries(g, id, properties, mut out),
+                        .None => break,
+                    }
+                }
+            }
+        }
+        return
+    }
+    let geometry = parse_geometry(node) ?? return
+    out.push(InputFeature { id, geometry, properties: properties.clone() })
+}
+
+priv fn parse_geometry(node: std.json.DocNode) -> Option<Geometry> {
+    let coords = match node.get("coordinates") {
+        .Some(c) => c,
+        .None => return .None,
+    }
+    match type_of(node) {
+        "Point" => {
+            let p = parse_position(coords) ?? return .None
+            .Some(Geometry { kind: .Point, parts: [[p]] })
+        }
+        "MultiPoint" => {
+            let points = parse_positions(coords) ?? return .None
+            .Some(Geometry { kind: .Point, parts: [points] })
+        }
+        "LineString" => {
+            let line = parse_positions(coords) ?? return .None
+            .Some(Geometry { kind: .LineString, parts: [line] })
+        }
+        "MultiLineString" => {
+            let lines = parse_rings(coords) ?? return .None
+            .Some(Geometry { kind: .LineString, parts: lines })
+        }
+        "Polygon" => {
+            let rings = parse_rings(coords) ?? return .None
+            .Some(Geometry { kind: .Polygon, parts: close_rings(rings) })
+        }
+        "MultiPolygon" => {
+            let parts: Vec<Vec<LonLat>> = []
+            if !coords.is_array() { return .None }
+            let polys = coords.elems()
+            loop {
+                let poly = polys.next(coords)
+                match poly {
+                    .Some(p) => {
+                        let rings = parse_rings(p) ?? return .None
+                        let closed = close_rings(rings)
+                        for ring in move closed { parts.push(ring) }
+                    }
+                    .None => break,
+                }
+            }
+            .Some(Geometry { kind: .Polygon, parts })
+        }
+        _ => .None,
+    }
+}
+
+/// A position with at least two numbers; extra dimensions are ignored.
+priv fn parse_position(node: std.json.DocNode) -> Option<LonLat> {
+    if !node.is_array() || node.len() < 2 { return .None }
+    let x = match node.at(0) { .Some(n) => n, .None => return .None }
+    let y = match node.at(1) { .Some(n) => n, .None => return .None }
+    if !x.is_number() || !y.is_number() { return .None }
+    let lon = x.as_f64() ?? return .None
+    let lat = y.as_f64() ?? return .None
+    .Some(LonLat { lon, lat })
+}
+
+priv fn parse_positions(node: std.json.DocNode) -> Option<Vec<LonLat>> {
+    if !node.is_array() { return .None }
+    let points: Vec<LonLat> = []
+    let it = node.elems()
+    loop {
+        let item = it.next(node)
+        match item {
+            .Some(p) => {
+                let at = parse_position(p) ?? return .None
+                points.push(at)
+            }
+            .None => break,
+        }
+    }
+    .Some(points)
+}
+
+priv fn parse_rings(node: std.json.DocNode) -> Option<Vec<Vec<LonLat>>> {
+    if !node.is_array() { return .None }
+    let rings: Vec<Vec<LonLat>> = []
+    let it = node.elems()
+    loop {
+        let item = it.next(node)
+        match item {
+            .Some(r) => {
+                let ring = parse_positions(r) ?? return .None
+                rings.push(ring)
+            }
+            .None => break,
+        }
+    }
+    .Some(rings)
+}
+
+/// Drops the repeated closing point so every ring is open, as the encoder expects.
+priv fn close_rings(rings: Vec<Vec<LonLat>>) -> Vec<Vec<LonLat>> {
+    let out: Vec<Vec<LonLat>> = []
+    for ring in rings {
+        let open = ring.clone()
+        let n = open.len()
+        if n >= 2 && same(open[0], open[n - 1]) {
+            open.truncate(n - 1)
+        }
+        out.push(open)
+    }
+    out
+}
+
+priv fn same(a: LonLat, b: LonLat) -> bool {
+    a.lon == b.lon && a.lat == b.lat
+}
+
+priv fn type_of(node: std.json.DocNode) -> str {
+    if node.get("type") is .Some(t) {
+        if t.as_str() is .Some(s) { return s.clone() }
+    }
+    ""
+}
+
+priv fn property_value(node: std.json.DocNode) -> mvt.Value {
+    if node.is_bool() {
+        if node.as_bool() is .Some(b) { return .Bool(b) }
+    }
+    if node.is_str() {
+        if node.as_str() is .Some(s) { return .String(s.clone()) }
+    }
+    if node.is_number() {
+        return number_value(node)
+    }
+    .String(node.encode())
+}
+
+/// Picks the MVT value type the way Tippecanoe does: integral numbers become int/uint/sint, other
+/// numbers become float when exactly representable in f32 and double otherwise.
+priv fn number_value(node: std.json.DocNode) -> mvt.Value {
+    if node.as_u64() is .Some(u) {
+        if u < 9223372036854775808 { return .Int(u.to_i64()) }
+        return .Uint(u)
+    }
+    if node.as_i64() is .Some(i) {
+        if i < 0 { return .Sint(i) }
+        return .Int(i)
+    }
+    let d: f64 = match node.as_f64() {
+        .Some(v) => v,
+        .None => {
+            let raw = node.raw_bytes()
+            if raw.len() > 0 && raw[0] == '-' { -std.f64.INFINITY } else { std.f64.INFINITY }
+        }
+    }
+    if d.is_finite() && d == std.f64.floor(d) {
+        if d >= 0.0 && d < 18446744073709551616.0 {
+            if d < 9223372036854775808.0 { return .Int(d.to_i64()) }
+            return .Uint(d.to_u64())
+        }
+        if d < 0.0 && d >= -9223372036854775808.0 {
+            return .Sint(d.to_i64())
+        }
+    }
+    let f: f32 = std.f64.to_f32(d)
+    if f.to_f64() == d { return .Float(f) }
+    .Double(d)
+}
