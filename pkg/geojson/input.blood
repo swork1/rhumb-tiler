@@ -8,15 +8,8 @@ pub struct LonLat {
     pub lat: f64,
 }
 
-@derive(Copy, Eq)
-pub enum GeometryKind {
-    Point,
-    LineString,
-    Polygon,
-}
-
 pub struct Geometry {
-    pub kind: GeometryKind,
+    pub kind: mvt.GeometryType,
     /// Points of a MultiPoint share one part; each polygon ring is its own part, without a repeated
     /// closing point.
     pub parts: Vec<Vec<LonLat>>,
