@@ -1,0 +1,122 @@
+/// The program: read features, write their tiles one at a time, then the metadata.
+namespace rhumb_tiler
+
+const FEATURE_LIMIT: u64 = 200_000
+
+/// Largest compressed tile, in bytes.
+const SIZE_LIMIT: u64 = 500_000
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            run(std.os.args())?
+            0
+        } catch {
+            Stop { status, message } => {
+                std.sys.Stdio.eprintln("${program_name()}: $message")
+                status
+            }
+        }
+    }
+}
+
+priv fn program_name() -> str needs { std.sys.Env } {
+    let .Some(name) = std.os.argv0_bytes() else { return "rhumb-tiler" }
+    std.text.from_utf8_lossy(name.view_of())
+}
+
+fn run(args: [str]) needs { std.sys.Env, std.sys.Fs } fails { Stop } {
+    let o = parse_options(args)?
+    let exists: bool = std.sys.Fs.exists(o.output) catch {
+        std.sys.IoError { kind, .. } => fail Stop { status: OUTPUT_FAILED, message: "${o.output}: ${kind.message()}" }
+    }
+    if exists && !o.force {
+        fail Stop {
+            status: OUTPUT_EXISTS,
+            message: "Tileset \"${o.output}\" already exists. You can use --force if you want to delete the old tileset.",
+        }
+    }
+    let features = read_points(o.inputs)?
+    let words: Vec<str> = [program_name()]
+    for a in args { words.push(a.clone()) }
+    // The old tileset goes only once there is something to replace it with.
+    if exists {
+        std.sys.Fs.remove(o.output) catch {
+            std.sys.IoError { kind, path } => fail Stop { status: OUTPUT_FAILED, message: "$path: ${kind.message()}" }
+        }
+    }
+    write_tileset(o, features, words)?
+}
+
+/// Reads every input, and stops if any feature would be left out or drawn wrongly.
+priv fn read_points(paths: [str]) -> Vec<geojson.InputFeature> needs { std.sys.Fs } fails { Stop } {
+    let features: Vec<geojson.InputFeature> = []
+    for path in paths {
+        let read = geojson.read.read_file(path) catch {
+            std.sys.IoError { kind, .. } => fail Stop { status: NO_FEATURES, message: "$path: ${kind.message()}" }
+            std.Malformed { .. } => fail Stop { status: NO_FEATURES, message: "$path: not valid GeoJSON" }
+        }
+        for f in move read {
+            if f.geometry.kind != .Point { fail unsupported("$path: lines and polygons are") }
+            if f.has_settings { fail unsupported("$path: \"tippecanoe\" settings on a feature are") }
+            features.push(f)
+        }
+    }
+    if features.len() == 0 { fail Stop { status: NO_FEATURES, message: "Did not read any valid geometries" } }
+    features
+}
+
+/// Writes the tileset, and removes it again if anything goes wrong.
+priv fn write_tileset(o: Options, features: [geojson.InputFeature], words: [str]) needs { std.sys.Fs } fails { Stop } {
+    try {
+        write_tiles(o, features, words)?
+    } catch {
+        Stop { status, message } => {
+            fail Stop { status, message: remove_partial(o.output, message) }
+        }
+        _ => {
+            let message: str = "${o.output}: could not write the tileset"
+            fail Stop { status: OUTPUT_FAILED, message: remove_partial(o.output, message) }
+        }
+    }
+}
+
+/// Removes an unfinished tileset. Returns `message`, with a note if the file is still there.
+priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
+    try {
+        if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+        message.clone()
+    } catch {
+        std.sys.IoError { kind, .. } => "$message. An unfinished file is left there: ${kind.message()}"
+    }
+}
+
+priv fn write_tiles(o: Options, features: [geojson.InputFeature], words: [str]) needs { std.sys.Fs } fails { Stop, bsqlite.Error } {
+    let layer: str = if o.layer == "" { layer_name(o.inputs[0]) } else { o.layer.clone() }
+    let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
+    let writer = mbtiles.Writer.create(o.output)?
+    defer mbtiles.Writer.close(move writer)
+    let order = build.draw_order(features, o.order)
+    for z in range.min..=range.max {
+        let tiles = build.place_points(features, order, range, z)
+        while tiles.next(features, order, layer) is .Some(tile) {
+            writer.add_tile(pack(o, move tile)?)?
+        }
+    }
+    writer.finish(metadata_rows(o, build.summarize(features, layer, range), words))?
+}
+
+/// Encodes and compresses one tile, and stops if it is over a limit.
+priv fn pack(o: Options, move tile: build.Tile) -> mbtiles.TileRow fails { Stop } {
+    let id = tile.id
+    let count: u64 = tile.layer.features.len()
+    if o.limit_features && count > FEATURE_LIMIT {
+        fail unsupported("tile ${id.z}/${id.x}/${id.y} has $count features, over the limit of $FEATURE_LIMIT. Use -pf to allow it. Thinning out features is")
+    }
+    let raw = mvt.encode_tile([move tile.layer])
+    let data = std.compress.gzip.compress(raw.view_of())
+    if o.limit_size && data.len() > SIZE_LIMIT {
+        fail unsupported("tile ${id.z}/${id.x}/${id.y} is ${data.len()} bytes, over the limit of $SIZE_LIMIT. Use -pk to allow it. Shrinking a tile is")
+    }
+    mbtiles.TileRow { z: id.z, x: id.x, y: id.y, data: move data }
+}

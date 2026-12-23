@@ -5,6 +5,7 @@ fn with_value(move value: mvt.Value) -> geojson.InputFeature {
         id: .None,
         geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]] },
         properties: [mvt.Property { key: "a", value: move value }],
+        has_settings: false,
     }
 }
 
@@ -32,4 +33,27 @@ test "a value that drops out does not make the type mixed" {
     assert stats_of(.String("zz"), 999).kind == .Mixed
     assert stats_of(.String("zz"), 1000).kind == .Number
     assert stats_of(.String("0a"), 1000).kind == .Mixed
+}
+
+fn repeated(piece: str, times: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    for _ in 0..times { out.push_str(piece) }
+    out.into_str() ?? ""
+}
+
+test "text over 256 UTF-16 units is counted but not listed" {
+    assert stats_of(.String(repeated("a", 256)), 1).values.len() == 2
+    let long = stats_of(.String(repeated("a", 257)), 1)
+    assert long.values.len() == 1 && long.count == 2
+    assert stats_of(.String(repeated("\u{e9}", 256)), 1).values.len() == 2
+    assert stats_of(.String(repeated("\u{1f600}", 128)), 1).values.len() == 2
+    assert stats_of(.String(repeated("\u{1f600}", 129)), 1).values.len() == 1
+}
+
+test "whole numbers are listed exactly" {
+    let s = stats_of(.Uint(18446744073709551615), 0)
+    match s.values[0] {
+        .Number(text) => assert text == "18446744073709551615",
+        _ => assert false,
+    }
 }

@@ -53,6 +53,7 @@ TESTS = {
     "csv": Test("tippecanoe", "-z8 -pk -pf", ("points", "points.csv"), (150_000, 1_500_000, 7_500_000)),
     # Geometry
     "dense-points": Test("tippecanoe", "-z12 -P -pk -pf", ("points", "points.ndjson"), (120_000, 800_000, 4_000_000)),
+    "one-zoom-points": Test("tippecanoe", "-z12 -Z12 -P -pk -pf", ("points", "points.ndjson"), (120_000, 800_000, 4_000_000)),
     "clusters": Test("tippecanoe", "-z12 -P -r1 --cluster-distance=10 --accumulate-attribute=population:sum -pk -pf", ("points", "points.ndjson"), (80_000, 600_000, 3_000_000)),
     "long-lines": Test("tippecanoe", "-z14 -P -pk -pf", ("tracks", "tracks.ndjson"), (200, 1_800, 9_000)),
     "huge-polygons": Test("tippecanoe", "-z9 -P -pk -pf", ("coasts", "coasts.ndjson"), (25, 180, 900)),

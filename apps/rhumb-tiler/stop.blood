@@ -1,0 +1,20 @@
+/// Stopping early with a message and an exit status.
+namespace rhumb_tiler
+
+pub struct Stop {
+    pub status: u8,
+    pub message: str,
+}
+
+/// Something this program cannot do yet. It stops instead of writing tiles that would be wrong.
+pub const UNSUPPORTED: u8 = 1
+
+// Tippecanoe's exit statuses for the same problems.
+pub const USAGE: u8 = 101
+pub const OUTPUT_EXISTS: u8 = 104
+pub const NO_FEATURES: u8 = 110
+pub const OUTPUT_FAILED: u8 = 111
+
+pub fn unsupported(what: str) -> Stop {
+    Stop { status: UNSUPPORTED, message: "$what not supported yet" }
+}
