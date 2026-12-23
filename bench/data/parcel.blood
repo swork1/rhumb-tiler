@@ -1,0 +1,71 @@
+/// A grid of land parcels whose neighbors share every point along their common edge.
+namespace bench_data
+
+/// Points added between two corners.
+const BENDS: u64 = 6
+
+@derive(Copy)
+priv struct Corner {
+    col: u64,
+    row: u64,
+}
+
+/// Columns in a grid that holds `count` parcels.
+pub fn grid_width(count: u64) -> u64 {
+    let width: u64 = 1
+    while width * width < count { width += 1 }
+    width
+}
+
+priv fn corner_place(corner: Corner, width: u64) -> Place {
+    let random = std.rand.seeded((corner.row * (width + 1) + corner.col) * 8)
+    let lon: i64 = -100_000_000 + corner.col.to_i64() * 10_000
+    let lat: i64 = 30_000_000 + corner.row.to_i64() * 10_000
+    let east: i64 = around(mut random, 2_500)
+    let north: i64 = around(mut random, 2_500)
+    Place { lon: lon + east, lat: lat + north }
+}
+
+/// Appends the points from `from` up to, but not including, `to`. Both neighbors get the same points
+/// because each one depends only on the edge's lower corner and its position along the edge.
+priv fn push_edge(mut out: std.bytes.Bytes, from: Corner, to: Corner, width: u64) {
+    let forward: bool = to.col > from.col || to.row > from.row
+    let low: Corner = if forward { from } else { to }
+    let high: Corner = if forward { to } else { from }
+    let upright: u64 = if low.col == high.col { 1 } else { 0 }
+    let edge: u64 = ((low.row * (width + 1) + low.col) * 2 + upright) * 8
+    let start: Place = corner_place(low, width)
+    let end: Place = corner_place(high, width)
+    push_place(mut out, corner_place(from, width))
+    out.push_byte(',')
+    for i in 1..=BENDS {
+        let step: u64 = if forward { i } else { BENDS + 1 - i }
+        let random = std.rand.seeded(edge + step)
+        let along: i64 = step.to_i64()
+        let steps: i64 = (BENDS + 1).to_i64()
+        let east: i64 = around(mut random, 400)
+        let north: i64 = around(mut random, 400)
+        push_place(mut out, Place {
+            lon: start.lon + (end.lon - start.lon) * along / steps + east,
+            lat: start.lat + (end.lat - start.lat) * along / steps + north,
+        })
+        out.push_byte(',')
+    }
+}
+
+/// The closed ring of parcel `index` in a grid `width` parcels across.
+pub fn push_parcel(mut out: std.bytes.Bytes, index: u64, width: u64) {
+    let col: u64 = index % width
+    let row: u64 = index / width
+    let a = Corner { col, row }
+    let b = Corner { col: col + 1, row }
+    let c = Corner { col: col + 1, row: row + 1 }
+    let d = Corner { col, row: row + 1 }
+    out.push_byte('[')
+    push_edge(mut out, a, b, width)
+    push_edge(mut out, b, c, width)
+    push_edge(mut out, c, d, width)
+    push_edge(mut out, d, a, width)
+    push_place(mut out, corner_place(a, width))
+    out.push_byte(']')
+}

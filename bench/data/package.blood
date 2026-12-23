@@ -1,0 +1,6 @@
+/// `bench-data`: writes made-up map data for the speed tests.
+Package {
+    name: "bench-data"
+    entry: "bench_data.main"
+    caps: [.Fs, .Env, .Stdio]
+}

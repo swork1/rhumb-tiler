@@ -1,0 +1,58 @@
+namespace bench_data
+
+priv fn degrees(value: i64) -> str {
+    let out = std.bytes.Bytes.new()
+    push_degrees(mut out, value)
+    out.to_str() ?? "not text"
+}
+
+test "degrees keep their sign and leading zeros" {
+    assert degrees(0) == "0.000000"
+    assert degrees(-7) == "-0.000007"
+    assert degrees(12_034_056) == "12.034056"
+    assert degrees(-170_000_001) == "-170.000001"
+}
+
+test "places stay on the map" {
+    let random = std.rand.seeded(1)
+    for _i in 0..2000 {
+        let place = pick_place(mut random)
+        assert place.lon > -180_000_000 && place.lon < 180_000_000
+        assert place.lat > -85_000_000 && place.lat < 85_000_000
+    }
+}
+
+test "a line has the requested number of points" {
+    let out = std.bytes.Bytes.new()
+    let random = std.rand.seeded(1)
+    push_line(mut out, mut random, Place { lon: 0, lat: 0 }, 25, false)
+    assert (out.to_str()?).split("],[").len() == 25
+}
+
+test "a ring ends where it starts" {
+    let out = std.bytes.Bytes.new()
+    let random = std.rand.seeded(1)
+    push_ring(mut out, mut random, Place { lon: 5_000_000, lat: 5_000_000 }, 1_000_000, 300, 100)
+    let places: Vec<str> = (out.to_str()?).replace("[[", "").replace("]]", "").split("],[")
+    assert places.len() == 101
+    assert places[0] == places[100]
+}
+
+test "neighboring parcels share every point on their edge" {
+    let left = std.bytes.Bytes.new()
+    let right = std.bytes.Bytes.new()
+    push_parcel(mut left, 0, 3)
+    push_parcel(mut right, 1, 3)
+    let a: Vec<str> = (left.to_str()?).replace("[[", "").replace("]]", "").split("],[")
+    let b: Vec<str> = (right.to_str()?).replace("[[", "").replace("]]", "").split("],[")
+    let shared: u64 = 0
+    for place in a { if b.contains(place) { shared += 1 } }
+    assert a.len() == 29
+    assert shared == 8
+}
+
+test "the grid is just wide enough" {
+    assert grid_width(1) == 1
+    assert grid_width(9) == 3
+    assert grid_width(10) == 4
+}
