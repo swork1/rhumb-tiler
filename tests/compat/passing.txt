@@ -6,6 +6,7 @@ tests/highzoom/out/-z30.json
 tests/longattr/out/-z0.json
 tests/longattr/out/-z0_--maximum-string-attribute-length_20.json
 tests/longjson/out/-z0.json
+tests/longlayer/out/-z0.json
 tests/minzoom/out/-z6.json
 tests/muni/out/-Z11_-z11.json
 tests/muni/out/-Z11_-z13_-B15.json

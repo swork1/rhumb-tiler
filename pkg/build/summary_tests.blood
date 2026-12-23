@@ -51,7 +51,7 @@ test "many values keep the first hundred in text order" {
     let text = feats.into_str() ?? ""
     let fs = parse_json(text)?
     let s = summary_of(fs, "many", ZoomRange { min: 0, max: 0 })
-    let attr = s.layers[0].attributes[0]
+    let attr = s.stats[0].attributes[0]
     assert attr.count == 150
     assert attr.values.len() == 100
     match attr.values[0] {
@@ -80,7 +80,7 @@ test "tilestats lists at most 100 attributes but counts them all" {
     let text = feats.into_str() ?? ""
     let fs = parse_json(text)?
     let s = summary_of(fs, "many", ZoomRange { min: 0, max: 0 })
-    let layer = s.layers[0]
+    let layer = s.stats[0]
     assert layer.attribute_count == 150
     assert layer.attributes.len() == 100
     assert layer.attributes[0].name == "a000"

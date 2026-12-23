@@ -7,7 +7,8 @@ pub struct Summary {
     pub center: Center,
     pub minzoom: u8,
     pub maxzoom: u8,
-    pub layers: Vec<LayerStats>,
+    pub layers: Vec<VectorLayer>,
+    pub stats: Vec<LayerStats>,
     /// Whether `json` has statistics.
     pub tilestats: bool,
 }
@@ -16,8 +17,8 @@ pub struct Summary {
 pub fn summarize(features: Features, fullest: Option<geo.TileId>, range: ZoomRange) -> Summary {
     let extents: Extents = bounds_of(features)
     let center: Center = center_of(fullest, range.max, extents.bounds)
-    let layers: Vec<LayerStats> = []
-    for layer in features.layers { layers.push(layer.stats(features.rules, range)) }
+    let layers: Vec<VectorLayer> = []
+    for layer in features.layers { layers.push(VectorLayer { name: layer.name.clone(), fields: layer.fields(features.rules) }) }
     Summary {
         bounds: extents.bounds,
         adjusted: extents.adjusted,
@@ -25,6 +26,7 @@ pub fn summarize(features: Features, fullest: Option<geo.TileId>, range: ZoomRan
         minzoom: range.min,
         maxzoom: range.max,
         layers,
+        stats: layer_stats(features.layers, features.rules),
         tilestats: features.rules.stats.enabled && features.rules.stats.values > 0,
     }
 }
@@ -39,9 +41,9 @@ pub fn json(summary: Summary) -> str {
         out.push_str("{\"id\":")
         push_json_str(mut out, layer.name)
         out.push_str(",\"description\":\"\",\"minzoom\":")
-        out.push_u64(layer.minzoom.to_u64())
+        out.push_u64(summary.minzoom.to_u64())
         out.push_str(",\"maxzoom\":")
-        out.push_u64(layer.maxzoom.to_u64())
+        out.push_u64(summary.maxzoom.to_u64())
         out.push_str(",\"fields\":{")
         for j in 0..layer.fields.len() {
             if j > 0 { out.push_byte(',') }
@@ -53,7 +55,7 @@ pub fn json(summary: Summary) -> str {
         out.push_str("}}")
     }
     out.push_byte(']')
-    if summary.tilestats { push_tilestats(mut out, summary.layers) }
+    if summary.tilestats { push_tilestats(mut out, summary.stats) }
     out.push_byte('}')
     out.into_str() ?? ""
 }

@@ -35,7 +35,7 @@ test "layers are in order of name, in tiles and in the metadata" {
     ], "mine")
     assert zoom_texts(mut fs, zooms(0, 0)) == " 0 b:1 mine:1 zz:2"
     let s = summarize(fs, .None, zooms(0, 0))
-    assert s.layers.len() == 3 && s.layers[0].name == "b" && s.layers[2].name == "zz" && s.layers[2].count == 2
+    assert s.layers.len() == 3 && s.layers[0].name == "b" && s.layers[2].name == "zz" && s.stats[2].count == 2
 }
 
 test "each layer has its own attributes and geometry" {
@@ -46,8 +46,8 @@ test "each layer has its own attributes and geometry" {
     line.settings.layer = .Some("b")
     let fs = packed([a, line])
     let s = summarize(fs, .None, zooms(0, 0))
-    assert s.layers[0].fields.len() == 2 && s.layers[0].geometry == "Point"
-    assert s.layers[1].fields.len() == 1 && s.layers[1].geometry == "LineString" && s.layers[1].fields[0].name == "y"
+    assert s.layers[0].fields.len() == 2 && s.stats[0].geometry == "Point"
+    assert s.layers[1].fields.len() == 1 && s.stats[1].geometry == "LineString" && s.layers[1].fields[0].name == "y"
 }
 
 test "a feature is drawn only at the zooms it asks for, and later zooms still come" {

@@ -58,7 +58,7 @@ test "attributes left out are in neither the tiles nor the metadata" {
     let bytes = tile.encode(fs)
     assert has(bytes, "name-a") && !has(bytes, "name-b")
     let stats = stats_in(fs)
-    assert stats.attribute_count == 1 && stats.fields.len() == 1 && stats.attributes.len() == 1
+    assert stats.attribute_count == 1 && fs.layers[0].fields(fs.rules).len() == 1 && stats.attributes.len() == 1
 }
 
 test "text is cut at a whole character, but not in the statistics" {
