@@ -22,58 +22,57 @@ pub struct Center {
 pub struct Extents {
     /// Clipped to the world: longitude in [-180, 180], latitude in the Mercator limit.
     pub bounds: Bounds,
-    /// Longitudes unwrapped around the first coordinate so features across the antimeridian stay together.
+    /// Longitudes run from -180 to 180 or from 0 to 360, whichever gives the narrower box, so
+    /// features on both sides of the antimeridian stay together.
     pub adjusted: Bounds,
 }
 
 const MAX_LAT: f64 = 85.05112877980659
 
-/// Bounds of all feature coordinates.
+/// Bounds of all feature coordinates, or zeros when there are none.
 pub fn bounds_of(features: [geojson.InputFeature]) -> Extents {
-    let any: bool = false
-    let bmin_lon: f64 = 0.0
-    let bmin_lat: f64 = 0.0
-    let bmax_lon: f64 = 0.0
-    let bmax_lat: f64 = 0.0
-    let amin_lon: f64 = 0.0
-    let amin_lat: f64 = 0.0
-    let amax_lon: f64 = 0.0
-    let amax_lat: f64 = 0.0
-    let anchor: f64 = 0.0
+    let clipped = Range.new()
+    let lats = Range.new()
+    let wrapped = Range.new()
+    let eastward = Range.new()
     for f in features {
         for part in f.geometry.parts {
             for p in part {
-                let lon: f64 = std.num.clamp(p.lon, -180.0, 180.0)
-                let lat: f64 = std.num.clamp(p.lat, -MAX_LAT, MAX_LAT)
-                let adj_lon: f64 = if any { anchor + wrap_half(p.lon - anchor) } else { p.lon }
-                if !any {
-                    anchor = p.lon
-                    bmin_lon = lon
-                    bmax_lon = lon
-                    bmin_lat = lat
-                    bmax_lat = lat
-                    amin_lon = adj_lon
-                    amax_lon = adj_lon
-                    amin_lat = lat
-                    amax_lat = lat
-                    any = true
-                } else {
-                    if lon < bmin_lon { bmin_lon = lon }
-                    if lon > bmax_lon { bmax_lon = lon }
-                    if lat < bmin_lat { bmin_lat = lat }
-                    if lat > bmax_lat { bmax_lat = lat }
-                    if adj_lon < amin_lon { amin_lon = adj_lon }
-                    if adj_lon > amax_lon { amax_lon = adj_lon }
-                    if lat < amin_lat { amin_lat = lat }
-                    if lat > amax_lat { amax_lat = lat }
-                }
+                clipped.add(std.num.clamp(p.lon, -180.0, 180.0))
+                lats.add(std.num.clamp(p.lat, -MAX_LAT, MAX_LAT))
+                let lon: f64 = wrap_lon(p.lon)
+                wrapped.add(lon)
+                eastward.add(if lon < 0.0 { lon + 360.0 } else { lon })
             }
         }
     }
-    Extents {
-        bounds: Bounds { min_lon: bmin_lon, min_lat: bmin_lat, max_lon: bmax_lon, max_lat: bmax_lat },
-        adjusted: Bounds { min_lon: amin_lon, min_lat: amin_lat, max_lon: amax_lon, max_lat: amax_lat },
-    }
+    let lons: Range = if eastward.max - eastward.min < wrapped.max - wrapped.min { eastward } else { wrapped }
+    Extents { bounds: box_of(clipped, lats), adjusted: box_of(lons, lats) }
+}
+
+/// The smallest and largest of the numbers added.
+@derive(Copy)
+struct Range {
+    min: f64,
+    max: f64,
+}
+
+fn Range.new() -> Range { Range { min: std.f64.INFINITY, max: -std.f64.INFINITY } }
+
+fn Range.add(mut r: Range, v: f64) {
+    if v < r.min { r.min = v }
+    if v > r.max { r.max = v }
+}
+
+priv fn box_of(lons: Range, lats: Range) -> Bounds {
+    if lons.min > lons.max { return Bounds { min_lon: 0.0, min_lat: 0.0, max_lon: 0.0, max_lat: 0.0 } }
+    Bounds { min_lon: lons.min, min_lat: lats.min, max_lon: lons.max, max_lat: lats.max }
+}
+
+/// Wraps a longitude into [-180, 180), after holding it to one extra turn as `geo.project` does.
+priv fn wrap_lon(lon: f64) -> f64 {
+    let held: f64 = std.num.clamp(lon, -360.0, 360.0)
+    held - 360.0 * std.f64.floor((held + 180.0) / 360.0)
 }
 
 /// The center is the midpoint of the fullest tile at `zoom`, clamped to `bounds`.
@@ -118,10 +117,6 @@ pub fn center_text(c: Center) -> str {
     out.push_byte(',')
     out.push_u64(c.zoom.to_u64())
     out.into_str() ?? ""
-}
-
-priv fn wrap_half(d: f64) -> f64 {
-    d - 360.0 * std.f64.floor((d + 180.0) / 360.0)
 }
 
 priv fn clamp_center(v: f64, lo: f64, hi: f64) -> f64 {
