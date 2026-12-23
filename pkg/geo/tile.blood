@@ -1,0 +1,40 @@
+/// Tiles and the 32-bit world grid they divide.
+namespace geo
+
+/// World units across the whole world. One unit is about a centimetre at the equator.
+pub const TILE_SPAN: i64 = 1 << 32
+
+/// Highest zoom level Tippecanoe accepts.
+pub const MAX_ZOOM: u8 = 24
+
+/// Detail at the maximum zoom and below, where a tile is `2^detail` units across.
+pub const FULL_DETAIL: u8 = 12
+
+/// Tile extent (units per side) at the default detail of 12.
+pub const EXTENT: i32 = 4096
+
+/// A tile by zoom, column, and row. Rows count from the north.
+@derive(Copy, Eq)
+pub struct TileId {
+    pub z: u8,
+    pub x: u32,
+    pub y: u32,
+}
+
+/// Number of tiles across the world at zoom `z`.
+pub fn tiles_across(z: u8) -> u32 {
+    (1u64 << z).to_u32()
+}
+
+/// Whether `t` names a tile that exists.
+pub fn is_valid(t: TileId) -> bool {
+    t.z <= MAX_ZOOM && t.x < tiles_across(t.z) && t.y < tiles_across(t.z)
+}
+
+/// Detail at zoom `z`: the full 12, lowered so that `z + detail <= 32`.
+pub fn detail_at(z: u8) -> u8 {
+    if z >= 32 {
+        return 0
+    }
+    std.num.min(FULL_DETAIL, 32 - z)
+}
