@@ -40,4 +40,4 @@ jobs:
       - name: Check out the pull request
         run: git clone -q "$REPO_URL" . && git fetch -q origin "$HEAD_SHA" && git checkout -q --detach "$HEAD_SHA"
       - name: Run the listed Tippecanoe tests
-        run: scripts/compat.sh --upstream
+        run: scripts/compat.sh
