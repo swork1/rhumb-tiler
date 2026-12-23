@@ -1,0 +1,81 @@
+/// Projection from longitude and latitude to the world grid, and from there to tiles.
+namespace geo
+
+/// A position on the world grid: x grows east, y grows south, both on `TILE_SPAN`.
+@derive(Copy, Eq)
+pub struct WorldPoint {
+    pub x: i64,
+    pub y: i64,
+}
+
+/// A position inside a tile, in tile units. Buffer copies fall outside `0 .. extent`.
+@derive(Copy, Eq)
+pub struct TilePoint {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Projects `lon` and `lat` in degrees to the world grid. Longitude wraps into [-180, 180);
+/// latitude is not clamped, so points past the poles fall outside the world.
+pub fn project(lon: f64, lat: f64) -> WorldPoint {
+    let wrapped: f64 = lon - 360.0 * std.f64.floor((lon + 180.0) / 360.0)
+    let x: f64 = (wrapped + 180.0) / 360.0 * TILE_SPAN.to_f64()
+    let radians: f64 = lat * (std.f64.PI / 180.0)
+    let mercator: f64 = std.f64.ln(std.f64.tan(radians) + 1.0 / std.f64.cos(radians))
+    let y: f64 = (1.0 - mercator / std.f64.PI) / 2.0 * TILE_SPAN.to_f64()
+    WorldPoint { x: round_world(x), y: round_world(y) }
+}
+
+/// Nearest integer, with exact halves going up. Tippecanoe rounds projected coordinates this way.
+pub fn round_world(v: f64) -> i64 {
+    std.f64.floor(v + 0.5).to_i64()
+}
+
+/// The tile holding `p` at zoom `z`. A point outside the world vertically goes to the nearest row,
+/// and its local position falls outside the tile, as it does across the antimeridian.
+pub fn tile_at(p: WorldPoint, z: u8) -> TileId {
+    let span: i64 = TILE_SPAN >> z.to_i64()
+    let across: i64 = (1u64 << z).to_i64()
+    let x: i64 = wrap(p.x, TILE_SPAN) / span
+    let y: i64 = std.num.clamp(floor_div(p.y, span), 0, across - 1)
+    TileId { z, x: x.to_u32(), y: y.to_u32() }
+}
+
+/// Position of `p` inside tile `t`, in tile units, rounded to nearest with exact halves away
+/// from zero. Points in the tile buffer land outside `0 .. extent`.
+pub fn local(p: WorldPoint, t: TileId) -> TilePoint {
+    let detail: u8 = detail_at(t.z)
+    let shift: u8 = 32 - t.z - detail
+    let span: i64 = TILE_SPAN >> t.z.to_i64()
+    let ox: i64 = t.x.to_i64() * span
+    let oy: i64 = t.y.to_i64() * span
+    TilePoint {
+        x: round_local(p.x - ox, shift).to_i32(),
+        y: round_local(p.y - oy, shift).to_i32(),
+    }
+}
+
+/// Divides by `2^shift`, rounding exact halves away from zero.
+priv fn round_local(v: i64, shift: u8) -> i64 {
+    if shift == 0 {
+        return v
+    }
+    let half: i64 = 1 << (shift - 1).to_i64()
+    if v >= 0 {
+        (v + half) >> shift.to_i64()
+    } else {
+        (0 - ((0 - v + half) >> shift.to_i64()))
+    }
+}
+
+/// `v` modulo `m`, in `0 .. m`.
+priv fn wrap(v: i64, m: i64) -> i64 {
+    let r: i64 = v % m
+    if r < 0 { r + m } else { r }
+}
+
+/// `a / b` rounded down, for `b > 0`.
+priv fn floor_div(a: i64, b: i64) -> i64 {
+    let q: i64 = a / b
+    if a < 0 && a % b != 0 { q - 1 } else { q }
+}

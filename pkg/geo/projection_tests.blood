@@ -1,0 +1,90 @@
+namespace geo
+
+/// World x of the prime meridian and world y of the equator.
+const MID: i64 = 2_147_483_648
+
+/// One tile unit at zoom 0 (world units per tile unit at detail 12).
+const Z0_UNIT: i64 = 1_048_576
+
+/// Observed from Tippecanoe 2.79.0: one point per tileset at z20 with detail 12, so decoded tile
+/// coordinates equal world coordinates minus the tile origin.
+test "project matches Tippecanoe on known points" {
+    assert project(0.0, 0.0) == WorldPoint { x: 2_147_483_648, y: 2_147_483_648 }
+    assert project(0.123456789, 12.3456789) == WorldPoint { x: 2_148_956_545, y: 1_999_040_811 }
+    assert project(-73.9856644, 40.7484405) == WorldPoint { x: 1_264_800_290, y: 1_614_264_114 }
+    assert project(139.6917, 35.6891) == WorldPoint { x: 3_814_070_545, y: 1_691_148_154 }
+    assert project(2.3522, 48.8566) == WorldPoint { x: 2_175_546_487, y: 1_477_590_740 }
+    assert project(-0.1276, 51.5072) == WorldPoint { x: 2_145_961_321, y: 1_428_190_078 }
+    assert project(179.5, -85.0) == WorldPoint { x: 4_289_002_064, y: 4_287_932_506 }
+    assert project(-179.5, 85.0) == WorldPoint { x: 5_965_232, y: 7_034_790 }
+    assert project(10.0, -10.0) == WorldPoint { x: 2_266_788_295, y: 2_267_398_654 }
+    assert project(100.0000001, 45.0000001) == WorldPoint { x: 3_340_530_120, y: 1_545_007_267 }
+    assert project(-100.1234567, -45.7654321) == WorldPoint { x: 952_964_281, y: 2_762_962_001 }
+    assert project(0.0000001, 0.0000001) == WorldPoint { x: 2_147_483_649, y: 2_147_483_647 }
+    assert project(1.0, 1.0) == WorldPoint { x: 2_159_414_113, y: 2_135_552_578 }
+    assert project(33.3333333, 33.3333333) == WorldPoint { x: 2_545_165_805, y: 1_725_260_682 }
+    assert project(-179.9999999, 0.0) == WorldPoint { x: 1, y: 2_147_483_648 }
+    assert project(179.9999999, 0.0) == WorldPoint { x: 4_294_967_295, y: 2_147_483_648 }
+}
+
+test "round_world rounds exact halves up" {
+    assert round_world(0.5) == 1
+    assert round_world(2.5) == 3
+    assert round_world(-0.5) == 0
+    assert round_world(-1.5) == -1
+    assert round_world(-2.5) == -2
+    assert round_world(-0.3) == 0
+    assert round_world(-0.7) == -1
+    assert round_world(-1.7) == -2
+    assert round_world(2048.25) == 2048
+    assert round_world(2048.75) == 2049
+}
+
+test "longitude wraps into range and the seam lands at zero" {
+    assert project(200.0, 0.0) == WorldPoint { x: 238_609_294, y: MID }
+    assert project(-200.0, 0.0) == WorldPoint { x: 4_056_358_002, y: MID }
+    assert project(180.0, 0.0) == WorldPoint { x: 0, y: MID }
+    assert project(-180.0, 0.0) == WorldPoint { x: 0, y: MID }
+    assert project(540.0, 0.0) == WorldPoint { x: 0, y: MID }
+}
+
+test "latitude is not clamped past the Mercator limit" {
+    assert project(0.0, 85.05112878) == WorldPoint { x: MID, y: 0 }
+    assert project(0.0, 85.051129) == WorldPoint { x: MID, y: -30 }
+    assert project(0.0, -85.05112878) == WorldPoint { x: MID, y: 4_294_967_296 }
+    assert project(0.0, -85.051129) == WorldPoint { x: MID, y: 4_294_967_326 }
+}
+
+test "tile_at divides by the tile span and keeps outside rows in the edge tiles" {
+    let origin = WorldPoint { x: MID, y: MID }
+    assert tile_at(origin, 20) == TileId { z: 20, x: 524_288, y: 524_288 }
+    assert tile_at(WorldPoint { x: MID, y: -30 }, 20) == TileId { z: 20, x: 524_288, y: 0 }
+    assert tile_at(WorldPoint { x: MID, y: 4_294_967_326 }, 20) == TileId { z: 20, x: 524_288, y: 1_048_575 }
+    assert tile_at(origin, 0) == TileId { z: 0, x: 0, y: 0 }
+}
+
+test "local rounds to nearest with exact halves away from zero" {
+    let t0 = TileId { z: 0, x: 0, y: 0 }
+    assert local(WorldPoint { x: 2048 * Z0_UNIT + Z0_UNIT / 2, y: MID }, t0).x == 2049
+    assert local(WorldPoint { x: 2049 * Z0_UNIT + Z0_UNIT / 2, y: MID }, t0).x == 2050
+    assert local(WorldPoint { x: 2048 * Z0_UNIT + Z0_UNIT / 4, y: MID }, t0).x == 2048
+    assert local(WorldPoint { x: 2048 * Z0_UNIT + 3 * Z0_UNIT / 4, y: MID }, t0).x == 2049
+    assert local(WorldPoint { x: 4095 * Z0_UNIT + Z0_UNIT / 2, y: MID }, t0).x == 4096
+    assert local(WorldPoint { x: -Z0_UNIT / 2, y: MID }, t0).x == -1
+    assert local(WorldPoint { x: -3 * Z0_UNIT / 2, y: MID }, t0).x == -2
+    assert local(WorldPoint { x: -5 * Z0_UNIT / 2, y: MID }, t0).x == -3
+}
+
+test "local scales down at zoom levels above 20" {
+    let origin = WorldPoint { x: MID, y: MID }
+    assert local(origin, TileId { z: 21, x: 1_048_575, y: 1_048_575 }) == TilePoint { x: 2048, y: 2048 }
+    assert local(origin, TileId { z: 22, x: 2_097_151, y: 2_097_151 }) == TilePoint { x: 1024, y: 1024 }
+    assert local(origin, TileId { z: 24, x: 8_388_607, y: 8_388_607 }) == TilePoint { x: 256, y: 256 }
+}
+
+test "buffer points keep local positions outside the tile" {
+    let above = WorldPoint { x: MID, y: -30 }
+    assert local(above, tile_at(above, 20)) == TilePoint { x: 0, y: -30 }
+    let below = WorldPoint { x: MID, y: 4_294_967_326 }
+    assert local(below, tile_at(below, 20)) == TilePoint { x: 0, y: 4126 }
+}
