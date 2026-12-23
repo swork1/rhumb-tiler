@@ -71,7 +71,11 @@ priv fn parse_feature(node: std.json.DocNode, mut out: Vec<InputFeature>) {
             .None => break,
         }
     }
+    let first: u64 = out.len()
     add_geometries(geom, feature_id(node), properties, mut out)
+    if node.get("tippecanoe") is .Some(_) {
+        for i in first..out.len() { out[i].has_settings = true }
+    }
 }
 
 priv fn feature_id(node: std.json.DocNode) -> Option<u64> {
@@ -111,7 +115,7 @@ priv fn add_geometries(node: std.json.DocNode, id: Option<u64>, properties: Vec<
         return
     }
     let geometry = parse_geometry(node) ?? return
-    out.push(InputFeature { id, geometry, properties: properties.clone() })
+    out.push(InputFeature { id, geometry, properties: properties.clone(), has_settings: false })
 }
 
 priv fn parse_geometry(node: std.json.DocNode) -> Option<Geometry> {

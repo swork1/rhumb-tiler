@@ -1,0 +1,170 @@
+/// Command-line options, with Tippecanoe's names and spellings.
+namespace rhumb_tiler
+
+pub struct Options {
+    pub output: str,
+    pub inputs: Vec<str>,
+    /// Empty means the layer is named after the input file.
+    pub layer: str,
+    pub name: Option<str>,
+    pub description: Option<str>,
+    pub attribution: Option<str>,
+    pub minzoom: u8,
+    pub maxzoom: u8,
+    pub force: bool,
+    pub order: build.DrawOrder,
+    pub limit_features: bool,
+    pub limit_size: bool,
+}
+
+const HIGHEST_ZOOM: u64 = 24
+
+/// Reads the arguments after the program name. Short flags can share a dash (`-qf`), and a value can
+/// follow directly (`-z0`), after a space, or, for a long flag, after an equals sign.
+pub fn parse_options(args: [str]) -> Options fails { Stop } {
+    let o = Options {
+        output: "",
+        inputs: [],
+        layer: "",
+        name: .None,
+        description: .None,
+        attribution: .None,
+        minzoom: 0,
+        maxzoom: 14,
+        force: false,
+        order: .Geographic,
+        limit_features: true,
+        limit_size: true,
+    }
+    let i: u64 = 0
+    let only_files: bool = false
+    while i < args.len() {
+        let arg: str = args[i].clone()
+        i += 1
+        if only_files || arg.len() < 2 || arg.byte(0) != '-' {
+            o.inputs.push(arg)
+        } else if arg == "--" {
+            only_files = true
+        } else if arg.byte(1) == '-' {
+            i += o.long_flag(arg, args[i..])?
+        } else {
+            i += o.short_flags(arg, args[i..])?
+        }
+    }
+    o.check()?
+    o
+}
+
+/// Applies `--name` or `--name=value`. Returns how many of the arguments in `rest` it used.
+fn Options.long_flag(mut o: Options, arg: str, rest: [str]) -> u64 fails { Stop } {
+    let equals: u64 = arg.find("=") ?? arg.len()
+    let name: str = arg[0..equals].clone()
+    let short: str = match name {
+        "--output" => "o",
+        "--maximum-zoom" => "z",
+        "--minimum-zoom" => "Z",
+        "--layer" => "l",
+        "--name" => "n",
+        "--description" => "N",
+        "--attribution" => "A",
+        "--force" => "f",
+        "--quiet" => "q",
+        "--read-parallel" => "P",
+        "--preserve-input-order" => "pi",
+        "--no-feature-limit" => "pf",
+        "--no-tile-size-limit" => "pk",
+        _ => fail unsupported("option $name is"),
+    }
+    let letter: u8 = short.byte(0)
+    if !takes_value(letter) || short.len() == 2 {
+        if equals < arg.len() { fail Stop { status: USAGE, message: "option '$name' doesn't allow an argument" } }
+        o.set(letter, short[1..short.len()].clone())?
+        return 0
+    }
+    if equals < arg.len() {
+        o.set(letter, arg[equals + 1..arg.len()].clone())?
+        return 0
+    }
+    if rest.len() == 0 { fail Stop { status: USAGE, message: "option '$name' requires an argument" } }
+    o.set(letter, rest[0].clone())?
+    1
+}
+
+/// Applies every flag in an argument such as `-qfz0`. Returns how many of the arguments in `rest` it used.
+fn Options.short_flags(mut o: Options, arg: str, rest: [str]) -> u64 fails { Stop } {
+    for at in 1..arg.len() {
+        let letter: u8 = arg.byte(at)
+        if !takes_value(letter) {
+            o.set(letter, "")?
+            continue
+        }
+        if at + 1 < arg.len() {
+            o.set(letter, arg[at + 1..arg.len()].clone())?
+            return 0
+        }
+        if rest.len() == 0 {
+            fail Stop { status: USAGE, message: "option requires an argument -- '${arg[at..at + 1]}'" }
+        }
+        o.set(letter, rest[0].clone())?
+        return 1
+    }
+    0
+}
+
+priv fn takes_value(letter: u8) -> bool {
+    match letter {
+        'o' | 'z' | 'Z' | 'l' | 'n' | 'N' | 'A' | 'a' | 'p' => true,
+        _ => false,
+    }
+}
+
+fn Options.set(mut o: Options, letter: u8, move value: str) fails { Stop } {
+    match letter {
+        'o' => o.output = move value,
+        'z' => o.maxzoom = parse_zoom(value, "Maxzoom")?,
+        'Z' => o.minzoom = parse_zoom(value, "Minzoom")?,
+        'l' => o.layer = move value,
+        'n' => o.name = .Some(move value),
+        'N' => o.description = .Some(move value),
+        'A' => o.attribution = .Some(move value),
+        'f' => o.force = true,
+        // Nothing is reported but errors, and reading in parallel gives the same tiles.
+        'q' | 'P' => {}
+        'p' => for i in 0..value.len() {
+            match value.byte(i) {
+                'i' => o.order = .Input,
+                'f' => o.limit_features = false,
+                'k' => o.limit_size = false,
+                _ => fail unsupported("option -p$value is"),
+            }
+        },
+        // Tippecanoe's own tests pass `-a@`, which changes nothing.
+        'a' => if value != "@" { fail unsupported("option -a$value is") },
+        _ => {
+            let flag = std.bytes.Bytes.new()
+            flag.push_byte(letter)
+            fail unsupported("option -${flag.into_str() ?? "?"} is")
+        }
+    }
+}
+
+priv fn parse_zoom(text: str, what: str) -> u8 fails { Stop } {
+    if text == "g" { fail unsupported("guessing a zoom level is") }
+    let zoom: u64 = std.num.parse_u64(text) catch {
+        _ => fail Stop { status: USAGE, message: "$what must be a number (got $text)" }
+    }
+    if zoom > HIGHEST_ZOOM { fail Stop { status: USAGE, message: "Highest supported zoom is -z$HIGHEST_ZOOM" } }
+    zoom.to_u8()
+}
+
+/// Checks the options against each other, and stops at combinations that would give wrong tiles.
+fn Options.check(o: Options) fails { Stop } {
+    if o.output == "" { fail Stop { status: USAGE, message: "must specify -o out.mbtiles" } }
+    if o.output.ends_with(".pmtiles") { fail unsupported("PMTiles output is") }
+    if o.minzoom > o.maxzoom {
+        fail Stop { status: USAGE, message: "Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}" }
+    }
+    if o.minzoom < o.maxzoom { fail unsupported("more than one zoom level (use the same -Z and -z) is") }
+    if o.inputs.len() == 0 { fail unsupported("reading from standard input is") }
+    if o.inputs.len() > 1 && o.layer == "" { fail unsupported("one layer for each input file (use -l) is") }
+}

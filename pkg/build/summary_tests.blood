@@ -50,11 +50,11 @@ test "many values keep the first hundred in text order" {
     assert attr.count == 150
     assert attr.values.len() == 100
     match attr.values[0] {
-        .Number(d) => assert d == 0.0,
+        .Number(text) => assert text == "0",
         _ => assert false,
     }
     match attr.values[99] {
-        .Number(d) => assert d == 53.0,
+        .Number(text) => assert text == "53",
         _ => assert false,
     }
     assert attr.min == 0.0 && attr.max == 149.0

@@ -1,0 +1,17 @@
+namespace rhumb_tiler
+
+test "the folder and known endings go" {
+    assert layer_name("tests/stringid/in.json") == "in"
+    assert layer_name("x.geojson.gz") == "x"
+    assert layer_name("x.csv.json") == "x"
+    assert layer_name("noext") == "noext"
+}
+
+test "other endings and punctuation lose only their punctuation" {
+    assert layer_name("x.y.json") == "xy"
+    assert layer_name("x.JSON") == "xJSON"
+    assert layer_name("we-ird_n@me!.json") == "weird_nme"
+    assert layer_name("a b.json") == "ab"
+    assert layer_name(".json") == "json"
+    assert layer_name("\u{e9}t\u{e9}.json") == "\u{e9}t\u{e9}"
+}

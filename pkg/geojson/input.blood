@@ -25,4 +25,6 @@ pub struct InputFeature {
     pub id: Option<u64>,
     pub geometry: Geometry,
     pub properties: Vec<mvt.Property>,
+    /// Whether the feature has a `tippecanoe` member, which sets its own layer or zooms. Nothing reads it yet.
+    pub has_settings: bool,
 }

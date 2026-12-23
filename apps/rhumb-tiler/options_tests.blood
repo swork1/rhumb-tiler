@@ -1,0 +1,55 @@
+namespace rhumb_tiler
+
+fn stop_of(args: [str]) -> Stop {
+    try {
+        let _ = parse_options(args)?
+        Stop { status: 0, message: "" }
+    } catch {
+        Stop { status, message } => Stop { status, message }
+    }
+}
+
+test "short flags take values joined on or after a space" {
+    let o = parse_options(["-q", "-a@", "-f", "-o", "out.mbtiles", "-z0", "in.json"])?
+    assert o.output == "out.mbtiles" && o.force
+    assert o.minzoom == 0 && o.maxzoom == 0
+    assert o.inputs.len() == 1 && o.inputs[0] == "in.json"
+    let joined = parse_options(["-qfz", "3", "-Z3", "-oout.mbtiles", "in.json"])?
+    assert joined.force && joined.maxzoom == 3 && joined.output == "out.mbtiles"
+}
+
+test "long flags take values after an equals sign or a space" {
+    let o = parse_options(["--output=o.mbtiles", "--maximum-zoom", "4", "--minimum-zoom=4", "--name=a=b", "in.json"])?
+    assert o.output == "o.mbtiles" && o.maxzoom == 4
+    assert (o.name ?? "") == "a=b"
+}
+
+test "limits and input order share -p" {
+    let o = parse_options(["-pkf", "-pi", "-o", "o.mbtiles", "-z0", "in.json"])?
+    assert !o.limit_size && !o.limit_features && o.order == .Input
+    let long = parse_options(["--no-feature-limit", "-o", "o.mbtiles", "-z0", "in.json"])?
+    assert long.limit_size && !long.limit_features
+}
+
+test "files can follow two dashes" {
+    let o = parse_options(["-z0", "-o", "o.mbtiles", "--", "-odd.json"])?
+    assert o.inputs.len() == 1 && o.inputs[0] == "-odd.json"
+}
+
+test "mistakes stop with Tippecanoe's status" {
+    assert stop_of(["-z0", "in.json"]).status == 101
+    assert stop_of(["-zx", "-o", "o.mbtiles", "in.json"]).message == "Maxzoom must be a number (got x)"
+    assert stop_of(["-z3", "-Z5", "-o", "o.mbtiles", "in.json"]).message == "Minimum zoom -Z5 cannot be greater than maxzoom -z3"
+    assert stop_of(["-z0", "-o"]).message == "option requires an argument -- 'o'"
+    assert stop_of(["--force=yes"]).status == 101
+}
+
+test "what would give wrong tiles stops instead" {
+    assert stop_of(["-o", "o.mbtiles", "in.json"]).status == 1
+    assert stop_of(["-z0", "-r1", "-o", "o.mbtiles", "in.json"]).message == "option -r is not supported yet"
+    assert stop_of(["-z0", "--coalesce", "-o", "o.mbtiles", "in.json"]).message == "option --coalesce is not supported yet"
+    assert stop_of(["-z0", "-pd", "-o", "o.mbtiles", "in.json"]).message == "option -pd is not supported yet"
+    assert stop_of(["-z0", "-o", "o.pmtiles", "in.json"]).status == 1
+    assert stop_of(["-z0", "-o", "o.mbtiles", "a.json", "b.json"]).status == 1
+    assert stop_of(["-z0", "-o", "o.mbtiles"]).status == 1
+}

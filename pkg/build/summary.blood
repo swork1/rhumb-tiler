@@ -86,7 +86,7 @@ priv fn push_attribute(mut out: std.bytes.Bytes, attr: AttributeStats) {
         if i > 0 { out.push_byte(',') }
         match attr.values[i] {
             .Text(s) => push_json_str(mut out, s),
-            .Number(d) => out.push_str(float_text(d)),
+            .Number(text) => out.push_str(text),
             .Flag(b) => out.push_str(if b { "true" } else { "false" }),
         }
     }

@@ -164,3 +164,10 @@ test "invalid features are skipped and the rest kept" {
     assert fs.len() == 1
     assert is_string(fs[0].properties[0].value, "good")
 }
+
+test "a tippecanoe member is noticed" {
+    let point = "\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}"
+    let plain = parse_text("{\"type\":\"Feature\",\"properties\":{},$point}")?
+    let set = parse_text("{\"type\":\"Feature\",\"properties\":{},$point,\"tippecanoe\":{\"minzoom\":1}}")?
+    assert !plain[0].has_settings && set[0].has_settings
+}

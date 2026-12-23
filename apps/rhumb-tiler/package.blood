@@ -1,0 +1,13 @@
+/// `rhumb-tiler`: turns GeoJSON into vector tiles. It stands in for `tippecanoe`.
+Package {
+    name: "rhumb-tiler"
+    entry: "rhumb_tiler.main"
+    caps: [.Clock, .Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "build", caps: [] },
+        Dep { name: "geojson", caps: [] },
+        Dep { name: "geojson.read", caps: [.Fs] },
+        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "mvt", caps: [] },
+    ]
+}

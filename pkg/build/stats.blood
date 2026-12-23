@@ -17,7 +17,8 @@ pub struct FieldType {
 /// One distinct value as tilestats reports it.
 pub enum StatValue {
     Text(str),
-    Number(f64),
+    /// As written in JSON.
+    Number(str),
     Flag(bool),
 }
 
@@ -68,6 +69,9 @@ const LISTED: u64 = 100
 
 /// Distinct values kept for each attribute. Past this the last ones in text order drop out.
 const KEPT: u64 = 1000
+
+/// Longest text listed, in UTF-16 units. Longer text is still counted.
+const LONGEST: u64 = 256
 
 /// Summarizes the attributes of one layer. The lists hold the first ones in text order, and the
 /// counts go further: every attribute, and up to `KEPT` values of each.
@@ -166,20 +170,21 @@ fn AttrBuild.new(name: str) -> AttrBuild {
 fn AttrBuild.add(mut a: AttrBuild, value: mvt.Value) {
     match value {
         .String(s) => a.keep(Entry { text: s.clone(), value: .Text(s.clone()) }),
-        .Int(i) => a.add_number(i.to_f64()),
-        .Uint(u) => a.add_number(u.to_f64()),
-        .Sint(i) => a.add_number(i.to_f64()),
-        .Float(f) => a.add_number(f.to_f64()),
-        .Double(d) => a.add_number(d),
+        .Int(i) => a.add_number(i.to_f64(), "$i"),
+        .Uint(u) => a.add_number(u.to_f64(), "$u"),
+        .Sint(i) => a.add_number(i.to_f64(), "$i"),
+        .Float(f) => a.add_number(f.to_f64(), float_text(f.to_f64())),
+        .Double(d) => a.add_number(d, float_text(d)),
         .Bool(b) => a.keep(Entry { text: if b { "true" } else { "false" }, value: .Flag(b) }),
     }
 }
 
-fn AttrBuild.add_number(mut a: AttrBuild, d: f64) {
+/// Adds a number that is written as `text`. Whole numbers are written exactly, past what `d` can hold.
+fn AttrBuild.add_number(mut a: AttrBuild, d: f64, text: str) {
     if !a.has_min || d < a.min { a.min = d }
     if !a.has_min || d > a.max { a.max = d }
     a.has_min = true
-    a.keep(Entry { text: float_text(d), value: .Number(d) })
+    a.keep(Entry { text: text.clone(), value: .Number(text.clone()) })
 }
 
 /// Puts `e` in its place unless it is already there or sorts after the last value there is room for.
@@ -217,9 +222,20 @@ fn AttrBuild.finish(move a: AttrBuild, kind: AttrType) -> AttributeStats {
     let max: f64 = a.max
     let values: Vec<StatValue> = []
     for e in move a.entries {
-        if values.len() < LISTED { values.push(e.value) }
+        if values.len() < LISTED && utf16_len(e.text) <= LONGEST { values.push(e.value) }
     }
     AttributeStats { name: out_name, kind, count, values, has_min, min, max }
+}
+
+/// Length in UTF-16 units: one for each character, or two for those that need four bytes in UTF-8.
+priv fn utf16_len(s: str) -> u64 {
+    let units: u64 = 0
+    for i in 0..s.len() {
+        let c: u8 = s.byte(i)
+        if c & 0xc0 != 0x80 { units += 1 }
+        if c >= 0xf0 { units += 1 }
+    }
+    units
 }
 
 pub fn compare_str(a: str, b: str) -> std.Ordering {
