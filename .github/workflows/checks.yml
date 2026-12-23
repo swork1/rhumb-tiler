@@ -1,7 +1,7 @@
 name: Checks
 
 # Each job runs a script that also works on your own machine. The jobs clone with git because
-# this repository does not allow third-party actions.
+# this repository allows no third-party actions, not even checkout.
 
 on:
   pull_request:
