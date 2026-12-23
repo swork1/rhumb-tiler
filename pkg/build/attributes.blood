@@ -1,0 +1,63 @@
+/// Which attributes features keep, and how the metadata describes them.
+namespace build
+
+pub struct AttributeRules {
+    /// Whether to keep only the attributes in `kept`. Then `excluded` does not matter.
+    pub only_kept: bool,
+    pub kept: Vec<str>,
+    pub excluded: Vec<str>,
+    /// Longest text in tiles, in bytes. The statistics still see all of it.
+    pub longest_text: u64,
+    /// What to say about an attribute in place of its type. The first one for a name counts.
+    pub descriptions: Vec<Description>,
+    pub stats: StatLimits,
+}
+
+pub struct Description {
+    pub name: str,
+    pub text: str,
+}
+
+/// How much the metadata says about attributes.
+@derive(Copy)
+pub struct StatLimits {
+    /// Whether there are any statistics.
+    pub enabled: bool,
+    /// Attributes counted and listed as fields.
+    pub attributes: u64,
+    /// Attributes with statistics, and also values listed for each one. None at all if this is 0.
+    pub values: u64,
+    /// Different values looked at for each attribute, if that is more than `values`.
+    pub sampled: u64,
+}
+
+pub const NO_LIMIT: u64 = std.u64.MAX
+
+/// Keeps every attribute, with Tippecanoe's usual limits on statistics.
+pub fn AttributeRules.new() -> AttributeRules {
+    AttributeRules {
+        only_kept: false,
+        kept: [],
+        excluded: [],
+        longest_text: NO_LIMIT,
+        descriptions: [],
+        stats: StatLimits { enabled: true, attributes: 1000, values: 100, sampled: 1000 },
+    }
+}
+
+fn AttributeRules.keeps(r: AttributeRules, name: str) -> bool {
+    if r.only_kept { holds(r.kept, name) } else { !holds(r.excluded, name) }
+}
+
+fn AttributeRules.description(r: AttributeRules, name: str) -> Option<str> {
+    for d in r.descriptions { if d.name == name { return .Some(d.text.clone()) } }
+    .None
+}
+
+/// How many different values of an attribute to remember.
+fn StatLimits.remembered(s: StatLimits) -> u64 { std.num.max(s.sampled, s.values) }
+
+priv fn holds(names: Vec<str>, name: str) -> bool {
+    for n in names { if n == name { return true } }
+    false
+}

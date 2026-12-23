@@ -1,0 +1,105 @@
+namespace build
+
+fn with_attributes(names: [str]) -> geojson.InputFeature {
+    let properties: Vec<mvt.Property> = []
+    for name in names { properties.push(mvt.Property { key: name.clone(), value: .String("héllo") }) }
+    geojson.InputFeature {
+        id: .None,
+        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]] },
+        properties,
+        has_settings: false,
+    }
+}
+
+fn has(bytes: std.bytes.Bytes, text: str) -> bool {
+    let all: [u8] = bytes.view_of()
+    let wanted: [u8] = std.bytes.of_str(text)
+    for start in 0..all.len() {
+        if start + wanted.len() <= all.len() && std.bytes.cmp(all[start..start + wanted.len()], wanted) == .Equal { return true }
+    }
+    false
+}
+
+/// The `json` row for two features with the attributes a, b and c, then b.
+fn json_with(move rules: AttributeRules) -> str {
+    let fs = Features.new(move rules)
+    fs.add(with_attributes(["a", "b", "c"]))
+    fs.add(with_attributes(["b"]))
+    json(summarize(fs, .None, "t", ZoomRange { min: 0, max: 0 }))
+}
+
+fn names_kept(only_kept: bool, move kept: Vec<str>, move excluded: Vec<str>) -> str {
+    let rules = AttributeRules.new()
+    rules.only_kept = only_kept
+    rules.kept = move kept
+    rules.excluded = move excluded
+    let out = ""
+    for name in ["a", "b", "c"] { if rules.keeps(name) { out = "$out$name" } }
+    out
+}
+
+test "named attributes win over excluded ones" {
+    assert names_kept(false, [], []) == "abc"
+    assert names_kept(false, [], ["a", "c"]) == "b"
+    assert names_kept(true, ["a", "b"], ["a"]) == "ab"
+    assert names_kept(true, [], []) == ""
+    assert names_kept(true, ["a,b"], []) == ""
+}
+
+test "attributes left out are in neither the tiles nor the metadata" {
+    let rules = AttributeRules.new()
+    rules.excluded = ["name-b"]
+    let fs = Features.new(move rules)
+    fs.add(with_attributes(["name-a", "name-b"]))
+    let tiles = place_points(mut fs, ZoomRange { min: 0, max: 0 }, 0)
+    let tile = tiles.next(fs, "t") ?? return
+    let bytes = mvt.encode_tile(tile.layer, fs.names())
+    assert has(bytes, "name-a") && !has(bytes, "name-b")
+    let stats = layer_stats(fs, "t", 0, 0)
+    assert stats.attribute_count == 1 && stats.fields.len() == 1 && stats.attributes.len() == 1
+}
+
+test "text is cut at a whole character, but not in the statistics" {
+    let rules = AttributeRules.new()
+    rules.longest_text = 2
+    let fs = Features.new(move rules)
+    fs.add(with_attributes(["a"]))
+    let tiles = place_points(mut fs, ZoomRange { min: 0, max: 0 }, 0)
+    let tile = tiles.next(fs, "t") ?? return
+    let bytes = mvt.encode_tile(tile.layer, fs.names())
+    // Two bytes would cut the second letter in half.
+    assert has(bytes, "h") && !has(bytes, "héllo")
+    match layer_stats(fs, "t", 0, 0).attributes[0].values[0] {
+        .Text(s) => assert s == "héllo",
+        _ => assert false,
+    }
+}
+
+test "limits on statistics count attributes and values as Tippecanoe does" {
+    let one = AttributeRules.new()
+    one.stats.attributes = 0
+    // One field stays, and the statistics are not cut short.
+    let text = json_with(move one)
+    assert text.contains("\"fields\":{\"a\":\"String\"}") && text.contains("\"attributeCount\":0")
+    assert text.contains("\"attribute\":\"c\"")
+    let two = AttributeRules.new()
+    two.stats.values = 2
+    let short = json_with(move two)
+    assert short.contains("\"attributeCount\":3") && short.contains("\"attribute\":\"b\"")
+    assert !short.contains("\"attribute\":\"c\"")
+}
+
+test "statistics can be left out" {
+    let off = AttributeRules.new()
+    off.stats.enabled = false
+    assert json_with(move off) == "{\"vector_layers\":[{\"id\":\"t\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"a\":\"String\",\"b\":\"String\",\"c\":\"String\"}}]}"
+    let none = AttributeRules.new()
+    none.stats.values = 0
+    assert !json_with(move none).contains("tilestats")
+}
+
+test "the first description of an attribute takes the place of its type" {
+    let rules = AttributeRules.new()
+    rules.descriptions = [Description { name: "a", text: "City" }, Description { name: "a", text: "Town" }]
+    assert json_with(move rules).contains("\"fields\":{\"a\":\"City\",\"b\":\"String\",\"c\":\"String\"}")
+}

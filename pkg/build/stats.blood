@@ -9,9 +9,10 @@ pub enum AttrType {
     Mixed,
 }
 
-pub struct FieldType {
+/// A field in `vector_layers`: its name, and its type or description.
+pub struct Field {
     pub name: str,
-    pub kind: AttrType,
+    pub about: str,
 }
 
 /// One distinct value as tilestats reports it.
@@ -38,14 +39,14 @@ pub struct LayerStats {
     pub geometry: str,
     pub minzoom: u8,
     pub maxzoom: u8,
-    pub fields: Vec<FieldType>,
-    /// Number of attributes in the layer; `attributes` lists at most the first 100 by name.
+    pub fields: Vec<Field>,
+    /// Number of attributes, which stops at a limit of its own. `attributes` can hold more or fewer.
     pub attribute_count: u64,
     pub attributes: Vec<AttributeStats>,
 }
 
 /// The name vector_layers uses for a field type.
-pub fn field_name(kind: AttrType) -> str {
+fn field_name(kind: AttrType) -> str {
     match kind {
         .String => "String",
         .Number => "Number",
@@ -64,28 +65,26 @@ pub fn stat_name(kind: AttrType) -> str {
     }
 }
 
-/// Attributes listed, and values listed for each one.
-const LISTED: u64 = 100
-
-/// Distinct values kept for each attribute. Past this the last ones in text order drop out.
-const KEPT: u64 = 1000
-
 /// Longest text listed, in UTF-16 units. Longer text is still counted.
 const LONGEST: u64 = 256
 
-/// Summarizes the attributes of one layer. The lists hold the first ones in text order, and the
-/// counts go further: every attribute, and up to `KEPT` values of each.
+/// Summarizes the attributes of one layer, within the limits of the features' rules. The lists hold
+/// the first ones in text order, and the counts can go further.
 pub fn layer_stats(features: Features, name: str, minzoom: u8, maxzoom: u8) -> LayerStats {
-    let fields: Vec<FieldType> = []
+    let limits: StatLimits = features.rules.stats
+    let sorted: Vec<u64> = []
+    for i in 0..features.attributes.len() { if features.attributes[i].wanted { sorted.push(i) } }
+    sorted.sort_by { (x: u64, y: u64) -> std.Ordering => compare_str(features.names[x], features.names[y]) }
+    let fields: Vec<Field> = []
     let attributes: Vec<AttributeStats> = []
-    for a in features.attributes {
-        fields.push(FieldType { name: a.name.clone(), kind: a.kind() })
-        attributes.push(a.finish())
+    for i in sorted {
+        let a = features.attributes[i]
+        // Tippecanoe lists one field even if the limit is 0.
+        if fields.len() < std.num.max(limits.attributes, 1) {
+            fields.push(Field { name: a.name.clone(), about: features.rules.description(a.name) ?? field_name(a.kind()).clone() })
+        }
+        if limits.enabled && attributes.len() < limits.values { attributes.push(a.finish(limits.values)) }
     }
-    fields.sort_by { (x: FieldType, y: FieldType) -> std.Ordering => compare_str(x.name, y.name) }
-    attributes.sort_by { (x: AttributeStats, y: AttributeStats) -> std.Ordering => compare_str(x.name, y.name) }
-    let attribute_count: u64 = attributes.len()
-    attributes.truncate(LISTED)
     LayerStats {
         name: name.clone(),
         count: features.items.len(),
@@ -93,7 +92,7 @@ pub fn layer_stats(features: Features, name: str, minzoom: u8, maxzoom: u8) -> L
         minzoom,
         maxzoom,
         fields,
-        attribute_count,
+        attribute_count: std.num.min(sorted.len(), limits.attributes),
         attributes,
     }
 }
@@ -115,14 +114,18 @@ struct Entry {
 /// One attribute while features are being read. `entries` stays sorted and holds each value once.
 struct AttrBuild {
     name: str,
+    /// Whether features keep the attribute.
+    wanted: bool,
+    /// Different values to remember. Past this the last ones in text order drop out.
+    room: u64,
     has_min: bool,
     min: f64,
     max: f64,
     entries: Vec<Entry>,
 }
 
-fn AttrBuild.new(name: str) -> AttrBuild {
-    AttrBuild { name: name.clone(), has_min: false, min: 0.0, max: 0.0, entries: [] }
+fn AttrBuild.new(name: str, wanted: bool, room: u64) -> AttrBuild {
+    AttrBuild { name: name.clone(), wanted, room, has_min: false, min: 0.0, max: 0.0, entries: [] }
 }
 
 fn AttrBuild.add(mut a: AttrBuild, value: mvt.Value) {
@@ -149,7 +152,7 @@ fn AttrBuild.add_number(mut a: AttrBuild, d: f64, text: str) {
 fn AttrBuild.keep(mut a: AttrBuild, text: str, kind: Kind) {
     let low: u64 = 0
     let high: u64 = a.entries.len()
-    if high == KEPT && a.entries[KEPT - 1].compare(text, kind) == .Less { return }
+    if high >= a.room && (high == 0 || a.entries[high - 1].compare(text, kind) == .Less) { return }
     while low < high {
         let mid: u64 = (low + high) / 2
         match a.entries[mid].compare(text, kind) {
@@ -160,7 +163,7 @@ fn AttrBuild.keep(mut a: AttrBuild, text: str, kind: Kind) {
     }
     // `low` never passes the end, so there is always a place to insert.
     a.entries.insert(low, Entry { text: text.clone(), kind }) catch { std.NotFound { .. } => return }
-    a.entries.truncate(KEPT)
+    a.entries.truncate(a.room)
 }
 
 fn Entry.compare(e: Entry, text: str, kind: Kind) -> std.Ordering {
@@ -181,10 +184,11 @@ fn AttrBuild.kind(a: AttrBuild) -> AttrType {
     }
 }
 
-fn AttrBuild.finish(a: AttrBuild) -> AttributeStats {
+/// The statistics of an attribute, with at most `listed` values.
+fn AttrBuild.finish(a: AttrBuild, listed: u64) -> AttributeStats {
     let values: Vec<StatValue> = []
     for e in a.entries {
-        if values.len() == LISTED { break }
+        if values.len() == listed { break }
         if utf16_len(e.text) > LONGEST { continue }
         values.push(match e.kind {
             .Text => .Text(e.text.clone()),

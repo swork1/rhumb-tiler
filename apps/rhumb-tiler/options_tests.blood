@@ -73,3 +73,19 @@ test "what would give wrong tiles stops instead" {
     assert stop_of(["-z0", "-o", "o.mbtiles", "a.json", "b.json"]).status == 1
     assert stop_of(["-z0", "-o", "o.mbtiles"]).status == 1
 }
+
+test "attributes are kept, left out, and described by name" {
+    let o = parse_options(["-yNAME", "-y", "a,b", "-xc", "--exclude=d", "-YNAME:City: big", "-o", "o.mbtiles", "in.json"])?
+    let r = o.attributes
+    assert r.only_kept && r.kept.len() == 2 && r.kept[1] == "a,b" && r.excluded.len() == 2
+    assert r.descriptions[0].name == "NAME" && r.descriptions[0].text == "City: big"
+    assert parse_options(["-X", "-o", "o.mbtiles", "in.json"])?.attributes.only_kept
+    assert stop_of(["-YNAME", "-o", "o.mbtiles", "in.json"]).message == "-Y requires attribute:description"
+}
+
+test "limits take a number, and any below zero lifts them" {
+    let o = parse_options(["-pg", "--tile-stats-values-limit=5", "--tile-stats-attributes-limit", "-1", "--maximum-string-attribute-length=20", "-o", "o.mbtiles", "in.json"])?
+    let r = o.attributes
+    assert !r.stats.enabled && r.stats.values == 5 && r.stats.attributes == build.NO_LIMIT && r.longest_text == 20
+    assert stop_of(["--tile-stats-values-limit=x", "-o", "o.mbtiles", "in.json"]).status == 101
+}

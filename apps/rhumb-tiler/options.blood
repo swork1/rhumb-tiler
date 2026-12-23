@@ -1,4 +1,4 @@
-/// Command-line options, with Tippecanoe's names and spellings.
+/// What the command-line options mean, with Tippecanoe's names for them.
 namespace rhumb_tiler
 
 pub struct Options {
@@ -19,6 +19,7 @@ pub struct Options {
     pub base_zoom: Option<u32>,
     /// Each zoom below the base zoom keeps about one in this many of the features in the zoom above.
     pub drop_rate: f64,
+    pub attributes: build.AttributeRules,
     /// What to tell the user before starting.
     pub notes: Vec<str>,
 }
@@ -27,8 +28,7 @@ const HIGHEST_ZOOM: u8 = 24
 
 const DEFAULT_DROP_RATE: f64 = 2.5
 
-/// Reads the arguments after the program name. Short flags can share a dash (`-qf`), and a value can
-/// follow directly (`-z0`), after a space, or, for a long flag, after an equals sign.
+/// Reads the arguments after the program name.
 pub fn parse_options(args: [str]) -> Options fails { Stop } {
     let o = Options {
         output: "",
@@ -45,122 +45,73 @@ pub fn parse_options(args: [str]) -> Options fails { Stop } {
         limit_size: true,
         base_zoom: .None,
         drop_rate: DEFAULT_DROP_RATE,
+        attributes: build.AttributeRules.new(),
         notes: [],
     }
-    let i: u64 = 0
-    let only_files: bool = false
-    while i < args.len() {
-        let arg: str = args[i].clone()
-        i += 1
-        if only_files || arg.len() < 2 || arg.byte(0) != '-' {
-            o.inputs.push(arg)
-        } else if arg == "--" {
-            only_files = true
-        } else if arg.byte(1) == '-' {
-            i += o.long_flag(arg, args[i..])?
-        } else {
-            i += o.short_flags(arg, args[i..])?
+    for word in read_words(args)? {
+        match word {
+            .File(path) => o.inputs.push(path.clone()),
+            .Flag { name, value } => o.set(name, value)?,
         }
     }
     o.check()?
     o
 }
 
-/// Applies `--name` or `--name=value`. Returns how many of the arguments in `rest` it used.
-fn Options.long_flag(mut o: Options, arg: str, rest: [str]) -> u64 fails { Stop } {
-    let equals: u64 = arg.find("=") ?? arg.len()
-    let name: str = arg[0..equals].clone()
-    let short: str = match name {
-        "--output" => "o",
-        "--maximum-zoom" => "z",
-        "--minimum-zoom" => "Z",
-        "--base-zoom" => "B",
-        "--drop-rate" => "r",
-        "--layer" => "l",
-        "--name" => "n",
-        "--description" => "N",
-        "--attribution" => "A",
-        "--force" => "f",
-        "--quiet" => "q",
-        "--read-parallel" => "P",
-        "--preserve-input-order" => "pi",
-        "--no-feature-limit" => "pf",
-        "--no-tile-size-limit" => "pk",
-        _ => fail unsupported("option $name is"),
-    }
-    let letter: u8 = short.byte(0)
-    if !takes_value(letter) || short.len() == 2 {
-        if equals < arg.len() { fail Stop { status: USAGE, message: "option '$name' doesn't allow an argument" } }
-        o.set(letter, short[1..short.len()].clone())?
-        return 0
-    }
-    if equals < arg.len() {
-        o.set(letter, arg[equals + 1..arg.len()].clone())?
-        return 0
-    }
-    if rest.len() == 0 { fail Stop { status: USAGE, message: "option '$name' requires an argument" } }
-    o.set(letter, rest[0].clone())?
-    1
-}
-
-/// Applies every flag in an argument such as `-qfz0`. Returns how many of the arguments in `rest` it used.
-fn Options.short_flags(mut o: Options, arg: str, rest: [str]) -> u64 fails { Stop } {
-    for at in 1..arg.len() {
-        let letter: u8 = arg.byte(at)
-        if !takes_value(letter) {
-            o.set(letter, "")?
-            continue
-        }
-        if at + 1 < arg.len() {
-            o.set(letter, arg[at + 1..arg.len()].clone())?
-            return 0
-        }
-        if rest.len() == 0 {
-            fail Stop { status: USAGE, message: "option requires an argument -- '${arg[at..at + 1]}'" }
-        }
-        o.set(letter, rest[0].clone())?
-        return 1
-    }
-    0
-}
-
-priv fn takes_value(letter: u8) -> bool {
-    match letter {
-        'o' | 'z' | 'Z' | 'l' | 'n' | 'N' | 'A' | 'a' | 'p' | 'B' | 'r' => true,
-        _ => false,
-    }
-}
-
-fn Options.set(mut o: Options, letter: u8, move value: str) fails { Stop } {
-    match letter {
-        'o' => o.output = move value,
-        'z' => o.maxzoom = parse_zoom(value, "Maxzoom")?,
-        'Z' => o.minzoom = parse_zoom(value, "Minzoom")?,
-        'B' => o.base_zoom = .Some(parse_base_zoom(value)?),
-        'r' => o.drop_rate = parse_drop_rate(value)?,
-        'l' => o.layer = move value,
-        'n' => o.name = .Some(move value),
-        'N' => o.description = .Some(move value),
-        'A' => o.attribution = .Some(move value),
-        'f' => o.force = true,
+/// Applies one option, by its long name.
+fn Options.set(mut o: Options, name: str, value: str) fails { Stop } {
+    match name {
+        "output" => o.output = value.clone(),
+        "maximum-zoom" => o.maxzoom = parse_zoom(value, "Maxzoom")?,
+        "minimum-zoom" => o.minzoom = parse_zoom(value, "Minzoom")?,
+        "base-zoom" => o.base_zoom = .Some(parse_base_zoom(value)?),
+        "drop-rate" => o.drop_rate = parse_drop_rate(value)?,
+        "layer" => o.layer = value.clone(),
+        "name" => o.name = .Some(value.clone()),
+        "description" => o.description = .Some(value.clone()),
+        "attribution" => o.attribution = .Some(value.clone()),
+        "force" => o.force = true,
         // Nothing is reported but errors, and reading in parallel gives the same tiles.
-        'q' | 'P' => {}
-        'p' => for i in 0..value.len() {
-            match value.byte(i) {
-                'i' => o.order = .Input,
-                'f' => o.limit_features = false,
-                'k' => o.limit_size = false,
-                _ => fail unsupported("option -p$value is"),
-            }
-        },
-        // Tippecanoe's own tests pass `-a@`, which changes nothing.
-        'a' => if value != "@" { fail unsupported("option -a$value is") },
-        _ => {
-            let flag = std.bytes.Bytes.new()
-            flag.push_byte(letter)
-            fail unsupported("option -${flag.into_str() ?? "?"} is")
-        }
+        "quiet" | "read-parallel" => {}
+        "preserve-input-order" => o.order = .Input,
+        "no-feature-limit" => o.limit_features = false,
+        "no-tile-size-limit" => o.limit_size = false,
+        _ => o.attributes.set(name, value)?,
     }
+}
+
+/// Applies an option about attributes.
+priv fn build.AttributeRules.set(mut r: build.AttributeRules, name: str, value: str) fails { Stop } {
+    match name {
+        "include" => {
+            r.only_kept = true
+            r.kept.push(value.clone())
+        }
+        "exclude" => r.excluded.push(value.clone()),
+        "exclude-all" => r.only_kept = true,
+        "attribute-description" => {
+            let colon: u64 = value.find(":") ?? fail Stop { status: USAGE, message: "-Y requires attribute:description" }
+            r.descriptions.push(build.Description { name: value[0..colon].clone(), text: value[colon + 1..value.len()].clone() })
+        }
+        "maximum-string-attribute-length" => {
+            let length: u64 = parse_limit(value, "Maximum string attribute length")?
+            // Tippecanoe takes 0 to mean any length.
+            r.longest_text = if length == 0 { build.NO_LIMIT } else { length }
+        }
+        "no-tile-stats" => r.stats.enabled = false,
+        "tile-stats-attributes-limit" => r.stats.attributes = parse_limit(value, "--$name")?,
+        "tile-stats-values-limit" => r.stats.values = parse_limit(value, "--$name")?,
+        "tile-stats-sample-values-limit" => r.stats.sampled = parse_limit(value, "--$name")?,
+        _ => fail unsupported("option --$name is"),
+    }
+}
+
+/// A limit, where any number below zero means that there is none.
+priv fn parse_limit(text: str, what: str) -> u64 fails { Stop } {
+    let limit: i64 = std.num.parse_i64(text) catch {
+        _ => fail Stop { status: USAGE, message: "$what must be a number (got $text)" }
+    }
+    if limit < 0 { build.NO_LIMIT } else { limit.to_u64() }
 }
 
 priv fn parse_zoom(text: str, what: str) -> u8 fails { Stop } {

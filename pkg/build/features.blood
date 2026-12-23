@@ -14,8 +14,10 @@ pub struct Features {
     order: DrawOrder,
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
+    rules: AttributeRules,
     /// The name of the geometry that every feature has, or "Mixed".
     geometry: str,
+    /// Every name in the input, even those left out.
     names: Vec<str>,
     numbers: std.Map<str, u64>,
     /// The numbers of the names in the latest feature. The next one often has the same names.
@@ -41,8 +43,9 @@ const HAS_ID: u8 = 4
 /// Only one position follows, without counts.
 const ONE_POSITION: u8 = 8
 
-pub fn Features.new() -> Features {
+pub fn Features.new(move rules: AttributeRules) -> Features {
     Features {
+        rules: move rules,
         packed: std.bytes.Bytes.new(),
         items: [],
         order: .Geographic,
@@ -77,18 +80,31 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature) {
     fs.items.push(Item { key, at })
 }
 
-/// Packs properties into `fs.properties`, and counts them in the statistics.
+/// Packs the properties to keep into `fs.properties`, and counts them in the statistics.
 priv fn Features.pack_properties(mut fs: Features, properties: Vec<mvt.Property>) {
     fs.properties.clear()
     for i in 0..properties.len() {
         let number: u64 = fs.number_of(properties[i].key, i)
+        if !fs.attributes[number].wanted { continue }
         fs.attributes[number].add(properties[i].value)
         fs.value.clear()
-        mvt.push_value(mut fs.value, properties[i].value)
+        fs.pack_value(properties[i].value)
         mvt.push_varint(mut fs.properties, number)
         mvt.push_varint(mut fs.properties, fs.value.len())
         fs.properties.push_bytes(fs.value.view_of())
     }
+}
+
+/// Encodes a value into `fs.value`, with text cut to the longest allowed.
+priv fn Features.pack_value(mut fs: Features, value: mvt.Value) {
+    if value is .String(s) {
+        if s.len() > fs.rules.longest_text {
+            let end: u64 = std.text.floor_char_boundary(s, fs.rules.longest_text)
+            mvt.push_value(mut fs.value, .String(s[0..end].clone()))
+            return
+        }
+    }
+    mvt.push_value(mut fs.value, value)
 }
 
 /// The number of a name, which is new if the name is. `place` is where it came in the feature.
@@ -100,7 +116,7 @@ priv fn Features.number_of(mut fs: Features, name: str, place: u64) -> u64 {
             let next: u64 = fs.names.len()
             fs.numbers.insert(name.clone(), next)
             fs.names.push(name.clone())
-            fs.attributes.push(AttrBuild.new(name))
+            fs.attributes.push(AttrBuild.new(name, fs.rules.keeps(name), fs.rules.stats.remembered()))
             next
         }
     }
