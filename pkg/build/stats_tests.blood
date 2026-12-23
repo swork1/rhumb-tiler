@@ -11,7 +11,7 @@ fn with_value(move value: mvt.Value) -> geojson.InputFeature {
 }
 
 /// The statistics of the only layer.
-fn stats_in(fs: Features) -> LayerStats { fs.layers[0].stats(fs.rules, zooms(0, 0)) }
+fn stats_in(fs: Features) -> LayerStats { layer_stats(fs.layers, fs.rules)[0].clone() }
 
 /// Stats for one attribute holding `extra` and then the numbers 1 to `count`.
 fn stats_of(move extra: mvt.Value, count: u64) -> AttributeStats {
@@ -39,6 +39,22 @@ test "a value that drops out does not make the type mixed" {
     assert stats_of(.String("0a"), 1000).kind == .Mixed
 }
 
+test "an attribute with no values kept is mixed" {
+    let a = AttrBuild.new("a", AttributeRules.new().use_of("a"), 0)
+    a.add(.Uint(1))
+    assert a.seen && a.kind() == .Mixed
+}
+
+test "a range needs a number among the values kept" {
+    let a = AttrBuild.new("a", AttributeRules.new().use_of("a"), 2)
+    for i in 1u64..=3 { a.add(.Uint(i)) }
+    let s = a.finish(2)
+    assert s.has_min && s.min == 1.0 && s.max == 3.0
+    a.add(.String("0"))
+    a.add(.String("00"))
+    assert !a.finish(2).has_min
+}
+
 fn repeated(piece: str, times: u64) -> str {
     let out = std.bytes.Bytes.new()
     for _ in 0..times { out.push_str(piece) }
@@ -60,4 +76,29 @@ test "whole numbers are listed exactly" {
         .Number(text) => assert text == "18446744073709551615",
         _ => assert false,
     }
+}
+
+test "a long name is cut between characters" {
+    assert cut_name(repeated("a", 256)).len() == 256 && cut_name(repeated("a", 257)).len() == 256
+    let accents: str = cut_name("${repeated("a", 255)}\u{e9}z")
+    assert accents.len() == 257 && accents.ends_with("\u{e9}")
+    // A character of two units does not fit in the last one.
+    assert cut_name("${repeated("a", 255)}\u{1f600}").len() == 255
+}
+
+test "layers and attributes with the same name once cut share their statistics" {
+    let long: str = repeated("a", 256)
+    let features: Vec<geojson.InputFeature> = []
+    for i in 0u64..3 {
+        let f = with_value(.Uint(i))
+        f.properties[0].key = "$long$i"
+        f.settings.layer = .Some(if i == 2 { "b" } else { "$long$i" })
+        features.push(f)
+    }
+    let s = summarize(packed(features), .None, zooms(0, 0))
+    assert s.layers.len() == 3 && s.layers[1].name.len() == 257
+    assert s.stats.len() == 2 && s.stats[0].count == 2 && s.stats[1].name == "b"
+    assert s.stats[0].name == long && s.stats[0].attribute_count == 1
+    let a = s.stats[0].attributes[0].clone()
+    assert a.name == long && a.count == 2 && a.min == 0.0 && a.max == 1.0
 }
