@@ -258,7 +258,7 @@ pub fn Features.is_empty(fs: Features) -> bool { fs.items.len() == 0 }
 
 pub fn Features.len(fs: Features) -> u64 { fs.items.len() }
 
-priv fn kind_code(kind: geojson.GeometryKind) -> u8 {
+priv fn kind_code(kind: mvt.GeometryType) -> u8 {
     match kind {
         .Point => 0,
         .LineString => 1,

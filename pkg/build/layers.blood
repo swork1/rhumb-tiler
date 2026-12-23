@@ -37,7 +37,7 @@ struct KindCounts {
 
 fn KindCounts.new() -> KindCounts { KindCounts { points: 0, lines: 0, polygons: 0 } }
 
-fn KindCounts.add(mut c: KindCounts, kind: geojson.GeometryKind) {
+fn KindCounts.add(mut c: KindCounts, kind: mvt.GeometryType) {
     match kind {
         .Point => c.points += 1,
         .LineString => c.lines += 1,
