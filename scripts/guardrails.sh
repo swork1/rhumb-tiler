@@ -84,12 +84,14 @@ HOME_PATH='(/Users|/home)/[A-Za-z0-9]|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9]'
 SESSION='claude\.ai/(code|chat|share)/|(session|thread)_[A-Za-z0-9-]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\.ts\.net'
 EMAIL='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 EMAIL_OK='(^|:)([^:@]*noreply[^:@]*@[^:]*|[^:@]*@users\.noreply\.github\.com|[^:@]*@example\.(com|org)|git@github\.com)$'
+AI_CREDIT='^by claude|^co-authored-by:.*(claude|anthropic)|generated (with|by) .*claude'
 
 # One private word per line, plus this machine's name. The list lives inside .git, so it cannot be committed.
 words=$({ cat "$(git rev-parse --git-common-dir)/info/private-words" 2>/dev/null || true; hostname; } |
   tr -d '\r' | tr '[:upper:]' '[:lower:]' | awk 'length > 3')
 words=${words:-no-private-words-set}
-has_word() { tr '[:upper:]' '[:lower:]' | grep -qF -e "$words"; }
+# grep -q stops reading at the first match, which fails the pipe that feeds it. So give it text, not a pipe.
+has_word() { grep -qF -e "$words" <<<"$(tr '[:upper:]' '[:lower:]')"; }
 
 scan() { # label, git grep arguments
   local label=$1; shift
@@ -111,6 +113,9 @@ if base=$(git merge-base origin/main HEAD 2>/dev/null); then
     bad=$(git show -s --format='%ae%n%ce' "$c" | grep -vE "$EMAIL_OK" || true)
     [ -z "$bad" ] || report "FAIL commit $short: author or committer is not a noreply address."
     msg=$(git show -s --format=%B "$c")
+    if grep -qiE "$AI_CREDIT" <<<"$(git show -s --format='by %an%nby %cn%n%B' "$c")"; then
+      report "FAIL commit $short: credits an AI tool. Remove that line or author."
+    fi
     if grep -qE -e "$SECRET|$HOME_PATH|$SESSION" <<<"$msg" || has_word <<<"$msg" ||
       { grep -oE -e "$EMAIL" <<<"$msg" || true; } | grep -qvE "$EMAIL_OK"; then
       report "FAIL commit $short: the message contains private data."

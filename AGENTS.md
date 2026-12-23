@@ -67,6 +67,7 @@ In a new clone, run `git config core.hooksPath .githooks` once so the guardrails
 
 ## Pull requests
 
+- Never credit an AI tool as an author or co-author, or add a "Generated with" line, in commits or pull requests.
 - Only `swork1` and the Google Labs Stitch app can open pull requests or create branches.
 - GitHub Actions runs the same checks on every pull request.
 - GitHub squash-merges a pull request by itself once the required checks pass. Open a draft to hold one back.
