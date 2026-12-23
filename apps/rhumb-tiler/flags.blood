@@ -72,18 +72,17 @@ priv fn read_short(mut words: Vec<Word>, arg: str, rest: [str]) -> u64 fails { S
 
 /// Reads the letters after `-p` or `-a`. Each one is an option of its own.
 priv fn read_group(mut words: Vec<Word>, letter: u8, value: str) fails { Stop } {
-    // Tippecanoe's own tests pass `-a@`, which changes nothing.
-    if letter == 'a' {
-        if value != "@" { fail unsupported("option -a$value is") }
-        return
-    }
     for i in 0..value.len() {
-        let name: str = match value.byte(i) {
-            'i' => "preserve-input-order",
-            'f' => "no-feature-limit",
-            'k' => "no-tile-size-limit",
-            'g' => "no-tile-stats",
-            _ => fail unsupported("option -p$value is"),
+        let name: str = match (letter, value.byte(i)) {
+            // Tippecanoe's own tests pass `-a@`, which changes nothing.
+            ('a', '@') => continue,
+            ('a', 'I') => "convert-stringified-ids-to-numbers",
+            ('p', 'i') => "preserve-input-order",
+            ('p', 'f') => "no-feature-limit",
+            ('p', 'k') => "no-tile-size-limit",
+            ('p', 'g') => "no-tile-stats",
+            ('p', 'N') => "single-precision",
+            _ => fail unsupported("option -${if letter == 'a' { "a" } else { "p" }}$value is"),
         }
         words.push(.Flag { name: name.clone(), value: "" })
     }
@@ -109,6 +108,7 @@ priv fn long_name(letter: u8) -> Option<str> {
         'x' => .Some("exclude"),
         'X' => .Some("exclude-all"),
         'Y' => .Some("attribute-description"),
+        'T' => .Some("attribute-type"),
         _ => .None,
     }
 }
@@ -118,10 +118,10 @@ priv fn takes_value(name: str) -> Option<bool> {
     match name {
         "output" | "maximum-zoom" | "minimum-zoom" | "base-zoom" | "drop-rate" => .Some(true),
         "layer" | "name" | "description" | "attribution" | "projection" => .Some(true),
-        "include" | "exclude" | "attribute-description" | "maximum-string-attribute-length" => .Some(true),
+        "include" | "exclude" | "attribute-description" | "attribute-type" | "use-attribute-for-id" | "maximum-string-attribute-length" => .Some(true),
         "tile-stats-attributes-limit" | "tile-stats-values-limit" | "tile-stats-sample-values-limit" => .Some(true),
         "force" | "quiet" | "read-parallel" | "preserve-input-order" => .Some(false),
-        "no-feature-limit" | "no-tile-size-limit" | "no-tile-stats" | "exclude-all" => .Some(false),
+        "no-feature-limit" | "no-tile-size-limit" | "no-tile-stats" | "exclude-all" | "single-precision" | "convert-stringified-ids-to-numbers" => .Some(false),
         _ => .None,
     }
 }

@@ -5,6 +5,7 @@ fn pt(lon: f64, lat: f64) -> geojson.InputFeature {
         id: .None,
         geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon, lat }]] },
         properties: [],
+        text_id: .None,
         has_settings: false,
     }
 }
@@ -16,6 +17,7 @@ fn multipoint(lons: [f64], lat: f64) -> geojson.InputFeature {
         id: .None,
         geometry: geojson.Geometry { kind: .Point, parts: [points] },
         properties: [],
+        text_id: .None,
         has_settings: false,
     }
 }
@@ -201,12 +203,14 @@ test "empty points and non-point features are skipped" {
         id: .None,
         geometry: geojson.Geometry { kind: .LineString, parts: [[geojson.LonLat { lon: 0.1, lat: 0.1 }, geojson.LonLat { lon: 0.2, lat: 0.2 }]] },
         properties: [],
+        text_id: .None,
         has_settings: false,
     }
     let empty = geojson.InputFeature {
         id: .None,
         geometry: geojson.Geometry { kind: .Point, parts: [[]] },
         properties: [],
+        text_id: .None,
         has_settings: false,
     }
     let tiles = tiles_at([empty, line, pt(0.1, 0.1)], 10)

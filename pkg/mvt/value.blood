@@ -12,10 +12,47 @@ pub enum Value {
     Bool(bool),
 }
 
-/// One property: its key and value, in input order.
-pub struct Property {
-    pub key: str,
-    pub value: Value,
+/// The value that Tippecanoe stores for a whole number.
+pub fn whole_value(u: u64) -> Value {
+    if u <= std.i64.MAX.to_u64() { .Int(u.to_i64()) } else { .Uint(u) }
+}
+
+/// The value that Tippecanoe stores for a number that is not written as plain digits. Whole numbers
+/// become integers if they fit. Others take 4 bytes if that is exact, and 8 if not.
+pub fn number_value(d: f64) -> Value {
+    if d.is_finite() && d == std.f64.floor(d) {
+        if d >= 0.0 && d < EXACT { return .Int(d.to_i64()) }
+        if d < 0.0 && d > -EXACT { return .Sint(d.to_i64()) }
+        // Larger ones are what their text says, which can differ from `d` in the last digits.
+        let text: str = float_text(d)
+        if d > 0.0 {
+            if whole(text) is .Some(u) { return whole_value(u) }
+        } else if whole(text[1..text.len()]) is .Some(u) {
+            if u <= std.i64.MAX.to_u64() { return .Sint(-u.to_i64()) }
+        }
+    }
+    let f: f32 = std.f64.to_f32(d)
+    if f.to_f64() == d { .Float(f) } else { .Double(d) }
+}
+
+/// The number that `digits` spell, if it fits.
+priv fn whole(digits: str) -> Option<u64> {
+    .Some(std.num.parse_u64(digits) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })
+}
+
+/// Every whole number up to this one fits in an `f64`.
+const EXACT: f64 = 9007199254740992.0
+
+/// The number in a value, unless it is text or a boolean.
+pub fn Value.number(v: Value) -> Option<f64> {
+    match v {
+        .Int(i) => .Some(i.to_f64()),
+        .Uint(u) => .Some(u.to_f64()),
+        .Sint(i) => .Some(i.to_f64()),
+        .Float(f) => .Some(f.to_f64()),
+        .Double(d) => .Some(d),
+        .String(_) | .Bool(_) => .None,
+    }
 }
 
 /// Appends `value` as an MVT Value message.

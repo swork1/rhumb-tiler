@@ -1,50 +1,50 @@
 namespace geojson
 
-fn is_string(v: mvt.Value, want: str) -> bool {
+fn is_string(v: Option<mvt.Value>, want: str) -> bool {
     match v {
-        .String(s) => s == want,
+        .Some(.String(s)) => s == want,
         _ => false,
     }
 }
 
-fn is_int(v: mvt.Value, want: i64) -> bool {
+fn is_int(v: Option<mvt.Value>, want: i64) -> bool {
     match v {
-        .Int(x) => x == want,
+        .Some(.Int(x)) => x == want,
         _ => false,
     }
 }
 
-fn is_uint(v: mvt.Value, want: u64) -> bool {
+fn is_uint(v: Option<mvt.Value>, want: u64) -> bool {
     match v {
-        .Uint(x) => x == want,
+        .Some(.Uint(x)) => x == want,
         _ => false,
     }
 }
 
-fn is_sint(v: mvt.Value, want: i64) -> bool {
+fn is_sint(v: Option<mvt.Value>, want: i64) -> bool {
     match v {
-        .Sint(x) => x == want,
+        .Some(.Sint(x)) => x == want,
         _ => false,
     }
 }
 
-fn is_float(v: mvt.Value, want: f32) -> bool {
+fn is_float(v: Option<mvt.Value>, want: f32) -> bool {
     match v {
-        .Float(x) => x == want,
+        .Some(.Float(x)) => x == want,
         _ => false,
     }
 }
 
-fn is_double(v: mvt.Value, want: f64) -> bool {
+fn is_double(v: Option<mvt.Value>, want: f64) -> bool {
     match v {
-        .Double(x) => x == want,
+        .Some(.Double(x)) => x == want,
         _ => false,
     }
 }
 
-fn is_bool(v: mvt.Value, want: bool) -> bool {
+fn is_bool(v: Option<mvt.Value>, want: bool) -> bool {
     match v {
-        .Bool(x) => x == want,
+        .Some(.Bool(x)) => x == want,
         _ => false,
     }
 }
@@ -57,7 +57,7 @@ fn one(text: str) -> InputFeature fails { Broken } {
 
 test "property values use the types Tippecanoe writes" {
     let f = one("{\"type\":\"Feature\",\"properties\":{\"i\":12,\"u\":3000000000,\"s\":-7,\"f\":1.5,\"d\":0.1,\"b\":true,\"str\":\"x\",\"n\":null,\"imax\":9223372036854775807,\"umax\":18446744073709551615},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
-    assert f.properties.len() == 9
+    assert f.properties.len() == 10
     assert f.properties[0].key == "i" && is_int(f.properties[0].value, 12)
     assert f.properties[1].key == "u" && is_int(f.properties[1].value, 3_000_000_000)
     assert f.properties[2].key == "s" && is_sint(f.properties[2].value, -7)
@@ -65,8 +65,9 @@ test "property values use the types Tippecanoe writes" {
     assert f.properties[4].key == "d" && is_double(f.properties[4].value, 0.1)
     assert f.properties[5].key == "b" && is_bool(f.properties[5].value, true)
     assert f.properties[6].key == "str" && is_string(f.properties[6].value, "x")
-    assert f.properties[7].key == "imax" && is_int(f.properties[7].value, 9_223_372_036_854_775_807)
-    assert f.properties[8].key == "umax" && is_uint(f.properties[8].value, 18_446_744_073_709_551_615)
+    assert f.properties[7].key == "n" && f.properties[7].value is .None
+    assert f.properties[8].key == "imax" && is_int(f.properties[8].value, 9_223_372_036_854_775_807)
+    assert f.properties[9].key == "umax" && is_uint(f.properties[9].value, 18_446_744_073_709_551_615)
 }
 
 test "integral numbers become ints" {
@@ -78,10 +79,34 @@ test "integral numbers become ints" {
     assert is_sint(f.properties[4].value, -3)
 }
 
+test "large whole numbers that are not plain digits are read as Tippecanoe writes them" {
+    let f = one("{\"type\":\"Feature\",\"id\":1234567890123456789.0,\"properties\":{\"plain\":1234567890123456789,\"point\":1234567890123456789.0,\"power\":1.2345678901234567e18,\"low\":-9.223372036854775808e18,\"zero\":-0},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
+    assert f.id == .Some(1_234_567_890_123_456_800)
+    assert is_int(f.properties[0].value, 1_234_567_890_123_456_789)
+    assert is_int(f.properties[1].value, 1_234_567_890_123_456_800)
+    assert is_int(f.properties[2].value, 1_234_567_890_123_456_800)
+    assert is_float(f.properties[3].value, -9.223372036854775808e18)
+    assert is_int(f.properties[4].value, 0)
+}
+
+fn text_id(id: str) -> Option<u64> fails { Broken } {
+    let f = one("{\"type\":\"Feature\",\"id\":$id,\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
+    f.text_id
+}
+
+test "an id written as text counts only if it looks just like the number" {
+    assert text_id("\"7\"")? == .Some(7)
+    assert text_id("\"0\"")? == .Some(0)
+    assert text_id("\"18446744073709551615\"")? == .Some(18_446_744_073_709_551_615)
+    for id in ["7", "\"-7\"", "\"08\"", "\" 8\"", "\"+5\"", "\"1.0\"", "\"1e3\"", "\"\"", "\"18446744073709551616\""] {
+        assert text_id(id)? is .None
+    }
+}
+
 test "overflow and out-of-range numbers follow the double rules" {
     let f = one("{\"type\":\"Feature\",\"properties\":{\"inf\":1e400,\"huge\":123456789012345678901234567890,\"e20\":1e20},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
     match f.properties[0].value {
-        .Float(x) => assert x > 3.0e38,
+        .Some(.Float(x)) => assert x > 3.0e38,
         _ => assert false,
     }
     assert is_double(f.properties[1].value, 1.2345678901234568e29)

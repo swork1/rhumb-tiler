@@ -1,12 +1,13 @@
 namespace build
 
 fn with_attributes(names: [str]) -> geojson.InputFeature {
-    let properties: Vec<mvt.Property> = []
-    for name in names { properties.push(mvt.Property { key: name.clone(), value: .String("héllo") }) }
+    let properties: Vec<geojson.Property> = []
+    for name in names { properties.push(geojson.Property { key: name.clone(), value: .Some(.String("héllo")) }) }
     geojson.InputFeature {
         id: .None,
         geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]] },
         properties,
+        text_id: .None,
         has_settings: false,
     }
 }

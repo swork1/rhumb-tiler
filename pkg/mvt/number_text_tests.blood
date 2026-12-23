@@ -1,4 +1,4 @@
-namespace build
+namespace mvt
 
 /// Expected strings are the raw text Tippecanoe 2.79.0 wrote into tilestats for the same doubles.
 test "float_text matches Tippecanoe's Grisu2 output" {

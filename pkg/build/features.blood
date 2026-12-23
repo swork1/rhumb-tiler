@@ -71,30 +71,64 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature) {
     let at: u64 = fs.packed.len()
     let name: str = geometry_name(f.geometry.kind)
     if fs.items.len() == 0 { fs.geometry = name } else if fs.geometry != name { fs.geometry = "Mixed" }
-    fs.pack_properties(f.properties)
+    let id: Option<u64> = fs.pack_properties(f.properties)
+    if id is .None { id = f.id }
+    if id is .None && fs.rules.text_ids { id = f.text_id }
     let one: bool = f.geometry.parts.len() == 1 && positions == 1
-    let flags: u8 = kind_code(f.geometry.kind) | (if f.id is .Some(_) { HAS_ID } else { 0 }) | (if one { ONE_POSITION } else { 0 })
+    let flags: u8 = kind_code(f.geometry.kind) | (if id is .Some(_) { HAS_ID } else { 0 }) | (if one { ONE_POSITION } else { 0 })
     fs.packed.push_byte(flags)
-    if f.id is .Some(id) { mvt.push_varint(mut fs.packed, id) }
+    if id is .Some(n) { mvt.push_varint(mut fs.packed, n) }
     mvt.push_varint(mut fs.packed, fs.properties.len())
     fs.packed.push_bytes(fs.properties.view_of())
     let key: u64 = fs.pack_geometry(f.geometry.parts, one)
     fs.items.push(Item { key, at })
 }
 
-/// Packs the properties to keep into `fs.properties`, and counts them in the statistics.
-priv fn Features.pack_properties(mut fs: Features, properties: Vec<mvt.Property>) {
+/// Packs the properties to keep into `fs.properties`, and counts them in the statistics. Returns the
+/// feature's ID if a property holds it.
+priv fn Features.pack_properties(mut fs: Features, properties: Vec<geojson.Property>) -> Option<u64> {
     fs.properties.clear()
+    let id: Option<u64> = .None
     for i in 0..properties.len() {
         let number: u64 = fs.number_of(properties[i].key, i)
-        if !fs.attributes[number].wanted { continue }
-        fs.attributes[number].add(properties[i].value)
-        fs.value.clear()
-        fs.pack_value(properties[i].value)
-        mvt.push_varint(mut fs.properties, number)
-        mvt.push_varint(mut fs.properties, fs.value.len())
-        fs.properties.push_bytes(fs.value.view_of())
+        let use: Use = fs.attributes[number].use
+        if !use.wanted && !use.holds_id { continue }
+        if use.kind is .None && !use.holds_id && !fs.rules.single {
+            if properties[i].value is .Some(value) {
+                fs.attributes[number].add(value)
+                fs.pack_property(number, value)
+            }
+            continue
+        }
+        let w: Written = match properties[i].value {
+            .Some(value) => as_written(value),
+            .None => {
+                // A null counts only where it gets a type.
+                if use.kind is .None { continue }
+                as_written(.String("null"))
+            }
+        }
+        if use.kind is .Some(kind) { w = convert(w.text, kind) }
+        if fs.rules.single { w = w.shortened() }
+        if use.holds_id {
+            if w.as_id(fs.rules.text_ids) is .Some(n) {
+                if id is .None { id = .Some(n) }
+                continue
+            }
+        }
+        if !use.wanted { continue }
+        fs.attributes[number].add_written(w)
+        fs.pack_property(number, w.value)
     }
+    id
+}
+
+priv fn Features.pack_property(mut fs: Features, number: u64, value: mvt.Value) {
+    fs.value.clear()
+    fs.pack_value(value)
+    mvt.push_varint(mut fs.properties, number)
+    mvt.push_varint(mut fs.properties, fs.value.len())
+    fs.properties.push_bytes(fs.value.view_of())
 }
 
 /// Encodes a value into `fs.value`, with text cut to the longest allowed.
@@ -118,7 +152,7 @@ priv fn Features.number_of(mut fs: Features, name: str, place: u64) -> u64 {
             let next: u64 = fs.names.len()
             fs.numbers.insert(name.clone(), next)
             fs.names.push(name.clone())
-            fs.attributes.push(AttrBuild.new(name, fs.rules.keeps(name), fs.rules.stats.remembered()))
+            fs.attributes.push(AttrBuild.new(name, fs.rules.use_of(name), fs.rules.stats.remembered()))
             next
         }
     }

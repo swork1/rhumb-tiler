@@ -28,6 +28,11 @@ struct Drawing {
     features: Vec<Example>,
 }
 
+struct Property {
+    key: str,
+    value: Value,
+}
+
 struct Example {
     id: Option<u64>,
     geometry: GeometryType,

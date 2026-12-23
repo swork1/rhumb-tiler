@@ -1,4 +1,6 @@
 # Tippecanoe tests that our programs pass. scripts/compat.sh --update adds to this list; nothing may leave it.
+tests/attribute-type/out/-z0_-Tinttype%3aint_-Tfloattype%3afloat_-Tbooltype%3abool_-Tstringtype%3astring.json
+tests/attribute-type/out/-z0_-pN.json
 tests/epsg-3857/out/-yNAME_-z5_-sEPSG%3a3857.json
 tests/highzoom/out/-z30.json
 tests/longattr/out/-z0.json
@@ -16,3 +18,9 @@ tests/overture-235/out/-z0.json
 tests/stable/out/-z20_-Z20.json
 tests/stable/out/-z3_-B0.json
 tests/stringid/out/-z0.json
+tests/stringid/out/-z0_--use-attribute-for-id_special.json
+tests/stringid/out/-z0_--use-attribute-for-id_special_-X.json
+tests/stringid/out/-z0_--use-attribute-for-id_special_-xspecial.json
+tests/stringid/out/-z0_--use-attribute-for-id_special_-yother.json
+tests/stringid/out/-z0_-aI.json
+tests/stringid/out/-z0_-aI_--use-attribute-for-id_special.json

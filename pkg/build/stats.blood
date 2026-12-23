@@ -73,7 +73,7 @@ const LONGEST: u64 = 256
 pub fn layer_stats(features: Features, name: str, minzoom: u8, maxzoom: u8) -> LayerStats {
     let limits: StatLimits = features.rules.stats
     let sorted: Vec<u64> = []
-    for i in 0..features.attributes.len() { if features.attributes[i].wanted { sorted.push(i) } }
+    for i in 0..features.attributes.len() { if features.attributes[i].seen { sorted.push(i) } }
     sorted.sort_by { (x: u64, y: u64) -> std.Ordering => compare_str(features.names[x], features.names[y]) }
     let fields: Vec<Field> = []
     let attributes: Vec<AttributeStats> = []
@@ -114,8 +114,9 @@ struct Entry {
 /// One attribute while features are being read. `entries` stays sorted and holds each value once.
 struct AttrBuild {
     name: str,
-    /// Whether features keep the attribute.
-    wanted: bool,
+    use: Use,
+    /// Whether any feature has it.
+    seen: bool,
     /// Different values to remember. Past this the last ones in text order drop out.
     room: u64,
     has_min: bool,
@@ -124,28 +125,30 @@ struct AttrBuild {
     entries: Vec<Entry>,
 }
 
-fn AttrBuild.new(name: str, wanted: bool, room: u64) -> AttrBuild {
-    AttrBuild { name: name.clone(), wanted, room, has_min: false, min: 0.0, max: 0.0, entries: [] }
+fn AttrBuild.new(name: str, use: Use, room: u64) -> AttrBuild {
+    AttrBuild { name: name.clone(), use, seen: false, room, has_min: false, min: 0.0, max: 0.0, entries: [] }
 }
 
 fn AttrBuild.add(mut a: AttrBuild, value: mvt.Value) {
-    match value {
-        .String(s) => a.keep(s, .Text),
-        .Int(i) => a.add_number(i.to_f64(), "$i"),
-        .Uint(u) => a.add_number(u.to_f64(), "$u"),
-        .Sint(i) => a.add_number(i.to_f64(), "$i"),
-        .Float(f) => a.add_number(f.to_f64(), float_text(f.to_f64())),
-        .Double(d) => a.add_number(d, float_text(d)),
-        .Bool(b) => a.keep(if b { "true" } else { "false" }, .Flag),
+    if value is .String(s) {
+        a.seen = true
+        a.keep(s, .Text)
+    } else {
+        a.add_written(as_written(value))
     }
 }
 
-/// Adds a number that is written as `text`. Whole numbers are written exactly, past what `d` can hold.
-fn AttrBuild.add_number(mut a: AttrBuild, d: f64, text: str) {
-    if !a.has_min || d < a.min { a.min = d }
-    if !a.has_min || d > a.max { a.max = d }
-    a.has_min = true
-    a.keep(text, .Number)
+/// Whole numbers are written exactly, past what an `f64` can hold.
+fn AttrBuild.add_written(mut a: AttrBuild, w: Written) {
+    a.seen = true
+    if w.value.number() is .Some(d) {
+        if !a.has_min || d < a.min { a.min = d }
+        if !a.has_min || d > a.max { a.max = d }
+        a.has_min = true
+        a.keep(w.text, .Number)
+        return
+    }
+    a.keep(w.text, if w.value is .Bool(_) { .Flag } else { .Text })
 }
 
 /// Puts a value in its place unless it is already there or sorts after the last one there is room for.
