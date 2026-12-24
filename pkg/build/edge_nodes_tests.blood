@@ -1,0 +1,54 @@
+namespace build
+
+/// The tile east of longitude 0 and north of latitude 0, at zoom 1.
+const EAST: geo.TileId = geo.TileId { z: 1, x: 1, y: 0 }
+
+fn shape(id: u64, kind: mvt.GeometryType, positions: [(f64, f64)]) -> geojson.InputFeature {
+    let f = line(id, positions)
+    f.geometry.kind = kind
+    if kind == .Polygon { f.geometry.outers = [true] }
+    f
+}
+
+/// How many points the first feature has in `EAST`, when `features` keep their nodes.
+fn points_in_east(features: [geojson.InputFeature]) -> u64 {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 1)
+    fs.keep_nodes()
+    for f in features { fs.add(f, "t") }
+    fs.sort(.Input)
+    fs.simplify(Tolerance { below: .Some(9.0), last: .Some(9.0) })
+    let placed = place_features(mut fs, ZoomRange { min: 1, max: 1 }, 1)
+    while placed.next(fs) is .Some(tile) {
+        if tile.id.x == EAST.x && tile.id.y == EAST.y { return tile.layers[0].drawn.points_of(0, 0).len() }
+    }
+    0
+}
+
+/// Crosses longitude 0 at latitudes `south` and 30, without a point there.
+fn across_edge(south: f64) -> geojson.InputFeature {
+    shape(2, .Polygon, [(-10.0, south), (10.0, south), (10.0, 30.0), (-10.0, 30.0)])
+}
+
+test "a polygon keeps its point where another crosses the line of an edge" {
+    // The point at latitude -1 is in the buffer, south of where the edge ends.
+    let beside = shape(1, .Polygon, [(-30.0, -3.0), (-0.3, -3.0), (0.0, -1.0), (-0.3, 40.0), (-30.0, 40.0)])
+    let alone: u64 = points_in_east([beside.clone()])
+    assert points_in_east([beside, across_edge(-1.0)]) == alone + 1
+}
+
+test "so does a line that runs along the edge" {
+    let beside = shape(1, .LineString, [(0.0, 10.0), (0.0, 20.0), (0.0, 25.0), (0.0, 40.0)])
+    assert points_in_east([beside.clone()]) == 2
+    assert points_in_east([beside, across_edge(20.0)]) == 3
+}
+
+test "places are nodes only in their own tile" {
+    let nodes = EdgeNodes.new()
+    let place = geo.WorldPoint { x: geo.TILE_SPAN / 2, y: 7 }
+    nodes.add(EAST, [geo.WorldPoint { x: geo.TILE_SPAN / 2, y: 90 }, place])
+    nodes.sort()
+    assert nodes.has(EAST, place)
+    assert !nodes.has(geo.TileId { z: 1, x: 0, y: 0 }, place)
+    assert beside_edge(EAST, place)
+    assert !beside_edge(EAST, geo.WorldPoint { x: place.x + 1, y: 7 })
+}
