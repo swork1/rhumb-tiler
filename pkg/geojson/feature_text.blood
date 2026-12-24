@@ -1,0 +1,177 @@
+/// Writing features as text, with the spaces where Tippecanoe has them. Commands that change that text can
+/// depend on them.
+namespace geojson
+
+/// Starts a feature. After that come its attributes, between `"properties": {` and `}`, and its geometry.
+pub fn push_start(mut out: std.bytes.Bytes, id: Option<u64>) {
+    out.push_str("{ \"type\": \"Feature\"")
+    if id is .Some(n) { out.push_str(", \"id\": $n") }
+}
+
+/// Writes one attribute. `text` holds the text that `value` can have. `first` turns false.
+pub fn push_attribute(mut out: std.bytes.Bytes, name: [u8], value: mvt.StoredValue, text: [u8], mut first: bool) {
+    out.push_str(if first { " " } else { ", " })
+    first = false
+    mvt.push_quoted(mut out, name)
+    out.push_str(": ")
+    match value {
+        .Null => out.push_str("null"),
+        .Text(at) => mvt.push_quoted(mut out, text[at.from..at.to]),
+        .Int(n) => out.push_str("$n"),
+        .Uint(n) => out.push_u64(n),
+        .Number(n) => out.push_str(mvt.float_text(n)),
+        .Bool(b) => out.push_str(if b { "true" } else { "false" }),
+    }
+}
+
+/// How to write the places in a geometry.
+pub trait Places {
+    /// Writes one place, as two numbers with a comma between them.
+    fn push_place(p: Self, mut out: std.bytes.Bytes, s: mvt.Step);
+}
+
+/// Places in a tile, written as longitude and latitude or in the meters of a web map.
+@derive(Copy)
+pub struct InWorld {
+    projection: geo.Projection,
+    /// The north-west corner of the tile and the size of a tile unit, on the world grid.
+    left: f64,
+    top: f64,
+    unit: f64,
+}
+
+/// For `tile`, which is `extent` units across.
+pub fn InWorld.of(projection: geo.Projection, tile: geo.TileId, extent: u32) -> InWorld {
+    let span: i64 = geo.TILE_SPAN >> tile.z.to_i64()
+    InWorld {
+        projection,
+        left: (tile.x.to_i64() * span).to_f64(),
+        top: (tile.y.to_i64() * span).to_f64(),
+        unit: (span / extent.to_i64()).to_f64(),
+    }
+}
+
+impl Places for InWorld {
+    fn push_place(p: InWorld, mut out: std.bytes.Bytes, s: mvt.Step) {
+        let (east, north) = p.projection.position(p.left + p.unit * s.x.to_f64(), p.top + p.unit * s.y.to_f64())
+        mvt.push_fixed(mut out, east)
+        out.push_str(", ")
+        mvt.push_fixed(mut out, north)
+    }
+}
+
+/// Writes the inside of a geometry. `kind` is as in tiles: 1 for points, 2 for lines, and 3 for polygons.
+pub fn push_geometry<P: Places>(mut out: std.bytes.Bytes, kind: u64, steps: [mvt.Step], places: P) {
+    match kind {
+        1 => push_points(mut out, places, steps),
+        2 => push_lines(mut out, places, steps),
+        3 => push_polygons(mut out, places, rings_of(steps)),
+        // Nothing is known about other kinds.
+        _ => out.push_str(" "),
+    }
+}
+
+/// Whether each ring of a polygon ends by closing.
+pub fn ends_closed(steps: [mvt.Step]) -> bool {
+    for i in 0..steps.len() {
+        if steps[i].action != .Close && (i + 1 == steps.len() || steps[i + 1].action == .Move) { return false }
+    }
+    true
+}
+
+/// Whether the first ring of a polygon goes around as a hole does.
+pub fn starts_with_hole(steps: [mvt.Step]) -> bool {
+    let rings: Vec<RingSteps> = rings_of(steps)
+    rings.len() > 0 && !rings[0].outer
+}
+
+priv fn push_points<P: Places>(mut out: std.bytes.Bytes, places: P, steps: [mvt.Step]) {
+    if steps.len() == 1 {
+        out.push_str(" \"type\": \"Point\", \"coordinates\": ")
+        push_one(mut out, places, steps[0])
+        return
+    }
+    out.push_str(" \"type\": \"MultiPoint\", \"coordinates\": ")
+    push_list(mut out, places, steps)
+}
+
+priv fn push_one<P: Places>(mut out: std.bytes.Bytes, places: P, s: mvt.Step) {
+    out.push_str("[ ")
+    places.push_place(mut out, s)
+    out.push_str(" ]")
+}
+
+/// Writes places between square brackets.
+priv fn push_list<P: Places>(mut out: std.bytes.Bytes, places: P, steps: [mvt.Step]) {
+    out.push_byte('[')
+    for i in 0..steps.len() {
+        out.push_str(if i > 0 { ", " } else { " " })
+        push_one(mut out, places, steps[i])
+    }
+    out.push_str(" ]")
+}
+
+priv fn push_lines<P: Places>(mut out: std.bytes.Bytes, places: P, steps: [mvt.Step]) {
+    let starts: Vec<u64> = []
+    for i in 0..steps.len() {
+        if steps[i].action == .Move { starts.push(i) }
+    }
+    if starts.len() < 2 {
+        out.push_str(" \"type\": \"LineString\", \"coordinates\": ")
+        push_list(mut out, places, steps)
+        return
+    }
+    out.push_str(" \"type\": \"MultiLineString\", \"coordinates\": [")
+    for i in 0..starts.len() {
+        out.push_str(if i > 0 { ", " } else { " " })
+        let from: u64 = if i > 0 { starts[i] } else { 0 }
+        push_list(mut out, places, steps[from..if i + 1 < starts.len() { starts[i + 1] } else { steps.len() }])
+    }
+    out.push_str(" ]")
+}
+
+/// A ring of a polygon, with its first place again at the end.
+priv struct RingSteps {
+    steps: Vec<mvt.Step>,
+    /// Whether it goes around its area clockwise on the map, as outer rings do.
+    outer: bool,
+}
+
+priv fn rings_of(steps: [mvt.Step]) -> Vec<RingSteps> {
+    let rings: Vec<RingSteps> = []
+    for s in steps {
+        if s.action == .Move { rings.push(RingSteps { steps: [], outer: false }) }
+        if rings.len() == 0 { continue }
+        let last: u64 = rings.len() - 1
+        let next: mvt.Step = if s.action == .Close { rings[last].steps[0] } else { s }
+        rings[last].steps.push(next)
+    }
+    for r in mut rings { r.outer = twice_area(r.steps) >= 0.0 }
+    rings
+}
+
+priv fn twice_area(ring: [mvt.Step]) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..ring.len() {
+        let a: mvt.Step = ring[i]
+        let b: mvt.Step = ring[(i + 1) % ring.len()]
+        sum += a.x.to_f64() * b.y.to_f64()
+        sum -= a.y.to_f64() * b.x.to_f64()
+    }
+    sum
+}
+
+/// Writes rings as polygons. Each outer ring starts one, and the inner rings after it are its holes.
+priv fn push_polygons<P: Places>(mut out: std.bytes.Bytes, places: P, rings: Vec<RingSteps>) {
+    let several: bool = false
+    for i in 1..rings.len() {
+        if rings[i].outer { several = true }
+    }
+    out.push_str(if several { " \"type\": \"MultiPolygon\", \"coordinates\": [ [" } else { " \"type\": \"Polygon\", \"coordinates\": [" })
+    if rings.len() == 0 { out.push_str(" [ ]") }
+    for i in 0..rings.len() {
+        out.push_str(if i == 0 { " " } else if rings[i].outer { " ], [ " } else { ", " })
+        push_list(mut out, places, rings[i].steps)
+    }
+    out.push_str(if several { " ] ]" } else { " ]" })
+}

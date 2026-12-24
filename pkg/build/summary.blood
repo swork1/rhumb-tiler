@@ -17,8 +17,9 @@ pub struct Summary {
 pub fn summarize(features: Features, fullest: Option<geo.TileId>, range: ZoomRange) -> Summary {
     let extents: Extents = bounds_of(features)
     let center: Center = center_of(fullest, range.max, extents.bounds)
+    let described: Vec<LayerBuild> = features.described_layers()
     let layers: Vec<VectorLayer> = []
-    for layer in features.layers { layers.push(VectorLayer { name: layer.name.clone(), fields: layer.fields(features.rules) }) }
+    for layer in described { layers.push(VectorLayer { name: layer.name.clone(), fields: layer.fields(features.rules) }) }
     Summary {
         bounds: extents.bounds,
         adjusted: extents.adjusted,
@@ -26,7 +27,7 @@ pub fn summarize(features: Features, fullest: Option<geo.TileId>, range: ZoomRan
         minzoom: range.min,
         maxzoom: range.max,
         layers,
-        stats: layer_stats(features.layers, features.rules),
+        stats: layer_stats(described, features.rules),
         tilestats: features.rules.stats.enabled && features.rules.stats.values > 0,
     }
 }

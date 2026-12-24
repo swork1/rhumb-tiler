@@ -1,0 +1,49 @@
+namespace build
+
+/// Gives back the command itself, whatever the tile has.
+layer Repeats: Shell {
+    fn run(command: str, _tile: geo.TileId, _text: std.bytes.Bytes) -> std.bytes.Bytes fails { BadCommand } {
+        std.bytes.Bytes.from_vec(std.bytes.of_str(command))
+    }
+}
+
+/// The layers of the only tile once a command gave back `text`, as `name:features`, then the layers that the
+/// metadata describes, as `name:attributes`.
+fn after_command(text: str) -> str fails { TooBig, BadCommand, mvt.Damaged } {
+    let fs = row_of(3)
+    fs.sort(.Geographic)
+    fs.change_with(Commands { after: .Some(text.clone()) })
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    let fit = ZoomFit.new(FREE.clone(), ONLY_0, 0)
+    let out: str = ""
+    provide { Repeats } {
+        while fit.next(mut tiles, mut fs)? is .Some(tile) {
+            let raw: Vec<u8> = std.compress.gzip.decompress(tile.data, std.u64.MAX) catch { _ => fail TooBig { id: tile.id, size: 0, limit: 0, bytes: false } }
+            for l in mvt.read_layers(raw)? { out = "$out${std.text.from_utf8_lossy(raw[l.name.from..l.name.to])}:${l.features.len()} " }
+        }
+    }
+    for l in fs.described_layers() { out = "$out| ${l.name}:${l.names.len()}" }
+    out
+}
+
+const POINT: str = "{\"type\":\"Feature\",\"tippecanoe\":{\"layer\":\"b\"},\"properties\":{\"x\":1,\"y\":null},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}"
+
+test "what a command gives back takes the place of a tile and of its statistics" {
+    let unnamed: str = "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}"
+    assert after_command("$unnamed\n$POINT\n$POINT")? == "b:2 unknown:1 | b:1| unknown:0"
+}
+
+test "a tile is left out if a command leaves nothing of it" {
+    assert after_command("")? == ""
+}
+
+test "output that cannot be read stops the program" {
+    for text in ["$POINT\n{\"type\"", "{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}"] {
+        let stopped: bool = false
+        try { let _ = after_command(text)? } catch {
+            BadCommand { .. } => { stopped = true }
+            _ => ?
+        }
+        assert stopped
+    }
+}

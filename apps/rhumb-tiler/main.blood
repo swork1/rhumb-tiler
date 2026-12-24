@@ -2,7 +2,7 @@
 namespace rhumb_tiler
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, SystemShell } {
         try {
             run(std.os.args_bytes())?
             0
@@ -12,7 +12,7 @@ pub fn main() -> u8 {
     }
 }
 
-fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let o = parse_options(args)?
     for note in o.notes { std.sys.Stdio.eprintln(note) }
     let exists: bool = std.sys.Fs.exists(o.output) catch {
@@ -28,6 +28,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     let features = read_features(o, move chosen)?
     features.arrange_by(o.arrangement.clone())
     features.sort(o.order)
+    features.change_with(build.Commands { after: o.postfilter.clone() })
     if o.guess_from is .Some(least) { guess_maxzoom(mut o, mut features, least)? }
     if o.cluster_below_highest { features.cluster_until(o.maxzoom) }
     let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
@@ -128,7 +129,7 @@ priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: b
 
 /// Writes the tileset, and removes it again if anything goes wrong. Returns its zooms, of which there can
 /// be more than those in `range`.
-priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     try {
         write_tiles(o, mut features, range, words)?
     } catch {
@@ -152,7 +153,7 @@ priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
     }
 }
 
-priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error } {
+priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error } {
     let writer = mbtiles.Writer.create(o.output)?
     defer mbtiles.Writer.close(move writer)
     let fullest: Option<geo.TileId> = .None
@@ -189,11 +190,14 @@ priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomR
 
 /// Writes one zoom. If a later tile needs more features dropped, the zoom starts over. The highest zoom can
 /// add another one after it.
-priv fn write_zoom(mut writer: mbtiles.Writer, mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut features: build.Features, o: Options) needs { std.sys.Fs } fails { command.Stop, bsqlite.Error } {
+priv fn write_zoom(mut writer: mbtiles.Writer, mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut features: build.Features, o: Options) needs { build.Shell, std.sys.Fs } fails { command.Stop, bsqlite.Error } {
     let before: u64 = writer.count
     loop {
         loop {
-            let next = fit.next(mut tiles, mut features) catch { big => fail too_big(big, o.shrink()) }
+            let next = fit.next(mut tiles, mut features) catch {
+                build.TooBig { id, size, limit, bytes } => fail too_big(build.TooBig { id, size, limit, bytes }, o.shrink())
+                build.BadCommand { tile, command: text, problem } => fail bad_command(build.BadCommand { tile, command: text, problem })
+            }
             let .Some(tile) = next else { break }
             if fit.is_spoiled() { continue }
             writer.add_tile(mbtiles.TileRow { z: tile.id.z, x: tile.id.x, y: tile.id.y, data: tile.data })?

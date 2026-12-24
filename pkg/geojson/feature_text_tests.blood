@@ -1,0 +1,16 @@
+namespace geojson
+
+test "a feature is written with Tippecanoe's spaces" {
+    let out = std.bytes.Bytes.new()
+    push_start(mut out, .Some(7))
+    out.push_str(", \"properties\": {")
+    let first: bool = true
+    push_attribute(mut out, b"a", .Number(1.5), b"", mut first)
+    push_attribute(mut out, b"b", .Text(mvt.Span { from: 1, to: 2 }), b"xyz", mut first)
+    out.push_str(" }, \"geometry\": {")
+    // The middle of tile 1/1/0, where one unit is a quarter of it.
+    let places = InWorld.of(.Degrees, geo.TileId { z: 1, x: 1, y: 0 }, 4)
+    push_geometry(mut out, 1, [mvt.Step { action: .Move, x: 2, y: 4 }], places)
+    out.push_str(" } }")
+    assert std.text.from_utf8_lossy(out.view_of()) == "{ \"type\": \"Feature\", \"id\": 7, \"properties\": { \"a\": 1.5, \"b\": \"y\" }, \"geometry\": { \"type\": \"Point\", \"coordinates\": [ 90.000000, 0.000000 ] } }"
+}

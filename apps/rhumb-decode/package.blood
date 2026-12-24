@@ -6,6 +6,7 @@ Package {
     deps: [
         Dep { name: "command", caps: [.Env, .Stdio] },
         Dep { name: "geo", caps: [] },
+        Dep { name: "geojson", caps: [] },
         Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
         Dep { name: "mvt", caps: [] },
     ]

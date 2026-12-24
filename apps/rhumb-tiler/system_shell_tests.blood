@@ -1,0 +1,10 @@
+namespace rhumb_tiler
+
+test "a command that finds nothing may end with 1, but one that fails may not" {
+    let quiet = std.sys.Output { status: .Code { code: 1 }, stdout: "", stderr: "" }
+    assert problem_of(quiet) is .None
+    assert problem_of(std.sys.Output { stderr: "no such file", ..quiet.clone() }) is .Some(_)
+    assert problem_of(std.sys.Output { stdout: "{", ..quiet.clone() }) is .Some(_)
+    assert problem_of(std.sys.Output { status: .Code { code: 127 }, ..quiet.clone() }) is .Some(_)
+    assert problem_of(std.sys.Output { status: .Signal { number: 9 }, ..quiet.clone() }) is .Some(_)
+}

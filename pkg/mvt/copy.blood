@@ -39,3 +39,17 @@ pub fn Layer.start_copy(mut l: Layer, from: Layer, feature: u64, last: Option<u6
         if last == .Some(key) { l.add_property(key, from.values.view_of()[at.from..at.to]) }
     }
 }
+
+/// The steps that draw a feature, as `StoredFeature` has them.
+pub fn Layer.steps_of(l: Layer, feature: u64) -> Vec<Step> {
+    let kind: GeometryType = l.kind_of(feature)
+    let steps: Vec<Step> = []
+    for part in 0..l.part_count(feature) {
+        let points: [geo.TilePoint] = l.points_of(feature, part)
+        for i in 0..points.len() {
+            steps.push(Step { action: if i == 0 || kind == .Point { .Move } else { .Line }, x: points[i].x.to_i64(), y: points[i].y.to_i64() })
+        }
+        if kind == .Polygon { steps.push(Step { action: .Close, x: 0, y: 0 }) }
+    }
+    steps
+}
