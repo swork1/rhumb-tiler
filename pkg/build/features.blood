@@ -14,6 +14,9 @@ pub struct Features {
     order: DrawOrder,
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
+    /// What tiles do when they are too big, and what that takes to know about each item.
+    shrink: Shrink,
+    measures: Vec<u64>,
     projection: geo.Projection,
     detail: geo.Detail,
     grid: geo.Grid,
@@ -65,6 +68,8 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         nodes: .None,
         keeps_nodes: false,
         lowest: [],
+        shrink: .Coarser,
+        measures: [],
         layers: [],
         layer_numbers: std.Map.new(),
         places: [],
@@ -88,6 +93,9 @@ pub fn Features.draw_with(mut fs: Features, detail: geo.Detail, buffer: u8, maxz
     fs.grid = fs.detail.grid(maxzoom, buffer)
 }
 
+/// Sets how tiles that are too big get smaller. Call this before adding features.
+pub fn Features.shrink_by(mut fs: Features, shrink: Shrink) { fs.shrink = shrink }
+
 /// Adds a feature after those already there, in `layer` unless it names its own. One without any
 /// positions is ignored.
 pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
@@ -110,7 +118,7 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
     let box_key: u64 = fs.pack_geometry(f.geometry.kind, f.geometry.parts, f.geometry.outers, one)
-    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else if f.geometry.kind == .Polygon { polygon_key(f.geometry.parts, f.geometry.outers, fs.projection, fs.grid) } else { box_key }
+    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else if f.geometry.kind == .Polygon { polygon_key(f.geometry.parts, f.geometry.outers, fs.projection, fs.grid, fs.shrink == .DropDensest) } else { box_key }
     fs.items.push(Item { key, at })
 }
 

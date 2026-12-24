@@ -45,7 +45,7 @@ fn strategies(zooms: [Option<LeftOut>]) -> Option<str> {
                 ("dropped_by_rate", z.thinned_out),
                 ("dropped_as_needed", z.reduced.dropped),
                 ("detail_reduced", z.reduced.coarser),
-                ("tiny_polygons", z.tiny_polygons),
+                ("tiny_polygons", z.tiny_polygons - z.reduced.tiny),
                 ("tile_size_desired", z.reduced.bytes),
                 ("feature_count_desired", z.reduced.features),
             ] {

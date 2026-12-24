@@ -1,0 +1,53 @@
+/// The middle of a polygon, worked out as in Tippecanoe, which follows Turf's center of mass.
+namespace build
+
+/// The center of mass of all rings together, where holes count against the rest. `rings` are closed.
+fn middle(rings: Vec<repair.Ring>) -> geo.WorldPoint {
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    // Tippecanoe rounds this down after every ring.
+    let total: f64 = 0.0
+    for ring in rings {
+        if ring.points.len() == 0 { continue }
+        let area: f64 = repair.area([ring.clone()])
+        let at: geo.WorldPoint = ring_middle(ring.points.view_of())
+        x += at.x.to_f64() * area
+        y += at.y.to_f64() * area
+        total = std.f64.trunc(total + area)
+    }
+    if total == 0.0 { return geo.WorldPoint { x: 0, y: 0 } }
+    geo.WorldPoint { x: (x / total).to_i64(), y: (y / total).to_i64() }
+}
+
+/// The center of mass of a closed ring, or the average of its points if it has no area. Measuring from
+/// that average keeps the products small.
+priv fn ring_middle(points: [geo.WorldPoint]) -> geo.WorldPoint {
+    let average: geo.WorldPoint = average_of(points)
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let twice_area: f64 = 0.0
+    for i in 1..points.len() {
+        let ax: f64 = (points[i - 1].x - average.x).to_f64()
+        let ay: f64 = (points[i - 1].y - average.y).to_f64()
+        let bx: f64 = (points[i].x - average.x).to_f64()
+        let by: f64 = (points[i].y - average.y).to_f64()
+        let cross: f64 = ax * by - bx * ay
+        twice_area += cross
+        x += (ax + bx) * cross
+        y += (ay + by) * cross
+    }
+    if twice_area == 0.0 { return average }
+    let factor: f64 = 1.0 / (6.0 * (twice_area * 0.5))
+    geo.WorldPoint { x: (average.x.to_f64() + factor * x).to_i64(), y: (average.y.to_f64() + factor * y).to_i64() }
+}
+
+priv fn average_of(points: [geo.WorldPoint]) -> geo.WorldPoint {
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    for p in points {
+        x += p.x.to_f64()
+        y += p.y.to_f64()
+    }
+    let count: f64 = points.len().to_f64()
+    geo.WorldPoint { x: std.f64.round(x / count).to_i64(), y: std.f64.round(y / count).to_i64() }
+}

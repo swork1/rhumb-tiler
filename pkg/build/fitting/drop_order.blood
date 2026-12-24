@@ -1,19 +1,32 @@
-/// Which features go first when a tile has too many.
+/// Which features go first when a tile has too many. Each has a score, and those with the lowest go.
 namespace build
 
 /// What to leave out of a tile.
-@derive(Copy)
 struct Keep {
-    /// Features with a drop order up to this one go. 0 keeps them all.
-    after: u64,
+    /// The ranks of the features that go, in order.
+    dropped: Vec<u32>,
     /// The most features in one layer.
     cap: u64,
 }
 
-const KEEP_ALL: Keep = Keep { after: 0, cap: std.u64.MAX }
+fn Keep.all() -> Keep { Keep { dropped: [], cap: std.u64.MAX } }
+
+fn Keep.drops(k: Keep, rank: u32) -> bool { has_rank(k.dropped, rank) }
+
+/// Whether `ranks`, which are in order, have this one.
+fn has_rank(ranks: Vec<u32>, rank: u32) -> bool {
+    if ranks.len() == 0 { return false }
+    let i: u64 = ranks.view_of().partition_point(|r: u32| -> bool { r < rank })
+    i < ranks.len() && ranks[i] == rank
+}
 
 /// The five highest bits hold the zoom.
 const ZOOM_SHIFT: u64 = 59
+
+/// The score of the feature at `rank`: how much room it has, how big it is, or its drop order.
+fn Features.score(fs: Features, rank: u32) -> u64 {
+    if fs.measures.len() > 0 { fs.measures[rank.to_u64()] } else { fs.drop_order(rank) }
+}
 
 /// The place of the feature at `rank` in the order to drop features in, lowest first. Those that only
 /// high zooms keep go first. Reversing the bits of its place on the map spreads the others out, so
@@ -25,13 +38,48 @@ fn Features.drop_order(fs: Features, rank: u32) -> u64 {
     std.u64.MAX - ((zoom << ZOOM_SHIFT) | spread)
 }
 
-/// Up to where to drop features so that about `share` of them stay, given their drop orders. It is past
-/// `after`, where the last try dropped them, or nothing if no more can go.
-fn drop_up_to(move unsorted: Vec<u64>, share: f64, after: u64) -> Option<u64> {
-    let orders: Vec<u64> = move unsorted
-    if orders.len() == 0 { return .None }
-    orders.sort()
-    let i: u64 = ((orders.len() - 1).to_f64() * (1.0 - share)).to_u64()
-    while i + 1 < orders.len() && orders[i] <= after { i += 1 }
-    if orders[i] > after { .Some(orders[i]) } else { .None }
+/// A number for each kind of geometry, below 3.
+fn kind_slot(kind: mvt.GeometryType) -> u64 {
+    match kind {
+        .Point => 0,
+        .LineString => 1,
+        .Polygon => 2,
+    }
+}
+
+/// A feature that a tile could drop.
+@derive(Copy)
+struct Candidate {
+    rank: u32,
+    score: u64,
+    /// A number for its layer and kind of geometry.
+    group: u64,
+    /// Whether the tile draws any of it.
+    drawn: bool,
+}
+
+/// The ranks of the candidates to drop: those that score below `limit`, or `limit` itself if it is
+/// `included`. The first of each kind that a layer draws always stays, as in Tippecanoe.
+fn to_drop(candidates: Vec<Candidate>, limit: u64, included: bool, layers: u64) -> Vec<u32> {
+    let has: Vec<bool> = Vec.filled(layers * 3, false)
+    let out: Vec<u32> = []
+    for c in candidates {
+        if has[c.group] && (c.score < limit || (included && c.score == limit)) {
+            out.push(c.rank)
+        } else if c.drawn {
+            has[c.group] = true
+        }
+    }
+    out
+}
+
+/// The score to drop features up to so that about `share` of them stay. It is above `after`, where the
+/// last try dropped them, or nothing if no more can go.
+fn drop_up_to(candidates: Vec<Candidate>, share: f64, after: u64) -> Option<u64> {
+    let scores: Vec<u64> = [c.score for c in candidates]
+    if scores.len() == 0 { return .None }
+    scores.sort()
+    let i: u64 = ((scores.len() - 1).to_f64() * (1.0 - share)).to_u64()
+    while i + 1 < scores.len() && scores[i] <= after { i += 1 }
+    if scores[i] > after { .Some(scores[i]) } else { .None }
 }

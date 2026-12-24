@@ -5,3 +5,7 @@ decode-test
 tests/muni/out/-Z11_-z13_-M10000.json
 tests/muni/out/-Z11_-z13_-M10000_-ad.json
 tests/muni/out/-Z11_-z13_-M10000_-pd.json
+tests/muni/out/-Z11_-z13_-M5000_-as.json
+tests/ne_110m_admin_0_countries/out/-z5_-M5000_--drop-smallest-as-needed.json
+tests/ne_110m_admin_1_states_provinces_lines/out/-z5_-M500_--drop-smallest-as-needed.json
+tests/ne_110m_populated_places/out/-z1_-M10000_--drop-smallest-as-needed.json

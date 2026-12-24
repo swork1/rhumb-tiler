@@ -1,12 +1,18 @@
 namespace build
 
-const FREE: Limits = Limits { bytes: .None, features: .None, shrink: .Coarser, min_detail: 7, cap: .None, last_cap: .None }
+const FREE: Limits = Limits { bytes: .None, features: .None, min_detail: 7, cap: .None, last_cap: .None }
 
 const ONLY_0: ZoomRange = ZoomRange { min: 0, max: 0 }
 
 /// How many features the tiles of zoom 0 have in every round, with `|` between rounds, and what the zoom
 /// left out in the end.
 fn rounds(mut fs: Features, move limits: Limits) -> (str, Reduced) fails { TooBig } {
+    rounds_with(mut fs, .Coarser, move limits)?
+}
+
+/// The same, where tiles that are too big get smaller by `shrink`.
+fn rounds_with(mut fs: Features, shrink: Shrink, move limits: Limits) -> (str, Reduced) fails { TooBig } {
+    fs.shrink_by(shrink)
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
     let fit = ZoomFit.new(move limits, ONLY_0, 0)
@@ -37,14 +43,14 @@ test "a tile within the limits is left alone" {
 }
 
 test "a tile with too many features drops some, and then the zoom is done again" {
-    let (text, reduced) = rounds(mut row_of(40), Limits { features: .Some(20), shrink: .DropInZoom, ..FREE })?
+    let (text, reduced) = rounds_with(mut row_of(40), .DropInZoom, Limits { features: .Some(20), ..FREE })?
     // Of 40, it aims for 20 less a twentieth. The first feature of a tile stays in any case.
     assert text == "20spoiled|20"
     assert reduced.dropped == 20 && reduced.features == 40
 }
 
 test "dropping in one tile does not concern the rest of the zoom" {
-    let (text, reduced) = rounds(mut row_of(40), Limits { features: .Some(20), shrink: .DropInTile, ..FREE })?
+    let (text, reduced) = rounds_with(mut row_of(40), .DropInTile, Limits { features: .Some(20), ..FREE })?
     assert text == "20" && reduced.dropped == 20
 }
 
@@ -78,7 +84,7 @@ test "a tile that takes too many bytes gets a coarser grid, and stops at the lea
 
 test "a tile that takes too many bytes can drop features instead" {
     let whole: u64 = smallest(200, 1, 12)
-    let (text, reduced) = rounds(mut row_of(200), Limits { bytes: .Some(whole * 2 / 3), shrink: .DropInZoom, ..FREE })?
+    let (text, reduced) = rounds_with(mut row_of(200), .DropInZoom, Limits { bytes: .Some(whole * 2 / 3), ..FREE })?
     assert reduced.dropped > 0 && reduced.dropped < 200 && reduced.coarser == 0
     assert text.ends_with("|${200 - reduced.dropped}")
 }
@@ -90,11 +96,27 @@ test "each layer stops at its cap, which can be another one at the highest zoom"
     assert last == "5"
 }
 
+/// Candidates of one layer and kind with these scores, all drawn.
+fn scored(scores: Vec<u64>) -> Vec<Candidate> {
+    [Candidate { rank: i.to_u32(), score: scores[i], group: 0, drawn: true } for i in 0..scores.len()]
+}
+
 test "features to drop are the first in order, past those dropped before" {
-    assert drop_up_to([50, 10, 40, 20, 30], 0.5, 0) == .Some(30)
-    assert drop_up_to([50, 10, 40, 20, 30], 0.5, 30) == .Some(40)
-    assert drop_up_to([50, 10], 0.5, 50) == .None
+    let five = scored([50, 10, 40, 20, 30])
+    assert drop_up_to(five, 0.5, 0) == .Some(30)
+    assert drop_up_to(five, 0.5, 30) == .Some(40)
+    assert drop_up_to(scored([50, 10]), 0.5, 50) == .None
     assert drop_up_to([], 0.5, 0) == .None
+}
+
+test "the first feature that a layer draws of each kind stays" {
+    let all = scored([10, 10, 30, 20, 40])
+    assert to_drop(all, 30, true, 1) == [1, 2, 3]
+    assert to_drop(all, 30, false, 1) == [1, 3]
+    // Without the first, the next one that is drawn stays.
+    all[0].drawn = false
+    all[3].group = 1
+    assert to_drop(all, 30, true, 1) == [2]
 }
 
 test "features that lower zooms keep go last, even below the lowest zoom of the tileset" {
@@ -106,4 +128,37 @@ test "features that lower zooms keep go last, even below the lowest zoom of the 
     for low in [3u32, 6, 9] {
         for high in [0u32, 1, 2, 4, 5, 7, 8, 10, 11] { assert fs.drop_order(low) > fs.drop_order(high) }
     }
+}
+
+/// Points at these places along the equator, in hundredths of a degree.
+fn along(places: Vec<f64>) -> Features {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
+    for x in places { fs.add(pt(x / 100.0, 0.01), "t") }
+    fs
+}
+
+test "gaps reach from the feature before, and are 0 at the same place" {
+    let fs = along([1.0, 1.0, 3.0, 4.0])
+    fs.shrink_by(.DropDensest)
+    fs.sort(.Geographic)
+    let gaps = fs.measures.clone()
+    assert gaps.len() == 4 && gaps[0] > gaps[2] && gaps[1] == 0
+    // Twice as far is four times the square, but for rounding.
+    assert gaps[2] > gaps[3] * 39 / 10 && gaps[2] < gaps[3] * 41 / 10
+}
+
+test "tiles can drop the features closest to the one before" {
+    // Every other point is close to the one before it.
+    let places: Vec<f64> = []
+    for i in 0..20 {
+        places.push(i.to_f64() * 100.0)
+        places.push(i.to_f64() * 100.0 + 1.0)
+    }
+    let fs = along(places)
+    let (text, reduced) = rounds_with(mut fs, .DropDensest, Limits { features: .Some(24), ..FREE })?
+    assert text == "20spoiled|20" && reduced.dropped == 20
+}
+
+test "a point stands for a larger area the further it is from the one before" {
+    assert point_area(1600, 0) == 314 && point_area(1600, 1600) == 1 && point_area(5, 9) == 1
 }

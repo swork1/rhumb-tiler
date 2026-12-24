@@ -49,7 +49,7 @@ test "limits, input order, and simplification share -p" {
 test "tiles have usual limits, which can be changed or lifted" {
     let plain = options_of(["-o", "o.mbtiles", "in.json"])?.limits()
     assert plain.bytes == .Some(500_000) && plain.features == .Some(200_000)
-    assert plain.shrink == .Coarser && plain.min_detail == 7 && plain.cap is .None && plain.last_cap is .None
+    assert plain.min_detail == 7 && plain.cap is .None && plain.last_cap is .None
     let set = options_of(["-M1000", "-O20", "--limit-tile-feature-count=3", "--limit-tile-feature-count-at-maximum-zoom=5", "-o", "o.mbtiles", "in.json"])?.limits()
     assert set.bytes == .Some(1000) && set.features == .Some(20) && set.cap == .Some(3) && set.last_cap == .Some(5)
     // Lifting a limit counts for more than setting it, and a cap of 0 is none.
@@ -60,9 +60,12 @@ test "tiles have usual limits, which can be changed or lifted" {
 }
 
 test "features are only dropped when asked to" {
-    assert options_of(["-ad", "-o", "o.mbtiles", "in.json"])?.limits().shrink == .DropInZoom
-    assert options_of(["--drop-fraction-as-needed", "-o", "o.mbtiles", "in.json"])?.limits().shrink == .DropInZoom
-    assert options_of(["-pd", "-ad", "-o", "o.mbtiles", "in.json"])?.limits().shrink == .DropInTile
+    assert options_of(["-ad", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropInZoom
+    assert options_of(["--drop-fraction-as-needed", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropInZoom
+    assert options_of(["-pd", "-ad", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropInTile
+    assert options_of(["-pd", "-an", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropSmallest
+    assert options_of(["-an", "-as", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropDensest
+    assert options_of(["-o", "o.mbtiles", "in.json"])?.shrink() == .Coarser
 }
 
 test "the least detail is no finer than the usual one" {

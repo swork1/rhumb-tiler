@@ -113,6 +113,14 @@ fn Lines.look(l: Lines, mut thinner: Thinner, rank: u32, layer: u32) {
     for tile in l.undrawn { thinner.look(Look { group: Group { tile, layer }, rank, thinned: false }) }
 }
 
+/// Notes the tiles near the feature cut last, even if they draw none of it.
+fn Lines.note(l: Lines, mut looks: Looks, rank: u32) {
+    for i in 0..l.pieces.tile_count() {
+        let (x, y) = l.pieces.tile_at(i)
+        looks.add(tile_key(geo.TileId { z: l.z, x, y }), rank)
+    }
+}
+
 /// Packs `drawn`. Returns where it starts.
 priv fn Lines.pack(mut l: Lines) -> u64 {
     let at: u64 = l.packed.len()

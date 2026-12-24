@@ -1,0 +1,123 @@
+/// How much room each feature has, or how big it is. Tiles that are too big use it to choose which
+/// features to drop.
+namespace build
+
+/// Measures every feature, if that is needed to choose. Features have to be in geographic order.
+fn Features.measure(mut fs: Features) {
+    fs.measures = match fs.shrink {
+        .DropDensest => fs.gaps(),
+        .DropSmallest => fs.areas(),
+        _ => [],
+    }
+}
+
+/// How far each feature reaches from the one before it, squared. One at the same place has no gap.
+priv fn Features.gaps(fs: Features) -> Vec<u64> {
+    let gaps: Vec<u64> = Vec.with_capacity(fs.items.len())
+    let shape = Shape.new()
+    let before: u64 = 0
+    for item in fs.items {
+        gaps.push(if item.key == before { 0 } else { shape.gap(fs, before, fs.head(item.at)) })
+        before = item.key
+    }
+    gaps
+}
+
+/// The gap of the feature that `head` starts, if the one before it had `before` as its place in
+/// geographic order.
+fn Features.gap_from(fs: Features, before: u64, head: Head) -> u64 {
+    let shape = Shape.new()
+    shape.gap(fs, before, head)
+}
+
+/// Distances of a whole world start again from 0, as in Tippecanoe.
+priv fn distance_squared(a: geo.WorldPoint, b: geo.WorldPoint) -> u64 {
+    let dx: u64 = std.num.max(a.x - b.x, b.x - a.x).to_u64()
+    let dy: u64 = std.num.max(a.y - b.y, b.y - a.y).to_u64()
+    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
+}
+
+/// The area of each feature. A line counts as a circle that it goes across. Points get 0 here, because
+/// theirs depends on the tile.
+priv fn Features.areas(fs: Features) -> Vec<u64> {
+    let areas: Vec<u64> = Vec.with_capacity(fs.items.len())
+    let shape = Shape.new()
+    for item in fs.items {
+        let head: Head = fs.head(item.at)
+        let area: f64 = 0.0
+        if head.kind() == .Polygon {
+            fs.read_polygons(head, mut shape.rings)
+            area = repair.area(shape.rings.view_of())
+        } else if head.kind() == .LineString {
+            fs.read_lines(head, mut shape.lines)
+            area = circle(length(shape.lines))
+        }
+        areas.push(whole(area))
+    }
+    areas
+}
+
+priv fn length(lines: clip.Pieces) -> f64 {
+    let sum: f64 = 0.0
+    for l in 0..lines.len() {
+        let points: [geo.WorldPoint] = lines.points_of(l)
+        for i in 1..points.len() {
+            let dx: f64 = (points[i].x - points[i - 1].x).to_f64()
+            let dy: f64 = (points[i].y - points[i - 1].y).to_f64()
+            sum += std.f64.sqrt(dx * dx + dy * dy)
+        }
+    }
+    sum
+}
+
+/// The area of a circle this far across.
+priv fn circle(across: f64) -> f64 { std.f64.PI * (across / 2.0) * (across / 2.0) }
+
+/// The most an area can be, as in Tippecanoe.
+const LARGEST: u64 = 0x7fffffffffffffff
+
+priv fn whole(area: f64) -> u64 {
+    if area <= 0.0 { 0 } else if area >= LARGEST.to_f64() { LARGEST } else { area.to_u64() }
+}
+
+/// The area that a point stands for: that of a circle with half the distance to the point before it in
+/// the tile, about. `key` and `before` are their places in geographic order.
+fn point_area(key: u64, before: u64) -> u64 {
+    if before >= key { return 1 }
+    let radius: f64 = std.f64.sqrt((key - before).to_f64()) / 4.0
+    std.num.max(whole(std.f64.PI * radius * radius), 1)
+}
+
+/// Scratch space to read a feature of any kind.
+priv struct Shape {
+    points: Vec<geo.WorldPoint>,
+    lines: clip.Pieces,
+    rings: Vec<repair.Ring>,
+}
+
+priv fn Shape.new() -> Shape { Shape { points: [], lines: clip.Pieces.new(), rings: [] } }
+
+priv fn Shape.gap(mut s: Shape, fs: Features, before: u64, head: Head) -> u64 {
+    let from: geo.WorldPoint = geo.point_at(before)
+    let gap: u64 = 0
+    s.read(fs, head)
+    for p in s.points { gap = std.num.max(gap, distance_squared(from, p)) }
+    gap
+}
+
+/// Replaces `points` with every position of the feature that `head` starts, rounded.
+priv fn Shape.read(mut s: Shape, fs: Features, head: Head) {
+    if head.kind() == .Point {
+        fs.read_points(head, mut s.points)
+        for p in mut s.points { p = fs.grid.snap(p) }
+        return
+    }
+    s.points.clear()
+    if head.kind() == .LineString {
+        fs.read_lines(head, mut s.lines)
+        for p in s.lines.all_points() { s.points.push(p) }
+    } else {
+        fs.read_polygons(head, mut s.rings)
+        for ring in s.rings { for p in ring.points { s.points.push(p) } }
+    }
+}

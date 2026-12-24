@@ -44,3 +44,9 @@ test "a single position keeps its lowest bit" {
     assert point_key(odd) > point_key(even)
     assert point_key(WorldPoint { x: -1, y: -1 }) == point_key(WorldPoint { x: TILE_SPAN - 1, y: TILE_SPAN - 1 })
 }
+
+test "a key leads back to its position" {
+    for p in [WorldPoint { x: 0, y: 0 }, WorldPoint { x: 1001, y: 2000 }, WorldPoint { x: TILE_SPAN - 1, y: 5 }] {
+        assert point_at(point_key(p)) == p
+    }
+}

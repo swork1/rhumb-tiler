@@ -13,6 +13,9 @@ pub fn point_key(p: WorldPoint) -> u64 {
     (spread((p.x & (TILE_SPAN - 1)).to_u64()) << 1) | spread((p.y & (TILE_SPAN - 1)).to_u64())
 }
 
+/// The position with this sort key.
+pub fn point_at(key: u64) -> WorldPoint { WorldPoint { x: gather(key >> 1).to_i64(), y: gather(key).to_i64() } }
+
 /// Halfway from `a` to `b`, wrapped onto the world. Tippecanoe halves before it adds, so the
 /// lowest bit does not count: points one unit apart can tie and keep their input order.
 priv fn middle(a: i64, b: i64) -> u64 {
@@ -27,4 +30,14 @@ priv fn spread(v: u64) -> u64 {
     s = (s | (s << 4)) & 0x0f0f0f0f0f0f0f0f
     s = (s | (s << 2)) & 0x3333333333333333
     (s | (s << 1)) & 0x5555555555555555
+}
+
+/// Moves bit `2i` back to bit `i`, and leaves out the bits in between.
+priv fn gather(v: u64) -> u64 {
+    let s: u64 = v & 0x5555555555555555
+    s = (s | (s >> 1)) & 0x3333333333333333
+    s = (s | (s >> 2)) & 0x0f0f0f0f0f0f0f0f
+    s = (s | (s >> 4)) & 0x00ff00ff00ff00ff
+    s = (s | (s >> 8)) & 0x0000ffff0000ffff
+    (s | (s >> 16)) & 0x00000000ffffffff
 }

@@ -53,6 +53,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
 priv fn read_features(o: Options) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let features = build.Features.new(o.attributes.clone(), o.projection, o.maxzoom)
     features.draw_with(o.detail, o.buffer, o.maxzoom)
+    features.shrink_by(o.shrink())
     if o.keep_nodes { features.keep_nodes() }
     for i in 0..o.inputs.len() {
         let file: std.path.OsPath = o.inputs[i]
@@ -118,7 +119,7 @@ priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomR
     for z in range.min..=range.max {
         let tiles = build.place_features(mut features, range, z)
         let fit = build.ZoomFit.new(o.limits(), range, z)
-        write_zoom(mut writer, mut fit, mut tiles, mut features, o.limits().shrink)?
+        write_zoom(mut writer, mut fit, mut tiles, mut features, o.shrink())?
         zooms[z.to_u64()] = .Some(LeftOut { thinned_out: tiles.thinned_out, tiny_polygons: tiles.tiny_polygons, reduced: fit.reduced })
         if z == range.max { fullest = tiles.fullest }
         if !tiles.goes_on {

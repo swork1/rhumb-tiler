@@ -14,4 +14,5 @@ pub fn Features.sort(mut fs: Features, order: DrawOrder) {
     fs.order = order
     fs.sort_layers()
     fs.items.sort_by { (a: Item, b: Item) -> std.Ordering => a.key.cmp(b.key) }
+    fs.measure()
 }

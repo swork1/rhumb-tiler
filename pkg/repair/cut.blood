@@ -3,7 +3,7 @@
 /// zoom before the next cut, so the steps show in the result.
 namespace repair
 
-/// What one tile of the zoom draws of the polygon.
+/// What one tile of the zoom draws of the polygon. A tile near it can turn out to have none of it.
 pub struct Cut {
     pub tile: geo.TileId,
     /// The rings of the polygon in tile-local world units.
@@ -22,7 +22,7 @@ struct Shape {
     crossings: Vec<geo.WorldPoint>,
 }
 
-/// The tiles of zoom `z` that the polygon made of `rings` reaches. Each tile holds the rings it draws.
+/// The tiles of zoom `z` that the box around the polygon made of `rings` reaches. Each tile holds the rings it draws.
 /// With `marks`, those get a point wherever they cross a side of the tile proper.
 pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, marks: bool) -> Vec<Cut> {
     let extent: geo.Box = match bounds(rings) {
@@ -88,7 +88,7 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, marks: bool) -> Vec<Cut
             local.push(Ring { points, outer: ring.outer })
         }
         let reached: bool = any_points(shape.rings.view_of())
-        if local.len() > 0 || reached { out.push(Cut { tile, rings: local, crossings: shape.crossings.clone(), reached }) }
+        out.push(Cut { tile, rings: local, crossings: shape.crossings.clone(), reached })
     }
     out
 }
