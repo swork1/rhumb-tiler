@@ -53,6 +53,17 @@ test "one world over is another place" {
     assert place_of(geo.WorldPoint { x: far.x, y: far.y - geo.TILE_SPAN }) != place_of(far)
 }
 
+test "a node is one in every copy of the world" {
+    let over = [geo.WorldPoint { x: at(n).x + geo.TILE_SPAN, y: at(n).y } for n in [1i64, 2, 3, 4]]
+    let search = NodeSearch.new(6)
+    let lines: Vec<Vec<geo.WorldPoint>> = [[over[0], over[1], over[2]], [over[3], over[1], over[0]]]
+    for l in lines { search.count(l.view_of()) }
+    for l in lines { search.visit(l.view_of()) }
+    let nodes = search.finish()
+    assert nodes.has(over[1]) && nodes.has(at(2))
+    assert !nodes.has(over[2]) && !nodes.has(at(3))
+}
+
 test "a set of bits knows what it was given" {
     let bits = Bits.new(100)
     assert bits.mask == 127

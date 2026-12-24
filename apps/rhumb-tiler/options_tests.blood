@@ -68,7 +68,28 @@ test "zooms run from 0 to 14, and all but the last are thinned out" {
 
 test "zooms past the highest are lowered to it, with a note" {
     let o = options_of(["-z30", "-o", "o.mbtiles", "in.json"])?
-    assert o.maxzoom == 24 && o.notes.len() == 1
+    assert o.maxzoom == 24 && o.notes[0] == "Highest supported zoom is -z24"
+}
+
+test "detail and buffer have a usual size, and can be set" {
+    let plain = options_of(["-o", "o.mbtiles", "in.json"])?
+    assert plain.detail == geo.Detail { last: 12, below: 12 } && plain.buffer == 5
+    let short = options_of(["-d9", "-D7", "-m3", "-b0", "-o", "o.mbtiles", "in.json"])?
+    assert short.detail == geo.Detail { last: 9, below: 7 } && short.buffer == 0
+    let long = options_of(["--full-detail=0", "--low-detail=10", "--minimum-detail=4", "--buffer=127", "-o", "o.mbtiles", "in.json"])?
+    assert long.detail == geo.Detail { last: 12, below: 10 } && long.buffer == 127
+    assert stop_of(["-b128", "-o", "o.mbtiles", "in.json"]).message == "--buffer can be at most 127"
+    assert stop_of(["-d31", "-o", "o.mbtiles", "in.json"]).message == "--full-detail can be at most 30"
+    assert stop_of(["-Dx", "-o", "o.mbtiles", "in.json"]).message == "Low detail must be a number (got x)"
+}
+
+test "detail finer than the world grid is lowered, with a note for each kind" {
+    let o = options_of(["-z18", "-d16", "-D15", "-o", "o.mbtiles", "in.json"])?
+    assert o.detail == geo.Detail { last: 14, below: 15 }
+    assert o.notes == ["Highest supported detail with maxzoom 18 is 14"]
+    let both = options_of(["-z22", "-o", "o.mbtiles", "in.json"])?
+    assert both.detail == geo.Detail { last: 10, below: 11 }
+    assert both.notes == ["Highest supported detail with maxzoom 22 is 10", "Highest supported low detail with maxzoom 22 is 11"]
 }
 
 test "files can follow two dashes" {

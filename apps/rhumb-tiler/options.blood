@@ -11,6 +11,9 @@ pub struct Options {
     pub attribution: Option<str>,
     pub minzoom: u8,
     pub maxzoom: u8,
+    pub detail: geo.Detail,
+    /// How far tiles reach past their edges, in 256ths of their width.
+    pub buffer: u8,
     pub force: bool,
     pub order: build.DrawOrder,
     pub limit_features: bool,
@@ -54,6 +57,8 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { Stop } {
         attribution: .None,
         minzoom: 0,
         maxzoom: 14,
+        detail: geo.Detail { last: geo.USUAL_DETAIL, below: geo.USUAL_DETAIL },
+        buffer: geo.BUFFER,
         force: false,
         order: .Geographic,
         limit_features: true,
@@ -96,6 +101,17 @@ fn Options.set(mut o: Options, name: str, value: str) fails { Stop } {
         "minimum-zoom" => o.minzoom = parse_zoom(value, "Minzoom")?,
         "base-zoom" => o.base_zoom = .Some(parse_base_zoom(value)?),
         "drop-rate" => o.drop_rate = parse_drop_rate(value)?,
+        "full-detail" => {
+            let detail: u8 = parse_detail(value, "Full detail", name)?
+            // Tippecanoe takes 0 to mean the usual detail.
+            o.detail.last = if detail == 0 { geo.USUAL_DETAIL } else { detail }
+        }
+        "low-detail" => o.detail.below = parse_detail(value, "Low detail", name)?,
+        // It only matters for tiles that are too big, and those stop the program.
+        "minimum-detail" => {
+            let _ = parse_detail(value, "Min detail", name)?
+        }
+        "buffer" => o.buffer = parse_up_to(value, "Buffer", name, 127)?,
         "layer" => o.layer = value.clone(),
         "name" => o.name = .Some(value.clone()),
         "description" => o.description = .Some(value.clone()),
@@ -104,6 +120,8 @@ fn Options.set(mut o: Options, name: str, value: str) fails { Stop } {
         "force" => o.force = true,
         // Nothing is reported but errors, and reading in parallel gives the same tiles.
         "quiet" | "read-parallel" => {}
+        // Tippecanoe has stopped splitting polygons, and takes this option without doing anything.
+        "no-polygon-splitting" => {}
         "preserve-input-order" => o.order = .Input,
         "no-feature-limit" => o.limit_features = false,
         "no-tile-size-limit" => o.limit_size = false,
@@ -178,6 +196,16 @@ priv fn parse_zoom(text: str, what: str) -> u8 fails { Stop } {
     std.num.min(zoom, std.u8.MAX.to_u64()).to_u8()
 }
 
+priv fn parse_detail(text: str, what: str, name: str) -> u8 fails { Stop } { parse_up_to(text, what, name, 30)? }
+
+priv fn parse_up_to(text: str, what: str, name: str, most: u64) -> u8 fails { Stop } {
+    let number: u64 = std.num.parse_u64(text) catch {
+        _ => fail Stop { status: USAGE, message: "$what must be a number (got $text)" }
+    }
+    if number > most { fail Stop { status: USAGE, message: "--$name can be at most $most" } }
+    number.to_u8()
+}
+
 priv fn parse_base_zoom(text: str) -> u32 fails { Stop } {
     if text.starts_with("g") || text.starts_with("f") { fail unsupported("guessing the base zoom is") }
     let zoom: i64 = std.num.parse_i64(text) catch {
@@ -245,6 +273,10 @@ fn Options.check(mut o: Options) fails { Stop } {
         o.notes.push("Highest supported zoom is -z$HIGHEST_ZOOM")
         o.maxzoom = HIGHEST_ZOOM
     }
+    let fitting: geo.Detail = o.detail.fit(o.maxzoom)
+    if fitting.last != o.detail.last { o.notes.push("Highest supported detail with maxzoom ${o.maxzoom} is ${fitting.last}") }
+    if fitting.below != o.detail.below { o.notes.push("Highest supported low detail with maxzoom ${o.maxzoom} is ${fitting.below}") }
+    o.detail = fitting
     if o.minzoom > o.maxzoom {
         fail Stop { status: USAGE, message: "Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}" }
     }

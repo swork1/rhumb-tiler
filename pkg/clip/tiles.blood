@@ -11,15 +11,14 @@ namespace clip
 
 /// Cuts the lines to the tiles of zoom `z`, buffers included. The tiles are all those that look for a
 /// part of the lines: each one that the box around what its parent holds touches. Before, they are whole,
-/// with positions from `geo.snap` for zoom `grid`, and at least two points in each. `spare` is scratch
-/// space.
-pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, grid: u8) {
+/// with positions on `grid`, and at least two points in each. `spare` is scratch space.
+pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, grid: geo.Grid) {
     p.tiles.clear()
     if p.lines.len() == 0 { return }
     p.finish_tile(0, 0, 0)
-    for zoom in p.enter(z)..=z {
+    for zoom in p.enter(z, grid)..=z {
         spare.clear()
-        for i in 0..p.tiles.len() { spare.cut_children(p, p.tiles[i], zoom, if zoom < z { .Some(grid) } else { .None }) }
+        for i in 0..p.tiles.len() { spare.cut_children(p, p.tiles[i], zoom, grid, zoom < z) }
         std.mem.swap(mut p, mut spare)
     }
 }
@@ -36,9 +35,9 @@ priv fn Pieces.is_dots(p: Pieces, from: u64) -> bool {
 /// Finds the first zoom, up to `z`, that has to cut the lines, or the one after `z` if none has to.
 /// Before it, all of them are in one tile. Near the antimeridian, that is zoom 0, which also gets
 /// copies of them one world over.
-priv fn Pieces.enter(mut p: Pieces, z: u8) -> u8 {
+priv fn Pieces.enter(mut p: Pieces, z: u8, grid: geo.Grid) -> u8 {
     let around: geo.Box = p.tiles[0].around
-    let reach: i64 = geo.buffer_reach(0)
+    let reach: i64 = grid.reach(0)
     if around.min.x <= reach || around.max.x >= geo.TILE_SPAN - reach {
         p.add_copies()
         return 0
@@ -46,7 +45,7 @@ priv fn Pieces.enter(mut p: Pieces, z: u8) -> u8 {
     if around.min.y < 0 || around.max.y > geo.TILE_SPAN { return 0 }
     let zoom: u8 = z
     while true {
-        let near: geo.TileBox = geo.tiles_near(around.min, around.max, zoom)
+        let near: geo.TileBox = grid.tiles_near(around.min, around.max, zoom)
         if near.west == near.east && near.north == near.south {
             p.tiles[0].x = near.west.to_u32()
             p.tiles[0].y = near.north.to_u32()
@@ -71,14 +70,14 @@ priv fn Pieces.add_copies(mut p: Pieces) {
     p.finish_tile(0, 0, 0)
 }
 
-/// Cuts what `parent` has in `whole` to the tiles of `zoom` inside it. Positions are rounded for
-/// zoom `grid`, if it is given.
-priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: u8, grid: Option<u8>) {
+/// Cuts what `parent` has in `whole` to the tiles of `zoom` inside it. With `rounds`, positions
+/// are rounded to the grid.
+priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: u8, grid: geo.Grid, rounds: bool) {
     if parent.from == parent.to { return }
-    let near: geo.TileBox = geo.tiles_near(parent.around.min, parent.around.max, zoom)
+    let near: geo.TileBox = grid.tiles_near(parent.around.min, parent.around.max, zoom)
     let x: i64 = parent.x.to_i64() * 2
     let y: i64 = parent.y.to_i64() * 2
-    let reach: i64 = geo.buffer_reach(zoom)
+    let reach: i64 = grid.reach(zoom)
     for column in std.num.max(x, near.west)..=std.num.min(x + 1, near.east) {
         for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
             let inner = geo.Box.from_tile(geo.TileId { z: zoom, x: column.to_u32(), y: row.to_u32() })
@@ -96,8 +95,8 @@ priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: 
                 // go on as long as there are any.
                 if p.is_dots(from) { p.drop_from(from) }
             }
-            if grid is .Some(m) {
-                for i in start..p.points.len() { p.points[i] = geo.snap(p.points[i], m) }
+            if rounds {
+                for i in start..p.points.len() { p.points[i] = grid.snap(p.points[i]) }
             }
             p.finish_tile(column.to_u32(), row.to_u32(), from)
         }

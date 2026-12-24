@@ -8,7 +8,7 @@ pub struct Ring {
     pub outer: bool,
 }
 
-/// The part of `points` inside the box of `tile`, buffer included, as a ring, or nothing. It cuts
+/// The part of `points` inside the box of `tile`, and up to `reach` past it, as a ring, or nothing. It cuts
 /// the ring the way Tippecanoe does: Sutherland-Hodgman against the top, right, bottom and left
 /// sides in turn, with the points in tile-local world units and crossings kept as fractions until
 /// each point left is rounded to a whole world unit. That can leave a ring with fewer than three points,
@@ -16,13 +16,12 @@ pub struct Ring {
 ///
 /// With `marks`, the ring also gets a point wherever it crosses a side of the tile proper, or the line
 /// that side is on, and those are added to `crossings`.
-pub fn clipped(points: [geo.WorldPoint], tile: geo.TileId, marks: bool, mut crossings: Vec<geo.WorldPoint>) -> Vec<geo.WorldPoint> {
+pub fn clipped(points: [geo.WorldPoint], tile: geo.TileId, reach: i64, marks: bool, mut crossings: Vec<geo.WorldPoint>) -> Vec<geo.WorldPoint> {
     let ring: Vec<geo.WorldPoint> = []
     for p in points { if ring.len() == 0 || ring[ring.len() - 1] != p { ring.push(p) } }
     if ring.len() > 1 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
     if ring.len() < 2 { return [] }
     let span: i64 = geo.TILE_SPAN >> tile.z.to_i64()
-    let reach: i64 = geo.buffer_reach(tile.z)
     let ox: i64 = tile.x.to_i64() * span
     let oy: i64 = tile.y.to_i64() * span
     let buffered = Sides { low: (0 - reach).to_f64(), high: (span + reach).to_f64() }

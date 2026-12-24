@@ -16,7 +16,7 @@ fn whole(lines: [[(i64, i64)]]) -> Pieces {
 fn drawn_text(lines: [[(i64, i64)]], z: u8) -> str {
     let p = whole(lines)
     let spare = Pieces.new()
-    p.cut_to_tiles(mut spare, z, z)
+    p.cut_to_tiles(mut spare, z, geo.Grid.standard(z))
     let texts: Vec<str> = []
     let drawn = Drawn.new()
     for i in 0..p.tile_count() {
@@ -75,7 +75,7 @@ fn last_zoom(lines: [[(i64, i64)]]) -> i64 {
     for z in 0u8..=6 {
         let p = whole(lines)
         let spare = Pieces.new()
-        p.cut_to_tiles(mut spare, z, 6)
+        p.cut_to_tiles(mut spare, z, geo.Grid.standard(6))
         if !p.is_anywhere() { return z.to_i64() - 1 }
     }
     6
@@ -102,7 +102,7 @@ test "lines that meet at a cut are one line" {
     // The second comes back into the first tile exactly where the first one leaves it.
     let p = whole([[(1900, 100), (2300, 100)], [(2300, 100), (1900, 100)]])
     let spare = Pieces.new()
-    p.cut_to_tiles(mut spare, 1, 1)
+    p.cut_to_tiles(mut spare, 1, geo.Grid.standard(1))
     assert p.tile_count() == 2
     for i in 0..2 { assert p.tiles[i].to - p.tiles[i].from == 1 }
 }

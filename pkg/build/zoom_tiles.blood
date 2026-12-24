@@ -37,7 +37,7 @@ pub struct ZoomTiles {
 
 /// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
-    let detail: u8 = geo.detail_at(z, range.max)
+    let detail: u8 = features.detail.at(z, range.max)
     let placements: Vec<Placement> = []
     let points: Vec<geo.WorldPoint> = []
     let tolerance: Option<f64> = features.tolerance.at(z, range)
@@ -67,8 +67,8 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
         // Longitudes past 180 and buffers across the antimeridian need the points one world over.
         for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
             for p in points {
-                let world: geo.WorldPoint = geo.snap(p, features.grid)
-                place(mut placements, geo.WorldPoint { x: world.x + shift, y: world.y }, rank.to_u32(), layer, z, detail)
+                let world: geo.WorldPoint = features.grid.snap(p)
+                place(mut placements, features.grid, geo.WorldPoint { x: world.x + shift, y: world.y }, rank.to_u32(), layer, z, detail)
             }
         }
         // What this zoom could draw, the next one can too, even if the feature starts at a higher zoom.
@@ -80,11 +80,11 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
         if !thins { continue }
         if features.is_thinned(rank.to_u32(), z) {
             thinner.skip(mut placements, start)
-            thinner.count_nearby(points, rank.to_u32(), layer, true, range, z)
+            thinner.count_nearby(points, rank.to_u32(), layer, true, z)
         } else if !features.starts_itself(rank.to_u32()) {
             if features.has_zooms {
                 thinner.list_tiles(placements, start)
-                thinner.count_nearby(points, rank.to_u32(), layer, false, range, z)
+                thinner.count_nearby(points, rank.to_u32(), layer, false, z)
             }
             thinner.keep(placements, start)
         }
@@ -136,8 +136,8 @@ priv fn arrange(mut placements: Vec<Placement>, mut features: Features, mut thin
 priv fn Features.at(fs: Features, rank: u32) -> u64 { fs.items[rank.to_u64()].at }
 
 /// Adds one placement for each tile whose buffered box holds `world`, edges included.
-fn place(mut out: Vec<Placement>, world: geo.WorldPoint, rank: u32, layer: u32, z: u8, detail: u8) {
-    let near: geo.TileBox = geo.tiles_near(world, world, z)
+fn place(mut out: Vec<Placement>, grid: geo.Grid, world: geo.WorldPoint, rank: u32, layer: u32, z: u8, detail: u8) {
+    let near: geo.TileBox = grid.tiles_near(world, world, z)
     for y in near.north..=near.south {
         for x in near.west..=near.east {
             let at: geo.TilePoint = geo.local(world, geo.TileId { z, x: x.to_u32(), y: y.to_u32() }, detail)

@@ -15,8 +15,8 @@ pub struct Features {
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
     projection: geo.Projection,
-    /// Positions are rounded to the finest ones that tiles of this zoom can hold.
-    grid: u8,
+    detail: geo.Detail,
+    grid: geo.Grid,
     rules: AttributeRules,
     tolerance: Tolerance,
     /// Where lines meet, once they are simplified without losing those places.
@@ -55,7 +55,8 @@ struct Item {
 pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxzoom: u8) -> Features {
     Features {
         projection,
-        grid: maxzoom,
+        detail: geo.Detail.standard(maxzoom),
+        grid: geo.Grid.standard(maxzoom),
         rules: move rules,
         packed: std.bytes.Bytes.new(),
         items: [],
@@ -78,6 +79,13 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         properties: std.bytes.Bytes.new(),
         lines: clip.Pieces.new(),
     }
+}
+
+/// Sets how finely tiles are drawn in a tileset that ends at `maxzoom`, and how far they reach past
+/// their edges, in 256ths of their width. Call this before `keep_nodes` and adding features.
+pub fn Features.draw_with(mut fs: Features, detail: geo.Detail, buffer: u8, maxzoom: u8) {
+    fs.detail = detail.fit(maxzoom)
+    fs.grid = fs.detail.grid(maxzoom, buffer)
 }
 
 /// Adds a feature after those already there, in `layer` unless it names its own. One without any
@@ -204,12 +212,12 @@ fn Features.line_key(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>) -> u64 {
     for part in parts {
         if part.len() == 0 { continue }
         fs.lines.start_line()
-        for p in part { fs.lines.add_point(geo.snap(fs.projection.place(p.lon, p.lat), fs.grid), false) }
+        for p in part { fs.lines.add_point(fs.grid.snap(fs.projection.place(p.lon, p.lat)), false) }
     }
     if fs.keeps_nodes { fs.lines.tidy() }
     let points: [geo.WorldPoint] = fs.lines.all_points()
     if points.len() == 0 { return 0 }
-    let unit: i64 = geo.finest_unit(fs.grid)
+    let unit: i64 = fs.grid.unit()
     let sum: u64 = 0
     for at in points { sum = sum.wrapping_add((at.x / unit).to_u64()).wrapping_add((at.y / unit).to_u64()) }
     let at: geo.WorldPoint = points[sum % points.len()]
@@ -231,21 +239,21 @@ fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
         for _ in 0..points {
             p.x += mvt.unzigzag(mvt.read_varint(packed, mut next))
             p.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
-            out.add_point(geo.snap(p, fs.grid), fs.is_node(p))
+            out.add_point(fs.grid.snap(p), fs.is_node(p))
         }
         // A line of one position goes nowhere, like one whose positions are all the same.
-        if points == 1 { out.add_point(geo.snap(p, fs.grid), fs.is_node(p)) }
+        if points == 1 { out.add_point(fs.grid.snap(p), fs.is_node(p)) }
     }
     if fs.keeps_nodes { out.tidy() }
 }
 
-/// Replaces `out` with the rings of the polygon that `head` starts, rounded for `grid`.
+/// Replaces `out` with the rings of the polygon that `head` starts, rounded to the grid.
 fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
     out.clear()
     let packed: [u8] = fs.packed.view_of()
     let next: u64 = head.geometry
     let parts: u64 = mvt.read_varint(packed, mut next)
-    let unit: i64 = geo.finest_unit(fs.grid)
+    let unit: i64 = fs.grid.unit()
     let p = geo.WorldPoint { x: 0, y: 0 }
     for _ in 0..parts {
         let outer: bool = packed[next] != 0
@@ -255,7 +263,7 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
         for _ in 0..count {
             p.x += mvt.unzigzag(mvt.read_varint(packed, mut next))
             p.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
-            points.push(geo.snap(p, fs.grid))
+            points.push(fs.grid.snap(p))
         }
         let scaled: Vec<geo.WorldPoint> = Vec.with_capacity(count)
         for q in points {

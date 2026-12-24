@@ -6,9 +6,9 @@
 namespace build
 
 /// The sort key of a polygon made of `parts`, whose rings say in `outers` whether they are outside
-/// rings. Positions are projected and rounded to the grid of the highest zoom first.
-pub fn polygon_key(parts: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, projection: geo.Projection, grid: u8) -> u64 {
-    let unit: i64 = geo.finest_unit(grid)
+/// rings. Positions are projected and rounded to `grid` first.
+pub fn polygon_key(parts: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, projection: geo.Projection, grid: geo.Grid) -> u64 {
+    let unit: i64 = grid.unit()
     let all: Vec<geo.WorldPoint> = []
     for i in 0..parts.len() {
         let outer: bool = if i < outers.len() { outers[i] } else { false }
@@ -26,11 +26,11 @@ pub fn polygon_key(parts: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, projectio
     geo.point_key(geo.WorldPoint { x: at.x * unit, y: at.y * unit })
 }
 
-/// The points of one ring, rounded to the finest grid of `grid` and divided by `unit`.
-fn scaled_ring(part: Vec<geojson.LonLat>, projection: geo.Projection, grid: u8, unit: i64) -> Vec<geo.WorldPoint> {
+/// The points of one ring, rounded to `grid` and divided by `unit`.
+fn scaled_ring(part: Vec<geojson.LonLat>, projection: geo.Projection, grid: geo.Grid, unit: i64) -> Vec<geo.WorldPoint> {
     let out: Vec<geo.WorldPoint> = Vec.with_capacity(part.len())
     for p in part {
-        let world: geo.WorldPoint = geo.snap(projection.place(p.lon, p.lat), grid)
+        let world: geo.WorldPoint = grid.snap(projection.place(p.lon, p.lat))
         out.push(geo.WorldPoint { x: world.x / unit, y: world.y / unit })
     }
     out

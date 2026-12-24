@@ -2,6 +2,9 @@
 /// one line does twice, on different ways: with other places right before and after. Only places that
 /// lines have a point at count, so two that cross between their points have no node there.
 ///
+/// Passes in different copies of the world do not add up. But a place that is a node is one in every
+/// copy, because polygons are drawn again one world over near the antimeridian.
+///
 /// Finding them takes two rounds over all lines. The first notes which places come up more than once,
 /// in a few bits each. Most do not, so the second has little to remember.
 namespace simplify
@@ -18,6 +21,9 @@ pub struct NodeSearch {
     once: Bits,
     again: Bits,
     passes: Vec<Pass>,
+    /// Places in other copies of the world, with the same place in the usual one.
+    copies: std.Map<u64, u64>,
+    /// Nodes that do not depend on passes.
     forced: Vec<u64>,
 }
 
@@ -34,7 +40,7 @@ const NOWHERE: u64 = 0x5851f42d4c957f2d
 
 /// Starts looking in lines that have `points` points together.
 pub fn NodeSearch.new(points: u64) -> NodeSearch {
-    NodeSearch { once: Bits.new(points * 8), again: Bits.new(points * 8), passes: [], forced: [] }
+    NodeSearch { once: Bits.new(points * 8), again: Bits.new(points * 8), passes: [], copies: std.Map.new(), forced: [] }
 }
 
 /// The first round. Call it for every line, and only then `visit`. No point repeats the one before.
@@ -53,10 +59,16 @@ pub fn NodeSearch.visit(mut s: NodeSearch, line: [geo.WorldPoint]) {
         let mixed: u64 = mix(place)
         if s.again.has(mixed) {
             let after: u64 = if i + 1 < line.len() { mix(place_of(line[i + 1])) } else { NOWHERE }
-            s.passes.push(Pass { place, way: before.wrapping_add(after) })
+            s.pass(line[i], before.wrapping_add(after))
         }
         before = mixed
     }
+}
+
+priv fn NodeSearch.pass(mut s: NodeSearch, at: geo.WorldPoint, way: u64) {
+    let place: u64 = place_of(at)
+    if place != wrapped(at) { s.copies.insert(place, wrapped(at)) }
+    s.passes.push(Pass { place, way })
 }
 
 pub fn NodeSearch.finish(move s: NodeSearch) -> Nodes {
@@ -69,17 +81,17 @@ pub fn NodeSearch.finish(move s: NodeSearch) -> Nodes {
         if p.way == s.passes[first].way { continue }
         if places.len() == 0 || places[places.len() - 1] != p.place { places.push(p.place) }
     }
-    for place in s.forced {
-        if places.len() == 0 || places[places.len() - 1] != place { places.push(place) }
-    }
+    if s.copies.len() > 0 { places = [s.copies.get_cloned(place) ?? place for place in places] }
+    places.append_move(move s.forced)
     places.sort_unstable_by(|a, b| a.cmp(b))
+    places.dedup()
     let bits = Bits.new(places.len() * 16)
     for place in places { let _ = bits.add(mix(place)) }
     Nodes { places: move places, bits: move bits }
 }
 
 pub fn Nodes.has(n: Nodes, at: geo.WorldPoint) -> bool {
-    let place: u64 = place_of(at)
+    let place: u64 = wrapped(at)
     if !n.bits.has(mix(place)) { return false }
     let _ = n.places.binary_search(place) catch { NotFound => return false }
     true
@@ -88,10 +100,13 @@ pub fn Nodes.has(n: Nodes, at: geo.WorldPoint) -> bool {
 /// A number for a place, which no other in the world has. Those outside it have one that is not likely
 /// to be taken.
 priv fn place_of(p: geo.WorldPoint) -> u64 {
-    let inside: u64 = ((p.x & 0xffffffff) << 32 | (p.y & 0xffffffff)).to_u64()
+    let inside: u64 = wrapped(p)
     let worlds: u64 = ((p.x >> 32) * 3 + (p.y >> 32) * 1048573).to_u64()
     if worlds == 0 { inside } else { inside ^ mix(worlds) }
 }
+
+/// The number of the same place in the usual copy of the world.
+priv fn wrapped(p: geo.WorldPoint) -> u64 { ((p.x & 0xffffffff) << 32 | (p.y & 0xffffffff)).to_u64() }
 
 /// Spreads the bits of `v` evenly.
 priv fn mix(v: u64) -> u64 {
@@ -102,7 +117,7 @@ priv fn mix(v: u64) -> u64 {
 
 /// A place that is always a shared node, whether or not it appears in different vertex triples.
 pub fn NodeSearch.force_point(mut s: NodeSearch, p: geo.WorldPoint) {
-    s.forced.push(place_of(p))
+    s.forced.push(wrapped(p))
 }
 
 /// The first round over a polygon ring, whose last point is not repeated. The triples wrap around.
@@ -124,7 +139,7 @@ pub fn NodeSearch.visit_ring(mut s: NodeSearch, points: [geo.WorldPoint]) {
         let mixed: u64 = mix(place)
         if s.again.has(mixed) {
             let after: u64 = mix(place_of(points[(i + 1) % n]))
-            s.passes.push(Pass { place, way: before.wrapping_add(after) })
+            s.pass(points[i], before.wrapping_add(after))
         }
         before = mixed
     }

@@ -23,7 +23,7 @@ fn tile_of(features: [geojson.InputFeature]) -> std.bytes.Bytes fails { NotFound
 /// The same tile, built without packing. All of its features are at one place.
 fn expected(features: [geojson.InputFeature], names: [str]) -> std.bytes.Bytes {
     let layer = mvt.Layer.new("t", 4096)
-    let at: geo.TilePoint = geo.local(geo.snap(geo.project(1.0, 1.0), 0), geo.TileId { z: 0, x: 0, y: 0 }, 12)
+    let at: geo.TilePoint = geo.local(geo.Grid.standard(0).snap(geo.project(1.0, 1.0)), geo.TileId { z: 0, x: 0, y: 0 }, 12)
     for f in features {
         layer.start_feature(f.id, .Point)
         for p in f.properties {

@@ -11,7 +11,7 @@ fn square(lon0: f64, lat0: f64, lon1: f64, lat1: f64) -> Vec<geojson.LonLat> {
 
 test "a square sorts by the corner Tippecanoe picks" {
     let ring = square(10.0, 10.0, 20.0, 20.0)
-    assert polygon_key([ring], [true], .Degrees, 0) == 10766519014252347392
+    assert polygon_key([ring], [true], .Degrees, geo.Grid.standard(0)) == 10766519014252347392
 }
 
 test "the ring's start does not change a polygon's place" {
@@ -21,13 +21,13 @@ test "the ring's start does not change a polygon's place" {
         geojson.LonLat { lon: 10.0, lat: 20.0 },
         geojson.LonLat { lon: 10.0, lat: 10.0 },
     ]
-    assert polygon_key([ring], [true], .Degrees, 0) == 10766519014252347392
+    assert polygon_key([ring], [true], .Degrees, geo.Grid.standard(0)) == 10766519014252347392
 }
 
 test "a hole and a collinear point change the place as in Tippecanoe" {
     let outer = square(10.0, 10.0, 20.0, 20.0)
     let hole = square(13.0, 13.0, 17.0, 17.0)
-    assert polygon_key([outer, hole], [true, false], .Degrees, 0) == 10748764100487020544
+    assert polygon_key([outer, hole], [true, false], .Degrees, geo.Grid.standard(0)) == 10748764100487020544
     let with_point: Vec<geojson.LonLat> = [
         geojson.LonLat { lon: 10.0, lat: 10.0 },
         geojson.LonLat { lon: 15.0, lat: 10.0 },
@@ -35,12 +35,12 @@ test "a hole and a collinear point change the place as in Tippecanoe" {
         geojson.LonLat { lon: 20.0, lat: 20.0 },
         geojson.LonLat { lon: 10.0, lat: 20.0 },
     ]
-    assert polygon_key([with_point], [true], .Degrees, 0) == 10793120598574759936
+    assert polygon_key([with_point], [true], .Degrees, geo.Grid.standard(0)) == 10793120598574759936
 }
 
 test "the place is rounded for the highest zoom" {
     let ring = square(10.0, 10.0, 20.0, 20.0)
-    assert polygon_key([ring], [true], .Degrees, 2) == 10766510149439848448
+    assert polygon_key([ring], [true], .Degrees, geo.Grid.standard(2)) == 10766510149439848448
 }
 
 test "a hole that rounds to one point still counts its closing point" {
@@ -59,5 +59,5 @@ test "a hole that rounds to one point still counts its closing point" {
         geojson.LonLat { lon: -4.2383, lat: 10.1279 },
         geojson.LonLat { lon: -4.2149, lat: 10.141 },
     ]
-    assert polygon_key([outer, hole], [true, false], .Degrees, 0) == 4582963476174995456
+    assert polygon_key([outer, hole], [true, false], .Degrees, geo.Grid.standard(0)) == 4582963476174995456
 }
