@@ -7,7 +7,7 @@ fn whole(lines: [[(i64, i64)]]) -> Pieces {
     let p = Pieces.new()
     for line in lines {
         p.start_line()
-        for (x, y) in line { p.add_point(geo.WorldPoint { x: x * (WORLD / 4096), y: y * (WORLD / 4096) }) }
+        for (x, y) in line { p.add_point(geo.WorldPoint { x: x * (WORLD / 4096), y: y * (WORLD / 4096) }, false) }
     }
     p
 }

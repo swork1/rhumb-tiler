@@ -10,7 +10,36 @@ pub struct Tolerance {
     pub last: Option<f64>,
 }
 
-/// Simplifies lines when their tiles are placed. Without this, they keep every point.
-pub fn Features.simplify(mut fs: Features, tolerance: Tolerance) { fs.tolerance = tolerance }
+/// Has lines keep the points where they meet when they are simplified. As in Tippecanoe, positions are
+/// then not rounded for the highest zoom, those of points included, and lines are tidied up at the
+/// start. Call this before adding features.
+pub fn Features.keep_nodes(mut fs: Features) {
+    fs.keeps_nodes = true
+    fs.grid = geo.FINEST_ZOOM
+}
+
+/// Simplifies lines when their tiles are placed. Without this, they keep every point. Call it once all
+/// features are added.
+pub fn Features.simplify(mut fs: Features, tolerance: Tolerance) {
+    fs.tolerance = tolerance
+    if fs.keeps_nodes && fs.line_points > 0 && (tolerance.below is .Some(_) || tolerance.last is .Some(_)) { fs.nodes = .Some(fs.find_nodes()) }
+}
+
+/// Whether lines are known to meet at `p`.
+fn Features.is_node(fs: Features, p: geo.WorldPoint) -> bool { if fs.nodes is .Some(n) { n.has(p) } else { false } }
+
+priv fn Features.find_nodes(fs: Features) -> simplify.Nodes {
+    let search = simplify.NodeSearch.new(fs.line_points)
+    let lines = clip.Pieces.new()
+    for first in [true, false] {
+        for item in fs.items {
+            let head: Head = fs.head(item.at)
+            if head.kind() != .LineString { continue }
+            fs.read_lines(head, mut lines)
+            for l in 0..lines.len() { if first { search.count(lines.points_of(l)) } else { search.visit(lines.points_of(l)) } }
+        }
+    }
+    search.finish()
+}
 
 fn Tolerance.at(t: Tolerance, z: u8, range: ZoomRange) -> Option<f64> { if z == range.max { t.last } else { t.below } }

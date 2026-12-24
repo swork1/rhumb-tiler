@@ -10,15 +10,16 @@
 namespace clip
 
 /// Cuts the lines to the tiles of zoom `z`, buffers included. The tiles are all those that look for a
-/// part of the lines: each one that the box around what its parent holds touches. Before, they are whole, with positions
-/// from `geo.snap` and at least two points in each. `spare` is scratch space.
-pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, maxzoom: u8) {
+/// part of the lines: each one that the box around what its parent holds touches. Before, they are whole,
+/// with positions from `geo.snap` for zoom `grid`, and at least two points in each. `spare` is scratch
+/// space.
+pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, grid: u8) {
     p.tiles.clear()
     if p.lines.len() == 0 { return }
     p.finish_tile(0, 0, 0)
     for zoom in p.enter(z)..=z {
         spare.clear()
-        for i in 0..p.tiles.len() { spare.cut_children(p, p.tiles[i], zoom, if zoom < z { .Some(maxzoom) } else { .None }) }
+        for i in 0..p.tiles.len() { spare.cut_children(p, p.tiles[i], zoom, if zoom < z { .Some(grid) } else { .None }) }
         std.mem.swap(mut p, mut spare)
     }
 }
@@ -63,7 +64,7 @@ priv fn Pieces.add_copies(mut p: Pieces) {
         for l in 0..lines {
             let line: Line = p.lines[l]
             p.start_line()
-            for i in line.from..line.to { p.add_point(geo.WorldPoint { x: p.points[i].x + shift, y: p.points[i].y }) }
+            for i in line.from..line.to { p.add_point(geo.WorldPoint { x: p.points[i].x + shift, y: p.points[i].y }, p.kept[i]) }
         }
     }
     p.tiles.clear()
@@ -71,8 +72,8 @@ priv fn Pieces.add_copies(mut p: Pieces) {
 }
 
 /// Cuts what `parent` has in `whole` to the tiles of `zoom` inside it. Positions are rounded for
-/// `maxzoom`, if it is given.
-priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: u8, maxzoom: Option<u8>) {
+/// zoom `grid`, if it is given.
+priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: u8, grid: Option<u8>) {
     if parent.from == parent.to { return }
     let near: geo.TileBox = geo.tiles_near(parent.around.min, parent.around.max, zoom)
     let x: i64 = parent.x.to_i64() * 2
@@ -93,12 +94,9 @@ priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: 
                 p.cut(whole, parent, box)
                 // Dots stay only in a tile that holds all of the feature. Nothing draws them, but the zooms
                 // go on as long as there are any.
-                if p.is_dots(from) {
-                    p.points.truncate(start)
-                    p.lines.truncate(from)
-                }
+                if p.is_dots(from) { p.drop_from(from) }
             }
-            if maxzoom is .Some(m) {
+            if grid is .Some(m) {
                 for i in start..p.points.len() { p.points[i] = geo.snap(p.points[i], m) }
             }
             p.finish_tile(column.to_u32(), row.to_u32(), from)

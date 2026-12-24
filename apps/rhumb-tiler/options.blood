@@ -21,6 +21,8 @@ pub struct Options {
     /// How far off such a point may be, in tile units, and at the highest zoom if that is not the same.
     pub simplification: f64,
     pub last_simplification: Option<f64>,
+    /// Whether to keep every point where lines meet.
+    pub keep_nodes: bool,
     /// The lowest zoom that keeps every feature. Without it, that is the highest zoom.
     pub base_zoom: Option<u32>,
     /// Each zoom below the base zoom keeps about one in this many of the features in the zoom above.
@@ -54,6 +56,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { Stop } {
         simplify_last: true,
         simplification: 1.0,
         last_simplification: .None,
+        keep_nodes: false,
         base_zoom: .None,
         drop_rate: DEFAULT_DROP_RATE,
         attributes: build.AttributeRules.new(),
@@ -97,6 +100,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { Stop } {
         "no-tile-size-limit" => o.limit_size = false,
         "no-line-simplification" => o.simplify = false,
         "simplify-only-low-zooms" => o.simplify_last = false,
+        "no-simplification-of-shared-nodes" => o.keep_nodes = true,
         "simplification" => o.simplification = parse_simplification(value, name)?,
         "simplification-at-maximum-zoom" => o.last_simplification = .Some(parse_simplification(value, name)?),
         _ => o.attributes.set(name, value)?,

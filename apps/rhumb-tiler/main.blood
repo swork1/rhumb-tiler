@@ -63,6 +63,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
 /// Reads every input, and stops if any feature would be drawn wrongly.
 priv fn read_features(o: Options) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
     let features = build.Features.new(o.attributes.clone(), o.projection, o.maxzoom)
+    if o.keep_nodes { features.keep_nodes() }
     for i in 0..o.inputs.len() {
         let file: std.path.OsPath = o.inputs[i]
         if o.layer == "" { read_file(o, file, layer_name(file, i), mut features)? } else { read_file(o, file, o.layer, mut features)? }

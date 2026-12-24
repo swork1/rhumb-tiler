@@ -1,0 +1,29 @@
+/// A set that can only say whether it may have something: a bit for each number, which others can share.
+namespace simplify
+
+struct Bits {
+    words: Vec<u64>,
+    /// One less than the number of bits, which is a power of two.
+    mask: u64,
+}
+
+/// Room for at least `count` bits.
+fn Bits.new(count: u64) -> Bits {
+    let size: u64 = 64
+    while size < count { size *= 2 }
+    Bits { words: Vec.filled(size / 64, 0u64), mask: size - 1 }
+}
+
+/// Sets the bit of `mixed`, a number with evenly spread bits. Returns whether it was new.
+fn Bits.add(mut b: Bits, mixed: u64) -> bool {
+    let at: u64 = mixed & b.mask
+    let bit: u64 = 1u64 << (at & 63)
+    if b.words[at >> 6] & bit != 0 { return false }
+    b.words[at >> 6] |= bit
+    true
+}
+
+fn Bits.has(b: Bits, mixed: u64) -> bool {
+    let at: u64 = mixed & b.mask
+    b.words[at >> 6] & (1u64 << (at & 63)) != 0
+}

@@ -38,3 +38,4 @@ tests/stringid/out/-z0_--use-attribute-for-id_special_-xspecial.json
 tests/stringid/out/-z0_--use-attribute-for-id_special_-yother.json
 tests/stringid/out/-z0_-aI.json
 tests/stringid/out/-z0_-aI_--use-attribute-for-id_special.json
+tests/tl_2018_51685_roads/out/-Z11_-z11_--no-simplification-of-shared-nodes.json

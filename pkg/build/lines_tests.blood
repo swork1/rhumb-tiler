@@ -26,7 +26,7 @@ test "a line sorts by one of its points, which all of them decide" {
     let parts: Vec<Vec<geojson.LonLat>> = [[geojson.LonLat { lon: -180.0, lat: 0.0 }, geojson.LonLat { lon: 0.0, lat: 0.0 }], [geojson.LonLat { lon: 90.0, lat: 0.0 }]]
     // 0 + 2048, 2048 + 2048, and 3072 + 2048 come to 11264, which leaves 2 over.
     let third: geo.WorldPoint = geo.project(90.0, 0.0)
-    assert fs.line_key(parts, 3) == geo.order_key(third, third)
+    assert fs.line_key(parts) == geo.order_key(third, third)
 }
 
 test "a dot is counted but not drawn, and the zooms go on" {
@@ -76,4 +76,45 @@ test "a line loses the points it hardly needs, with its own tolerance at the las
     assert points_left(Tolerance { below: .Some(2.0), last: .Some(2.0) }, 1)? == 3
     assert points_left(Tolerance { below: .Some(2.0), last: .Some(4.0) }, 1)? == 2
     assert points_left(Tolerance { below: .Some(2.0), last: .None }, 1)? == 3
+}
+
+/// Two lines that meet at the middle of the first, which is hardly off its way.
+fn crossing() -> [geojson.InputFeature; 2] {
+    [line(1, [(-60.0, 10.0), (-50.0, 10.125), (-40.0, 10.0)]), line(2, [(-50.0, 10.125), (-50.0, 40.0)])]
+}
+
+/// How many points the first line of `crossing` has left at zoom 0.
+fn points_left_at_crossing(keep_nodes: bool) -> u64 fails { NotFound } {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 1)
+    if keep_nodes { fs.keep_nodes() }
+    for f in crossing() { fs.add(f, "t") }
+    fs.sort(.Input)
+    fs.simplify(Tolerance { below: .Some(9.0), last: .Some(9.0) })
+    let tiles = place_features(mut fs, zooms(0, 1), 0)
+    let tile = tiles.next(fs) ?? fail NotFound {}
+    let drawn = tile.layers[0].drawn
+    std.num.max(drawn.points_of(0, 0).len(), drawn.points_of(1, 0).len())
+}
+
+test "lines keep the points where they meet if asked to" {
+    assert points_left_at_crossing(false)? == 2
+    assert points_left_at_crossing(true)? == 3
+}
+
+test "with nodes kept, a line is tidied up before it gets its place in the order" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 0)
+    fs.keep_nodes()
+    let a = geojson.LonLat { lon: -90.0, lat: 0.0 }
+    let b = geojson.LonLat { lon: 90.0, lat: 0.0 }
+    let dot = geojson.LonLat { lon: 10.0, lat: 10.0 }
+    assert fs.line_key([[a, b]]) == fs.line_key([[a, a], [dot], [a, a, b, b]])
+}
+
+test "with nodes kept, a dot does not make the zooms go on" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 3)
+    fs.keep_nodes()
+    fs.add(line(1, [(10.0, 10.0), (10.0, 10.0)]), "t")
+    fs.sort(.Input)
+    let tiles = place_features(mut fs, zooms(0, 3), 0)
+    assert !tiles.goes_on && tiles.next(fs) is .None
 }

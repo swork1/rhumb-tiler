@@ -39,7 +39,8 @@ fn drawn_at(features: [geojson.InputFeature], draw: DrawOrder, z: u8) -> Vec<Til
 
 /// Every tile of zoom `z` in a tileset that ends at `maxzoom`.
 fn drawn_below(features: [geojson.InputFeature], draw: DrawOrder, maxzoom: u8, z: u8) -> Vec<Tile> {
-    let fs = packed(features)
+    let fs = Features.new(AttributeRules.new(), .Degrees, maxzoom)
+    for f in features { fs.add(f, "t") }
     fs.sort(draw)
     let placed = place_features(mut fs, ZoomRange { min: z, max: maxzoom }, z)
     let tiles: Vec<Tile> = []
