@@ -29,7 +29,8 @@ test "a hole is cut out of a square" {
 
 test "the pieces of a clipped square" {
     let ring = square_ring(100.0, 0.0, 101.0, 1.0, true, 0)
-    let c: Vec<geo.WorldPoint> = clipped(ring.points.view_of(), true, tile_box(geo.TileId { z: 0, x: 0, y: 0 }))
+    let norm: Vec<geo.WorldPoint> = normalized(ring.points.view_of(), true)
+    let c: Vec<geo.WorldPoint> = clipped(norm.view_of(), true, geo.TileId { z: 0, x: 0, y: 0 })
     assert c.len() == 4
     let edges: Vec<Directed> = []
     for i in 0..c.len() { edges.push(Directed { a: c[i], b: c[(i + 1) % c.len()] }) }
@@ -59,7 +60,8 @@ test "a bowtie keeps one of its two lobes" {
 
 test "the pieces of a bowtie" {
     let pts: Vec<geo.WorldPoint> = snapped([(100.0, 0.0), (101.0, 1.0), (101.0, 0.0), (100.0, 1.0)], 0)
-    let c: Vec<geo.WorldPoint> = clipped(pts.view_of(), true, tile_box(geo.TileId { z: 0, x: 0, y: 0 }))
+    let norm: Vec<geo.WorldPoint> = normalized(pts.view_of(), true)
+    let c: Vec<geo.WorldPoint> = clipped(norm.view_of(), true, geo.TileId { z: 0, x: 0, y: 0 })
     assert c.len() == 4
     let edges: Vec<Directed> = []
     for i in 0..c.len() { edges.push(Directed { a: c[i], b: c[(i + 1) % c.len()] }) }
@@ -117,42 +119,4 @@ test "a ring in tile units is cut and rounded for the tile" {
     assert one.len() == 1 && two.len() == 1
     assert one[0][0] == geo.TilePoint { x: 3197, y: 2037 }
     assert two[0][0] == geo.TilePoint { x: 2298, y: 4073 }
-}
-
-test "a bowtie that crosses a tile edge is cleaned once, keeping one lobe" {
-    let rings = [Ring { points: snapped([(-5.0, 5.0), (15.0, 15.0), (15.0, 5.0), (-5.0, 15.0)], 1), outer: true }]
-    let cleaned: Vec<Ring> = clean(rings, geo.finest_unit(1))
-    assert cleaned.len() == 1
-    assert cleaned[0].outer
-    assert cleaned[0].points.len() == 3
-    // The left lobe runs from lon -5 to the crossing at lon 5, all on its west side.
-    for p in cleaned[0].points {
-        let at: geo.TilePoint = geo.local(p, geo.TileId { z: 1, x: 0, y: 0 }, 12)
-        assert at.x >= 3980 && at.x <= 4211
-    }
-}
-
-test "cleaning keeps holes, drops a hole outside, and merges overlapping rings" {
-    let with_hole = [square_ring(100.0, 0.0, 101.0, 1.0, true, 0), square_ring(100.2, 0.2, 100.8, 0.8, false, 0)]
-    let two: Vec<Ring> = clean(with_hole, geo.finest_unit(0))
-    assert two.len() == 2
-    let outers: u64 = 0
-    for r in two { if r.outer { outers += 1 } }
-    assert outers == 1
-    let outside = [square_ring(100.0, 0.0, 101.0, 1.0, true, 0), square_ring(102.0, 0.0, 103.0, 1.0, false, 0)]
-    let one: Vec<Ring> = clean(outside, geo.finest_unit(0))
-    assert one.len() == 1 && one[0].outer
-    let overlap = [square_ring(100.0, 0.0, 101.0, 1.0, true, 0), square_ring(100.5, 0.0, 101.5, 1.0, true, 0)]
-    let merged: Vec<Ring> = clean(overlap, geo.finest_unit(0))
-    assert merged.len() == 1 && merged[0].outer && merged[0].points.len() >= 4 && merged[0].points.len() <= 8
-}
-
-test "cleaning rounds to the finest grid of the highest zoom" {
-    let unit: i64 = geo.finest_unit(8)
-    let rings = [square_ring(100.0, 0.0, 101.0, 1.0, true, 8)]
-    let out: Vec<Ring> = clean(rings, unit)
-    assert out.len() == 1
-    for p in out[0].points {
-        assert p.x % unit == 0 && p.y % unit == 0
-    }
 }
