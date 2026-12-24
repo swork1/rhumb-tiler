@@ -1,0 +1,35 @@
+/// Telling which features of a layer are the same but for their shapes.
+namespace build
+
+/// Text that is equal for features with the same kind, ID and attributes, and that sorts them as Tippecanoe
+/// does: numbers as text, and attributes in the order that each feature has them.
+fn sameness(l: mvt.Layer, feature: u64, late: u64, names: Vec<str>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(match l.kind_of(feature) {
+        .Point => 1,
+        .LineString => 2,
+        .Polygon => 3,
+    })
+    out.push_byte(if l.id_of(feature) is .Some(_) { 1 } else { 0 })
+    push_sortable(mut out, l.id_of(feature) ?? 0)
+    let count: u64 = l.property_count(feature)
+    push_sortable(mut out, count - late)
+    for i in 0..count {
+        if i == count - late { push_sortable(mut out, late) }
+        let (key, at) = l.property(feature, i)
+        out.push_str(names[key])
+        out.push_byte(0)
+        out.push_byte(match mvt.stored_value(l.property_values(), at) {
+            .Text(_) => 0,
+            .Int(_) | .Uint(_) | .Number(_) => 1,
+            .Bool(_) => 2,
+            .Null => 3,
+        })
+        out.push_str(text_in(l.property_values(), at))
+        out.push_byte(0)
+    }
+    out
+}
+
+/// Adds a number so that comparing bytes compares numbers.
+priv fn push_sortable(mut out: std.bytes.Bytes, n: u64) { for i in 0..8u64 { out.push_byte(((n >> (56 - 8 * i)) & 0xff).to_u8()) } }

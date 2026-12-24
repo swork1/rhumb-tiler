@@ -1,0 +1,37 @@
+/// How tiles arrange features that are otherwise in geographic or input order.
+namespace build
+
+pub struct Arrangement {
+    /// Whether features with the same ID and attributes come one after another.
+    pub groups: bool,
+    /// Whether those that do become one feature.
+    pub merges: bool,
+    /// What to sort by after that. Later ones only count where the earlier ones are equal.
+    pub by: Vec<SortKey>,
+}
+
+pub struct SortKey {
+    pub by: SortBy,
+    pub descending: bool,
+}
+
+pub enum SortBy {
+    /// The area of the feature, or about what it stands for if it has none.
+    Size,
+    /// The attribute with this name.
+    Attribute(str),
+}
+
+/// Leaves features as they are.
+pub fn Arrangement.new() -> Arrangement { Arrangement { groups: false, merges: false, by: [] } }
+
+/// Sets how tiles arrange features. Call this before `sort`.
+pub fn Features.arrange_by(mut fs: Features, move arrangement: Arrangement) { fs.arrangement = move arrangement }
+
+/// Whether there is anything to do.
+fn Arrangement.is_any(a: Arrangement) -> bool { a.groups || a.merges || a.by.len() > 0 }
+
+fn Arrangement.by_size(a: Arrangement) -> bool {
+    for k in a.by { if k.by is .Size { return true } }
+    false
+}

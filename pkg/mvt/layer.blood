@@ -24,8 +24,7 @@ pub fn Layer.step_count(l: Layer) -> u64 {
     let steps: u64 = l.points.len()
     for i in 0..l.features.len() {
         if l.features[i].geometry != .Polygon { continue }
-        let end: u64 = if i + 1 < l.features.len() { l.features[i + 1].parts } else { l.parts.len() }
-        steps += end - l.features[i].parts
+        steps += l.part_count(i)
     }
     steps
 }
