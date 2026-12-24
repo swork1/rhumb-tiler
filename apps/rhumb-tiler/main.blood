@@ -41,7 +41,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
             std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
         }
     }
-    write_tileset(o, mut features, range, words)?
+    range = write_tileset(o, mut features, range, words)?
     let missing: build.Missing = features.missing(range)
     if missing.thinned_out > 0 {
         std.sys.Stdio.eprintln("Thinned out ${missing.thinned_out} of ${features.len()} features at every zoom they could be at. A base zoom (-B) within their zooms keeps them.")
@@ -86,6 +86,7 @@ priv fn read_features(o: Options) -> build.Features needs { std.sys.Fs, std.sys.
     let features = build.Features.new(o.attributes.clone(), o.projection, o.maxzoom)
     features.draw_with(o.detail, o.buffer, o.maxzoom)
     features.shrink_by(o.shrink())
+    if o.may_add_zoom(0) { features.keep_exact() }
     if o.keep_nodes { features.keep_nodes() }
     for i in 0..o.inputs.len() {
         let file: std.path.OsPath = o.inputs[i]
@@ -117,8 +118,9 @@ priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: b
     }
 }
 
-/// Writes the tileset, and removes it again if anything goes wrong.
-priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+/// Writes the tileset, and removes it again if anything goes wrong. Returns its zooms, of which there can
+/// be more than those in `range`.
+priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     try {
         write_tiles(o, mut features, range, words)?
     } catch {
@@ -142,38 +144,50 @@ priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
     }
 }
 
-priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error } {
+priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error } {
     let writer = mbtiles.Writer.create(o.output)?
     defer mbtiles.Writer.close(move writer)
     let fullest: Option<geo.TileId> = .None
+    let all: build.ZoomRange = range
     let shown: build.ZoomRange = range
-    let zooms: Vec<Option<LeftOut>> = Vec.filled(range.max.to_u64() + 1, .None)
-    for z in range.min..=range.max {
-        let tiles = build.place_features(mut features, range, z)
-        let fit = build.ZoomFit.new(o.limits(), range, z)
-        write_zoom(mut writer, mut fit, mut tiles, mut features, o.shrink())?
-        zooms[z.to_u64()] = .Some(LeftOut { thinned_out: tiles.thinned_out, tiny_polygons: tiles.tiny_polygons, reduced: fit.reduced })
-        if z == range.max { fullest = tiles.fullest }
+    let zooms: Vec<Option<LeftOut>> = Vec.filled(range.min.to_u64(), .None)
+    let z: u8 = range.min
+    while z <= all.max {
+        let tiles = build.place_features(mut features, all, z)
+        let fit = build.ZoomFit.new(o.limits(), all, z)
+        write_zoom(mut writer, mut fit, mut tiles, mut features, o)?
+        all = fit.range
+        shown = all
+        zooms.push(.Some(LeftOut { thinned_out: tiles.thinned_out, tiny_polygons: tiles.tiny_polygons, reduced: fit.reduced }))
+        if z == all.max { fullest = tiles.fullest }
         if !tiles.goes_on {
             // Points past the poles reach only the low zooms, and features can set their own highest zoom.
             shown.max = z
             break
         }
+        z += 1
     }
+    while zooms.len() <= all.max.to_u64() { zooms.push(.None) }
     writer.finish(metadata_rows(o, build.summarize(features, fullest, shown), zooms, words))?
     tell_reduced(zooms)
+    if shown.max > range.max && !o.quiet {
+        std.sys.Stdio.eprintln("Added zooms up to ${shown.max}, because tiles at zoom ${range.max} left out or merged features.")
+    }
+    all
 }
 
-/// Writes one zoom. If a later tile needs more features dropped, the zoom starts over.
-priv fn write_zoom(mut writer: mbtiles.Writer, mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut features: build.Features, shrink: build.Shrink) needs { std.sys.Fs } fails { command.Stop, bsqlite.Error } {
+/// Writes one zoom. If a later tile needs more features dropped, the zoom starts over. The highest zoom can
+/// add another one after it.
+priv fn write_zoom(mut writer: mbtiles.Writer, mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut features: build.Features, o: Options) needs { std.sys.Fs } fails { command.Stop, bsqlite.Error } {
     let before: u64 = writer.count
     loop {
         loop {
-            let next = fit.next(mut tiles, mut features) catch { big => fail too_big(big, shrink) }
+            let next = fit.next(mut tiles, mut features) catch { big => fail too_big(big, o.shrink()) }
             let .Some(tile) = next else { break }
             if fit.is_spoiled() { continue }
             writer.add_tile(mbtiles.TileRow { z: tile.id.z, x: tile.id.x, y: tile.id.y, data: tile.data })?
         }
+        if fit.needs_zoom() && o.may_add_zoom((fit.range.max - o.maxzoom).to_u64()) { fit.add_zoom(mut tiles, mut features, o.detail) }
         if !fit.again(mut tiles) { return }
         writer.keep_first(before)?
     }

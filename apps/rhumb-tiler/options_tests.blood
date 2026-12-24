@@ -223,3 +223,10 @@ test "the highest zoom can be guessed, from a lowest guess on" {
     assert least.guess_from == .Some(3) && least.detail.last == 12
     assert stop_of(["--smallest-maximum-zoom-guess=25", "-o", "o.mbtiles", "in.json"]).status == 101
 }
+
+test "zooms are only added when asked to, up to a number or as many as it takes" {
+    assert !options_of(["-o", "o.mbtiles", "in.json"])?.may_add_zoom(0)
+    let two = options_of(["--extend-zooms-if-still-dropping-maximum=2", "-o", "o.mbtiles", "in.json"])?
+    assert two.may_add_zoom(1) && !two.may_add_zoom(2)
+    assert options_of(["-ae", "--extend-zooms-if-still-dropping-maximum=2", "-o", "o.mbtiles", "in.json"])?.may_add_zoom(9)
+}

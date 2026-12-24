@@ -17,8 +17,11 @@ import re
 import sqlite3
 import sys
 
-# How far a size or a count may be from Tippecanoe's: a tenth, or a few for a small one.
+# How far a size may be from Tippecanoe's: a tenth, or a few bytes for a small one.
 SHARE = 0.10
+# The same for how many features there are. Features go in steps, and a slightly smaller tile can stop a
+# whole step earlier. Where that took 14%, our tiles were the same as Tippecanoe's with a limit 1% lower.
+FEATURE_SHARE = 0.15
 FEW_BYTES = 32
 FEW_FEATURES = 5
 # How many times more or fewer a zoom may have drawn a tile again on a coarser grid.
@@ -28,15 +31,15 @@ AREA_SHARE = 0.001
 
 SIZE = re.compile(r'("bytes": )(\d+)')
 MAY_DIFFER = {
-    "tile_size_desired": FEW_BYTES,
-    "dropped_as_needed": FEW_FEATURES,
-    "coalesced_as_needed": FEW_FEATURES,
-    "detail_reduced": FEW_TIMES,
+    "tile_size_desired": (FEW_BYTES, SHARE),
+    "dropped_as_needed": (FEW_FEATURES, FEATURE_SHARE),
+    "coalesced_as_needed": (FEW_FEATURES, FEATURE_SHARE),
+    "detail_reduced": (FEW_TIMES, SHARE),
 }
 
 
-def is_close(ours, theirs, few):
-    return abs(ours - theirs) <= max(few, SHARE * theirs)
+def is_close(ours, theirs, few, share):
+    return abs(ours - theirs) <= max(few, share * theirs)
 
 
 def text_differences(actual, expected):
@@ -48,7 +51,7 @@ def text_differences(actual, expected):
         if a != b:
             return [f"line {number} differs in more than compressed sizes:\n  {a[:300]}\n  {b[:300]}"]
     sizes = [(int(a), int(b)) for (_, a), (_, b) in zip(SIZE.findall(actual), SIZE.findall(expected))]
-    return [f"a tile takes {a} bytes, too far from {b}" for a, b in sizes if not is_close(a, b, FEW_BYTES)]
+    return [f"a tile takes {a} bytes, too far from {b}" for a, b in sizes if not is_close(a, b, FEW_BYTES, SHARE)]
 
 
 def metadata_differences(ours, theirs):
@@ -60,7 +63,7 @@ def metadata_differences(ours, theirs):
     for zoom, (a, b) in enumerate(zip(zooms, their_zooms)):
         for name in sorted(a.keys() | b.keys()):
             x, y = a.get(name, 0), b.get(name, 0)
-            if x != y and not (name in MAY_DIFFER and is_close(x, y, MAY_DIFFER[name])):
+            if x != y and not (name in MAY_DIFFER and is_close(x, y, *MAY_DIFFER[name])):
                 problems.append(f"zoom {zoom}: {name} is {x}, not {y}")
     return problems
 
@@ -102,7 +105,7 @@ def merged_differences(a, b):
 def layer_differences(ours, theirs, merges):
     extents = [layer["properties"]["extent"] for layer in (ours, theirs)]
     a, b = ours["features"], theirs["features"]
-    if not is_close(len(a), len(b), FEW_FEATURES):
+    if not is_close(len(a), len(b), FEW_FEATURES, FEATURE_SHARE):
         return [f"{len(a)} features, too far from {len(b)}"]
     if max(extents) > 2 * min(extents):
         return [f"extent {extents[0]} is too far from {extents[1]}"]

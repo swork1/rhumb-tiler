@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_tiler
 
-const CHOICES: [command.Choice; 56] = [
+const CHOICES: [command.Choice; 58] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "z", name: "maximum-zoom", takes_value: true },
     command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
@@ -45,6 +45,8 @@ const CHOICES: [command.Choice; 56] = [
     command.Choice { short: "aS", name: "coalesce-densest-as-needed", takes_value: false },
     command.Choice { short: "aN", name: "coalesce-smallest-as-needed", takes_value: false },
     command.Choice { short: "aD", name: "coalesce-fraction-as-needed", takes_value: false },
+    command.Choice { short: "ae", name: "extend-zooms-if-still-dropping", takes_value: false },
+    command.Choice { short: "", name: "extend-zooms-if-still-dropping-maximum", takes_value: true },
     command.Choice { short: "pb", name: "limit-base-zoom-to-maximum-zoom", takes_value: false },
     command.Choice { short: "pd", name: "force-feature-limit", takes_value: false },
     command.Choice { short: "ps", name: "no-line-simplification", takes_value: false },

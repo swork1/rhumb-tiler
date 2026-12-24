@@ -13,6 +13,10 @@ pub struct Options {
     pub maxzoom: u8,
     /// The lowest that the highest zoom may be, if that is to be guessed.
     pub guess_from: Option<u8>,
+    /// How many zooms may be added while tiles at the highest one still drop features.
+    pub most_added: u64,
+    /// Whether that is as many as it takes, whatever `most_added` says.
+    pub add_any: bool,
     pub detail: geo.Detail,
     /// How far tiles reach past their edges, in 256ths of their width.
     pub buffer: u8,
@@ -74,6 +78,8 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         minzoom: 0,
         maxzoom: 14,
         guess_from: .None,
+        most_added: 0,
+        add_any: false,
         detail: geo.Detail { last: geo.USUAL_DETAIL, below: geo.USUAL_DETAIL },
         buffer: geo.BUFFER,
         force: false,
@@ -132,6 +138,8 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
             if least > HIGHEST_ZOOM { fail command.Stop { status: command.USAGE, message: "$value: minimum maxzoom can be at most $HIGHEST_ZOOM" } }
             o.guess_from = .Some(least)
         }
+        "extend-zooms-if-still-dropping" => o.add_any = true,
+        "extend-zooms-if-still-dropping-maximum" => o.most_added = parse_count(value, "Maximum number by which to extend zooms")?,
         "minimum-zoom" => o.minzoom = parse_zoom(value, "Minzoom")?,
         "base-zoom" => o.thinning.set_base(value)?,
         "drop-rate" => o.thinning.set_rate(value)?,
@@ -323,6 +331,9 @@ pub fn Options.limits(o: Options) -> build.Limits {
         last_cap: o.last_layer_cap,
     }
 }
+
+/// Whether another zoom may be added after `added` of them.
+pub fn Options.may_add_zoom(o: Options, added: u64) -> bool { o.add_any || added < o.most_added }
 
 /// Whether tiles up to `highest` are thinned out as they are without `-B` or `-r`.
 pub fn Options.default_thinning(o: Options, highest: u8) -> bool {
