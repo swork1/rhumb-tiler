@@ -306,7 +306,8 @@ priv fn Chooser.redraw_polygons(mut c: Chooser, mut polygons: Polygons, features
     std.mem.swap(mut polygons.edges, mut left)
 }
 
-/// Draws the lines that others are merged into.
+/// Draws the lines that others are merged into. If nothing is left of those once they are simplified, they do
+/// not count, unlike a line on its own.
 priv fn Chooser.redraw_lines(mut c: Chooser, mut lines: Lines, edges: EdgeNodes, features: Features, mut out: Vec<(Placement, u32)>) {
     if c.lines.len() == 0 { return }
     let left: EdgeNodes = edges.without(c.tile, c.absent)
@@ -318,8 +319,6 @@ priv fn Chooser.redraw_lines(mut c: Chooser, mut lines: Lines, edges: EdgeNodes,
         }
         if lines.merge(tile_id(lines.z, c.tile), merged.rank, merged.others, left, features) is .Some(at) {
             out.push((Placement { tile: c.tile, rank: merged.rank, layer: merged.layer, at }, merged.rank))
-        } else {
-            c.hollow += 1
         }
     }
 }
