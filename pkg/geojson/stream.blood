@@ -4,6 +4,8 @@
 /// Features can be anywhere: one after another, in lists, or in collections inside collections. As
 /// Tippecanoe does, it also allows commas between values at the top level, a comma after the last
 /// feature of a list, byte-order marks, and record separators.
+///
+/// A geometry on its own counts as a feature too, but not once there has been a real one.
 namespace geojson
 
 /// What an object is, going by its first `type`.
@@ -19,6 +21,8 @@ priv enum Role {
 @derive(Copy, Eq)
 priv enum Key {
     Type,
+    /// The geometry of a feature.
+    Geometry,
     /// Belongs to the feature or geometry around it, so no features are looked for in there.
     Content,
     Other,
@@ -48,6 +52,8 @@ priv struct Open {
     line: u64,
     /// Whether a feature inside it has been read.
     used: bool,
+    /// Whether it has had a `geometry`, so that others in it are not map data.
+    has_geometry: bool,
     /// Whether its latest item was a feature or a geometry.
     after_feature: bool,
 }
@@ -67,6 +73,8 @@ pub struct Stream {
     line: u64,
     open: Vec<Open>,
     skipped: Skipped,
+    /// Whether there has been a feature.
+    any_feature: bool,
     /// What was left out so far.
     pub notes: Vec<Note>,
 }
@@ -78,6 +86,7 @@ pub fn Stream.new() -> Stream {
         line: 1,
         open: [],
         skipped: Skipped { start: 0, depth: 0, quoted: false, escaped: false },
+        any_feature: false,
         notes: [],
     }
 }
@@ -176,7 +185,7 @@ priv fn Stream.skip_space(mut s: Stream, last: bool) -> bool fails { Broken } {
 priv fn Stream.begin_value(mut s: Stream, c: u8, last: bool) -> bool fails { Broken } {
     let n: u64 = s.open.len()
     if c == '{' || c == '[' {
-        if n > 0 && s.open[n - 1].key == .Content {
+        if n > 0 && (s.open[n - 1].key == .Content || s.open[n - 1].key == .Geometry) {
             s.skipped = Skipped { start: s.at, depth: 1, quoted: false, escaped: false }
         } else {
             s.open.push(Open {
@@ -187,6 +196,7 @@ priv fn Stream.begin_value(mut s: Stream, c: u8, last: bool) -> bool fails { Bro
                 start: s.at,
                 line: s.line,
                 used: false,
+                has_geometry: false,
                 after_feature: false,
             })
         }
@@ -236,6 +246,7 @@ priv fn Stream.read_key(mut s: Stream, c: u8, last: bool) -> bool fails { Broken
     let top: u64 = s.open.len() - 1
     if s.open[top].role == .Unknown || s.open[top].role == .Other { s.check(s.at, end)? }
     s.open[top].key = key_of(s.text.view_range(s.at, end))
+    if s.open[top].key == .Geometry { s.open[top].has_geometry = true }
     s.open[top].expect = .Colon
     s.at = end
     true
@@ -304,19 +315,20 @@ priv fn Stream.close(mut s: Stream, c: u8, mut out: Vec<InputFeature>) fails { B
     if wanted {
         if o.used { fail Broken { line: o.line, problem: .Nested } }
         let doc = parse_json(s.text.view_range(o.start, s.at), o.line)?
-        let inside: bool = false
+        // Whether it belongs to a feature or a geometry around it.
+        let inside: bool = o.role == .Geometry && s.open.len() > 0 && s.open[s.open.len() - 1].has_geometry
         for outer in s.open {
             if outer.role == .Feature || outer.role == .Geometry { inside = true }
         }
-        let loose: bool = s.open.len() == 0 || s.open[s.open.len() - 1].list
         if o.role == .Feature {
             if inside { fail Broken { line: o.line, problem: .Nested } }
             parse_feature(doc.root(), o.line, mut s.notes, mut out)?
-        } else if loose && !inside {
-            parse_bare_geometry(doc.root(), o.line, mut s.notes, mut out)?
-        }
-        if o.role == .Feature {
+            s.any_feature = true
             for outer in mut s.open { outer.used = true }
+        } else if !inside && s.any_feature {
+            add_note(mut s.notes, o.line, "geometry outside a feature, after the first feature")
+        } else if !inside {
+            parse_bare_geometry(doc.root(), o.line, mut s.notes, mut out)?
         }
     }
     s.value_done(wanted)
@@ -350,7 +362,8 @@ priv fn role_of(raw: [u8]) -> Role {
 priv fn key_of(raw: [u8]) -> Key {
     match plain(raw) {
         "type" => .Type,
-        "properties" | "geometry" | "coordinates" | "geometries" | "tippecanoe" => .Content,
+        "geometry" => .Geometry,
+        "properties" | "coordinates" | "geometries" | "tippecanoe" => .Content,
         _ => .Other,
     }
 }

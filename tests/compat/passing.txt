@@ -2,7 +2,9 @@
 tests/attribute-type/out/-z0_-Tinttype%3aint_-Tfloattype%3afloat_-Tbooltype%3abool_-Tstringtype%3astring.json
 tests/attribute-type/out/-z0_-pN.json
 tests/curve/out/-z2.json
+tests/dateline/out/-z5.json
 tests/epsg-3857/out/-yNAME_-z5_-sEPSG%3a3857.json
+tests/geometry/out/-z3.json
 tests/high-longitude/out/-z1.json
 tests/highzoom/out/-z30.json
 tests/id/out/-Z11.json
