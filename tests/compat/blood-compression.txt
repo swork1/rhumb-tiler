@@ -1,0 +1,4 @@
+# Tippecanoe tests that depend on the exact compressed size of a tile. We chose to use Blood's own gzip,
+# which gives slightly other sizes than zlib, so these cannot match byte for byte. scripts/compat.sh still
+# runs them, and scripts/compat_close.py checks that nothing else is different.
+decode-test
