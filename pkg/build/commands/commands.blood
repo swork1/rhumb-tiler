@@ -3,6 +3,8 @@
 namespace build
 
 pub struct Commands {
+    /// Changes the features of each tile before it is drawn.
+    pub before: Option<str>,
     /// Changes finished tiles.
     pub after: Option<str>,
 }
@@ -32,7 +34,7 @@ pub fn Features.change_with(mut fs: Features, move commands: Commands) {
     }
 }
 
-fn Features.runs_commands(fs: Features) -> bool { fs.commands.after is .Some(_) }
+fn Features.runs_commands(fs: Features) -> bool { fs.commands.before is .Some(_) || fs.commands.after is .Some(_) }
 
 /// The layers that the metadata describes.
 fn Features.described_layers(fs: Features) -> Vec<LayerBuild> {
@@ -40,15 +42,15 @@ fn Features.described_layers(fs: Features) -> Vec<LayerBuild> {
     let out: Vec<LayerBuild> = [l.clone() for l in fs.returned if l.kinds.total() > 0]
     for l in mut out {
         // What tiles worked out counts too, even if the command left it out.
-        if fs.layer_numbers.contains(l.name) { for worked_out in fs.layers { if worked_out.name == l.name { l.absorb(worked_out, fs.rules) } } }
+        if fs.layer_numbers.contains(l.name) { for worked_out in fs.layers { if worked_out.name == l.name { l.absorb(worked_out, fs.rules, 1) } } }
     }
     out.sort_by { (a: LayerBuild, b: LayerBuild) -> std.Ordering => compare_str(a.name, b.name) }
     out
 }
 
-/// Adds the statistics of another layer.
-fn LayerBuild.absorb(mut l: LayerBuild, other: LayerBuild, rules: AttributeRules) {
-    l.kinds.add_all(other.kinds)
+/// Adds the statistics of another layer, whose features count this many `times`.
+fn LayerBuild.absorb(mut l: LayerBuild, other: LayerBuild, rules: AttributeRules, times: u64) {
+    for _ in 0..times { l.kinds.add_all(other.kinds) }
     for a in other.attributes {
         if !a.seen { continue }
         let number: u64 = l.number_of(a.name, NO_PLACE, rules)

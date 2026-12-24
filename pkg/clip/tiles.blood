@@ -16,6 +16,10 @@ pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, grid: geo.Gr
     p.clear_tiles()
     spare.clear()
     if p.lines.len() == 0 { return }
+    if grid.only is .Some(tile) {
+        p.finish_tile(tile.x, tile.y, 0, .None)
+        return
+    }
     p.finish_tile(0, 0, 0, .None)
     for zoom in p.enter(z, grid)..=z {
         spare.clear()

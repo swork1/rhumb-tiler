@@ -37,6 +37,10 @@ pub struct Spot {
 /// and buffers across the antimeridian get points one world over.
 pub fn Grid.spots(g: Grid, points: [WorldPoint], z: u8, mut out: Vec<Spot>) {
     out.clear()
+    if g.only is .Some(tile) {
+        for p in points { out.push(Spot { tile, at: g.snap(p) }) }
+        return
+    }
     let share: Share = g.share_at(z)
     if share == .Part {
         g.add_parts(points, z, mut out)

@@ -13,7 +13,7 @@ struct RawShapes {
 }
 
 @derive(Copy)
-priv struct RawShape {
+struct RawShape {
     tile: u64,
     rank: u32,
     at: u64,
@@ -37,6 +37,26 @@ fn RawShapes.add(mut r: RawShapes, points: [geo.WorldPoint], outer: bool) {
         mvt.push_varint(mut r.packed, mvt.zigzag(p.y - r.last.y))
         r.last = p
     }
+}
+
+/// Adds what one tile has of a polygon.
+fn RawShapes.add_cut(mut r: RawShapes, cut: repair.Cut, rank: u32) {
+    let corner: geo.WorldPoint = geo.Box.from_tile(cut.tile).min
+    r.start(tile_key(cut.tile), rank, cut.rings.len())
+    for ring in cut.rings { r.add([geo.WorldPoint { x: p.x + corner.x, y: p.y + corner.y } for p in ring.points].view_of(), ring.outer) }
+}
+
+/// Adds the points of a feature that `tile` has.
+fn RawShapes.add_points(mut r: RawShapes, points: Vec<geo.WorldPoint>, tile: u64, rank: u32) {
+    r.start(tile, rank, 1)
+    r.add(points.view_of(), false)
+}
+
+/// Adds all of `more`.
+fn RawShapes.append(mut r: RawShapes, more: RawShapes) {
+    let before: u64 = r.packed.len()
+    r.packed.push_bytes(more.packed.view_of())
+    for s in more.list { r.list.push(RawShape { at: s.at + before, ..s }) }
 }
 
 fn RawShapes.sort(mut r: RawShapes) {

@@ -12,10 +12,15 @@ pub enum DrawOrder {
 /// order in which tiles draw features. Call it once, after the last `add`.
 pub fn Features.sort(mut fs: Features, order: DrawOrder) {
     fs.order = order
+    fs.name_layers()
+    fs.items.sort_by { (a: Item, b: Item) -> std.Ordering => a.key.cmp(b.key) }
+    fs.measure()
+}
+
+/// Puts layers in order of name, and names the attributes that tiles work out.
+fn Features.name_layers(mut fs: Features) {
     fs.sort_layers()
     fs.name_counts()
     fs.name_numeric()
     fs.name_groups()
-    fs.items.sort_by { (a: Item, b: Item) -> std.Ordering => a.key.cmp(b.key) }
-    fs.measure()
 }

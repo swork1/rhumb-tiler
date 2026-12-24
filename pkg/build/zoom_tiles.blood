@@ -24,6 +24,7 @@ pub struct ZoomTiles {
     polygons: Polygons,
     looks: Looks,
     filtered: Filtered,
+    cuts: TileCuts,
     done: u64,
     /// Of the tiles handed out, the one that takes the most steps to draw, counting those in the buffer.
     /// Ties go to the smallest column, then row.
@@ -40,7 +41,7 @@ pub struct ZoomTiles {
 /// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
     let detail: u8 = features.detail.at(z, range.max)
-    place_with_detail(mut features, range, z, detail)
+    if features.commands.before is .Some(_) { cut_features(features, z, detail) } else { place_with_detail(mut features, range, z, detail) }
 }
 
 /// The same on a grid of 2 to the power of `detail` units.
@@ -49,7 +50,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     let points: Vec<geo.WorldPoint> = []
     let spots: Vec<geo.Spot> = []
     let tolerance: Option<f64> = features.tolerance.at(z, range)
-    let looks = Looks.new(features.uses_places() || features.rules.combines() || features.arrangement.merges)
+    let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.arrangement.merges)
     looks.strays = features.gaps.wanted
     let lines = Lines.new(z, detail, tolerance, features.grid.share, looks.wanted)
     let reduces: bool = features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max)
@@ -57,7 +58,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     let thinner = Thinner.new(features.grid)
     let filtered: Filtered = features.filter_at(z)
     // If more points stay than the drop rate allows, each tile chooses them later.
-    let thins: bool = !features.multiplies() && features.thins_at(z)
+    let thins: bool = !features.thins_in_tiles() && features.thins_at(z)
     // Polygons come first, because lines need to know where those cross the edges of tiles.
     let goes_on: bool = place_polygons(mut polygons, features, mut placements, mut looks, filtered)
     let in_polygons: u64 = placements.len()
@@ -117,7 +118,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     features.find_gaps(looks, z)
     lines.finish()
     let tiny_count: u64 = polygons.tiny_polygons
-    ZoomTiles { z, detail, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
+    ZoomTiles { z, detail, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, cuts: TileCuts.none(), done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
 }
 
 /// Places the polygons, which are never thinned out. Returns whether the next zoom can have any to draw.
@@ -189,7 +190,7 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, room: Room, 
     let tile = Tile.empty(tile_id(t.z, t.placements[start].tile))
     t.done = start + t.placements_from(start).len()
     let tile_number: u64 = t.placements[start].tile
-    if after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && !features.multiplies() && !room.may_overflow(t.looks.count_in(tile_number)) {
+    if after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && !features.thins_in_tiles() && !room.may_overflow(t.looks.count_in(tile_number)) {
         tile.passed = t.passed_on(t.placements_from(start), [], [], features)
         t.draw_all(mut tile, t.placements_from(start), features, room.cap)
         tile.tally.room = room
@@ -236,10 +237,14 @@ fn ZoomTiles.go_to(mut t: ZoomTiles, id: geo.TileId) -> bool {
 fn ZoomTiles.note_steps(mut t: ZoomTiles, tile: Tile) {
     let steps: u64 = 0
     for l in tile.layers { steps += l.drawn.step_count() }
-    if steps > t.most {
-        t.most = steps
-        t.fullest = .Some(tile.id)
-    }
+    t.note_fuller(steps, tile.id)
+}
+
+/// The same for a tile that takes this many steps.
+fn ZoomTiles.note_fuller(mut t: ZoomTiles, steps: u64, tile: geo.TileId) {
+    if steps <= t.most { return }
+    t.most = steps
+    t.fullest = .Some(tile)
 }
 
 /// Draws `placements`, which are sorted by layer and then by feature.

@@ -19,12 +19,14 @@ pub struct ZoomFit {
     drops: bool,
     /// The zoom on coarser grids, each with half the detail of the one before. Made only when needed.
     coarser: Vec<ZoomTiles>,
+    /// How many times the latest tile was drawn.
+    tries: u64,
     pub reduced: Reduced,
 }
 
 /// For zoom `z`, one of those in `range`.
 pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
-    ZoomFit { limits, range, z, after: 0, furthest: 0, drops: false, coarser: [], reduced: Reduced.none() }
+    ZoomFit { limits, range, z, after: 0, furthest: 0, drops: false, coarser: [], tries: 0, reduced: Reduced.none() }
 }
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
@@ -33,7 +35,26 @@ pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features
     while tiles.done < tiles.placements.len() {
         if f.fit_next(mut tiles, mut features)? is .Some(packed) { return .Some(packed) }
     }
+    while tiles.cuts.next() is .Some(tile) {
+        if f.fit_remade(tile, mut tiles, mut features)? is .Some(packed) { return .Some(packed) }
+    }
     .None
+}
+
+/// Runs the command that changes features for `tile`, and then tries the tile until it fits.
+priv fn ZoomFit.fit_remade(mut f: ZoomFit, tile: u64, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
+    let made: Features = features.remade(tiles, tile)?
+    std.mem.swap(mut made.nodes, mut features.nodes)
+    let one: ZoomTiles = place_with_detail(mut made, f.range, f.z, tiles.detail)
+    f.coarser = []
+    f.tries = 0
+    let packed: Option<Packed> = if one.placements.len() == 0 { .None } else { f.fit_next(mut one, mut made)? }
+    f.coarser = []
+    std.mem.swap(mut made.nodes, mut features.nodes)
+    features.count_remade(made, std.num.max(f.tries, 1))
+    tiles.tiny_polygons += one.tiny_polygons
+    if one.fullest is .Some(id) { tiles.note_fuller(one.most, id) }
+    packed
 }
 
 /// Whether the zoom has to be done again. The tiles from this round are then of no use, even those from
@@ -67,6 +88,11 @@ pub fn ZoomFit.again(mut f: ZoomFit, mut tiles: ZoomTiles) -> bool {
     f.reduced.capped = 0
     f.reduced.coarser = 0
     tiles.done = 0
+    if tiles.cuts.done > 0 {
+        // Each tile counts its own.
+        tiles.cuts.done = 0
+        tiles.tiny_polygons = 0
+    }
     true
 }
 
@@ -77,11 +103,13 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
     // The part of its features that a tile keeps, and how much coarser its grid is.
     let share: f64 = 1.0
     let lower: u8 = 0
-    // Whether the tile has to say what it could drop.
-    let choose: bool = false
+    // Whether the tile has to say what it could drop. If it runs a command, it does so from the start, so that no try
+    // only finds out that it has to.
+    let choose: bool = features.runs_commands() && features.shrink != .Coarser
     let room: Room = f.room()
     loop {
         tiles.done = start
+        f.tries += 1
         let tile: Tile = tiles.draw(features, after, room, choose)
         if lower > 0 { tile = f.draw_coarser(tile.id, lower, mut features, after, tiles.detail, choose) }
         if tile.len() == 0 { return .None }

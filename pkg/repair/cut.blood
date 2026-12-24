@@ -41,6 +41,9 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, extras: Extras) -> Vec<
         .Some(b) => b,
         .None => return [],
     }
+    if grid.only is .Some(tile) {
+        return [Shape { x: tile.x.to_i64(), y: tile.y.to_i64(), rings: copied(rings), crossings: [], passed: extent }.cut(z)]
+    }
     let reach0: i64 = grid.reach(0)
     let current: Vec<Shape> = []
     let strays: Vec<geo.TileId> = []

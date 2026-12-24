@@ -28,7 +28,7 @@ fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Env, std.sys.Fs, st
     let features = read_features(o, move chosen)?
     features.arrange_by(o.arrangement.clone())
     features.sort(o.order)
-    features.change_with(build.Commands { after: o.postfilter.clone() })
+    features.change_with(build.Commands { before: o.prefilter.clone(), after: o.postfilter.clone() })
     if o.guess_from is .Some(least) { guess_maxzoom(mut o, mut features, least)? }
     if o.cluster_below_highest { features.cluster_until(o.maxzoom) }
     let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }

@@ -16,7 +16,7 @@ struct Combined {
 fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, absent: Vec<u32>, features: Features) -> Vec<Fate> {
     if !features.rules.combines() { return [] }
     let out: Vec<Fate> = gone.clone()
-    if features.multiplies() {
+    if features.thins_in_tiles() {
         // Then the tile chose which points to thin out as well.
         out.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.compare(b) }
         return out

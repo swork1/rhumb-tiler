@@ -2,11 +2,28 @@
 namespace build
 
 /// A command's features. As in Tippecanoe, anything else in the output does not count.
-struct Returned { features: Vec<geojson.InputFeature> }
+struct Returned {
+    features: Vec<geojson.InputFeature>,
+    /// What each of them says about how the tile goes on.
+    marks: Vec<Marks>,
+}
+
+/// As in Tippecanoe, what is missing is 0. Large numbers are rounded.
+@derive(Copy)
+struct Marks {
+    /// Its place in geographic order.
+    index: u64,
+    /// Its place in input order.
+    sequence: u64,
+    /// Its area.
+    extent: u64,
+    dropped: bool,
+}
 
 impl geojson.Sink for Returned {
     fn take_feature(mut r: Returned, node: std.json.DocNode, line: u64, mut notes: Vec<geojson.Note>) fails { geojson.Broken } {
         r.features.take_feature(node, line, mut notes)?
+        while r.marks.len() < r.features.len() { r.marks.push(marks_of(node)) }
     }
     fn take_geometry(mut _r: Returned, _node: std.json.DocNode, _line: u64, mut _notes: Vec<geojson.Note>) fails { geojson.Broken } {}
 }
@@ -15,9 +32,9 @@ impl geojson.Sink for Returned {
 const NO_LAYER: str = "unknown"
 
 /// Runs `command` for `tile` and reads its output. It stops at anything that it would otherwise have to leave out.
-fn features_from(command: str, tile: geo.TileId, text: std.bytes.Bytes) -> Vec<geojson.InputFeature> needs { Shell } fails { BadCommand } {
+fn features_from(command: str, tile: geo.TileId, text: std.bytes.Bytes) -> Returned needs { Shell } fails { BadCommand } {
     let output: std.bytes.Bytes = Shell.run(command, tile, text)?
-    let found = Returned { features: [] }
+    let found = Returned { features: [], marks: [] }
     let stream = geojson.Stream.new()
     try {
         stream.feed(output.view_of(), mut found)?
@@ -29,5 +46,17 @@ fn features_from(command: str, tile: geo.TileId, text: std.bytes.Bytes) -> Vec<g
         let note = stream.notes[0]
         fail BadCommand { tile, command: command.clone(), problem: "its output:${note.line}: ${note.reason}" }
     }
-    found.features
+    found
+}
+
+priv fn marks_of(node: std.json.DocNode) -> Marks {
+    let .Some(settings) = node.get("tippecanoe") else { return Marks { index: 0, sequence: 0, extent: 0, dropped: false } }
+    let dropped: bool = if settings.get("dropped") is .Some(d) { d.as_bool() == .Some(true) } else { false }
+    Marks { index: mark_named(settings, "index"), sequence: mark_named(settings, "sequence"), extent: mark_named(settings, "extent"), dropped }
+}
+
+priv fn mark_named(settings: std.json.DocNode, name: str) -> u64 {
+    let .Some(member) = settings.get(name) else { return 0 }
+    let number: f64 = member.as_f64() ?? 0.0
+    if !(number > 0.0) { 0 } else if number >= std.u64.MAX.to_f64() { std.u64.MAX } else { number.to_u64() }
 }

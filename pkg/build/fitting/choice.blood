@@ -53,6 +53,8 @@ priv struct Chooser {
     tile: u64,
     shrink: Shrink,
     multiplier: Multiplier,
+    /// Whether the zoom left it to the tile to thin out points.
+    thins: bool,
     /// The score that features go up to.
     after: u64,
     /// For each layer and kind of geometry, the latest feature that stayed and can take in others.
@@ -92,6 +94,7 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, after: u64, ro
         tile: placements[0].tile,
         shrink: features.shrink,
         multiplier: features.multiplier,
+        thins: features.thins_in_tiles(),
         after,
         latest: Vec.filled(features.layers.len() * 3, .None),
         newest: Vec.filled(features.layers.len() * 3, .None),
@@ -126,7 +129,7 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, after: u64, ro
             continue
         }
         c.drops_rest = false
-        if candidate.key - c.before < gap && c.newest[candidate.group] is .Some(into) {
+        if (candidate.key < c.before || candidate.key - c.before < gap) && gap > 0 && c.newest[candidate.group] is .Some(into) {
             t.cluster(mut c, candidate, into, !features.clustering.keeps_place, features)
             c.drops_rest = true
             clustered += 1
@@ -174,7 +177,7 @@ priv fn Chooser.thins_out(mut c: Chooser, candidate: Candidate) -> bool {
     if candidate.standing != .ThinnedOut && !full && !c.drops_rest { return false }
     let .Some(into) = c.newest[candidate.group] else { return false }
     // Otherwise the zoom did this already.
-    if c.multiplier.is_any() {
+    if c.thins {
         c.gone.push(Fate { rank: candidate.rank, into })
         c.absent.push(candidate.rank)
         c.thinned_out += 1

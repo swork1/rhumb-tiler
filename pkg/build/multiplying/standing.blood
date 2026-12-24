@@ -60,6 +60,12 @@ priv fn Standings.judge(mut s: Standings, layer: u64, key: u64, lowest: Option<u
     if s.gap is .Some(gap) && key - s.before > gap { .Fills } else { .ThinnedOut }
 }
 
+/// The standing that a command gave the feature at `rank`, if it gave back any.
+fn Features.standing_given(fs: Features, rank: u32) -> Option<Standing> {
+    let .Some(dropped) = fs.dropped else { return .None }
+    .Some(if dropped[rank.to_u64()] { .ThinnedOut } else { .Kept })
+}
+
 /// The lowest zoom that keeps the feature at `rank`, or nothing if it sets that itself.
 fn Features.lowest_of(fs: Features, rank: u32) -> Option<u8> {
     if fs.lowest.len() == 0 { return .Some(0) }
