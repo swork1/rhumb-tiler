@@ -19,8 +19,16 @@ pub fn Layer.new(name: str, extent: u32) -> Layer {
 /// How many features the layer has.
 pub fn Layer.len(l: Layer) -> u64 { l.features.len() }
 
-/// How many points all of its features have.
-pub fn Layer.point_count(l: Layer) -> u64 { l.points.len() }
+/// How many steps it takes to draw its features: one for each point, and one to close each ring.
+pub fn Layer.step_count(l: Layer) -> u64 {
+    let steps: u64 = l.points.len()
+    for i in 0..l.features.len() {
+        if l.features[i].geometry != .Polygon { continue }
+        let end: u64 = if i + 1 < l.features.len() { l.features[i + 1].parts } else { l.parts.len() }
+        steps += end - l.features[i].parts
+    }
+    steps
+}
 
 pub fn Layer.start_feature(mut l: Layer, id: Option<u64>, geometry: GeometryType) {
     l.features.push(Feature { id, geometry, tags: l.tags.len(), parts: l.parts.len() })

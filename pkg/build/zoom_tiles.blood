@@ -23,7 +23,7 @@ pub struct ZoomTiles {
     lines: Lines,
     polygons: Polygons,
     done: u64,
-    /// Of the tiles handed out, the one with the most points, counting buffer copies and ends of lines.
+    /// Of the tiles handed out, the one that takes the most steps to draw, counting those in the buffer.
     /// Ties go to the smallest column, then row.
     pub fullest: Option<geo.TileId>,
     /// How many features this zoom reduced as tiny polygons.
@@ -40,40 +40,29 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
     let detail: u8 = geo.detail_at(z, range.max)
     let placements: Vec<Placement> = []
     let points: Vec<geo.WorldPoint> = []
-    let lines = Lines.new()
-    let polygons = Polygons.new()
+    let tolerance: Option<f64> = features.tolerance.at(z, range)
+    let lines = Lines.new(z, detail, tolerance)
+    let polygons = Polygons.new(z, detail, tolerance)
     let thinner = Thinner.new(features.grid)
     let thins: bool = features.thins_at(z)
-    let goes_on: bool = false
+    // Polygons come first, because lines need to know where those cross the edges of tiles.
+    let goes_on: bool = place_polygons(mut polygons, features, mut placements, range)
+    let in_polygons: u64 = placements.len()
     for rank in 0..features.items.len() {
         let start: u64 = placements.len()
         let head: Head = features.head(features.items[rank].at)
         let layer: u32 = features.places[head.layer.to_u64()]
         if head.kind() == .LineString {
             // Lines are never thinned out.
-            if z > head.zooms.max || !lines.cut(features, head, z) { continue }
+            if z > head.zooms.max || !lines.cut(features, head) { continue }
             if z < head.zooms.max { goes_on = true }
             if z >= head.zooms.min {
-                lines.place(mut placements, rank.to_u32(), layer, z, detail, features.tolerance.at(z, range), features.keeps_nodes)
+                lines.place(mut placements, rank.to_u32(), layer, polygons.edges, features.keeps_nodes)
                 if thins && !features.starts_itself(rank.to_u32()) { lines.look(mut thinner, rank.to_u32(), layer) }
             }
             continue
         }
-        if head.kind() == .Polygon {
-            // Polygons are never thinned out either.
-            if z > head.zooms.max { continue }
-            let tolerance: Option<f64> = features.tolerance.at(z, range)
-            let draw: build.Drawing = if z < head.zooms.min {
-                .Look
-            } else if features.tiny_mode != .Never && !(features.tiny_mode == .NotAtMax && z == range.max) {
-                .WithTiny
-            } else {
-                .WithoutTiny
-            }
-            let reached: bool = polygons.place(features, head, mut placements, rank.to_u32(), layer, z, detail, draw, tolerance)
-            if reached && z < head.zooms.max { goes_on = true }
-            continue
-        }
+        if head.kind() == .Polygon { continue }
         features.read_points(head, mut points)
         // Longitudes past 180 and buffers across the antimeridian need the points one world over.
         for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
@@ -100,9 +89,32 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
             thinner.keep(placements, start)
         }
     }
+    // Sorting by tile leaves the features of each in this order.
+    if in_polygons > 0 { placements.sort_by_key(|p| p.rank) }
     arrange(mut placements, mut features, mut thinner, z)
     let tiny_count: u64 = polygons.tiny_polygons
     ZoomTiles { z, detail, placements: move placements, lines: move lines, polygons: move polygons, done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
+}
+
+/// Places the polygons, which are never thinned out. Returns whether the next zoom can have any to draw.
+priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<Placement>, range: ZoomRange) -> bool {
+    let z: u8 = polygons.z
+    let goes_on: bool = false
+    for rank in 0..features.items.len() {
+        let head: Head = features.head(features.items[rank].at)
+        if head.kind() != .Polygon || z > head.zooms.max { continue }
+        let drawing: Drawing = if z < head.zooms.min {
+            .Look
+        } else if features.tiny_mode == .Never || (features.tiny_mode == .NotAtMax && z == range.max) {
+            .WithoutTiny
+        } else {
+            .WithTiny
+        }
+        let layer: u32 = features.places[head.layer.to_u64()]
+        if polygons.place(features, head, mut out, rank.to_u32(), layer, drawing) && z < head.zooms.max { goes_on = true }
+    }
+    polygons.finish(features, mut out)
+    goes_on
 }
 
 /// Sorts what one zoom draws, and leaves out what is thinned out after all.
@@ -140,6 +152,9 @@ priv fn unpack_point(at: u64) -> geo.TilePoint {
     geo.TilePoint { x: (at >> 32).to_u32().to_i32(), y: (at & 0xffffffff).to_u32().to_i32() }
 }
 
+/// A number for a tile that sorts by column, then row.
+fn tile_key(tile: geo.TileId) -> u64 { (tile.x.to_u64() << 32) | tile.y.to_u64() }
+
 priv fn tile_id(z: u8, tile: u64) -> geo.TileId {
     geo.TileId { z, x: (tile >> 32).to_u32(), y: (tile & 0xffffffff).to_u32() }
 }
@@ -152,10 +167,10 @@ pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
     let layers: Vec<TileLayer> = []
     while t.done < t.placements.len() && t.placements[t.done].tile == tile { layers.push(t.next_layer(features)) }
     let id: geo.TileId = tile_id(t.z, tile)
-    let points: u64 = 0
-    for l in layers { points += l.drawn.point_count() }
-    if points > t.most {
-        t.most = points
+    let steps: u64 = 0
+    for l in layers { steps += l.drawn.step_count() }
+    if steps > t.most {
+        t.most = steps
         t.fullest = .Some(id)
     }
     .Some(Tile { id, layers })

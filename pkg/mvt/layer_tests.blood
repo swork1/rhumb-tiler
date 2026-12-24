@@ -80,6 +80,19 @@ test "values encode in their MVT field" {
 }
 
 /// Expected bytes are the uncompressed tile Tippecanoe 2.79.0 wrote for the same three points at z10.
+test "closing a ring counts as a step" {
+    let layer = Layer.new("t", 4096)
+    layer.start_feature(.None, .Polygon)
+    for _ in 0..2 {
+        layer.start_part()
+        for p in [point(0, 0), point(9, 0), point(9, 9)] { layer.add_point(p) }
+    }
+    layer.start_feature(.None, .LineString)
+    layer.start_part()
+    for p in [point(0, 0), point(9, 9)] { layer.add_point(p) }
+    assert layer.step_count() == 10
+}
+
 test "layer matches Tippecanoe for three points with shared properties" {
     let drawing = Drawing {
         name: "order",

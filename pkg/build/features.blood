@@ -272,10 +272,10 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
 }
 
 /// Cuts the rings of the polygon that `head` starts to the tiles of zoom `z`.
-fn Features.polygon_cuts(fs: Features, head: Head, z: u8, detail: u8) -> Vec<repair.Cut> {
+fn Features.polygon_cuts(fs: Features, head: Head, z: u8) -> Vec<repair.Cut> {
     let raw: Vec<repair.Ring> = []
     fs.read_polygons(head, mut raw)
-    repair.cut_to_zoom(raw.view_of(), z, fs.grid, detail)
+    repair.cut_to_zoom(raw.view_of(), z, fs.grid, fs.keeps_nodes)
 }
 
 /// Replaces `out` with all positions of the feature that `head` starts, or with none if it is not
