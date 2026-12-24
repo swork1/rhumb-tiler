@@ -61,7 +61,7 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
             // Polygons are never thinned out either.
             if z > head.zooms.max { continue }
             let draw: bool = z >= head.zooms.min
-            let reached: bool = polygons.place(features, head, mut placements, rank.to_u32(), layer, z, detail, draw)
+            let reached: bool = polygons.place(mut features, head, mut placements, rank.to_u32(), layer, z, detail, draw)
             if reached && z < head.zooms.max { goes_on = true }
             continue
         }
