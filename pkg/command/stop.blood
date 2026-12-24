@@ -11,9 +11,10 @@ pub const UNSUPPORTED: u8 = 1
 
 // Tippecanoe's exit statuses for the same problems.
 pub const USAGE: u8 = 101
+pub const BAD_CSV: u8 = 103
 pub const OUTPUT_EXISTS: u8 = 104
-pub const IMPOSSIBLE_TILE: u8 = 106
-pub const BAD_NUMBER: u8 = 107
+pub const IMPOSSIBLE: u8 = 106
+pub const BAD_JSON: u8 = 107
 pub const BAD_GZIP: u8 = 109
 pub const NO_FEATURES: u8 = 110
 pub const CANNOT_OPEN: u8 = 111

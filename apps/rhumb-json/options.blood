@@ -1,0 +1,54 @@
+/// The options that this program has, with Tippecanoe's names and letters for them.
+namespace rhumb_json
+
+const CHOICES: [command.Choice; 5] = [
+    command.Choice { short: "w", name: "wrap", takes_value: false },
+    command.Choice { short: "e", name: "extract", takes_value: true },
+    command.Choice { short: "c", name: "csv", takes_value: true },
+    command.Choice { short: "pe", name: "empty-csv-columns-are-null", takes_value: false },
+    command.Choice { short: "", name: "prevent", takes_value: true },
+]
+
+pub struct Options {
+    /// Empty means standard input.
+    pub files: Vec<std.path.OsPath>,
+    /// Whether to put everything into one collection.
+    pub wrap: bool,
+    /// The attribute to put in front of each feature, for sorting.
+    pub extract: Option<str>,
+    /// The CSV file to join.
+    pub table: Option<std.path.OsPath>,
+    /// Whether to leave out empty CSV columns instead of adding empty texts.
+    pub skip_empty: bool,
+}
+
+/// Reads the arguments after the program name.
+pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } {
+    let o = Options { files: [], wrap: false, extract: .None, table: .None, skip_empty: false }
+    for word in command.read_words(args, CHOICES)? {
+        match word {
+            .File(path) => o.files.push(path.clone()),
+            .Flag { name, value } => o.set(name, value)?,
+        }
+    }
+    if o.wrap && o.extract is .Some(_) {
+        fail command.Stop { status: command.USAGE, message: "--wrap and --extract not supported together" }
+    }
+    o
+}
+
+/// Applies one option, by its long name.
+priv fn Options.set(mut o: Options, name: str, value: std.bytes.Bytes) fails { command.Stop } {
+    let text: str = std.text.from_utf8_lossy(value.view_of())
+    match name {
+        "wrap" => o.wrap = true,
+        "extract" => o.extract = .Some(text),
+        "csv" => o.table = .Some(std.path.OsPath.from_bytes(value.view_of())),
+        "empty-csv-columns-are-null" => o.skip_empty = true,
+        "prevent" => {
+            if text != "e" { fail command.unsupported("option --prevent=$text is") }
+            o.skip_empty = true
+        }
+        _ => fail command.unsupported("option --$name is"),
+    }
+}

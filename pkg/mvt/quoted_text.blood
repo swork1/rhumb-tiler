@@ -1,0 +1,27 @@
+/// Writing text as a JSON string, the way Tippecanoe does.
+namespace mvt
+
+const HEX: str = "0123456789abcdef"
+
+/// Appends `text` in quotes. Only quotes, backslashes, and control characters are escaped, and all other
+/// bytes stay as they are.
+pub fn push_quoted(mut out: std.bytes.Bytes, text: [u8]) {
+    out.push_byte('"')
+    let from: u64 = 0
+    for i in 0..text.len() {
+        let c: u8 = text[i]
+        if c >= ' ' && c != '"' && c != '\\' { continue }
+        out.push_bytes(text[from..i])
+        from = i + 1
+        if c >= ' ' {
+            out.push_byte('\\')
+            out.push_byte(c)
+        } else {
+            out.push_str("\\u00")
+            out.push_byte(HEX.byte((c / 16).to_u64()))
+            out.push_byte(HEX.byte((c % 16).to_u64()))
+        }
+    }
+    out.push_bytes(text[from..text.len()])
+    out.push_byte('"')
+}

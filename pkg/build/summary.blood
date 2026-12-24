@@ -39,7 +39,7 @@ pub fn json(summary: Summary) -> str {
         if i > 0 { out.push_byte(',') }
         let layer = summary.layers[i]
         out.push_str("{\"id\":")
-        push_json_str(mut out, layer.name)
+        mvt.push_quoted(mut out, std.bytes.of_str(layer.name))
         out.push_str(",\"description\":\"\",\"minzoom\":")
         out.push_u64(summary.minzoom.to_u64())
         out.push_str(",\"maxzoom\":")
@@ -48,9 +48,9 @@ pub fn json(summary: Summary) -> str {
         for j in 0..layer.fields.len() {
             if j > 0 { out.push_byte(',') }
             let field = layer.fields[j]
-            push_json_str(mut out, field.name)
+            mvt.push_quoted(mut out, std.bytes.of_str(field.name))
             out.push_byte(':')
-            push_json_str(mut out, field.about)
+            mvt.push_quoted(mut out, std.bytes.of_str(field.about))
         }
         out.push_str("}}")
     }
@@ -68,11 +68,11 @@ priv fn push_tilestats(mut out: std.bytes.Bytes, layers: Vec<LayerStats>) {
         if i > 0 { out.push_byte(',') }
         let layer = layers[i]
         out.push_str("{\"layer\":")
-        push_json_str(mut out, layer.name)
+        mvt.push_quoted(mut out, std.bytes.of_str(layer.name))
         out.push_str(",\"count\":")
         out.push_u64(layer.count)
         out.push_str(",\"geometry\":")
-        push_json_str(mut out, layer.geometry)
+        mvt.push_quoted(mut out, std.bytes.of_str(layer.geometry))
         out.push_str(",\"attributeCount\":")
         out.push_u64(layer.attribute_count)
         out.push_str(",\"attributes\":[")
@@ -87,16 +87,16 @@ priv fn push_tilestats(mut out: std.bytes.Bytes, layers: Vec<LayerStats>) {
 
 priv fn push_attribute(mut out: std.bytes.Bytes, attr: AttributeStats) {
     out.push_str("{\"attribute\":")
-    push_json_str(mut out, attr.name)
+    mvt.push_quoted(mut out, std.bytes.of_str(attr.name))
     out.push_str(",\"count\":")
     out.push_u64(attr.count)
     out.push_str(",\"type\":")
-    push_json_str(mut out, stat_name(attr.kind))
+    mvt.push_quoted(mut out, std.bytes.of_str(stat_name(attr.kind)))
     out.push_str(",\"values\":[")
     for i in 0..attr.values.len() {
         if i > 0 { out.push_byte(',') }
         match attr.values[i] {
-            .Text(s) => push_json_str(mut out, s),
+            .Text(s) => mvt.push_quoted(mut out, std.bytes.of_str(s)),
             .Number(text) => out.push_str(text),
             .Flag(b) => out.push_str(if b { "true" } else { "false" }),
         }
@@ -109,26 +109,4 @@ priv fn push_attribute(mut out: std.bytes.Bytes, attr: AttributeStats) {
         out.push_str(mvt.float_text(attr.max))
     }
     out.push_byte('}')
-}
-
-/// Tippecanoe's JSON string escaping: quotes and backslashes escaped, control bytes as \u00xx,
-/// everything else raw UTF-8.
-pub fn push_json_str(mut out: std.bytes.Bytes, s: str) {
-    out.push_byte('"')
-    for i in 0..s.len() {
-        let c: u8 = s.byte(i)
-        if c == '"' {
-            out.push_str("\\\"")
-        } else if c == '\\' {
-            out.push_str("\\\\")
-        } else if c < 0x20 {
-            out.push_str("\\u00")
-            let hex: str = "0123456789abcdef"
-            out.push_byte(hex.byte((c >> 4).to_u64()))
-            out.push_byte(hex.byte((c & 0xf).to_u64()))
-        } else {
-            out.push_byte(c)
-        }
-    }
-    out.push_byte('"')
 }

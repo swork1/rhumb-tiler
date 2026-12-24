@@ -1,0 +1,37 @@
+namespace csv
+
+/// The fields of a line, with quoted ones in brackets.
+fn shown(line: str) -> str fails { Problem } {
+    let out: Vec<str> = []
+    for f in split(std.bytes.of_str(line))? { out.push(if f.quoted { "[${f.text}]" } else { f.text.clone() }) }
+    std.text.join(out, "|")
+}
+
+test "commas split fields, except in quotes" {
+    assert shown("a,b,c")? == "a|b|c"
+    assert shown("a,\"b,c\",d")? == "a|[b,c]|d"
+    assert shown("one")? == "one"
+    assert split([])?.len() == 0
+}
+
+test "empty fields stay" {
+    assert shown(",a,,")? == "|a||"
+    assert shown("a,\"\",b")? == "a|[]|b"
+}
+
+test "a quote written twice is one quote" {
+    assert shown("\"a\"\"b\",\"\"\"c\"\"\",\"\"\"\"")? == "[a\"b]|[\"c\"]|[\"]"
+    assert shown("a\"b\"c")? == "[abc]"
+}
+
+test "spaces after a comma are left out" {
+    assert shown(" a , b , \"c\"")? == " a |b |[c]"
+}
+
+test "a quote that stays open is a problem" {
+    assert (try shown("a,\"b")) is .Err(.OpenQuote)
+}
+
+test "text that is not valid UTF-8 is a problem" {
+    assert (try split(['a', ',', 0xff])) is .Err(.Encoding)
+}

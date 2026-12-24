@@ -1,0 +1,89 @@
+/// The features and geometries in the input, as text that columns can still be added to.
+namespace rhumb_json
+
+pub struct Found {
+    /// The whole object as JSON on one line.
+    pub text: std.bytes.Bytes,
+    /// Whether it is a feature, and not a geometry on its own.
+    pub feature: bool,
+    /// Where in `text` more attributes can go. Nothing if it has no list of attributes.
+    room: Option<u64>,
+    /// The value of the attribute that the CSV rows go by.
+    pub join_key: Option<str>,
+    /// The value of the attribute to extract.
+    pub sort_key: Option<str>,
+}
+
+/// Collects what is in the input.
+pub struct Finder {
+    /// The names of the attributes whose values are needed.
+    pub join_on: Option<str>,
+    pub extract: Option<str>,
+    pub found: Vec<Found>,
+}
+
+impl geojson.Sink for Finder {
+    fn take_feature(mut sink: Finder, node: std.json.DocNode, line: u64, mut notes: Vec<geojson.Note>) fails { geojson.Broken } {
+        if !geojson.is_whole(node, line, mut notes) { return }
+        let (text, room) = feature_text(node)
+        let attributes = node.get("properties")
+        sink.found.push(Found {
+            text,
+            feature: true,
+            room,
+            join_key: value_of(attributes, sink.join_on),
+            sort_key: value_of(attributes, sink.extract),
+        })
+    }
+
+    fn take_geometry(mut sink: Finder, node: std.json.DocNode, line: u64, mut notes: Vec<geojson.Note>) fails { geojson.Broken } {
+        if node.get("type") is .Some(t) && t.as_str() == .Some("GeometryCollection") {
+            geojson.add_note(mut notes, line, geojson.BARE_COLLECTION)
+            return
+        }
+        let text = std.bytes.Bytes.new()
+        geojson.push_json(mut text, node)
+        sink.found.push(Found { text, feature: false, room: .None, join_key: .None, sort_key: .None })
+    }
+}
+
+/// Adds attributes after the others. `list` is JSON as it is written inside an object.
+pub fn Found.add_attributes(mut f: Found, list: [u8]) {
+    let at: u64 = f.room ?? return
+    if list.len() == 0 { return }
+    let whole = std.bytes.Bytes.new()
+    whole.push_bytes(f.text.view_range(0, at))
+    if f.text.byte(at - 1) != '{' { whole.push_byte(',') }
+    whole.push_bytes(list)
+    f.room = .Some(whole.len())
+    whole.push_bytes(f.text.view_range(at, f.text.len()))
+    f.text = whole
+}
+
+/// A feature as JSON, and where its first list of attributes ends.
+priv fn feature_text(node: std.json.DocNode) -> (std.bytes.Bytes, Option<u64>) {
+    let text = std.bytes.Bytes.new()
+    let room: Option<u64> = .None
+    let seen: bool = false
+    let it = node.fields()
+    while it.next(node) is .Some(f) {
+        text.push_byte(if text.len() == 0 { '{' } else { ',' })
+        mvt.push_quoted(mut text, std.bytes.of_str(f.key_str()))
+        text.push_byte(':')
+        geojson.push_json(mut text, f.value)
+        if !seen && f.key_str() == "properties" {
+            seen = true
+            if f.value.is_object() { room = .Some(text.len() - 1) }
+        }
+    }
+    text.push_byte('}')
+    (text, room)
+}
+
+/// The text of the attribute called `name`, or nothing if there is none.
+priv fn value_of(attributes: Option<std.json.DocNode>, name: Option<str>) -> Option<str> {
+    let .Some(list) = attributes else { return .None }
+    let .Some(key) = name else { return .None }
+    let .Some(value) = list.get(key) else { return .None }
+    .Some(geojson.plain_text(value))
+}

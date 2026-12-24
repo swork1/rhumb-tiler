@@ -1,0 +1,6 @@
+/// `csv`: splits lines of comma-separated text into fields.
+Package {
+    name: "csv"
+    caps: []
+    deps: []
+}

@@ -21,3 +21,12 @@ test "only quotes, backslashes and control characters are escaped" {
 test "lists and objects keep their order and lose their spaces" {
     assert written("{ \"b\": [ ], \"a\": { }, \"c\": [ true, false, null, { \"d\": \"e\" } ] }")? == "{\"b\":[],\"a\":{},\"c\":[true,false,null,{\"d\":\"e\"}]}"
 }
+
+test "only text that JSON would call a number is one" {
+    assert number_in("-1.50") == .Some("-1.5")
+    assert number_in("1e3") == .Some("1000")
+    assert number_in("12345678901234567890") == .Some("12345678901234567890")
+    for text in ["", "-", "01", "1.", ".5", "+1", " 1", "1 ", "0x10", "1e400", "true", "1,2", "[1]"] {
+        assert number_in(text) is .None
+    }
+}

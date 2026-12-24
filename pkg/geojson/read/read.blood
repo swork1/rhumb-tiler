@@ -29,8 +29,8 @@ pub fn Reader.open(path: std.path.OsPath) -> Reader needs { std.sys.Fs } fails {
     }
 }
 
-/// Reads the next piece and adds its features to `out`. Returns false once the file has been read.
-pub fn Reader.next(mut r: Reader, mut out: Vec<geojson.InputFeature>) -> bool needs { std.sys.Fs } fails { std.sys.IoError, geojson.Broken } {
+/// Reads the next piece and gives its features to `out`. Returns false once the file has been read.
+pub fn Reader.next<S: geojson.Sink>(mut r: Reader, mut out: S) -> bool needs { std.sys.Fs } fails { std.sys.IoError, geojson.Broken } {
     r.raw.clear()
     let more: bool = true
     while more && r.raw.len() < PIECE { more = std.sys.Fs.read_some(r.fd, mut r.raw)? > 0 }
@@ -44,7 +44,7 @@ pub fn Reader.next(mut r: Reader, mut out: Vec<geojson.InputFeature>) -> bool ne
 }
 
 /// Unpacks the piece just read, a bounded amount at a time.
-priv fn Reader.unpack(mut r: Reader, more: bool, mut out: Vec<geojson.InputFeature>) fails { geojson.Broken } {
+priv fn Reader.unpack<S: geojson.Sink>(mut r: Reader, more: bool, mut out: S) fails { geojson.Broken } {
     let damaged = geojson.Broken { line: 0, problem: .Gzip }
     let used: u64 = 0
     while used < r.raw.len() {

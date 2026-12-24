@@ -24,13 +24,26 @@ pub struct Broken {
     pub problem: Problem,
 }
 
+/// What to tell the user about the file `path`.
+pub fn Broken.message(b: Broken, path: str) -> str {
+    match b.problem {
+        .Json => "$path:${b.line}: not valid GeoJSON",
+        .CutOff => "$path:${b.line}: the file ends too early",
+        .Gzip => "$path: damaged gzip file",
+        .Position => "$path:${b.line}: malformed point",
+        .Zoom => "$path:${b.line}: \"minzoom\" and \"maxzoom\" in \"tippecanoe\" must be whole numbers from 0 to 32",
+        .Nested => "$path:${b.line}: a feature inside another feature is not supported yet",
+    }
+}
+
 /// Something left out of the result. Only the first one for each reason is kept.
 pub struct Note {
     pub line: u64,
     pub reason: str,
 }
 
-fn add_note(mut notes: Vec<Note>, line: u64, reason: str) {
+/// Notes that something on `line` is left out, unless the same has been noted before.
+pub fn add_note(mut notes: Vec<Note>, line: u64, reason: str) {
     for n in notes {
         if n.reason == reason { return }
     }

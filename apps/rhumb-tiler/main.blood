@@ -85,7 +85,7 @@ priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: b
         }
     } catch {
         std.sys.IoError { kind, .. } => fail command.Stop { status: command.NO_FEATURES, message: "$path: ${kind.message()}" }
-        geojson.Broken { line, problem } => fail broken(path, line, problem)
+        geojson.Broken { line, problem } => fail broken(path, geojson.Broken { line, problem })
     }
 }
 

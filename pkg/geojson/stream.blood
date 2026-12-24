@@ -91,15 +91,15 @@ pub fn Stream.new() -> Stream {
     }
 }
 
-/// Reads the next piece of text, and adds the features that end in it to `out`.
-pub fn Stream.feed(mut s: Stream, piece: [u8], mut out: Vec<InputFeature>) fails { Broken } {
+/// Reads the next piece of text, and gives the features that end in it to `out`.
+pub fn Stream.feed<S: Sink>(mut s: Stream, piece: [u8], mut out: S) fails { Broken } {
     s.text.push_bytes(piece)
     s.advance(false, mut out)?
     s.forget()
 }
 
 /// Call this after the last piece. It fails if the text ends too early.
-pub fn Stream.finish(mut s: Stream, mut out: Vec<InputFeature>) fails { Broken } {
+pub fn Stream.finish<S: Sink>(mut s: Stream, mut out: S) fails { Broken } {
     s.advance(true, mut out)?
     if s.skipped.depth > 0 || s.open.len() > 0 { fail s.broken(.CutOff) }
 }
@@ -109,7 +109,7 @@ priv fn Stream.broken(s: Stream, problem: Problem) -> Broken {
 }
 
 /// Goes as far as the text allows. `last` means no more is coming.
-priv fn Stream.advance(mut s: Stream, last: bool, mut out: Vec<InputFeature>) fails { Broken } {
+priv fn Stream.advance<S: Sink>(mut s: Stream, last: bool, mut out: S) fails { Broken } {
     loop {
         if s.skipped.depth > 0 {
             if !s.skip_on() { return }
@@ -307,7 +307,7 @@ priv fn Stream.value_done(mut s: Stream, feature: bool) {
 }
 
 /// Closes the innermost object or list with `c`, and reads it if it is a feature or a geometry.
-priv fn Stream.close(mut s: Stream, c: u8, mut out: Vec<InputFeature>) fails { Broken } {
+priv fn Stream.close<S: Sink>(mut s: Stream, c: u8, mut out: S) fails { Broken } {
     let o: Open = s.open.pop() ?? fail s.broken(.Json)
     if c != (if o.list { ']' } else { '}' }) { fail s.broken(.Json) }
     s.at += 1
@@ -322,13 +322,13 @@ priv fn Stream.close(mut s: Stream, c: u8, mut out: Vec<InputFeature>) fails { B
         }
         if o.role == .Feature {
             if inside { fail Broken { line: o.line, problem: .Nested } }
-            parse_feature(doc.root(), o.line, mut s.notes, mut out)?
+            out.take_feature(doc.root(), o.line, mut s.notes)?
             s.any_feature = true
             for outer in mut s.open { outer.used = true }
         } else if !inside && s.any_feature {
             add_note(mut s.notes, o.line, "geometry outside a feature, after the first feature")
         } else if !inside {
-            parse_bare_geometry(doc.root(), o.line, mut s.notes, mut out)?
+            out.take_geometry(doc.root(), o.line, mut s.notes)?
         }
     }
     s.value_done(wanted)

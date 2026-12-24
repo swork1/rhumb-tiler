@@ -18,7 +18,7 @@ fn Printer.push_geometry(mut p: Printer, o: Options, grid: Grid) fails { command
 
 /// Stops at a mistake in a polygon. With `--force` it is only noted, the first time.
 priv fn Printer.allow(mut p: Printer, o: Options, mistake: str) fails { command.Stop } {
-    if !o.force { fail command.Stop { status: command.IMPOSSIBLE_TILE, message: mistake.clone() } }
+    if !o.force { fail command.Stop { status: command.IMPOSSIBLE, message: mistake.clone() } }
     for n in p.notes {
         if n == mistake { return }
     }
