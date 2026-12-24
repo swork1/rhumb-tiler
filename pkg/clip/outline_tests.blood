@@ -1,0 +1,29 @@
+namespace clip
+
+/// Line 0 of what tile 0/0 of zoom `z` draws, with a star at each point that has to stay.
+fn outline_text(line: [(i64, i64)], z: u8) -> str {
+    let p = whole([line])
+    let spare = Pieces.new()
+    p.cut_to_tiles(mut spare, z, z)
+    let drawn = Drawn.new()
+    p.draw(0, z, 12, mut drawn)
+    let out = Outline.new()
+    drawn.outline(0, mut out)
+    let unit: i64 = WORLD / 4096 >> z.to_i64()
+    let text: str = ""
+    for i in 0..out.points.len() {
+        let star: str = if out.kept[i] { "*" } else { "" }
+        text = "$text${out.points[i].x / unit},${out.points[i].y / unit}$star "
+    }
+    std.text.trim_end(text).clone()
+}
+
+test "a line gets a point that stays where it leaves the tile" {
+    assert outline_text([(1900, 100), (2300, 100)], 1) == "3800,200 4096,200* 4176,200"
+    assert outline_text([(1900, 100), (2300, 100), (2300, 200), (1900, 200)], 1) == "3800,200 4096,200* 4176,200"
+}
+
+test "a line inside the tile, or with a point right on its edge, gets none" {
+    assert outline_text([(100, 100), (200, 100)], 1) == "200,200 400,200"
+    assert outline_text([(1900, 100), (2048, 100)], 1) == "3800,200 4096,200"
+}

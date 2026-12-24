@@ -51,7 +51,7 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
             if z > head.zooms.max || !lines.cut(features, head, z, range.max) { continue }
             if z < head.zooms.max { goes_on = true }
             if z >= head.zooms.min {
-                lines.place(mut placements, rank.to_u32(), layer, z, detail)
+                lines.place(mut placements, rank.to_u32(), layer, z, detail, features.tolerance.at(z, range))
                 if thins && !features.starts_itself(rank.to_u32()) { lines.look(mut thinner, rank.to_u32(), layer) }
             }
             continue

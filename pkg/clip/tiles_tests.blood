@@ -86,6 +86,8 @@ test "dots stay only in tiles that hold all of the feature" {
     assert last_zoom([[(4080, 50), (4080, 50)]]) == -1
     assert last_zoom([[(1050, -20), (1050, -20)]]) == -1
     assert last_zoom([[(1050, 50), (1050, 50)], [(3050, 50), (3050, 50)]]) == 0
+    // One right on the edge between two tiles is inside neither.
+    assert last_zoom([[(2048, 50), (2048, 50)]]) == 0
     // Both are within the buffers of the two tiles of zoom 3 that they are in.
     assert last_zoom([[(1535, 50), (1535, 50)], [(1537, 50), (1537, 50)]]) == 2
 }
@@ -94,4 +96,13 @@ test "the cuts of every zoom on the way down show in the result" {
     // Cut only once, this part would be [4176,3516 2955,4176].
     let text: str = drawn_text([[(3523, 1696), (1872, 2588)]], 3)
     assert text.contains("3/4 [4176,3515 2954,4176]")
+}
+
+test "lines that meet at a cut are one line" {
+    // The second comes back into the first tile exactly where the first one leaves it.
+    let p = whole([[(1900, 100), (2300, 100)], [(2300, 100), (1900, 100)]])
+    let spare = Pieces.new()
+    p.cut_to_tiles(mut spare, 1, 1)
+    assert p.tile_count() == 2
+    for i in 0..2 { assert p.tiles[i].to - p.tiles[i].from == 1 }
 }

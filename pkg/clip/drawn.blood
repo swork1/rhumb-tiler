@@ -3,11 +3,15 @@ namespace clip
 
 /// The lines of one feature in one tile. Points are in a list that they share.
 pub struct Drawn {
+    tile: geo.TileId,
+    detail: u8,
     points: Vec<geo.TilePoint>,
+    /// Where each point was before rounding.
+    places: Vec<geo.WorldPoint>,
     lines: Vec<Line>,
 }
 
-pub fn Drawn.new() -> Drawn { Drawn { points: [], lines: [] } }
+pub fn Drawn.new() -> Drawn { Drawn { tile: geo.TileId { z: 0, x: 0, y: 0 }, detail: 0, points: [], places: [], lines: [] } }
 
 /// How many lines there are.
 pub fn Drawn.len(d: Drawn) -> u64 { d.lines.len() }
@@ -15,29 +19,41 @@ pub fn Drawn.len(d: Drawn) -> u64 { d.lines.len() }
 /// The points of line `i`, of which there are at least two.
 pub fn Drawn.points_of(d: Drawn, i: u64) -> [geo.TilePoint] { d.points.view_of()[d.lines[i].from..d.lines[i].to] }
 
-/// Replaces `out` with what tile `i` of zoom `z` draws. A line that rounding shrinks to a dot is left
-/// out, and one that then goes on where the last one ended becomes part of it.
+/// Replaces `out` with what tile `i` of zoom `z` draws.
 pub fn Pieces.draw(p: Pieces, i: u64, z: u8, detail: u8, mut out: Drawn) {
-    out.points.clear()
-    out.lines.clear()
     let tile: InTile = p.tiles[i]
-    let id = geo.TileId { z, x: tile.x, y: tile.y }
+    out.begin(geo.TileId { z, x: tile.x, y: tile.y }, detail)
     for l in tile.from..tile.to {
         let line: Line = p.lines[l]
-        for at in line.from..line.to { out.add(geo.local(p.points[at], id, detail), at == line.from) }
+        for at in line.from..line.to { out.add(p.points[at], at == line.from) }
     }
-    out.drop_dot()
+    out.finish()
 }
 
-/// Adds the next point, which can start a line.
-priv fn Drawn.add(mut d: Drawn, at: geo.TilePoint, starts: bool) {
+/// Starts over in `tile`, which is `2^detail` units across. Then `add` every point, and `finish`.
+pub fn Drawn.begin(mut d: Drawn, tile: geo.TileId, detail: u8) {
+    d.points.clear()
+    d.places.clear()
+    d.lines.clear()
+    d.tile = tile
+    d.detail = detail
+}
+
+/// Adds the next point, which can start a line. A line that rounding shrinks to a dot is left out, and
+/// one that then goes on where the last one ended becomes part of it.
+pub fn Drawn.add(mut d: Drawn, place: geo.WorldPoint, starts: bool) {
     if starts { d.drop_dot() }
+    let at: geo.TilePoint = geo.local(place, d.tile, d.detail)
     let end: u64 = d.points.len()
     if end > 0 && d.points[end - 1] == at { return }
     if starts { d.lines.push(Line { from: end, to: end }) }
     d.points.push(at)
+    d.places.push(place)
     d.lines[d.lines.len() - 1].to = d.points.len()
 }
+
+/// Call this after the last point.
+pub fn Drawn.finish(mut d: Drawn) { d.drop_dot() }
 
 /// Takes out the latest line if it has only one point.
 priv fn Drawn.drop_dot(mut d: Drawn) {
@@ -45,5 +61,6 @@ priv fn Drawn.drop_dot(mut d: Drawn) {
     let last: Line = d.lines[d.lines.len() - 1]
     if last.to - last.from > 1 { return }
     d.points.truncate(last.from)
+    d.places.truncate(last.from)
     d.lines.truncate(d.lines.len() - 1)
 }

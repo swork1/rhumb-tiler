@@ -14,9 +14,16 @@ struct Box {
     max: geo.WorldPoint,
 }
 
-/// Whether all of `other` is inside.
+/// The box of a tile, without its buffer.
+fn Box.from_tile(t: geo.TileId) -> Box {
+    let span: i64 = geo.TILE_SPAN >> t.z.to_i64()
+    let min = geo.WorldPoint { x: t.x.to_i64() * span, y: t.y.to_i64() * span }
+    Box { min, max: geo.WorldPoint { x: min.x + span, y: min.y + span } }
+}
+
+/// Whether all of `other` is inside, without touching an edge.
 fn Box.holds(b: Box, other: Box) -> bool {
-    other.min.x >= b.min.x && other.min.y >= b.min.y && other.max.x <= b.max.x && other.max.y <= b.max.y
+    other.min.x > b.min.x && other.min.y > b.min.y && other.max.x < b.max.x && other.max.y < b.max.y
 }
 
 /// The part of `s` inside `box`, if any. An end outside moves to the edge it is past, top or bottom

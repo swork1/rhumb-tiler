@@ -58,3 +58,22 @@ test "the fullest tile counts the points of lines" {
     let best = fullest_in(fs, place_features(mut fs, zooms(1, 1), 1)) ?? fail NotFound {}
     assert best == geo.TileId { z: 1, x: 1, y: 0 }
 }
+
+/// How many points the only line has in the first tile of zoom `z`.
+fn points_left(tolerance: Tolerance, z: u8) -> u64 fails { NotFound } {
+    // The middle point is 1.4 units off at zoom 0, and 2.8 at zoom 1.
+    let fs = packed([line(1, [(-60.0, 10.0), (-50.0, 10.125), (-40.0, 10.0)])])
+    fs.simplify(tolerance)
+    let tiles = place_features(mut fs, zooms(0, 1), z)
+    let tile = tiles.next(fs) ?? fail NotFound {}
+    tile.layers[0].drawn.points_of(0, 0).len()
+}
+
+test "a line loses the points it hardly needs, with its own tolerance at the last zoom" {
+    assert points_left(Tolerance { below: .None, last: .None }, 0)? == 3
+    assert points_left(Tolerance { below: .Some(1.0), last: .Some(9.0) }, 0)? == 3
+    assert points_left(Tolerance { below: .Some(2.0), last: .Some(2.0) }, 0)? == 2
+    assert points_left(Tolerance { below: .Some(2.0), last: .Some(2.0) }, 1)? == 3
+    assert points_left(Tolerance { below: .Some(2.0), last: .Some(4.0) }, 1)? == 2
+    assert points_left(Tolerance { below: .Some(2.0), last: .None }, 1)? == 3
+}

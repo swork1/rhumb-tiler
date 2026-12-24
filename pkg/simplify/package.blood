@@ -1,0 +1,6 @@
+/// `simplify`: leaves out the points that a line hardly needs.
+Package {
+    name: "simplify"
+    caps: []
+    deps: [Dep { name: "geo" }]
+}

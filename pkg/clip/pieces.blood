@@ -64,20 +64,28 @@ fn Box.add(mut b: Box, at: geo.WorldPoint) {
     b.max = geo.WorldPoint { x: std.num.max(b.max.x, at.x), y: std.num.max(b.max.y, at.y) }
 }
 
+/// Adds every line that `tile` has in `whole`.
+fn Pieces.take_all(mut p: Pieces, whole: Pieces, tile: InTile) {
+    for l in tile.from..tile.to {
+        p.start_line()
+        for i in whole.lines[l].from..whole.lines[l].to { p.add_point(whole.points[i]) }
+    }
+}
+
 /// Adds what is inside `box` of every line that `tile` has in `whole`. A line that leaves the box and
-/// comes back somewhere else becomes two.
+/// comes back somewhere else becomes two. One that starts exactly where the last one ended becomes part
+/// of it, which can show once the line is simplified.
 fn Pieces.cut(mut p: Pieces, whole: Pieces, tile: InTile, box: Box) {
+    let start: u64 = p.points.len()
     for l in tile.from..tile.to {
         let line: Line = whole.lines[l]
-        // Whether the latest line comes from this one.
-        let begun: bool = false
         for i in line.from + 1..line.to {
             let s = Segment { from: whole.points[i - 1], to: whole.points[i] }
             if s.cut(box) is .Some(inside) {
-                if !begun || p.points[p.points.len() - 1] != inside.from {
+                let end: u64 = p.points.len()
+                if end == start || p.points[end - 1] != inside.from {
                     p.start_line()
                     p.add_point(inside.from)
-                    begun = true
                 }
                 p.add_point(inside.to)
             }

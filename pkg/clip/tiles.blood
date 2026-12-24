@@ -77,26 +77,26 @@ priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: 
     let near: geo.TileBox = geo.tiles_near(parent.around.min, parent.around.max, zoom)
     let x: i64 = parent.x.to_i64() * 2
     let y: i64 = parent.y.to_i64() * 2
-    let span: i64 = geo.TILE_SPAN >> zoom.to_i64()
     let reach: i64 = geo.buffer_reach(zoom)
     for column in std.num.max(x, near.west)..=std.num.min(x + 1, near.east) {
         for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
-            let inner = Box {
-                min: geo.WorldPoint { x: column * span, y: row * span },
-                max: geo.WorldPoint { x: (column + 1) * span, y: (row + 1) * span },
-            }
+            let inner = Box.from_tile(geo.TileId { z: zoom, x: column.to_u32(), y: row.to_u32() })
             let box = Box {
                 min: geo.WorldPoint { x: inner.min.x - reach, y: inner.min.y - reach },
                 max: geo.WorldPoint { x: inner.max.x + reach, y: inner.max.y + reach },
             }
             let from: u64 = p.lines.len()
             let start: u64 = p.points.len()
-            p.cut(whole, parent, box)
-            // Dots stay only in a tile that holds all of the feature. Nothing draws them, but the zooms go
-            // on as long as there are any.
-            if !inner.holds(parent.around) && p.is_dots(from) {
-                p.points.truncate(start)
-                p.lines.truncate(from)
+            if inner.holds(parent.around) {
+                p.take_all(whole, parent)
+            } else {
+                p.cut(whole, parent, box)
+                // Dots stay only in a tile that holds all of the feature. Nothing draws them, but the zooms
+                // go on as long as there are any.
+                if p.is_dots(from) {
+                    p.points.truncate(start)
+                    p.lines.truncate(from)
+                }
             }
             if maxzoom is .Some(m) {
                 for i in start..p.points.len() { p.points[i] = geo.snap(p.points[i], m) }
