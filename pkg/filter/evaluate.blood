@@ -1,0 +1,75 @@
+/// Working out what an expression says about one feature.
+namespace filter
+
+/// `Unknown` is what comes of comparing with nothing. It does not count as true.
+@derive(Copy, Eq)
+enum Answer { True, False, Unknown }
+
+priv fn answer(b: bool) -> Answer { if b { .True } else { .False } }
+
+/// The opposite, but unknown stays unknown.
+priv fn Answer.opposite(a: Answer) -> Answer {
+    match a {
+        .True => .False,
+        .False => .True,
+        .Unknown => .Unknown,
+    }
+}
+
+fn Expression.evaluate(e: Expression, attributes: Vec<Attribute>, mut hidden: Vec<u64>) -> Answer {
+    match e {
+        .Always(b) => answer(b),
+        .Has(name) => answer(!(attributes[name] is .Missing)),
+        .IsNull(name) => answer(attributes[name].is_nothing()),
+        .Flag(name) => if attributes[name] is .Bool(b) { answer(b) } else { .Unknown },
+        .Compare { name, relation, to } => {
+            match compare(attributes[name], to) {
+                .Some(order) => answer(relation.holds(order)),
+                .None => answer(relation == .NotEqual),
+            }
+        }
+        .OneOf { name, among } => {
+            for to in among { if compare(attributes[name], to) == .Some(.Equal) { return .True } }
+            .False
+        }
+        .CompareAs { name, relation, to } => {
+            match compare_as(attributes[name], to) {
+                .Some(order) => answer(relation.holds(order)),
+                .None => .Unknown,
+            }
+        }
+        .OneOfAs { name, among } => {
+            for to in among {
+                if attributes[name].is_nothing() && to is .Null { return .True }
+                if compare_as(attributes[name], to) == .Some(.Equal) { return .True }
+            }
+            .False
+        }
+        .Contains { name, text } => {
+            if attributes[name].is_nothing() { .Unknown } else { answer(attributes[name].text().contains(text)) }
+        }
+        .Not(inner) => inner.evaluate(attributes, mut hidden).opposite(),
+        .All(parts) => {
+            // Later parts are not looked at, so they hide nothing.
+            for p in parts { if p.evaluate(attributes, mut hidden) == .False { return .False } }
+            .True
+        }
+        .Any(parts) => {
+            for p in parts { if p.evaluate(attributes, mut hidden) == .True { return .True } }
+            .False
+        }
+        .HideUnless { name, holds } => {
+            if holds.evaluate(attributes, mut hidden) != .True { hidden.push(name) }
+            .True
+        }
+        // Both sides are always looked at, because either can hide something.
+        .And { left, right } => {
+            let (l, r) = (left.evaluate(attributes, mut hidden), right.evaluate(attributes, mut hidden))
+            if l == .Unknown && r == .Unknown { .Unknown } else { answer(l == .True && r == .True) }
+        }
+        .Or { left, right } => {
+            let (l, r) = (left.evaluate(attributes, mut hidden), right.evaluate(attributes, mut hidden))
+            if l == .Unknown && r == .Unknown { .Unknown } else { answer(l == .True || r == .True) }
+        }
+    }
+}

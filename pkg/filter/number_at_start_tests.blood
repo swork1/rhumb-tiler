@@ -1,0 +1,11 @@
+namespace filter
+
+test "text counts as the number that C reads from its start" {
+    let cases: Vec<(str, f64)> = [("5x", 5.0), (" -2.5e1", -25.0), ("0x1F", 31.0), ("-0X.8p1z", -1.0), ("0x1p-2", 0.25), ("0xg", 0.0), ("Infinity", std.f64.INFINITY), ("-info", -std.f64.INFINITY)]
+    for (text, number) in cases {
+        assert number_at_start(text) == .Some(number)
+    }
+    let nancy: f64 = number_at_start("Nancy") ?? 0.0
+    assert nancy != nancy
+    for text in ["", "x5", "-", "na", "Point"] { assert number_at_start(text) is .None }
+}

@@ -1,0 +1,17 @@
+namespace rhumb_tiler
+
+test "the last filter counts, and mistakes have Tippecanoe's statuses" {
+    let last: Options = options_of(["-J", "a.json", "-j{\"*\":true}", "-o", "o.mbtiles", "in.json"])?
+    assert last.filter is .Written("{\"*\":true}")
+    let file: Options = options_of(["-j", "{}", "--feature-filter-file=a.json", "-o", "o.mbtiles", "in.json"])?
+    assert file.filter is .File("a.json")
+    for (text, status) in [("[]", command.BAD_JSON), ("{\"*\":[]}", command.BAD_FILTER)] {
+        let got: u8 = 0
+        try {
+            let _ = parse_filter("-j", std.bytes.of_str(text))?
+        } catch {
+            command.Stop { status: s, .. } => got = s
+        }
+        assert got == status
+    }
+}

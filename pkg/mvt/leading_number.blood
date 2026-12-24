@@ -1,0 +1,36 @@
+/// Reading the number at the start of text.
+namespace mvt
+
+/// The number that `text` starts with, after any spaces, if there is one. Unlike in C, "inf", "nan" and
+/// hexadecimal do not count.
+pub fn leading_number(text: str) -> Option<f64> {
+    let at: u64 = 0
+    while at < text.len() && (text.byte(at) == ' ' || (text.byte(at) >= 9 && text.byte(at) <= 13)) { at += 1 }
+    let negative: bool = at < text.len() && text.byte(at) == '-'
+    if negative || (at < text.len() && text.byte(at) == '+') { at += 1 }
+    let whole: str = digits_at(text, mut at)
+    let part: str = ""
+    if at < text.len() && text.byte(at) == '.' {
+        at += 1
+        part = digits_at(text, mut at)
+    }
+    if whole == "" && part == "" { return .None }
+    let power: str = exponent_at(text, at)
+    let size: f64 = std.num.parse_f64("0$whole.${part}0$power") catch { std.Malformed { .. } => 0.0 }
+    .Some(if negative { -size } else { size })
+}
+
+/// The digits at `at`, and goes past them.
+priv fn digits_at(text: str, mut at: u64) -> str {
+    let start: u64 = at
+    while at < text.len() && text.byte(at) >= '0' && text.byte(at) <= '9' { at += 1 }
+    text[start..at].clone()
+}
+
+/// The exponent at `at`, such as "e-5", or nothing.
+priv fn exponent_at(text: str, at: u64) -> str {
+    if at >= text.len() || (text.byte(at) != 'e' && text.byte(at) != 'E') { return "" }
+    let end: u64 = at + 1
+    if end < text.len() && (text.byte(end) == '-' || text.byte(end) == '+') { end += 1 }
+    if digits_at(text, mut end) == "" { "" } else { text[at..end].clone() }
+}

@@ -1,0 +1,110 @@
+/// What a filter does at one zoom. As in Tippecanoe, a feature that a zoom leaves out can still show at
+/// higher ones, and does not count as the first one of its layer in a tile.
+namespace build
+
+struct Filtered {
+    /// For each feature, in geographic order. Empty if there is no filter.
+    left_out: Vec<bool>,
+    /// In order of rank.
+    hidden: Vec<Hidden>,
+}
+
+/// An attribute that one feature does not show.
+@derive(Copy)
+struct Hidden {
+    rank: u32,
+    /// The number of the attribute's name.
+    number: u64,
+}
+
+/// Sets which features tiles draw. Call this before adding features.
+pub fn Features.filter_by(mut fs: Features, move f: filter.Filter) { fs.filter = .Some(move f) }
+
+/// Applies the filter at zoom `z`.
+fn Features.filter_at(fs: Features, z: u8) -> Filtered {
+    let out = Filtered { left_out: [], hidden: [] }
+    if fs.filter is .None { return out }
+    let names: Vec<Vec<Option<u64>>> = fs.filter_names()
+    let hidden: Vec<u64> = []
+    for rank in 0..fs.items.len() {
+        let head: Head = fs.head(fs.items[rank].at)
+        let place: u64 = fs.places[head.layer.to_u64()].to_u64()
+        // Its own zooms already leave this one out.
+        let elsewhere: bool = z < head.zooms.min || z > head.zooms.max
+        out.left_out.push(!elsewhere && !fs.passes(head, z, names[place], mut hidden))
+        for name in hidden { if names[place][name] is .Some(number) { out.hidden.push(Hidden { rank: rank.to_u32(), number }) } }
+        hidden.clear()
+    }
+    out
+}
+
+/// For each layer, the number of each attribute that the filter names, if the layer has it.
+fn Features.filter_names(fs: Features) -> Vec<Vec<Option<u64>>> {
+    let .Some(f) = fs.filter else { return [] }
+    [[l.numbers.get_cloned(name) for name in f.names] for l in fs.layers]
+}
+
+/// Whether the filter lets zoom `z` draw the feature that `head` starts. `names` are those of its layer.
+/// Replaces `hidden` with the places of the names it hides.
+fn Features.passes(fs: Features, head: Head, z: u8, names: Vec<Option<u64>>, mut hidden: Vec<u64>) -> bool {
+    hidden.clear()
+    let .Some(f) = fs.filter else { return true }
+    let found: Vec<filter.Attribute> = [fs.stand_in(name, head, z) for name in f.names]
+    let seen: Vec<bool> = Vec.filled(names.len(), false)
+    let next: u64 = head.properties
+    while next < head.geometry {
+        let p: PackedProperty = fs.read_property(mut next)
+        for i in 0..names.len() {
+            // The first one with the name counts.
+            if names[i] == .Some(p.number) && !seen[i] {
+                seen[i] = true
+                found[i] = fs.attribute_at(p.value)
+            }
+        }
+    }
+    let place: u64 = fs.places[head.layer.to_u64()].to_u64()
+    f.keeps(fs.layers[place].name, found, mut hidden)
+}
+
+/// What a filter sees under `name` if the feature has no such attribute.
+priv fn Features.stand_in(fs: Features, name: str, head: Head, z: u8) -> filter.Attribute {
+    match name {
+        "$$id" => if head.id is .Some(id) { .Uint(id) } else { .Missing },
+        "$$type" => match head.kind() {
+            .Point => .Text("Point"),
+            .LineString => .Text("LineString"),
+            .Polygon => .Text("Polygon"),
+        },
+        "$$zoom" => .Uint(z.to_u64()),
+        _ => .Missing,
+    }
+}
+
+priv fn Features.attribute_at(fs: Features, at: mvt.Span) -> filter.Attribute {
+    match mvt.stored_value(fs.packed.view_of(), at) {
+        .Null => .Null,
+        .Text(s) => .Text(std.text.from_utf8_lossy(fs.packed.view_of()[s.from..s.to])),
+        .Int(i) => .Int(i),
+        .Uint(u) => .Uint(u),
+        .Number(d) => .Number(d),
+        .Bool(b) => .Bool(b),
+    }
+}
+
+fn Filtered.leaves_out(f: Filtered, rank: u64) -> bool { f.left_out.len() > 0 && f.left_out[rank] }
+
+/// The attributes that the feature at `rank` does not show.
+fn Filtered.hidden_from(f: Filtered, rank: u32) -> [Hidden] {
+    let from: u64 = f.hidden.view_of().partition_point(|h: Hidden| -> bool { h.rank < rank })
+    let to: u64 = from
+    while to < f.hidden.len() && f.hidden[to].rank == rank { to += 1 }
+    f.hidden.view_of()[from..to]
+}
+
+/// Whether a tile shows the property `p` of a feature that hides these.
+fn PackedProperty.shows(p: PackedProperty, hidden: [Hidden]) -> bool {
+    // Nulls are only there for the filter.
+    if p.value.from == p.value.to { return false }
+    for h in hidden { if h.number == p.number { return false } }
+    true
+}

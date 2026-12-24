@@ -1,0 +1,84 @@
+/// Comparing an attribute with a literal: only within the same type, or by turning the attribute into the
+/// type of the literal. Without a result, the two do not compare.
+namespace filter
+
+fn Relation.holds(r: Relation, order: std.Ordering) -> bool {
+    match r {
+        .Less => order == .Less,
+        .AtMost => order != .Greater,
+        .Equal => order == .Equal,
+        .NotEqual => order != .Equal,
+        .AtLeast => order != .Less,
+        .Greater => order == .Greater,
+    }
+}
+
+/// Whether there is no value.
+fn Attribute.is_nothing(a: Attribute) -> bool { a is .Missing || a is .Null }
+
+/// Compares only within the same type.
+fn compare(a: Attribute, to: Literal) -> Option<std.Ordering> {
+    match (a, to) {
+        (.Null, .Null) => .Some(.Equal),
+        (.Text(s), .Text(t)) => .Some(compare_text(s, t)),
+        // False compares as equal to true, as in Tippecanoe.
+        (.Bool(b), .Bool(c)) => .Some(if b && !c { .Greater } else { .Equal }),
+        (_, .Number(n)) => .Some(compare_numbers(a.number() ?? return .None, n)),
+        _ => .None,
+    }
+}
+
+/// Compares after turning the attribute into the type of the literal.
+fn compare_as(a: Attribute, to: Literal) -> Option<std.Ordering> {
+    if a.is_nothing() { return .None }
+    match to {
+        .Number(n) => {
+            let number: f64 = match a {
+                .Bool(b) => if b { 1.0 } else { 0.0 },
+                .Text(s) => number_at_start(s) ?? return .None,
+                _ => a.number() ?? return .None,
+            }
+            .Some(compare_numbers(number, n))
+        }
+        .Text(t) => .Some(compare_text(a.text(), t)),
+        .Bool(b) => {
+            let truth: bool = match a {
+                .Bool(c) => c,
+                .Text(s) => s != "",
+                _ => a.number() != .Some(0.0),
+            }
+            .Some(if truth == b { .Equal } else if truth { .Greater } else { .Less })
+        }
+        .Null | .Other => .None,
+    }
+}
+
+priv fn Attribute.number(a: Attribute) -> Option<f64> {
+    match a {
+        .Int(i) => .Some(i.to_f64()),
+        .Uint(u) => .Some(u.to_f64()),
+        .Number(d) => .Some(d),
+        .Missing | .Null | .Bool(_) | .Text(_) => .None,
+    }
+}
+
+/// An attribute as text, which is empty if there is no value.
+fn Attribute.text(a: Attribute) -> str {
+    match a {
+        .Missing | .Null => "",
+        .Bool(b) => if b { "true" } else { "false" },
+        .Int(i) => "$i",
+        .Uint(u) => "$u",
+        .Number(d) => mvt.float_text(d),
+        .Text(s) => s.clone(),
+    }
+}
+
+/// NaN compares as equal to every number, as in Tippecanoe.
+priv fn compare_numbers(a: f64, b: f64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// By bytes.
+priv fn compare_text(a: str, b: str) -> std.Ordering {
+    for i in 0..std.num.min(a.len(), b.len()) { if a.byte(i) != b.byte(i) { return a.byte(i).cmp(b.byte(i)) } }
+    a.len().cmp(b.len())
+}

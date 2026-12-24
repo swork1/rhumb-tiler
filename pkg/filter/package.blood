@@ -1,0 +1,6 @@
+/// `filter`: decides from its attributes whether a feature is drawn.
+Package {
+    name: "filter"
+    caps: []
+    deps: [Dep { name: "mvt" }]
+}

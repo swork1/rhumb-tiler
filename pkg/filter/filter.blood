@@ -1,0 +1,77 @@
+/// A filter: which features each layer draws, by their attributes. It can be written in the syntax of
+/// Mapbox style filters, in Felt's, or in both, as Tippecanoe's documentation describes.
+namespace filter
+
+pub struct Filter {
+    /// The attributes that it looks at or hides. Expressions refer to them by their place here.
+    pub names: Vec<str>,
+    layers: Vec<LayerFilter>,
+}
+
+priv struct LayerFilter {
+    /// `EVERY_LAYER`, or the name of a layer.
+    layer: str,
+    keeps: Expression,
+}
+
+const EVERY_LAYER: str = "*"
+
+/// What a feature has for one of the names in a filter.
+pub enum Attribute {
+    Missing,
+    Null,
+    Bool(bool),
+    Int(i64),
+    Uint(u64),
+    Number(f64),
+    Text(str),
+}
+
+/// A value written in a filter. Lists and objects are all alike, because nothing matches them.
+enum Literal {
+    Null,
+    Bool(bool),
+    Number(f64),
+    Text(str),
+    Other,
+}
+
+/// How two values compare.
+@derive(Copy, Eq)
+enum Relation { Less, AtMost, Equal, NotEqual, AtLeast, Greater }
+
+enum Expression {
+    /// The answer whatever the feature is.
+    Always(bool),
+    Has(u64),
+    /// Whether an attribute of the same type as the literal compares like this.
+    Compare { name: u64, relation: Relation, to: Literal },
+    OneOf { name: u64, among: Vec<Literal> },
+    All(Vec<Expression>),
+    Any(Vec<Expression>),
+    Not(Expression),
+    /// Hides an attribute unless the expression holds.
+    HideUnless { name: u64, holds: Expression },
+    // Felt's. These can also come out as unknown.
+    IsNull(u64),
+    /// The value of an attribute that is true or false.
+    Flag(u64),
+    /// The same as the two above, after turning the attribute into the type of the literal.
+    CompareAs { name: u64, relation: Relation, to: Literal },
+    OneOfAs { name: u64, among: Vec<Literal> },
+    Contains { name: u64, text: str },
+    And { left: Expression, right: Expression },
+    Or { left: Expression, right: Expression },
+}
+
+/// Whether the feature with these `attributes`, one for each of the names, is drawn. Adds the places of
+/// the names to hide from this feature to `hidden`.
+pub fn Filter.keeps(f: Filter, layer: str, attributes: Vec<Attribute>, mut hidden: Vec<u64>) -> bool {
+    f.keeps_as(layer, attributes, mut hidden) && f.keeps_as(EVERY_LAYER, attributes, mut hidden)
+}
+
+/// What the entry for `layer` alone says.
+priv fn Filter.keeps_as(f: Filter, layer: str, attributes: Vec<Attribute>, mut hidden: Vec<u64>) -> bool {
+    for l in f.layers { if l.layer == layer { return l.keeps.evaluate(attributes, mut hidden) == .True } }
+    true
+}

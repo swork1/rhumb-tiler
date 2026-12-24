@@ -37,6 +37,12 @@ fn Looks.ranks_in(l: Looks, tile: u64) -> Vec<u32> {
     out
 }
 
+/// Whether the zoom draws nothing of a feature that its tiles looked at, because of a filter or of the
+/// feature's own lowest zoom.
+fn ZoomTiles.passes_over(t: ZoomTiles, rank: u32, head: Head) -> bool {
+    t.z < head.zooms.min || t.filtered.leaves_out(rank.to_u64())
+}
+
 /// A feature that a tile could drop or merge.
 @derive(Copy)
 struct Candidate {
@@ -65,13 +71,15 @@ fn ZoomTiles.candidates(t: ZoomTiles, placements: [Placement], features: Feature
         let head: Head = features.head(item.at)
         let kind: mvt.GeometryType = head.kind()
         let score: u64 = features.score(rank)
-        if features.shrink.is_smallest() && kind == .Point {
+        let over: bool = t.passes_over(rank, head)
+        if !over && features.shrink.is_smallest() && kind == .Point {
             score = point_area(item.key, point_before)
             point_before = item.key
         }
         // It has no gap to another one at the same place, but this tile does not look at that one.
         if features.shrink.is_densest() && score == 0 && item.key != before { score = features.gap_from(before, head) }
         before = item.key
+        if over { continue }
         let is_drawn: bool = has_rank(drawn, rank)
         if !is_drawn && features.is_thinned(rank, t.z) { continue }
         let layer: u32 = features.places[head.layer.to_u64()]

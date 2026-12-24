@@ -122,35 +122,6 @@ pub fn number_from(text: str) -> mvt.Value {
     mvt.number_value(leading_number(text))
 }
 
-/// The number that `text` starts with, after any spaces, or 0 if there is none. Unlike in
-/// Tippecanoe, "inf", "nan" and hexadecimal do not count as numbers.
-fn leading_number(text: str) -> f64 {
-    let at: u64 = 0
-    while at < text.len() && (text.byte(at) == ' ' || (text.byte(at) >= 9 && text.byte(at) <= 13)) { at += 1 }
-    let negative: bool = at < text.len() && text.byte(at) == '-'
-    if negative || (at < text.len() && text.byte(at) == '+') { at += 1 }
-    let start: u64 = at
-    while is_digit(text, at) { at += 1 }
-    let whole: str = text[start..at].clone()
-    let part: str = ""
-    if at < text.len() && text.byte(at) == '.' {
-        let from: u64 = at + 1
-        at = from
-        while is_digit(text, at) { at += 1 }
-        part = text[from..at].clone()
-    }
-    if whole == "" && part == "" { return 0.0 }
-    let power: str = exponent_at(text, at)
-    let size: f64 = std.num.parse_f64("0$whole.${part}0$power") catch { std.Malformed { .. } => 0.0 }
-    if negative { -size } else { size }
-}
-
-/// The exponent at `at`, such as "e-5", or nothing.
-priv fn exponent_at(text: str, at: u64) -> str {
-    if at >= text.len() || (text.byte(at) != 'e' && text.byte(at) != 'E') { return "" }
-    let digits: u64 = at + 1
-    if digits < text.len() && (text.byte(digits) == '-' || text.byte(digits) == '+') { digits += 1 }
-    let end: u64 = digits
-    while is_digit(text, end) { end += 1 }
-    if end == digits { "" } else { text[at..end].clone() }
-}
+/// The number that `text` starts with, or 0 if there is none. Unlike in Tippecanoe, "inf", "nan" and
+/// hexadecimal do not count as numbers.
+fn leading_number(text: str) -> f64 { mvt.leading_number(text) ?? 0.0 }

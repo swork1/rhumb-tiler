@@ -14,6 +14,7 @@ pub const TOO_BIG: u8 = 100
 pub const USAGE: u8 = 101
 pub const BAD_CSV: u8 = 103
 pub const OUTPUT_EXISTS: u8 = 104
+pub const BAD_FILTER: u8 = 105
 pub const IMPOSSIBLE: u8 = 106
 pub const BAD_JSON: u8 = 107
 pub const BAD_GZIP: u8 = 109

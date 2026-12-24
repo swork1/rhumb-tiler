@@ -1,0 +1,98 @@
+namespace filter
+
+/// What a feature with these attributes has: "i" 5, "s" "12a", "yes" true, "no" false, "null" null, and
+/// "d" 2.5.
+fn attribute(name: str) -> Attribute {
+    match name {
+        "i" => .Int(5),
+        "s" => .Text("12a"),
+        "yes" => .Bool(true),
+        "no" => .Bool(false),
+        "null" => .Null,
+        "d" => .Number(2.5),
+        _ => .Missing,
+    }
+}
+
+/// Whether `text`, a whole filter, keeps that feature in the layer "roads", and the names it hides.
+fn result(text: str) -> (bool, Vec<str>) fails { Wrong } {
+    let f = parse(std.bytes.of_str(text))?
+    let hidden: Vec<u64> = []
+    let kept: bool = f.keeps("roads", [attribute(name) for name in f.names], mut hidden)
+    (kept, [f.names[i].clone() for i in hidden])
+}
+
+fn keeps(expression: str) -> bool fails { Wrong } { result("{\"*\":$expression}")?.0 }
+
+test "Mapbox comparisons stay within one type, and only != holds for others" {
+    for yes in ["[\"==\",\"i\",5]", "[\"<\",\"d\",3]", "[\">=\",\"s\",\"12\"]", "[\"!=\",\"i\",\"5\"]", "[\"!=\",\"gone\",5]", "[\"==\",\"null\",null]", "[\"in\",\"i\",\"5\",5]", "[\"!in\",\"gone\",5]", "[\"has\",\"null\"]", "[\"!has\",\"gone\"]"] {
+        assert keeps(yes)?
+    }
+    for no in ["[\"==\",\"i\",\"5\"]", "[\"<\",\"s\",99]", "[\"==\",\"gone\",null]", "[\"==\",\"i\",[5]]", "[\"in\",\"gone\",5]", "[\"in\",\"i\"]", "[\"!has\",\"null\"]"] {
+        assert !keeps(no)?
+    }
+}
+
+test "false is equal to true, but true is not equal to false, as in Tippecanoe" {
+    assert keeps("[\"==\",\"no\",true]")? && !keeps("[\"<\",\"no\",true]")? && !keeps("[\"==\",\"yes\",false]")?
+    // Not in Felt's syntax.
+    assert !keeps("[\"no\",\"eq\",true]")? && keeps("[\"no\",\"lt\",true]")?
+}
+
+test "Felt comparisons turn the attribute into the type of the literal" {
+    for yes in ["[\"i\",\"eq\",\"5\"]", "[\"s\",\"eq\",12]", "[\"yes\",\"eq\",1]", "[\"yes\",\"eq\",\"true\"]", "[\"i\",\"eq\",true]", "[\"d\",\"cn\",\".\"]", "[\"s\",\"nc\",\"b\"]", "[\"i\",\"in\",[null,\"5\"]]", "[\"gone\",\"in\",[null]]", "[\"gone\",\"ni\",[5]]", "[\"null\",\"is\",null]", "[\"gone\",\"is\",null]", "[\"i\",\"isnt\",null]"] {
+        assert keeps(yes)?
+    }
+    for no in ["[\"d\",\"gt\",\"3\"]", "[\"yes\",\"ne\",true]", "[\"i\",\"ni\",[5]]", "[\"gone\",\"in\",[5]]", "[\"null\",\"isnt\",null]"] { assert !keeps(no)? }
+}
+
+test "comparing with nothing is neither true nor false" {
+    for unknown in ["[\"gone\",\"ne\",5]", "[\"i\",\"ne\",null]", "[\"gone\",\"nc\",\"x\"]", "[\"i\",\"cn\",null]", "[\"i\",\"ni\",null]", "[\"gone\",\"and\",[\"i\",\"eq\",null]]", "[\"i\",\"or\",[\"i\",\"eq\",null]]"] {
+        assert !keeps(unknown)?
+        // Lists of filters pass over it.
+        assert keeps("[\"all\",$unknown]")? && !keeps("[\"any\",$unknown]")? && keeps("[\"none\",$unknown]")?
+    }
+    assert keeps("[\"yes\",\"or\",[\"i\",\"eq\",null]]")? && !keeps("[\"yes\",\"and\",[\"i\",\"eq\",null]]")?
+}
+
+test "a value alone is true unless it is false, 0 or empty text" {
+    for yes in ["true", "null", "3", "\"x\"", "[\"all\"]", "[\"none\"]"] { assert keeps(yes)? }
+    for no in ["false", "0", "\"\"", "[\"any\"]"] { assert !keeps(no)? }
+}
+
+test "the filter of the layer and the one for all layers both have to hold" {
+    assert !result("{\"roads\":false,\"*\":true}")?.0 && !result("{\"*\":false,\"roads\":true}")?.0
+    assert result("{\"rail\":false}")?.0 && result("{}")?.0
+    // The first one for a layer counts.
+    assert result("{\"*\":true,\"*\":false}")?.0
+}
+
+test "attributes are hidden by the parts of a filter that are looked at" {
+    let hide = "[\"attribute-filter\",\"i\",false]"
+    let show = "[\"attribute-filter\",\"d\",true]"
+    assert result("{\"*\":[\"all\",$hide,$show]}")? == (true, ["i"])
+    assert result("{\"*\":[\"any\",$show,$hide]}")? == (true, [])
+    assert result("{\"*\":[\"all\",$show,false,$hide]}")? == (false, [])
+    assert result("{\"*\":[$show,\"or\",$hide]}")? == (true, ["i"])
+    // Unknown is not true.
+    assert result("{\"*\":[\"attribute-filter\",\"i\",[\"gone\",\"eq\",5]]}")? == (true, ["i"])
+}
+
+/// Why `text` is not a filter, and whether that is because of its JSON.
+fn mistake(text: str) -> (bool, str) {
+    try {
+        let _ = parse(std.bytes.of_str(text))?
+        (false, "none")
+    } catch {
+        Wrong { not_json, reason } => (not_json, reason)
+    }
+}
+
+test "mistakes are found even where no feature would get to them" {
+    assert mistake("{\"*\":[\"all\",false,[\"near\",\"i\",5]]}") == (false, "unknown filter operation \"near\": [\"near\",\"i\",5]")
+    for bad in ["[]", "{}", "[5,\"i\",5]", "[\"==\",\"i\"]", "[\"==\",5,\"i\"]", "[\"has\",\"i\",\"d\"]", "[\"in\"]", "[\"attribute-filter\",\"i\"]", "[\"i\",\"eq\",[5]]", "[\"i\",\"cn\",5]", "[\"i\",\"in\",5]", "[\"i\",\"in\",[[5]]]", "[\"i\",\"is\",5]"] {
+        let (not_json, reason) = mistake("{\"elsewhere\":$bad}")
+        assert !not_json && reason != "none"
+    }
+    for bad in ["", "[]", "{", "{} x"] { assert mistake(bad).0 }
+}

@@ -59,6 +59,7 @@ pub struct Options {
     /// Which features low zooms leave out.
     pub thinning: ThinningOptions,
     pub attributes: build.AttributeRules,
+    pub filter: FilterSource,
     pub projection: geo.Projection,
     /// What to tell the user before starting.
     pub notes: Vec<str>,
@@ -109,6 +110,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         tiny_size: 2,
         thinning: ThinningOptions.new(),
         attributes: build.AttributeRules.new(),
+        filter: .None,
         projection: .Degrees,
         notes: [],
     }
@@ -156,6 +158,8 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "name" => o.name = .Some(value.clone()),
         "description" => o.description = .Some(value.clone()),
         "attribution" => o.attribution = .Some(value.clone()),
+        "feature-filter" => o.filter = .Written(value.clone()),
+        "feature-filter-file" => o.filter = .File(value.clone()),
         "projection" => o.projection = parse_projection(value)?,
         "force" => o.force = true,
         "quiet" => o.quiet = true,

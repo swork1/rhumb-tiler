@@ -25,6 +25,7 @@ fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, f
     let next: u64 = 0
     for rank in t.looks.ranks_in(placements[0].tile) {
         let head: Head = features.head(features.items[rank.to_u64()].at)
+        if t.passes_over(rank, head) { continue }
         let layer: u64 = head.layer.to_u64()
         if next < gone.len() && gone[next].rank == rank {
             next += 1
@@ -51,14 +52,17 @@ fn passed_to(passed: Vec<Fate>, rank: u32) -> [Fate] {
 
 /// Starts the feature at `rank` in `layer`, like `start_in`, with the values that `givers` pass on. What
 /// has to be worked out for that also goes into `combined`. Attributes that got a value come last.
-fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers: [Fate], mut combined: Vec<Combined>) -> mvt.GeometryType {
+fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers: [Fate], filtered: Filtered, mut combined: Vec<Combined>) -> mvt.GeometryType {
     let packed: [u8] = fs.packed.view_of()
     let head: Head = fs.head(fs.at(rank))
     let own: Vec<PackedProperty> = []
     let next: u64 = head.properties
-    while next < head.geometry { own.push(fs.read_property(mut next)) }
+    while next < head.geometry {
+        let p: PackedProperty = fs.read_property(mut next)
+        if p.shows(filtered.hidden_from(rank)) { own.push(p) }
+    }
     let totals: Vec<Total> = []
-    for giver in givers { fs.add_values(fs.head(fs.at(giver.rank)), mut own, mut totals) }
+    for giver in givers { fs.add_values(fs.head(fs.at(giver.rank)), filtered.hidden_from(giver.rank), mut own, mut totals) }
     layer.start_feature(head.id, head.kind())
     for p in own { layer.add_property(p.number, packed[p.value.from..p.value.to]) }
     let value = std.bytes.Bytes.new()
@@ -78,12 +82,13 @@ fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers
 
 /// Adds the values of the feature that `giver` starts to `totals`. A total starts with the value in `own`,
 /// which goes from there.
-priv fn Features.add_values(fs: Features, giver: Head, mut own: Vec<PackedProperty>, mut totals: Vec<Total>) {
+priv fn Features.add_values(fs: Features, giver: Head, hidden: [Hidden], mut own: Vec<PackedProperty>, mut totals: Vec<Total>) {
     let packed: [u8] = fs.packed.view_of()
     let layer: LayerBuild = fs.layers[fs.places[giver.layer.to_u64()].to_u64()]
     let next: u64 = giver.properties
     while next < giver.geometry {
         let p: PackedProperty = fs.read_property(mut next)
+        if !p.shows(hidden) { continue }
         let .Some(method) = layer.attributes[p.number].use.method else { continue }
         let i: u64 = 0
         while i < totals.len() && totals[i].number != p.number { i += 1 }

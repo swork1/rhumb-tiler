@@ -24,7 +24,8 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
             message: "Tileset \"${o.output}\" already exists. You can use --force if you want to delete the old tileset.",
         }
     }
-    let features = read_features(o)?
+    let chosen: Option<filter.Filter> = o.filter.read()?
+    let features = read_features(o, move chosen)?
     features.sort(o.order)
     if o.guess_from is .Some(least) { guess_maxzoom(mut o, mut features, least)? }
     let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
@@ -82,10 +83,11 @@ priv fn guess_thinning(mut o: Options, features: build.Features) needs { std.sys
 }
 
 /// Reads every input, and stops if any feature would be drawn wrongly.
-priv fn read_features(o: Options) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let features = build.Features.new(o.attributes.clone(), o.projection, o.maxzoom)
     features.draw_with(o.detail, o.buffer, o.maxzoom)
     features.shrink_by(o.shrink())
+    if move chosen is .Some(f) { features.filter_by(move f) }
     if o.may_add_zoom(0) { features.keep_exact() }
     if o.keep_nodes { features.keep_nodes() }
     for i in 0..o.inputs.len() {
