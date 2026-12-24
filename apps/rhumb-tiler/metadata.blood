@@ -2,7 +2,6 @@
 namespace rhumb_tiler
 
 /// What one zoom left out or drew with less in it.
-@derive(Copy)
 pub struct LeftOut {
     pub thinned_out: u64,
     pub tiny_polygons: u64,
@@ -44,8 +43,9 @@ fn strategies(zooms: [Option<LeftOut>]) -> Option<str> {
             for (name, count) in [
                 ("dropped_by_rate", z.thinned_out),
                 ("dropped_as_needed", z.reduced.dropped),
+                ("coalesced_as_needed", z.reduced.merged),
                 ("detail_reduced", z.reduced.coarser),
-                ("tiny_polygons", z.tiny_polygons - z.reduced.tiny),
+                ("tiny_polygons", (z.tiny_polygons.to_i64() + z.reduced.tiny).to_u64()),
                 ("tile_size_desired", z.reduced.bytes),
                 ("feature_count_desired", z.reduced.features),
             ] {

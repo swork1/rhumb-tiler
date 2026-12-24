@@ -13,6 +13,10 @@ pub struct Tile {
     layers: Vec<TileLayer>,
     /// How many features were left out because a layer had enough.
     capped: u64,
+    /// How many were dropped or merged to make it smaller.
+    gone: u64,
+    /// How many tiny polygons it had after that.
+    tiny: u64,
 }
 
 /// One layer of a tile. `place` is where the layer comes in the tileset.

@@ -4,11 +4,7 @@ namespace build
 
 /// Measures every feature, if that is needed to choose. Features have to be in geographic order.
 fn Features.measure(mut fs: Features) {
-    fs.measures = match fs.shrink {
-        .DropDensest => fs.gaps(),
-        .DropSmallest => fs.areas(),
-        _ => [],
-    }
+    fs.measures = if fs.shrink.is_densest() { fs.gaps() } else if fs.shrink.is_smallest() { fs.areas() } else { [] }
 }
 
 /// How far each feature reaches from the one before it, squared. One at the same place has no gap.

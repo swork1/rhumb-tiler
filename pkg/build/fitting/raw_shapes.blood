@@ -1,0 +1,66 @@
+/// Lines or polygons as they are cut to each tile, before anything is left out. A tile that merges some,
+/// or drops tiny polygons, draws them again from these.
+///
+/// Each is packed as: how many lines or rings it has, then for each a byte that is 1 for an outer ring,
+/// the number of its points, and the points, each as the distance from the one before.
+namespace build
+
+struct RawShapes {
+    list: Vec<RawShape>,
+    packed: std.bytes.Bytes,
+    /// The point packed last.
+    last: geo.WorldPoint,
+}
+
+@derive(Copy)
+priv struct RawShape {
+    tile: u64,
+    rank: u32,
+    at: u64,
+}
+
+fn RawShapes.new() -> RawShapes { RawShapes { list: [], packed: std.bytes.Bytes.new(), last: geo.WorldPoint { x: 0, y: 0 } } }
+
+/// Starts what `tile` has of the feature at `rank`. Then `add` each of its `parts`. Call `sort` after the
+/// last feature.
+fn RawShapes.start(mut r: RawShapes, tile: u64, rank: u32, parts: u64) {
+    r.list.push(RawShape { tile, rank, at: r.packed.len() })
+    r.last = geo.WorldPoint { x: 0, y: 0 }
+    mvt.push_varint(mut r.packed, parts)
+}
+
+fn RawShapes.add(mut r: RawShapes, points: [geo.WorldPoint], outer: bool) {
+    r.packed.push_byte(if outer { 1 } else { 0 })
+    mvt.push_varint(mut r.packed, points.len())
+    for p in points {
+        mvt.push_varint(mut r.packed, mvt.zigzag(p.x - r.last.x))
+        mvt.push_varint(mut r.packed, mvt.zigzag(p.y - r.last.y))
+        r.last = p
+    }
+}
+
+fn RawShapes.sort(mut r: RawShapes) {
+    r.list.sort_by { (a: RawShape, b: RawShape) -> std.Ordering => if a.tile != b.tile { a.tile.cmp(b.tile) } else { a.rank.cmp(b.rank) } }
+}
+
+/// The lines or rings that `tile` has of the feature at `rank`. There may be none.
+fn RawShapes.find(r: RawShapes, tile: u64, rank: u32) -> Vec<repair.Ring> {
+    let i: u64 = r.list.view_of().partition_point(|s: RawShape| -> bool { s.tile < tile || (s.tile == tile && s.rank < rank) })
+    if i == r.list.len() || r.list[i].tile != tile || r.list[i].rank != rank { return [] }
+    let packed: [u8] = r.packed.view_of()
+    let next: u64 = r.list[i].at
+    let p = geo.WorldPoint { x: 0, y: 0 }
+    let parts: Vec<repair.Ring> = []
+    for _ in 0..mvt.read_varint(packed, mut next) {
+        let outer: bool = packed[next] != 0
+        next += 1
+        let points: Vec<geo.WorldPoint> = []
+        for _ in 0..mvt.read_varint(packed, mut next) {
+            p.x += mvt.unzigzag(mvt.read_varint(packed, mut next))
+            p.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
+            points.push(p)
+        }
+        parts.push(repair.Ring { points, outer })
+    }
+    parts
+}

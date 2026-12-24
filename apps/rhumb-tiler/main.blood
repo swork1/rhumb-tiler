@@ -156,11 +156,13 @@ priv fn too_big(big: build.TooBig, shrink: build.Shrink) -> command.Stop {
     }
 }
 
-/// Tells the user about features that tiles left out to stay within the limits.
+/// Tells the user about features that tiles left out or merged to stay within the limits.
 priv fn tell_reduced(zooms: [Option<LeftOut>]) needs { std.sys.Stdio } {
     for z in 0..zooms.len() {
         let .Some(zoom) = zooms[z] else { continue }
         let count: u64 = zoom.reduced.dropped + zoom.reduced.capped
         if count > 0 { std.sys.Stdio.eprintln("Zoom $z: left features out $count times, counting each tile, to stay within the limits.") }
+        let merged: u64 = zoom.reduced.merged
+        if merged > 0 { std.sys.Stdio.eprintln("Zoom $z: merged features into others $merged times, counting each tile, to stay within the limits.") }
     }
 }

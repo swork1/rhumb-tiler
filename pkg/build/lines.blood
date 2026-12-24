@@ -19,6 +19,8 @@ struct Lines {
     simplifier: simplify.Simplifier,
     /// The tiles near the latest feature that draw none of it.
     undrawn: Vec<u64>,
+    /// Only if tiles may merge features.
+    raw: RawShapes,
 }
 
 fn Lines.new(z: u8, detail: u8, tolerance: Option<f64>) -> Lines {
@@ -34,6 +36,7 @@ fn Lines.new(z: u8, detail: u8, tolerance: Option<f64>) -> Lines {
         outline: clip.Outline.new(),
         simplifier: simplify.Simplifier.new(),
         undrawn: [],
+        raw: RawShapes.new(),
     }
 }
 
@@ -75,7 +78,7 @@ priv fn Lines.simplify(mut l: Lines, tile: geo.TileId, tolerance: f64) {
     l.simpler.begin(tile, l.detail)
     for i in 0..l.drawn.len() {
         l.drawn.outline(i, mut l.outline)
-        l.draw_simpler(tile, tolerance)
+        l.draw_simpler(tolerance)
     }
     l.simpler.finish()
     std.mem.swap(mut l.drawn, mut l.simpler)
@@ -92,20 +95,76 @@ priv fn Lines.simplify_between(mut l: Lines, i: u64, tile: geo.TileId, edges: Ed
             let p: geo.WorldPoint = l.outline.points[at]
             if beside_edge(tile, p) && edges.has(tile, p) { l.outline.kept[at] = true }
         }
-        l.draw_simpler(tile, tolerance)
+        l.draw_simpler(tolerance)
+    }
+    l.simpler.finish()
+    std.mem.swap(mut l.drawn, mut l.simpler)
+}
+
+/// Keeps the feature cut last as it is, so that others can be merged into it, or it into another.
+fn Lines.save(mut l: Lines, rank: u32) {
+    for i in 0..l.pieces.tile_count() {
+        let (from, to) = l.pieces.lines_in(i)
+        if from == to { continue }
+        let (x, y) = l.pieces.tile_at(i)
+        l.raw.start(tile_key(geo.TileId { z: l.z, x, y }), rank, to - from)
+        for line in from..to { l.raw.add(l.pieces.points_of(line), false) }
+    }
+}
+
+/// Draws the feature at `rank` in `tile` together with `others`. Returns where the lines are packed.
+fn Lines.merge(mut l: Lines, tile: geo.TileId, rank: u32, others: Vec<u32>, edges: EdgeNodes, features: Features) -> u64 {
+    let lines: Vec<repair.Ring> = l.raw.find(tile_key(tile), rank)
+    for other in others {
+        let more: Vec<repair.Ring> = l.raw.find(tile_key(tile), other)
+        if !too_small(more.view_of(), l.z, l.detail) { lines.append_move(more) }
+    }
+    if features.keeps_nodes && l.tolerance is .Some(t) {
+        l.simplify_merged(lines, tile, edges, features, t)
+        return l.pack()
+    }
+    // Lines that meet end to end become one here, before they are simplified.
+    l.drawn.begin(tile, l.detail)
+    for line in lines { for i in 0..line.points.len() { l.drawn.add(line.points[i], i == 0) } }
+    l.drawn.finish()
+    if l.tolerance is .Some(t) { l.simplify(tile, t) }
+    l.pack()
+}
+
+/// Replaces `drawn` with merged lines without the points they hardly need, but with every node.
+priv fn Lines.simplify_merged(mut l: Lines, lines: Vec<repair.Ring>, tile: geo.TileId, edges: EdgeNodes, features: Features, tolerance: f64) {
+    l.simpler.begin(tile, l.detail)
+    for line in lines {
+        clip.line_outline(line.points.view_of(), tile, mut l.outline)
+        for i in 0..l.outline.points.len() {
+            let p: geo.WorldPoint = l.outline.points[i]
+            if features.is_node(p) || (beside_edge(tile, p) && edges.has(tile, p)) { l.outline.kept[i] = true }
+        }
+        l.simplifier.run(l.outline.points.view_of(), l.in_world(tolerance), mut l.outline.kept)
+        let left: Vec<geo.WorldPoint> = []
+        for i in 0..l.outline.points.len() { if l.outline.kept[i] { left.push(l.outline.points[i]) } }
+        // Nodes between the merged lines are not needed any more.
+        clip.line_outline(left.view_of(), tile, mut l.outline)
+        for i in 0..l.outline.points.len() {
+            let p: geo.WorldPoint = l.outline.points[i]
+            if beside_edge(tile, p) && edges.has(tile, p) { l.outline.kept[i] = true }
+        }
+        l.draw_simpler(CORNER_TOLERANCE)
     }
     l.simpler.finish()
     std.mem.swap(mut l.drawn, mut l.simpler)
 }
 
 /// Adds what is left of `outline` to `simpler`.
-priv fn Lines.draw_simpler(mut l: Lines, tile: geo.TileId, tolerance: f64) {
-    let unit: i64 = 1 << (32 - l.z - l.detail).to_i64()
-    l.simplifier.run(l.outline.points.view_of(), tolerance * unit.to_f64(), mut l.outline.kept)
+priv fn Lines.draw_simpler(mut l: Lines, tolerance: f64) {
+    l.simplifier.run(l.outline.points.view_of(), l.in_world(tolerance), mut l.outline.kept)
     for at in 0..l.outline.points.len() {
         if l.outline.kept[at] { l.simpler.add(l.outline.points[at], at == 0) }
     }
 }
+
+/// A length in tile units in world units.
+priv fn Lines.in_world(l: Lines, length: f64) -> f64 { length * unit_at(l.z, l.detail) }
 
 /// Notes the tiles that looked at the feature placed last without drawing any of it. Call it for one
 /// that does not set its own lowest zoom.

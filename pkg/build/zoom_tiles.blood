@@ -48,12 +48,13 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     let points: Vec<geo.WorldPoint> = []
     let tolerance: Option<f64> = features.tolerance.at(z, range)
     let lines = Lines.new(z, detail, tolerance)
-    let polygons = Polygons.new(z, detail, tolerance)
+    let reduces: bool = features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max)
+    let polygons = Polygons.new(z, detail, tolerance, reduces)
     let thinner = Thinner.new(features.grid)
     let looks = Looks.new(features.shrink != .Coarser)
     let thins: bool = features.thins_at(z)
     // Polygons come first, because lines need to know where those cross the edges of tiles.
-    let goes_on: bool = place_polygons(mut polygons, features, mut placements, mut looks, range)
+    let goes_on: bool = place_polygons(mut polygons, features, mut placements, mut looks)
     let in_polygons: u64 = placements.len()
     for rank in 0..features.items.len() {
         let start: u64 = placements.len()
@@ -66,6 +67,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
             if z >= head.zooms.min {
                 lines.place(mut placements, rank.to_u32(), layer, polygons.edges, features.keeps_nodes)
                 lines.note(mut looks, rank.to_u32())
+                if features.shrink.merges() { lines.save(rank.to_u32()) }
                 if thins && !features.starts_itself(rank.to_u32()) { lines.look(mut thinner, rank.to_u32(), layer) }
             }
             continue
@@ -107,26 +109,20 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     if in_polygons > 0 { placements.sort_by_key(|p| p.rank) }
     arrange(mut placements, mut features, mut thinner, z)
     looks.sort()
+    lines.raw.sort()
     let tiny_count: u64 = polygons.tiny_polygons
     ZoomTiles { z, detail, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
 }
 
 /// Places the polygons, which are never thinned out. Returns whether the next zoom can have any to draw.
-priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<Placement>, mut looks: Looks, range: ZoomRange) -> bool {
+priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<Placement>, mut looks: Looks) -> bool {
     let z: u8 = polygons.z
     let goes_on: bool = false
     for rank in 0..features.items.len() {
         let head: Head = features.head(features.items[rank].at)
         if head.kind() != .Polygon || z > head.zooms.max { continue }
-        let drawing: Drawing = if z < head.zooms.min {
-            .Look
-        } else if features.tiny_mode == .Never || (features.tiny_mode == .NotAtMax && z == range.max) {
-            .WithoutTiny
-        } else {
-            .WithTiny
-        }
         let layer: u32 = features.places[head.layer.to_u64()]
-        if polygons.place(features, head, mut out, mut looks, rank.to_u32(), layer, drawing) && z < head.zooms.max { goes_on = true }
+        if polygons.place(features, head, mut out, mut looks, rank.to_u32(), layer, z < head.zooms.min) && z < head.zooms.max { goes_on = true }
     }
     polygons.finish(features, mut out)
     goes_on
@@ -148,7 +144,8 @@ priv fn arrange(mut placements: Vec<Placement>, mut features: Features, mut thin
     }
 }
 
-priv fn Features.at(fs: Features, rank: u32) -> u64 { fs.items[rank.to_u64()].at }
+/// Where the feature at `rank` comes in the input.
+fn Features.at(fs: Features, rank: u32) -> u64 { fs.items[rank.to_u64()].at }
 
 /// Adds one placement for each tile whose buffered box holds `world`, edges included.
 fn place(mut out: Vec<Placement>, grid: geo.Grid, world: geo.WorldPoint, rank: u32, layer: u32, z: u8, detail: u8) {
@@ -170,7 +167,7 @@ priv fn unpack_point(at: u64) -> geo.TilePoint {
 /// A number for a tile that sorts by column, then row.
 fn tile_key(tile: geo.TileId) -> u64 { (tile.x.to_u64() << 32) | tile.y.to_u64() }
 
-priv fn tile_id(z: u8, tile: u64) -> geo.TileId {
+fn tile_id(z: u8, tile: u64) -> geo.TileId {
     geo.TileId { z, x: (tile >> 32).to_u32(), y: (tile & 0xffffffff).to_u32() }
 }
 
@@ -178,17 +175,37 @@ priv fn tile_id(z: u8, tile: u64) -> geo.TileId {
 /// `features` as to `place_features`.
 pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
     if t.done == t.placements.len() { return .None }
-    let tile: Tile = t.draw(features, Keep.all())
+    let tile: Tile = t.draw(features, 0, std.u64.MAX)
     t.note_steps(tile)
     .Some(tile)
 }
 
-/// Draws the tile that comes next, and goes past it. There has to be one.
-fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, keep: Keep) -> Tile {
-    let at: u64 = t.placements[t.done].tile
-    let tile = Tile { id: tile_id(t.z, at), layers: [], capped: 0 }
-    while t.done < t.placements.len() && t.placements[t.done].tile == at { t.draw_layer(mut tile, features, keep) }
+/// Draws the tile that comes next, and goes past it. There has to be one. Features go up to the score
+/// `after` unless it is 0, and each layer stops after `cap` features.
+fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, cap: u64) -> Tile {
+    let start: u64 = t.done
+    let tile = Tile { id: tile_id(t.z, t.placements[start].tile), layers: [], capped: 0, gone: 0, tiny: 0 }
+    t.done = start + t.placements_from(start).len()
+    if after == 0 {
+        t.draw_all(mut tile, t.placements_from(start), features, cap)
+        tile.tiny = t.polygons.tiny_in(t.placements[start].tile).count
+        return tile
+    }
+    let packed: (u64, u64) = (t.polygons.packed.len(), t.lines.packed.len())
+    let choice: Choice = t.choose(t.placements_from(start).to_vec(), after, features)
+    t.draw_all(mut tile, choice.placements.view_of(), features, cap)
+    t.polygons.packed.truncate(packed.0)
+    t.lines.packed.truncate(packed.1)
+    tile.gone = choice.gone
+    tile.tiny = choice.tiny
     tile
+}
+
+/// All placements of the tile whose first one is at `start`.
+fn ZoomTiles.placements_from(t: ZoomTiles, start: u64) -> [Placement] {
+    let end: u64 = start
+    while end < t.placements.len() && t.placements[end].tile == t.placements[start].tile { end += 1 }
+    t.placements.view_of()[start..end]
 }
 
 /// Goes to a tile, so that it comes next. Returns false if nothing is drawn there.
@@ -208,33 +225,35 @@ fn ZoomTiles.note_steps(mut t: ZoomTiles, tile: Tile) {
     }
 }
 
-/// Draws the next layer of a tile that is not finished.
-priv fn ZoomTiles.draw_layer(mut t: ZoomTiles, mut tile: Tile, features: Features, keep: Keep) {
-    let first: Placement = t.placements[t.done]
+/// Draws `placements`, which are sorted by layer and then by feature.
+priv fn ZoomTiles.draw_all(t: ZoomTiles, mut tile: Tile, placements: [Placement], features: Features, cap: u64) {
+    let next: u64 = 0
+    while next < placements.len() { t.draw_layer(mut tile, placements, mut next, features, cap) }
+}
+
+/// Draws the layer whose first placement is at `next`, and goes past it.
+priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placement], mut next: u64, features: Features, cap: u64) {
+    let first: Placement = placements[next]
     let place: u64 = first.layer.to_u64()
     let layer = mvt.Layer.new(features.layers[place].name, 1u32 << t.detail)
     // Never a rank, so the first placement starts a feature.
     let rank: u64 = features.items.len()
     let kind: mvt.GeometryType = .Point
-    let left_out: bool = false
-    while t.done < t.placements.len() {
-        let p: Placement = t.placements[t.done]
-        if p.tile != first.tile || p.layer != first.layer { break }
+    let capped: bool = false
+    while next < placements.len() && placements[next].layer == first.layer {
+        let p: Placement = placements[next]
+        next += 1
         if p.rank.to_u64() != rank {
             rank = p.rank.to_u64()
-            let dropped: bool = keep.drops(p.rank)
-            let capped: bool = !dropped && layer.len() >= keep.cap
-            left_out = dropped || capped
-            if capped { tile.capped += 1 }
-            if !left_out {
+            capped = layer.len() >= cap
+            if capped {
+                tile.capped += 1
+            } else {
                 kind = features.start_in(mut layer, features.items[rank].at)
                 if kind == .Point { layer.start_part() }
             }
         }
-        if left_out {
-            t.done += 1
-            continue
-        }
+        if capped { continue }
         if kind == .Point {
             layer.add_point(unpack_point(p.at))
         } else if kind == .LineString {
@@ -242,7 +261,6 @@ priv fn ZoomTiles.draw_layer(mut t: ZoomTiles, mut tile: Tile, features: Feature
         } else {
             t.polygons.read(p.at, mut layer)
         }
-        t.done += 1
     }
     tile.layers.push(TileLayer { place, drawn: move layer })
 }

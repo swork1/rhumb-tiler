@@ -1,0 +1,54 @@
+namespace build
+
+/// What tile 0/0/0 draws of these features when all that can go do.
+fn squeezed(inputs: [geojson.InputFeature], shrink: Shrink) -> Tile {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 0)
+    for f in inputs { fs.add(f, "t") }
+    fs.shrink_by(shrink)
+    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    fs.sort(.Input)
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    tiles.draw(fs, std.u64.MAX, std.u64.MAX)
+}
+
+/// The points of one part of a feature, in tile units.
+fn part_text(tile: Tile, feature: u64, part: u64) -> str {
+    std.text.join(["${p.x},${p.y}" for p in tile.layers[0].drawn.points_of(feature, part)], " ")
+}
+
+fn square_at(west: f64, south: f64, size: f64) -> geojson.InputFeature {
+    let f = line(1, [(west, south), (west + size, south), (west + size, south + size), (west, south + size), (west, south)])
+    f.geometry.kind = .Polygon
+    f.geometry.outers = [true]
+    f
+}
+
+test "the first feature of each kind stays, and the others are dropped or merged into it" {
+    let inputs: Vec<geojson.InputFeature> = [pt(0.0, 0.0), pt(45.0, 0.0), line(1, [(0.0, 0.0), (45.0, 0.0)]), pt(90.0, 0.0)]
+    let dropped: Tile = squeezed(inputs.view_of(), .DropInZoom)
+    assert dropped.len() == 2 && dropped.gone == 2
+    assert part_text(dropped, 0, 0) == "2048,2048"
+    let merged: Tile = squeezed(inputs.view_of(), .MergeInZoom)
+    assert merged.len() == 2 && merged.gone == 2
+    assert part_text(merged, 0, 0) == "2048,2048 2560,2048 3072,2048"
+}
+
+test "lines that meet end to end become one, and others stay apart" {
+    let meeting: Tile = squeezed([line(1, [(0.0, 0.0), (45.0, 0.0)]), line(2, [(45.0, 0.0), (90.0, 0.0)])], .MergeDensest)
+    assert meeting.len() == 1 && part_text(meeting, 0, 0) == "2048,2048 3072,2048"
+    let apart: Tile = squeezed([line(1, [(0.0, 0.0), (45.0, 0.0)]), line(2, [(90.0, 0.0), (135.0, 0.0)])], .MergeDensest)
+    assert apart.len() == 1 && part_text(apart, 0, 1) == "3072,2048 3584,2048"
+}
+
+test "polygons that share a side become one without it" {
+    let tile: Tile = squeezed([square_at(0.0, 0.0, 45.0), square_at(45.0, 0.0, 45.0)], .MergeSmallest)
+    assert tile.len() == 1 && tile.gone == 1
+    // Only the four corners are left of six.
+    assert tile.layers[0].drawn.points_of(0, 0).len() == 4
+}
+
+test "tiny polygons count unless they are dropped" {
+    let tile: Tile = squeezed([square_at(-90.0, 10.0, 0.05), square_at(0.0, 10.0, 45.0), square_at(90.0, 10.0, 0.05)], .DropInZoom)
+    // The first one is too small to draw, so the large one is the first that stays.
+    assert tile.len() == 1 && tile.gone == 1 && tile.tiny == 1
+}

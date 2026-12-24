@@ -26,11 +26,15 @@ pub struct Options {
     pub last_layer_cap: Option<u64>,
     /// The least detail for tiles that are too big.
     pub min_detail: u8,
-    /// Ways to drop features from tiles that are too big. If there are several, the first of these counts.
+    /// Ways to drop or merge features in tiles that are too big. If there are several, the first of these
+    /// counts.
     pub drop_densest: bool,
+    pub merge_densest: bool,
     pub drop_smallest: bool,
+    pub merge_smallest: bool,
     pub drop_in_tile: bool,
     pub drop_in_zoom: bool,
+    pub merge_in_zoom: bool,
     /// Whether to leave out points that a line hardly needs, and whether to do so at the highest zoom.
     pub simplify: bool,
     pub simplify_last: bool,
@@ -82,9 +86,12 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         last_layer_cap: .None,
         min_detail: 7,
         drop_densest: false,
+        merge_densest: false,
         drop_smallest: false,
+        merge_smallest: false,
         drop_in_tile: false,
         drop_in_zoom: false,
+        merge_in_zoom: false,
         simplify: true,
         simplify_last: true,
         simplification: 1.0,
@@ -148,6 +155,9 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "limit-tile-feature-count-at-maximum-zoom" => o.last_layer_cap = parse_cap(value, "Limit tile feature count at maxzoom")?,
         "drop-densest-as-needed" => o.drop_densest = true,
         "drop-smallest-as-needed" => o.drop_smallest = true,
+        "coalesce-densest-as-needed" => o.merge_densest = true,
+        "coalesce-smallest-as-needed" => o.merge_smallest = true,
+        "coalesce-fraction-as-needed" => o.merge_in_zoom = true,
         "drop-fraction-as-needed" => o.drop_in_zoom = true,
         "force-feature-limit" => o.drop_in_tile = true,
         "no-feature-limit" => o.limit_features = false,
@@ -303,12 +313,18 @@ pub fn Options.tolerance(o: Options) -> build.Tolerance {
 pub fn Options.shrink(o: Options) -> build.Shrink {
     if o.drop_densest {
         .DropDensest
+    } else if o.merge_densest {
+        .MergeDensest
     } else if o.drop_smallest {
         .DropSmallest
+    } else if o.merge_smallest {
+        .MergeSmallest
     } else if o.drop_in_tile {
         .DropInTile
     } else if o.drop_in_zoom {
         .DropInZoom
+    } else if o.merge_in_zoom {
+        .MergeInZoom
     } else {
         .Coarser
     }

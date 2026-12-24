@@ -67,10 +67,23 @@ test "rings that touch themselves in many places come out as from Wagyu" {
 }
 
 test "a polygon is split at the first outside ring in its second half, if it has many points" {
-    let line: Vec<geo.TilePoint> = Vec.from_fn(MANY / 2) { i => geo.TilePoint { x: i.to_i32(), y: 0 } }
-    let hole: Vec<geo.TilePoint> = [geo.TilePoint { x: 0, y: 8 }, geo.TilePoint { x: 8, y: 8 }, geo.TilePoint { x: 0, y: 0 }]
-    let outside: Vec<geo.TilePoint> = [geo.TilePoint { x: 0, y: 0 }, geo.TilePoint { x: 8, y: 8 }, geo.TilePoint { x: 0, y: 8 }]
+    let line: Vec<At> = Vec.from_fn(MANY / 2) { i => At { x: i.to_i64(), y: 0 } }
+    let hole: Vec<At> = [At { x: 0, y: 8 }, At { x: 8, y: 8 }, At { x: 0, y: 0 }]
+    let outside: Vec<At> = [At { x: 0, y: 0 }, At { x: 8, y: 8 }, At { x: 0, y: 8 }]
     assert middle([line.clone(), line.clone(), hole.clone(), outside.clone()]) == .Some(3)
     assert middle([line.clone(), line.clone(), hole.clone()]) == .None
     assert middle([line, hole, outside]) == .None
+}
+
+test "polygons in world units merge, and holes stay holes" {
+    let given: Vec<Vec<geo.TilePoint>> = rings_of("0,0 9,0 9,9 0,9;9,0 18,0 18,9 9,9;1,1 1,3 3,3")
+    let rings: Vec<Ring> = []
+    for ring in given {
+        let points: Vec<geo.WorldPoint> = [geo.WorldPoint { x: p.x.to_i64(), y: p.y.to_i64() } for p in ring]
+        rings.push(Ring { points, outer: true })
+    }
+    let whole: Vec<Ring> = union_of_world(rings.view_of())
+    assert whole.len() == 2
+    assert whole[0].outer && area_of(whole[0].points.view_of()) == 162.0
+    assert !whole[1].outer && whole[1].points.len() == 3
 }

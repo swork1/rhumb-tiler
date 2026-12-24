@@ -5,7 +5,8 @@ scripts/compat.sh uses this in place of `cmp` for the tests in tests/compat/bloo
 
 Compressed sizes may be a little off. Where a test limits the size of tiles (-M), every tile has to be within
 the limit, and the tiles, layers, and metadata have to be the same. A tile may keep a few features more or
-fewer, but then the smaller set has to be a part of the larger one.
+fewer, but then the smaller set has to be a part of the larger one. Where features are merged (--coalesce-),
+which ones are can differ too, but together they have to draw the same: every point, and the same area.
 
 Usage: scripts/compat_close.py ACTUAL EXPECTED
 """
@@ -22,11 +23,14 @@ FEW_BYTES = 32
 FEW_FEATURES = 5
 # How many times more or fewer a zoom may have drawn a tile again on a coarser grid.
 FEW_TIMES = 2
+# How far off the area of merged polygons may be, because of points that simplifying left out.
+AREA_SHARE = 0.001
 
 SIZE = re.compile(r'("bytes": )(\d+)')
 MAY_DIFFER = {
     "tile_size_desired": FEW_BYTES,
     "dropped_as_needed": FEW_FEATURES,
+    "coalesced_as_needed": FEW_FEATURES,
     "detail_reduced": FEW_TIMES,
 }
 
@@ -67,13 +71,43 @@ def tiles_of(output):
     return {key(tile): {layer["properties"]["layer"]: layer for layer in tile["features"]} for tile in output["features"]}
 
 
-def layer_differences(ours, theirs):
+def ring_area(ring):
+    return abs(sum(a[0] * b[1] - a[1] * b[0] for a, b in zip(ring, ring[1:]))) / 2
+
+
+def drawn_by(features):
+    """All points of a layer in order, and the area of all its polygons."""
+    points, area = [], 0
+    for geometry in (f["geometry"] for f in features):
+        kind, parts = geometry["type"], geometry["coordinates"]
+        if not kind.startswith("Multi"):
+            parts = [parts]
+        if kind.endswith("Point"):
+            points += parts
+        elif kind.endswith("Polygon"):
+            area += sum(ring_area(rings[0]) - sum(map(ring_area, rings[1:])) for rings in parts)
+        else:
+            raise ValueError(f"cannot compare a merged {kind}")
+    return sorted(points), area
+
+
+def merged_differences(a, b):
+    (points, area), (their_points, their_area) = drawn_by(a), drawn_by(b)
+    problems = ["other points are drawn"] if points != their_points else []
+    if abs(area - their_area) > AREA_SHARE * their_area:
+        problems.append(f"polygons cover {area}, not {their_area}")
+    return problems
+
+
+def layer_differences(ours, theirs, merges):
     extents = [layer["properties"]["extent"] for layer in (ours, theirs)]
     a, b = ours["features"], theirs["features"]
     if not is_close(len(a), len(b), FEW_FEATURES):
         return [f"{len(a)} features, too far from {len(b)}"]
     if max(extents) > 2 * min(extents):
         return [f"extent {extents[0]} is too far from {extents[1]}"]
+    if merges:
+        return merged_differences(a, b)
     # On another grid, only the coordinates may be different.
     whole = extents[0] == extents[1]
     count = lambda features: collections.Counter(
@@ -83,14 +117,14 @@ def layer_differences(ours, theirs):
     return [f"{(fewer - more).total()} features are not in the larger set"] if fewer - more else []
 
 
-def tile_differences(ours, theirs):
+def tile_differences(ours, theirs, merges):
     problems = [f"tile {key} is on one side only" for key in sorted(ours.keys() ^ theirs.keys())]
     for key in sorted(ours.keys() & theirs.keys()):
         a, b = ours[key], theirs[key]
         if a.keys() != b.keys():
             problems.append(f"tile {key} has other layers")
             continue
-        problems += [f"tile {key}, layer {name}: {p}" for name in a for p in layer_differences(a[name], b[name])]
+        problems += [f"tile {key}, layer {name}: {p}" for name in a for p in layer_differences(a[name], b[name], merges)]
     return problems
 
 
@@ -111,7 +145,7 @@ def main():
         ours, theirs = json.loads(actual), json.loads(expected)
         problems = limit_problems(re.sub(r"\.out$", ".mbtiles", path), int(limit[1]))
         problems += metadata_differences(ours["properties"], theirs["properties"])
-        problems += tile_differences(tiles_of(ours), tiles_of(theirs))
+        problems += tile_differences(tiles_of(ours), tiles_of(theirs), "--coalesce-" in path)
     else:
         problems = text_differences(actual, expected)
     for problem in problems[:20]:
