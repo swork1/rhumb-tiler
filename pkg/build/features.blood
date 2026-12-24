@@ -37,6 +37,8 @@ pub struct Features {
     /// The layers with features in them, in order of name once sorted.
     layers: Vec<LayerBuild>,
     layer_numbers: std.Map<str, u64>,
+    /// What the metadata says about layers, by their names.
+    descriptions: std.Map<str, str>,
     /// Where the layer with each number is in `layers`, once sorted.
     places: Vec<u32>,
     /// The layer of the latest feature.
@@ -95,6 +97,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         gaps: Gaps.new(),
         layers: [],
         layer_numbers: std.Map.new(),
+        descriptions: std.Map.new(),
         places: [],
         latest: 0,
         has_zooms: false,

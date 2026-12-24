@@ -1,0 +1,63 @@
+/// The input files, and `-L`, which says more about one of them.
+namespace rhumb_tiler
+
+pub struct Input {
+    /// Empty means standard input.
+    pub file: std.path.OsPath,
+    /// Empty means that the layer is named after the file.
+    pub layer: str,
+    /// What the metadata says about the layer.
+    pub description: str,
+}
+
+fn Input.of(file: std.path.OsPath) -> Input { Input { file: file.clone(), layer: "", description: "" } }
+
+/// Reads the value of `-L`: "name:file", or a JSON object. The file name does not have to be valid UTF-8.
+fn parse_named_layer(value: [u8]) -> Input fails { command.Stop } {
+    if value.len() > 0 && value[0] == '{' { return parse_described(value)? }
+    let colon: u64 = 0
+    while colon < value.len() && value[colon] != ':' { colon += 1 }
+    if colon == 0 || colon == value.len() { fail command.Stop { status: command.USAGE, message: "-L requires layername:file" } }
+    Input {
+        file: std.path.OsPath.from_bytes(value[colon + 1..value.len()]),
+        layer: std.text.from_utf8_lossy(value[0..colon]),
+        description: "",
+    }
+}
+
+/// As in Tippecanoe, the first of several members with one name counts, and only "file" has to be text.
+priv fn parse_described(value: [u8]) -> Input fails { command.Stop } {
+    let text: str = std.text.from_utf8_lossy(value)
+    if !std.bytes.is_valid_utf8(value) { fail command.Stop { status: command.BAD_JSON, message: "-L$text: not valid UTF-8" } }
+    let members: Vec<geojson.Property> = parse_object(text, "-L")?
+    let file: str = text_of(members, "file") ?? fail command.Stop { status: command.BAD_JSON, message: "-L$text: requires \"file\": filename" }
+    let format: str = text_of(members, "format") ?? ""
+    if format == "csv" || format == "fgb" || format == "geobuf" { fail command.unsupported("reading the format \"$format\" is") }
+    Input {
+        file: std.path.OsPath.from_str(file),
+        layer: text_of(members, "layer") ?? "",
+        description: text_of(members, "description") ?? "",
+    }
+}
+
+/// The text of the member called `name`, or nothing if it is missing or not text.
+priv fn text_of(members: Vec<geojson.Property>, name: str) -> Option<str> {
+    for m in members {
+        if m.key != name { continue }
+        if m.value is .Some(.String(text)) { return .Some(text.clone()) }
+        return .None
+    }
+    .None
+}
+
+/// Adds the `files` without `-L`, which come last, and names every layer. `name` takes the place of all names.
+fn Options.settle_inputs(mut o: Options, files: Vec<std.path.OsPath>, name: Option<str>) fails { command.Stop } {
+    for f in files { o.inputs.push(Input.of(f)) }
+    if o.inputs.len() == 0 { o.inputs.push(Input.of(std.path.OsPath.from_str(""))) }
+    for i in 0..o.inputs.len() {
+        let file: std.path.OsPath = o.inputs[i].file.clone()
+        if file.view_of().len() == 0 { fail command.unsupported("reading from standard input is") }
+        if name is .Some(n) { o.inputs[i].layer = n.clone() }
+        if o.inputs[i].layer == "" { o.inputs[i].layer = layer_name(file, i) }
+    }
+}

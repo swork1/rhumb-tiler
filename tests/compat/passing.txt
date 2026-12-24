@@ -56,6 +56,8 @@ tests/muni/out/-z11_--retain-points-multiplier_2_--preserve-multiplier-density-t
 tests/muni/out/-z11_-ycount_--set-attribute_count%3a1_--accumulate-attribute_count%3asum_--retain-points-multiplier_5.json
 tests/muni/out/-z1_-Z1_-ao_-P.json
 tests/muni/out/-zg_--retain-points-multiplier_2.json
+tests/named/out/-z0_-Lalgeria%3atests%2fnamed%2falg_-Lalbania%3atests%2fnamed%2falb.json
+tests/named/out/-z0_-Lalgeria%3atests%2fnamed%2falg_-Lalbania%3atests%2fnamed%2falb_-lunified.json
 tests/ne_110m_admin_0_countries/out/--coalesce_-z2_-Ccat.json
 tests/ne_110m_admin_0_countries/out/-B10_-z0_--retain-points-multiplier_10_-d8_-yNAME.json
 tests/ne_110m_admin_0_countries/out/-z0_--clip-bounding-box_-110,27,-92,52.json

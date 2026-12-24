@@ -104,6 +104,12 @@ fn Features.layer_of(mut fs: Features, name: str) -> u32 {
     fs.latest.to_u32()
 }
 
+/// Says what the metadata tells about the layer called `name`, if it gets any features. The first text for a
+/// name counts, even if it is empty.
+pub fn Features.describe_layer(mut fs: Features, name: str, text: str) {
+    if !fs.descriptions.contains(name) { fs.descriptions.insert(name.clone(), text.clone()) }
+}
+
 /// Puts the layers in the order that tiles and metadata list them: by name.
 fn Features.sort_layers(mut fs: Features) {
     fs.layers.sort_by { (a: LayerBuild, b: LayerBuild) -> std.Ordering => compare_str(a.name, b.name) }

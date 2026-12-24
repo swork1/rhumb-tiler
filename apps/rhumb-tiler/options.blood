@@ -3,9 +3,7 @@ namespace rhumb_tiler
 
 pub struct Options {
     pub output: str,
-    pub inputs: Vec<std.path.OsPath>,
-    /// Empty means the layer is named after the input file.
-    pub layer: str,
+    pub inputs: Vec<Input>,
     pub name: Option<str>,
     pub description: Option<str>,
     pub attribution: Option<str>,
@@ -86,7 +84,6 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
     let o = Options {
         output: "",
         inputs: [],
-        layer: "",
         name: .None,
         description: .None,
         attribution: .None,
@@ -138,19 +135,26 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         projection: .Degrees,
         notes: [],
     }
+    let files: Vec<std.path.OsPath> = []
+    let layer: Option<str> = .None
     for word in command.read_words(args, CHOICES)? {
         match word {
-            .File(path) => o.inputs.push(path.clone()),
+            .File(path) => files.push(path.clone()),
             .Flag { name, value } => {
                 // bsqlite opens only names that are valid UTF-8. Changing the name could replace another file.
                 if name == "output" && !std.path.OsPath.from_bytes(value.view_of()).is_valid_utf8() {
                     fail command.unsupported("an output file name that is not valid UTF-8 is")
                 }
-                o.set(name, std.text.from_utf8_lossy(value.view_of()))?
+                match name {
+                    "layer" => layer = .Some(std.text.from_utf8_lossy(value.view_of())),
+                    "named-layer" => o.inputs.push(parse_named_layer(value.view_of())?),
+                    _ => o.set(name, std.text.from_utf8_lossy(value.view_of()))?,
+                }
             }
         }
     }
     o.check()?
+    o.settle_inputs(files, layer)?
     o
 }
 
@@ -183,7 +187,6 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "clip-bounding-box" => o.clip_boxes.push(parse_clip_box(value)?),
         "no-clipping" => o.whole_features = true,
         "no-duplication" => o.no_copies = true,
-        "layer" => o.layer = value.clone(),
         "name" => o.name = .Some(value.clone()),
         "description" => o.description = .Some(value.clone()),
         "attribution" => o.attribution = .Some(value.clone()),
@@ -376,5 +379,4 @@ fn Options.check(mut o: Options) fails { command.Stop } {
     if o.minzoom > o.maxzoom {
         fail command.Stop { status: command.USAGE, message: "Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}" }
     }
-    if o.inputs.len() == 0 { fail command.unsupported("reading from standard input is") }
 }

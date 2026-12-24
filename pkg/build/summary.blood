@@ -19,7 +19,10 @@ pub fn summarize(features: Features, fullest: Option<geo.TileId>, range: ZoomRan
     let center: Center = center_of(fullest, range.max, extents.bounds)
     let described: Vec<LayerBuild> = features.described_layers()
     let layers: Vec<VectorLayer> = []
-    for layer in described { layers.push(VectorLayer { name: layer.name.clone(), fields: layer.fields(features.rules) }) }
+    for layer in described {
+        let description: str = features.descriptions.get_cloned(layer.name) ?? ""
+        layers.push(VectorLayer { name: layer.name.clone(), description, fields: layer.fields(features.rules) })
+    }
     Summary {
         bounds: extents.bounds,
         adjusted: extents.adjusted,
@@ -41,7 +44,9 @@ pub fn json(summary: Summary) -> str {
         let layer = summary.layers[i]
         out.push_str("{\"id\":")
         mvt.push_quoted(mut out, std.bytes.of_str(layer.name))
-        out.push_str(",\"description\":\"\",\"minzoom\":")
+        out.push_str(",\"description\":")
+        mvt.push_quoted(mut out, std.bytes.of_str(layer.description))
+        out.push_str(",\"minzoom\":")
         out.push_u64(summary.minzoom.to_u64())
         out.push_str(",\"maxzoom\":")
         out.push_u64(summary.maxzoom.to_u64())
