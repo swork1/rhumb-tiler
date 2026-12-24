@@ -20,7 +20,10 @@ pub fn finish(rings: Vec<Vec<geo.WorldPoint>>) -> Vec<Vec<geo.TilePoint>> {
         for p in ring { rounded.push(geo.TilePoint { x: round_scaled(p.x).to_i32(), y: round_scaled(p.y).to_i32() }) }
         let clean: Vec<geo.TilePoint> = cleaned(rounded)
         if clean.len() < 3 { continue }
-        let tr: TileRing = measure(move clean)
+        let simple: Vec<geo.TilePoint> = uncrossed(clean)
+        let tidy: Vec<geo.TilePoint> = cleaned(simple)
+        if tidy.len() < 3 { continue }
+        let tr: TileRing = measure(move tidy)
         if tr.area == 0 { continue }
         if tr.area > 0 { outsides.push(tr) } else { holes.push(tr) }
     }

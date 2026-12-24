@@ -1,0 +1,31 @@
+namespace repair
+
+fn pt(x: i32, y: i32) -> geo.TilePoint { geo.TilePoint { x, y } }
+
+fn area2(points: [geo.TilePoint]) -> i64 {
+    let sum: i64 = 0
+    for i in 0..points.len() {
+        let a: geo.TilePoint = points[i]
+        let b: geo.TilePoint = points[(i + 1) % points.len()]
+        sum += a.x.to_i64() * b.y.to_i64() - b.x.to_i64() * a.y.to_i64()
+    }
+    sum
+}
+
+test "a square is left alone" {
+    let square: Vec<geo.TilePoint> = [pt(0, 0), pt(10, 0), pt(10, 10), pt(0, 10)]
+    let out: Vec<geo.TilePoint> = uncrossed(square)
+    assert out.len() == 4
+    assert area2(out.view_of()) == 200
+}
+
+test "a ring with a tiny crossing after rounding is uncrossed" {
+    let crossed: Vec<geo.TilePoint> = [
+        pt(1581, 1832), pt(1605, 2004), pt(1643, 1981), pt(1627, 2153), pt(1627, 2152),
+        pt(1631, 2183), pt(1600, 2144), pt(1504, 2065), pt(1599, 2007),
+    ]
+    let out: Vec<geo.TilePoint> = uncrossed(crossed)
+    assert out.len() == 9
+    assert area2(out.view_of()) == 25753
+    assert crossing_pair(out.view_of()) is .None
+}
