@@ -58,18 +58,17 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     // Polygons come first, because lines need to know where those cross the edges of tiles.
     let goes_on: bool = place_polygons(mut polygons, features, mut placements, mut looks, filtered)
     let in_polygons: u64 = placements.len()
+    if thins { for l in polygons.undrawn { if !features.starts_itself(l.rank) { thinner.look(l) } } }
     for rank in 0..features.items.len() {
         let start: u64 = placements.len()
         let head: Head = features.head(features.items[rank].at)
         let layer: u32 = features.places[head.layer.to_u64()]
         let over: bool = z < head.zooms.min || filtered.leaves_out(rank)
-        // Without a filter, tiles take no note of what they pass over.
-        let notes: bool = !over || features.filter is .Some(_)
         if head.kind() == .LineString {
             // Lines are never thinned out.
             if z > head.zooms.max || !lines.cut(features, head) { continue }
             if z < head.zooms.max { goes_on = true }
-            if notes { lines.note(mut looks, rank.to_u32()) }
+            lines.note(mut looks, rank.to_u32())
             if !over {
                 lines.place(mut placements, rank.to_u32(), layer, polygons.edges, features.keeps_nodes)
                 if features.shrink.merges() { lines.save(rank.to_u32()) }
@@ -86,7 +85,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
             placements.truncate(start)
             continue
         }
-        if looks.wanted && notes {
+        if looks.wanted {
             thinner.list_tiles(placements, start)
             thinner.find_nearby(points, z)
             for tile in thinner.tiles { looks.add(tile, rank.to_u32()) }
@@ -189,31 +188,39 @@ fn tile_id(z: u8, tile: u64) -> geo.TileId {
 /// `features` as to `place_features`.
 pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
     if t.done == t.placements.len() { return .None }
-    let tile: Tile = t.draw(features, 0, std.u64.MAX)
+    let tile: Tile = t.draw(features, 0, ANY_ROOM, false)
     t.note_steps(tile)
     .Some(tile)
 }
 
 /// Draws the tile that comes next, and goes past it. There has to be one. Features go up to the score
-/// `after` unless it is 0, and each layer stops after `cap` features.
-fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, cap: u64) -> Tile {
+/// `after`. If it is 0, all stay, and the tile only notes what it could drop if it has to `choose` or could
+/// have more than there is `room` for.
+fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, room: Room, choose: bool) -> Tile {
     let start: u64 = t.done
     let tile = Tile.empty(tile_id(t.z, t.placements[start].tile))
     t.done = start + t.placements_from(start).len()
-    if after == 0 {
-        tile.passed = t.passed_on(t.placements_from(start), [], features)
-        t.draw_all(mut tile, t.placements_from(start), features, cap)
-        tile.tiny = t.polygons.tiny_in(t.placements[start].tile).count
+    let tile_number: u64 = t.placements[start].tile
+    if after == 0 && !choose && !room.may_overflow(t.looks.count_in(tile_number)) {
+        tile.passed = t.passed_on(t.placements_from(start), [], [], features)
+        t.draw_all(mut tile, t.placements_from(start), features, room.cap)
+        tile.tally.room = room
+        tile.tiny = t.polygons.tiny_in(tile_number).count
         return tile
     }
     let packed: (u64, u64) = (t.polygons.packed.len(), t.lines.packed.len())
-    let choice: Choice = t.choose(t.placements_from(start).to_vec(), after, features)
-    tile.passed = t.passed_on(t.placements_from(start), choice.gone, features)
-    t.draw_all(mut tile, choice.placements.view_of(), features, cap)
+    let choice: Choice = t.choose(t.placements_from(start).to_vec(), after, room, features)
+    tile.passed = t.passed_on(t.placements_from(start), choice.gone, choice.absent, features)
+    t.draw_all(mut tile, choice.placements.view_of(), features, room.cap)
     t.polygons.packed.truncate(packed.0)
     t.lines.packed.truncate(packed.1)
     tile.gone = choice.gone.len()
     tile.tiny = choice.tiny
+    tile.tally = choice.tally.clone()
+    // A layer that is cut short on purpose lifts what kept the tile from being finished.
+    if tile.capped > 0 { tile.tally.skipped = 0 }
+    tile.samples = .Some(choice.samples.clone())
+    tile.seen_layers = choice.layers
     tile
 }
 

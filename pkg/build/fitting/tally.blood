@@ -1,0 +1,68 @@
+/// Counting what a tile takes in. As in Tippecanoe, a tile stops taking in features once it has more than it
+/// may. It then estimates how big it would have been from those that it did take in.
+namespace build
+
+/// How much a tile may hold.
+@derive(Copy)
+struct Room {
+    features: Option<u64>,
+    /// Bytes, once compressed. A tile never has more features than that either.
+    bytes: Option<u64>,
+    /// The most features each layer shows.
+    cap: u64,
+}
+
+const ANY_ROOM: Room = Room { features: .None, bytes: .None, cap: std.u64.MAX }
+
+/// Whether `count` features could be too many.
+fn Room.may_overflow(r: Room, count: u64) -> bool {
+    std.num.min(r.features ?? std.u64.MAX, r.bytes ?? std.u64.MAX) < count
+}
+
+struct Tally {
+    room: Room,
+    /// The features taken in. Extra ones should have been thinned out, but there was no feature yet to stand
+    /// for them. The limits grow with them.
+    taken: u64,
+    extra: u64,
+    /// Those that came once the tile was full.
+    skipped: u64,
+    /// Whether it was full because of the limit on bytes.
+    by_bytes: bool,
+}
+
+fn Tally.new(room: Room) -> Tally { Tally { room, taken: 0, extra: 0, skipped: 0, by_bytes: false } }
+
+/// Counts a feature. Returns whether the tile takes it in.
+fn Tally.take(mut t: Tally, extra: bool) -> bool {
+    if t.skipped == 0 {
+        t.by_bytes = t.is_over(t.taken, t.room.bytes)
+        if !t.by_bytes && !t.is_over(t.taken, t.room.features) {
+            t.taken += 1
+            if extra { t.extra += 1 }
+            return true
+        }
+    }
+    t.skipped += 1
+    false
+}
+
+/// A limit with the room that extra features add.
+fn Tally.stretched(t: Tally, limit: u64) -> u64 {
+    if t.extra == 0 || t.extra == t.taken { limit } else { limit * t.taken / (t.taken - t.extra) }
+}
+
+priv fn Tally.is_over(t: Tally, amount: u64, limit: Option<u64>) -> bool {
+    if limit is .Some(most) { amount > t.stretched(most) } else { false }
+}
+
+/// What `amount` would have been with the features that were skipped.
+fn Tally.estimate(t: Tally, amount: u64) -> u64 {
+    if t.skipped == 0 { amount } else { amount * (t.taken + t.skipped) / t.taken }
+}
+
+/// Whether a tile with an estimated `count` of features has too many.
+fn Tally.has_too_many(t: Tally, count: u64) -> bool { (t.skipped > 0 && !t.by_bytes) || t.is_over(count, t.room.features) }
+
+/// Whether an estimated `size` in bytes is too much.
+fn Tally.is_too_large(t: Tally, size: u64) -> bool { (t.skipped > 0 && t.by_bytes) || t.is_over(size, t.room.bytes) }

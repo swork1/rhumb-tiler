@@ -1,0 +1,28 @@
+namespace build
+
+/// The tally of a tile with this much room, after some features of which the first `extra` are extra ones.
+fn tally_of(room: Room, count: u64, extra: u64) -> Tally {
+    let t = Tally.new(room)
+    for i in 0..count { t.take(i < extra) }
+    t
+}
+
+test "a tile takes in one feature too many, and estimates the rest" {
+    let room = Room { features: .Some(10), ..ANY_ROOM }
+    let full: Tally = tally_of(room, 11, 0)
+    assert full.taken == 11 && full.skipped == 0 && full.has_too_many(11) && !full.has_too_many(10)
+    let over: Tally = tally_of(room, 30, 0)
+    assert over.taken == 11 && over.skipped == 19 && over.estimate(11) == 30
+    // Of those that it took in, it may have drawn fewer.
+    assert over.estimate(10) == 27 && over.has_too_many(1)
+}
+
+test "the limit on bytes also stops a tile with too many features" {
+    let t: Tally = tally_of(Room { features: .Some(100), bytes: .Some(20), ..ANY_ROOM }, 42, 0)
+    assert t.taken == 21 && t.by_bytes && !t.has_too_many(42) && t.is_too_large(0)
+}
+
+test "extra features stretch the limits" {
+    let t: Tally = tally_of(Room { features: .Some(10), ..ANY_ROOM }, 12, 3)
+    assert t.skipped == 0 && t.stretched(10) == 13 && !t.has_too_many(12)
+}

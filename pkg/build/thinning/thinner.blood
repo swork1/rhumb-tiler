@@ -214,7 +214,7 @@ fn Progress.drops(p: Progress) -> bool { p.drawn && p.let_through }
 /// geographic order.
 fn Thinner.finish(mut t: Thinner, mut placements: Vec<Placement>, mut features: Features, z: u8) {
     if placements.len() == 0 { return }
-    t.unsure.sort_by { (a: Look, b: Look) -> std.Ordering => a.group.compare(b.group) }
+    t.unsure.sort_by { (a: Look, b: Look) -> std.Ordering => a.group.compare(b.group).then(a.rank.cmp(b.rank)) }
     let kept: u64 = 0
     let looked: u64 = 0
     let group: Group = placements[0].group()

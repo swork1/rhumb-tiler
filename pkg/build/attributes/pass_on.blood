@@ -11,9 +11,9 @@ struct Combined {
 }
 
 /// The features that pass values on, sorted by the one that gets them. `placements` are all that the tile
-/// would draw, and `gone` what it dropped or merged of them, in order. Lines and polygons are never thinned
-/// out, so points are the only others that can go.
-fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, features: Features) -> Vec<Fate> {
+/// would draw, `gone` what it dropped or merged of them, in order, and `absent` everything that it left out.
+/// Lines and polygons are never thinned out, so points are the only others that can go.
+fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, absent: Vec<u32>, features: Features) -> Vec<Fate> {
     if !features.rules.combines() { return [] }
     let out: Vec<Fate> = gone.clone()
     let drawn: Vec<u32> = [p.rank for p in placements]
@@ -29,7 +29,7 @@ fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, f
         let layer: u64 = head.layer.to_u64()
         if next < gone.len() && gone[next].rank == rank {
             next += 1
-        } else if head.kind() == .Point {
+        } else if head.kind() == .Point && !has_rank(absent, rank) {
             if has_rank(drawn, rank) {
                 latest[layer] = .Some(rank)
             } else if features.is_thinned(rank, t.z) && begun[layer] {
@@ -69,6 +69,10 @@ fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers
     for total in totals {
         if total.packed_at() is .Some(at) {
             layer.add_property(total.number, packed[at.from..at.to])
+            // The statistics have the whole text, but not what is left of it here.
+            if fs.rules.longest_text != NO_LIMIT && mvt.stored_value(packed, at) is .Text(s) {
+                combined.push(Combined { number: total.number, written: as_written(.String(std.text.from_utf8_lossy(packed[s.from..s.to]))) })
+            }
             continue
         }
         let written: Written = total.worked_out(packed)

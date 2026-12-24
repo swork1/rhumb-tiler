@@ -106,3 +106,17 @@ test "zoom 0 counts points past the poles only at the antimeridian" {
     assert thinned_at([pt(1.0, 1.0), pt(36.0, -88.0)], 0) == 0
     assert thinned_at([pt(1.0, 1.0), pt(177.0, -88.0)], 0) == 1
 }
+
+test "a polygon that a tile looks at but does not draw takes the place of the first feature" {
+    // The second point sets its own zoom, so it does not count as the first.
+    let early = pt(10.0, 60.0)
+    early.settings.minzoom = .Some(0)
+    let late = pt(100.0, -60.0)
+    let dot = square_at(9.0, 50.0, 0.000001)
+    assert thinned_at([early.clone(), late.clone()], 0) == 0
+    let fs = packed([early, dot, late])
+    fs.tiny_polygons(2, .Never)
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 40, rate: 2.5 }, zooms(0, 4))
+    assert place_features(mut fs, zooms(0, 4), 0).thinned_out == 1
+}

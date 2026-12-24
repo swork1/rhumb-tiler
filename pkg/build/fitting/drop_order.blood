@@ -23,18 +23,9 @@ fn Features.drop_order(fs: Features, rank: u32) -> u64 {
 /// if the densest go. `merged_area` counts with the size of a feature. Areas are compared as
 /// Tippecanoe does, which rounds large ones.
 fn Shrink.takes(s: Shrink, score: u64, merged_area: f64, after: u64) -> bool {
+    // Nothing goes on the first try.
+    if after == 0 { return false }
     if s.is_densest() { return score < after }
     if s.is_smallest() { return score.to_f64() + merged_area <= after.to_f64() }
     score <= after
-}
-
-/// The score to drop features up to so that about `share` of them stay. It is above `after`, where the
-/// last try dropped them, or nothing if no more can go.
-fn drop_up_to(candidates: Vec<Candidate>, share: f64, after: u64) -> Option<u64> {
-    let scores: Vec<u64> = [c.score for c in candidates]
-    if scores.len() == 0 { return .None }
-    scores.sort()
-    let i: u64 = ((scores.len() - 1).to_f64() * (1.0 - share)).to_u64()
-    while i + 1 < scores.len() && scores[i] <= after { i += 1 }
-    if scores[i] > after { .Some(scores[i]) } else { .None }
 }
