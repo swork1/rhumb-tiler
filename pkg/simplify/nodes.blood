@@ -1,0 +1,96 @@
+/// Nodes: the places where lines meet, part, or cross. A place is one if two lines pass through it, or
+/// one line does twice, on different ways: with other places right before and after. Only places that
+/// lines have a point at count, so two that cross between their points have no node there.
+///
+/// Finding them takes two rounds over all lines. The first notes which places come up more than once,
+/// in a few bits each. Most do not, so the second has little to remember.
+namespace simplify
+
+/// The nodes of all lines.
+pub struct Nodes {
+    /// In order.
+    places: Vec<u64>,
+    /// Has the bit of every node, and few others, to answer most questions quickly.
+    bits: Bits,
+}
+
+pub struct NodeSearch {
+    once: Bits,
+    again: Bits,
+    passes: Vec<Pass>,
+}
+
+/// One line going through a place that may be a node.
+@derive(Copy)
+priv struct Pass {
+    place: u64,
+    /// Stands for the places before and after, in either order.
+    way: u64,
+}
+
+/// Stands for what is before the start of a line and after its end.
+const NOWHERE: u64 = 0x5851f42d4c957f2d
+
+/// Starts looking in lines that have `points` points together.
+pub fn NodeSearch.new(points: u64) -> NodeSearch {
+    NodeSearch { once: Bits.new(points * 8), again: Bits.new(points * 8), passes: [] }
+}
+
+/// The first round. Call it for every line, and only then `visit`. No point repeats the one before.
+pub fn NodeSearch.count(mut s: NodeSearch, line: [geo.WorldPoint]) {
+    for p in line {
+        let mixed: u64 = mix(place_of(p))
+        if !s.once.add(mixed) { let _ = s.again.add(mixed) }
+    }
+}
+
+/// The second round. Call it for every line again, and then `finish`.
+pub fn NodeSearch.visit(mut s: NodeSearch, line: [geo.WorldPoint]) {
+    let before: u64 = NOWHERE
+    for i in 0..line.len() {
+        let place: u64 = place_of(line[i])
+        let mixed: u64 = mix(place)
+        if s.again.has(mixed) {
+            let after: u64 = if i + 1 < line.len() { mix(place_of(line[i + 1])) } else { NOWHERE }
+            s.passes.push(Pass { place, way: before.wrapping_add(after) })
+        }
+        before = mixed
+    }
+}
+
+pub fn NodeSearch.finish(move s: NodeSearch) -> Nodes {
+    s.passes.sort_by_key(|p| p.place)
+    let places: Vec<u64> = []
+    let first: u64 = 0
+    for i in 0..s.passes.len() {
+        let p: Pass = s.passes[i]
+        if p.place != s.passes[first].place { first = i }
+        if p.way == s.passes[first].way { continue }
+        if places.len() == 0 || places[places.len() - 1] != p.place { places.push(p.place) }
+    }
+    let bits = Bits.new(places.len() * 16)
+    for place in places { let _ = bits.add(mix(place)) }
+    Nodes { places: move places, bits: move bits }
+}
+
+pub fn Nodes.has(n: Nodes, at: geo.WorldPoint) -> bool {
+    let place: u64 = place_of(at)
+    if !n.bits.has(mix(place)) { return false }
+    let _ = n.places.binary_search(place) catch { NotFound => return false }
+    true
+}
+
+/// A number for a place, which no other in the world has. Those outside it have one that is not likely
+/// to be taken.
+priv fn place_of(p: geo.WorldPoint) -> u64 {
+    let inside: u64 = ((p.x & 0xffffffff) << 32 | (p.y & 0xffffffff)).to_u64()
+    let worlds: u64 = ((p.x >> 32) * 3 + (p.y >> 32) * 1048573).to_u64()
+    if worlds == 0 { inside } else { inside ^ mix(worlds) }
+}
+
+/// Spreads the bits of `v` evenly.
+priv fn mix(v: u64) -> u64 {
+    let m: u64 = (v ^ (v >> 32)).wrapping_mul(0xd6e8feb86659fd93)
+    m = (m ^ (m >> 32)).wrapping_mul(0xd6e8feb86659fd93)
+    m ^ (m >> 32)
+}

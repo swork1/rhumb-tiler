@@ -115,5 +115,5 @@ test "latitudes stop short of the poles" {
     assert project(10.0, 90.0) == project(10.0, 89.9)
     assert project(10.0, -90.0) == project(10.0, -89.9)
     assert project(10.0, 95.0).y < 0
-    assert project(10.0, -90.0).y > TILE_SPAN
+    assert project(10.0, -90.0).y == 6_962_489_413
 }

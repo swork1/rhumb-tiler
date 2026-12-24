@@ -15,10 +15,13 @@ pub struct Features {
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
     projection: geo.Projection,
-    /// The highest zoom, which decides how positions are rounded.
-    maxzoom: u8,
+    /// Positions are rounded to the finest ones that tiles of this zoom can hold.
+    grid: u8,
     rules: AttributeRules,
     tolerance: Tolerance,
+    /// Where lines meet, once they are simplified without losing those places.
+    nodes: Option<simplify.Nodes>,
+    keeps_nodes: bool,
     /// The layers with features in them, in order of name once sorted.
     layers: Vec<LayerBuild>,
     layer_numbers: std.Map<str, u64>,
@@ -28,11 +31,13 @@ pub struct Features {
     latest: u64,
     /// Whether any feature sets its own lowest or highest zoom.
     has_zooms: bool,
-    has_lines: bool,
+    /// How many points the lines have together.
+    line_points: u64,
     reach: Reach,
     /// Scratch space.
     value: std.bytes.Bytes,
     properties: std.bytes.Bytes,
+    lines: clip.Pieces,
 }
 
 /// Where a feature is packed, and its place in geographic order. Later features are packed further on.
@@ -45,22 +50,25 @@ struct Item {
 pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxzoom: u8) -> Features {
     Features {
         projection,
-        maxzoom,
+        grid: maxzoom,
         rules: move rules,
         packed: std.bytes.Bytes.new(),
         items: [],
         order: .Geographic,
         tolerance: Tolerance { below: .None, last: .None },
+        nodes: .None,
+        keeps_nodes: false,
         lowest: [],
         layers: [],
         layer_numbers: std.Map.new(),
         places: [],
         latest: 0,
         has_zooms: false,
-        has_lines: false,
+        line_points: 0,
         reach: Reach.new(),
         value: std.bytes.Bytes.new(),
         properties: std.bytes.Bytes.new(),
+        lines: clip.Pieces.new(),
     }
 }
 
@@ -81,11 +89,11 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     if id is .None && fs.rules.text_ids { id = f.text_id }
     let one: bool = f.geometry.parts.len() == 1 && positions == 1
     if f.settings.minzoom is .Some(_) || f.settings.maxzoom is .Some(_) { fs.has_zooms = true }
-    if f.geometry.kind == .LineString { fs.has_lines = true }
+    if f.geometry.kind == .LineString { fs.line_points += positions }
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
     let box_key: u64 = fs.pack_geometry(f.geometry.parts, one)
-    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts, positions) } else { box_key }
+    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else { box_key }
     fs.items.push(Item { key, at })
 }
 
@@ -176,31 +184,28 @@ priv fn Features.pack_geometry(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>
     geo.order_key(min, max)
 }
 
-/// The place of a line in geographic order: that of one of its `count` positions. Which one depends on
-/// all of them, as in Tippecanoe.
-fn Features.line_key(fs: Features, parts: Vec<Vec<geojson.LonLat>>, count: u64) -> u64 {
-    let unit: i64 = geo.finest_unit(fs.maxzoom)
+/// The place of a line in geographic order: that of one of its positions. Which one depends on all of
+/// them, as in Tippecanoe.
+fn Features.line_key(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>) -> u64 {
+    fs.lines.clear()
+    for part in parts {
+        if part.len() == 0 { continue }
+        fs.lines.start_line()
+        for p in part { fs.lines.add_point(geo.snap(fs.projection.place(p.lon, p.lat), fs.grid), false) }
+    }
+    if fs.keeps_nodes { fs.lines.tidy() }
+    let points: [geo.WorldPoint] = fs.lines.all_points()
+    if points.len() == 0 { return 0 }
+    let unit: i64 = geo.finest_unit(fs.grid)
     let sum: u64 = 0
-    for part in parts {
-        for p in part {
-            let at: geo.WorldPoint = geo.snap(fs.projection.place(p.lon, p.lat), fs.maxzoom)
-            sum = sum.wrapping_add((at.x / unit).to_u64()).wrapping_add((at.y / unit).to_u64())
-        }
-    }
-    let left: u64 = sum % count
-    for part in parts {
-        if left < part.len() {
-            let p: geojson.LonLat = part[left]
-            let at: geo.WorldPoint = geo.snap(fs.projection.place(p.lon, p.lat), fs.maxzoom)
-            return geo.order_key(at, at)
-        }
-        left -= part.len()
-    }
-    0
+    for at in points { sum = sum.wrapping_add((at.x / unit).to_u64()).wrapping_add((at.y / unit).to_u64()) }
+    let at: geo.WorldPoint = points[sum % points.len()]
+    geo.order_key(at, at)
 }
 
-/// Replaces `out` with the lines of the feature that `head` starts, rounded for `maxzoom`.
-fn Features.read_lines(fs: Features, head: Head, maxzoom: u8, mut out: clip.Pieces) {
+/// Replaces `out` with the lines of the feature that `head` starts, rounded and with nodes marked. If
+/// nodes are kept, the lines are tidied up.
+fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
     out.clear()
     let packed: [u8] = fs.packed.view_of()
     let next: u64 = head.geometry
@@ -213,11 +218,12 @@ fn Features.read_lines(fs: Features, head: Head, maxzoom: u8, mut out: clip.Piec
         for _ in 0..points {
             p.x += mvt.unzigzag(mvt.read_varint(packed, mut next))
             p.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
-            out.add_point(geo.snap(p, maxzoom))
+            out.add_point(geo.snap(p, fs.grid), fs.is_node(p))
         }
         // A line of one position goes nowhere, like one whose positions are all the same.
-        if points == 1 { out.add_point(geo.snap(p, maxzoom)) }
+        if points == 1 { out.add_point(geo.snap(p, fs.grid), fs.is_node(p)) }
     }
+    if fs.keeps_nodes { out.tidy() }
 }
 
 /// Replaces `out` with all positions of the feature that `head` starts, or with none if it is not

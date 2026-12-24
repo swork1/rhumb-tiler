@@ -3,6 +3,8 @@
 namespace build
 
 struct Thinner {
+    /// As in `Features`.
+    grid: u8,
     /// Some of the layers of tiles that already have their first feature, each at a place worked out
     /// from the tile. It is there to throw out most features at once, so it does not matter that some
     /// share one.
@@ -40,9 +42,10 @@ struct Drawn {
 
 const BEGUN: u64 = 4096
 
-fn Thinner.new() -> Thinner {
+fn Thinner.new(grid: u8) -> Thinner {
     // No tile has this number.
     Thinner {
+        grid,
         begun: Vec.filled(BEGUN, Group { tile: std.u64.MAX, layer: 0 }),
         thinned_out: 0,
         unsure: [],
@@ -105,7 +108,7 @@ fn Thinner.list_tiles(mut t: Thinner, placements: Vec<Placement>, start: u64) {
 /// copied, because it would make the count depend on the computer.
 fn Thinner.count_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, rank: u32, layer: u32, thinned: bool, range: ZoomRange, z: u8) {
     if z == 0 {
-        if t.tiles.len() == 0 && zoom_0_looks_at(points, range) { t.look(Look { group: Group { tile: 0, layer }, rank, thinned }) }
+        if t.tiles.len() == 0 && zoom_0_looks_at(points, t.grid) { t.look(Look { group: Group { tile: 0, layer }, rank, thinned }) }
         return
     }
     // One point is in the box around itself, unless the antimeridian repeats it, which starts at zoom 0.
@@ -132,7 +135,7 @@ priv fn Thinner.find_parents(mut t: Thinner, points: Vec<geo.WorldPoint>, range:
     t.parents.clear()
     let detail: u8 = geo.detail_at(z, range.max)
     for p in points {
-        let at: geo.WorldPoint = geo.snap(p, range.max)
+        let at: geo.WorldPoint = geo.snap(p, t.grid)
         for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
             let world = geo.WorldPoint { x: at.x + shift, y: at.y }
             let start: u64 = t.placed.len()
@@ -156,11 +159,11 @@ priv fn Thinner.add_parent(mut t: Thinner, tile: u64, at: geo.WorldPoint) {
 
 /// Whether zoom 0 looks at a feature it cannot draw: one whose box touches the tile, or reaches the
 /// antimeridian anywhere, even past the poles.
-priv fn zoom_0_looks_at(points: Vec<geo.WorldPoint>, range: ZoomRange) -> bool {
-    let min: geo.WorldPoint = geo.snap(points[0], range.max)
+priv fn zoom_0_looks_at(points: Vec<geo.WorldPoint>, grid: u8) -> bool {
+    let min: geo.WorldPoint = geo.snap(points[0], grid)
     let max = min
     for p in points {
-        let at: geo.WorldPoint = geo.snap(p, range.max)
+        let at: geo.WorldPoint = geo.snap(p, grid)
         min = geo.WorldPoint { x: std.num.min(min.x, at.x), y: std.num.min(min.y, at.y) }
         max = geo.WorldPoint { x: std.num.max(max.x, at.x), y: std.num.max(max.y, at.y) }
     }

@@ -24,10 +24,20 @@ const LAT_LIMIT: f64 = 89.9
 /// falls outside too.
 pub fn project(lon: f64, lat: f64) -> WorldPoint {
     let x: f64 = (std.num.clamp(lon, -360.0, 360.0) + 180.0) / 360.0 * TILE_SPAN.to_f64()
-    let radians: f64 = std.num.clamp(lat, -LAT_LIMIT, LAT_LIMIT) * (std.f64.PI / 180.0)
-    let mercator: f64 = std.f64.ln(std.f64.tan(radians) + 1.0 / std.f64.cos(radians))
+    let held: f64 = std.num.clamp(lat, -LAT_LIMIT, LAT_LIMIT)
+    let mercator: f64 = if held < SOUTH_OF_MAP { -north_of_equator(-held) } else { north_of_equator(held) }
     let y: f64 = (1.0 - mercator / std.f64.PI) / 2.0 * TILE_SPAN.to_f64()
     WorldPoint { x: round_world(x), y: round_world(y) }
+}
+
+/// A latitude south of the map. From there to the pole, `north_of_equator` loses most of its digits, so
+/// that the last ones differ between math libraries. Up north it does not.
+const SOUTH_OF_MAP: f64 = -86.0
+
+/// How far up the map latitude `lat` is from the equator. The top edge is at pi.
+priv fn north_of_equator(lat: f64) -> f64 {
+    let radians: f64 = lat * (std.f64.PI / 180.0)
+    std.f64.ln(std.f64.tan(radians) + 1.0 / std.f64.cos(radians))
 }
 
 /// How input coordinates are given.
@@ -66,6 +76,9 @@ pub fn snap(p: WorldPoint, maxzoom: u8) -> WorldPoint {
     let shift: u8 = 32 - maxzoom - detail_at(maxzoom, maxzoom)
     WorldPoint { x: round_local(p.x, shift) * unit, y: round_local(p.y, shift) * unit }
 }
+
+/// The lowest zoom whose tiles can hold every position on the world grid, so that `snap` changes none.
+pub const FINEST_ZOOM: u8 = 20
 
 /// The distance between the finest positions a tile at `maxzoom` can hold, in world units.
 pub fn finest_unit(maxzoom: u8) -> i64 { 1 << (32 - maxzoom - detail_at(maxzoom, maxzoom)).to_i64() }

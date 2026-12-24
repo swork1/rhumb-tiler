@@ -32,20 +32,29 @@ fn Lines.new() -> Lines {
 
 /// Cuts the feature that `head` starts to the tiles of zoom `z`. Returns whether any of them holds a
 /// part of it, even if that part is too small to draw.
-fn Lines.cut(mut l: Lines, features: Features, head: Head, z: u8, maxzoom: u8) -> bool {
-    features.read_lines(head, maxzoom, mut l.pieces)
-    l.pieces.cut_to_tiles(mut l.spare, z, maxzoom)
+fn Lines.cut(mut l: Lines, features: Features, head: Head, z: u8) -> bool {
+    features.read_lines(head, mut l.pieces)
+    l.pieces.cut_to_tiles(mut l.spare, z, features.grid)
     l.pieces.is_anywhere()
 }
 
 /// Adds a placement for each tile that draws something of the feature cut last. `tolerance` is in tile
 /// units. Without it, every point stays.
-fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, z: u8, detail: u8, tolerance: Option<f64>) {
+fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, z: u8, detail: u8, tolerance: Option<f64>, keeps_nodes: bool) {
     l.undrawn.clear()
     for i in 0..l.pieces.tile_count() {
-        l.pieces.draw(i, z, detail, mut l.drawn)
         let (x, y) = l.pieces.tile_at(i)
-        if tolerance is .Some(t) { l.simplify(geo.TileId { z, x, y }, detail, t) }
+        let tile_id = geo.TileId { z, x, y }
+        if tolerance is .Some(t) {
+            if keeps_nodes {
+                l.simplify_between(i, tile_id, detail, t)
+            } else {
+                l.pieces.draw(i, z, detail, mut l.drawn)
+                l.simplify(tile_id, detail, t)
+            }
+        } else {
+            l.pieces.draw(i, z, detail, mut l.drawn)
+        }
         let tile: u64 = (x.to_u64() << 32) | y.to_u64()
         if l.drawn.len() == 0 {
             l.undrawn.push(tile)
@@ -57,17 +66,35 @@ fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, z: 
 
 /// Leaves out points of `drawn` that its lines hardly need.
 priv fn Lines.simplify(mut l: Lines, tile: geo.TileId, detail: u8, tolerance: f64) {
-    let unit: i64 = 1 << (32 - tile.z - detail).to_i64()
     l.simpler.begin(tile, detail)
     for i in 0..l.drawn.len() {
         l.drawn.outline(i, mut l.outline)
-        l.simplifier.run(l.outline.points.view_of(), tolerance * unit.to_f64(), mut l.outline.kept)
-        for at in 0..l.outline.points.len() {
-            if l.outline.kept[at] { l.simpler.add(l.outline.points[at], at == 0) }
-        }
+        l.draw_simpler(tile, detail, tolerance)
     }
     l.simpler.finish()
     std.mem.swap(mut l.drawn, mut l.simpler)
+}
+
+/// Replaces `drawn` with what tile `i` draws, without the points its lines hardly need but with every
+/// node. Points are not rounded before that, so that no node gets lost in another point.
+priv fn Lines.simplify_between(mut l: Lines, i: u64, tile: geo.TileId, detail: u8, tolerance: f64) {
+    l.simpler.begin(tile, detail)
+    let (from, to) = l.pieces.lines_in(i)
+    for line in from..to {
+        l.pieces.outline(line, tile, mut l.outline)
+        l.draw_simpler(tile, detail, tolerance)
+    }
+    l.simpler.finish()
+    std.mem.swap(mut l.drawn, mut l.simpler)
+}
+
+/// Adds what is left of `outline` to `simpler`.
+priv fn Lines.draw_simpler(mut l: Lines, tile: geo.TileId, detail: u8, tolerance: f64) {
+    let unit: i64 = 1 << (32 - tile.z - detail).to_i64()
+    l.simplifier.run(l.outline.points.view_of(), tolerance * unit.to_f64(), mut l.outline.kept)
+    for at in 0..l.outline.points.len() {
+        if l.outline.kept[at] { l.simpler.add(l.outline.points[at], at == 0) }
+    }
 }
 
 /// Notes the tiles that looked at the feature placed last without drawing any of it. Call it for one

@@ -4,6 +4,8 @@ namespace clip
 /// The pieces of one feature. Points and lines are in lists that all tiles share.
 pub struct Pieces {
     points: Vec<geo.WorldPoint>,
+    /// Whether each point has to stay when the lines are simplified.
+    kept: Vec<bool>,
     lines: Vec<Line>,
     tiles: Vec<InTile>,
 }
@@ -26,10 +28,11 @@ struct InTile {
     around: Box,
 }
 
-pub fn Pieces.new() -> Pieces { Pieces { points: [], lines: [], tiles: [] } }
+pub fn Pieces.new() -> Pieces { Pieces { points: [], kept: [], lines: [], tiles: [] } }
 
 pub fn Pieces.clear(mut p: Pieces) {
     p.points.clear()
+    p.kept.clear()
     p.lines.clear()
     p.tiles.clear()
 }
@@ -40,9 +43,10 @@ pub fn Pieces.start_line(mut p: Pieces) {
     p.lines.push(Line { from: at, to: at })
 }
 
-/// Adds a point to the latest line.
-pub fn Pieces.add_point(mut p: Pieces, at: geo.WorldPoint) {
+/// Adds a point to the latest line, and whether it has to stay when the line is simplified.
+pub fn Pieces.add_point(mut p: Pieces, at: geo.WorldPoint, stays: bool) {
     p.points.push(at)
+    p.kept.push(stays)
     p.lines[p.lines.len() - 1].to = p.points.len()
 }
 
@@ -68,7 +72,7 @@ fn Box.add(mut b: Box, at: geo.WorldPoint) {
 fn Pieces.take_all(mut p: Pieces, whole: Pieces, tile: InTile) {
     for l in tile.from..tile.to {
         p.start_line()
-        for i in whole.lines[l].from..whole.lines[l].to { p.add_point(whole.points[i]) }
+        for i in whole.lines[l].from..whole.lines[l].to { p.add_point(whole.points[i], whole.kept[i]) }
     }
 }
 
@@ -85,13 +89,68 @@ fn Pieces.cut(mut p: Pieces, whole: Pieces, tile: InTile, box: Box) {
                 let end: u64 = p.points.len()
                 if end == start || p.points[end - 1] != inside.from {
                     p.start_line()
-                    p.add_point(inside.from)
+                    p.add_point(inside.from, whole.kept[i - 1] && inside.from == s.from)
                 }
-                p.add_point(inside.to)
+                p.add_point(inside.to, whole.kept[i] && inside.to == s.to)
             }
         }
     }
 }
+
+/// Takes out points that repeat the one before, and then dots, and makes one line of those that each
+/// start where the last one ends.
+pub fn Pieces.tidy(mut p: Pieces) {
+    let lines: u64 = 0
+    let points: u64 = 0
+    for l in 0..p.lines.len() {
+        let line: Line = p.lines[l]
+        let start: u64 = points
+        for i in line.from..line.to {
+            if points > start && p.points[i] == p.points[points - 1] { continue }
+            p.points[points] = p.points[i]
+            p.kept[points] = p.kept[i]
+            points += 1
+        }
+        if points - start < 2 {
+            points = start
+            continue
+        }
+        if start > 0 && p.points[start] == p.points[start - 1] {
+            for i in start + 1..points {
+                p.points[i - 1] = p.points[i]
+                p.kept[i - 1] = p.kept[i]
+            }
+            points -= 1
+            p.lines[lines - 1].to = points
+            continue
+        }
+        p.lines[lines] = Line { from: start, to: points }
+        lines += 1
+    }
+    p.points.truncate(points)
+    p.kept.truncate(points)
+    p.lines.truncate(lines)
+}
+
+/// All points, line after line.
+pub fn Pieces.all_points(p: Pieces) -> [geo.WorldPoint] { p.points.view_of() }
+
+/// Takes out the lines from `from` on.
+fn Pieces.drop_from(mut p: Pieces, from: u64) {
+    if from == p.lines.len() { return }
+    p.points.truncate(p.lines[from].from)
+    p.kept.truncate(p.lines[from].from)
+    p.lines.truncate(from)
+}
+
+/// How many lines there are, in all tiles together.
+pub fn Pieces.len(p: Pieces) -> u64 { p.lines.len() }
+
+/// The points of line `l`.
+pub fn Pieces.points_of(p: Pieces, l: u64) -> [geo.WorldPoint] { p.points.view_of()[p.lines[l].from..p.lines[l].to] }
+
+/// The lines in tile `i`: the first, and the one after the last.
+pub fn Pieces.lines_in(p: Pieces, i: u64) -> (u64, u64) { (p.tiles[i].from, p.tiles[i].to) }
 
 /// How many tiles are near the feature.
 pub fn Pieces.tile_count(p: Pieces) -> u64 { p.tiles.len() }

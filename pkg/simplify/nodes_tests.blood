@@ -1,0 +1,61 @@
+namespace simplify
+
+/// Place number `n` of a few on the world.
+fn at(n: i64) -> geo.WorldPoint { geo.WorldPoint { x: n * 1000003, y: n * 77 + 5 } }
+
+/// The numbers of the places where these lines meet, up to 8.
+fn nodes_of(lines: [[i64]]) -> Vec<i64> {
+    let drawn: Vec<Vec<geo.WorldPoint>> = []
+    let points: u64 = 0
+    for line in lines {
+        let l: Vec<geo.WorldPoint> = []
+        for n in line { l.push(at(n)) }
+        points += l.len()
+        drawn.push(move l)
+    }
+    let search = NodeSearch.new(points)
+    for l in drawn { search.count(l.view_of()) }
+    for l in drawn { search.visit(l.view_of()) }
+    let nodes = search.finish()
+    let found: Vec<i64> = []
+    for n in 1i64..9 { if nodes.has(at(n)) { found.push(n) } }
+    found
+}
+
+test "a place is a node if lines come to it on different ways" {
+    assert nodes_of([[1, 2, 3], [4, 2, 5]]) == [2]
+    assert nodes_of([[1, 2, 3], [2, 4]]) == [2]
+    assert nodes_of([[1, 2, 3], [3, 4, 5]]) == [3]
+}
+
+test "a line that joins another for a while has nodes at both ends of that" {
+    assert nodes_of([[1, 2, 3, 4, 5, 6], [7, 2, 3, 4, 8]]) == [2, 4]
+}
+
+test "the same line again has no nodes, in either direction" {
+    assert nodes_of([[1, 2, 3, 4], [1, 2, 3, 4]]) == []
+    assert nodes_of([[1, 2, 3, 4], [4, 3, 2, 1]]) == []
+}
+
+test "a line can meet itself" {
+    assert nodes_of([[1, 2, 3, 4, 2, 5]]) == [2]
+    assert nodes_of([[1, 2, 3, 1]]) == [1]
+}
+
+test "lines that do not meet have no nodes" {
+    assert nodes_of([[1, 2, 3], [4, 5, 6]]) == []
+    assert nodes_of([]) == []
+}
+
+test "one world over is another place" {
+    let far = geo.WorldPoint { x: at(2).x + geo.TILE_SPAN, y: at(2).y }
+    assert place_of(far) != place_of(at(2))
+    assert place_of(geo.WorldPoint { x: far.x, y: far.y - geo.TILE_SPAN }) != place_of(far)
+}
+
+test "a set of bits knows what it was given" {
+    let bits = Bits.new(100)
+    assert bits.mask == 127
+    assert bits.add(5) && !bits.add(5) && !bits.add(133)
+    assert bits.has(5) && !bits.has(6)
+}

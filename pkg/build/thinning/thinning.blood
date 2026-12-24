@@ -31,7 +31,7 @@ pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
     let counter = Counter.new(thinning, range)
     if counter.intervals.len() == 0 { return }
     fs.lowest.reserve(fs.items.len())
-    if !fs.has_zooms && !fs.has_lines {
+    if !fs.has_zooms && fs.line_points == 0 {
         for _ in 0..fs.items.len() { fs.lowest.push(counter.next()) }
         return
     }

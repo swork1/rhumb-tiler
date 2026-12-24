@@ -10,22 +10,30 @@ pub struct Outline {
 
 pub fn Outline.new() -> Outline { Outline { points: [], kept: [] } }
 
-/// Replaces `out` with line `i` as it was before rounding, and with a point that has to stay wherever it
-/// enters or leaves the tile, not counting the buffer. Both tiles at an edge then draw the line through
-/// the same place, whatever is left out on either side.
-pub fn Drawn.outline(d: Drawn, i: u64, mut out: Outline) {
+/// Replaces `out` with line `i` as it was before rounding.
+pub fn Drawn.outline(d: Drawn, i: u64, mut out: Outline) { out.trace(d.places.view_of()[d.lines[i].from..d.lines[i].to], .None, d.tile) }
+
+/// Replaces `out` with line `l` of `p`, which is in `tile`.
+pub fn Pieces.outline(p: Pieces, l: u64, tile: geo.TileId, mut out: Outline) {
+    let line: Line = p.lines[l]
+    out.trace(p.points.view_of()[line.from..line.to], .Some(p.kept.view_of()[line.from..line.to]), tile)
+}
+
+/// Replaces `out` with `line`, whose points in `kept` have to stay, and with another such point wherever
+/// it enters or leaves the tile, not counting the buffer. Both tiles at an edge then draw the line
+/// through the same place, whatever is left out on either side.
+priv fn Outline.trace(mut out: Outline, line: [geo.WorldPoint], kept: Option<[bool]>, tile: geo.TileId) {
     out.points.clear()
     out.kept.clear()
-    let tile = Box.from_tile(d.tile)
-    let line: Line = d.lines[i]
-    out.add(d.places[line.from], false)
-    for at in line.from + 1..line.to {
-        let s = Segment { from: d.places[at - 1], to: d.places[at] }
-        if s.cut(tile) is .Some(inside) {
+    let box = Box.from_tile(tile)
+    out.add(line[0], if kept is .Some(k) { k[0] } else { false })
+    for at in 1..line.len() {
+        let s = Segment { from: line[at - 1], to: line[at] }
+        if s.cut(box) is .Some(inside) {
             if inside.from != s.from { out.add(inside.from, true) }
             if inside.to != s.to { out.add(inside.to, true) }
         }
-        out.add(s.to, false)
+        out.add(s.to, if kept is .Some(k) { k[at] } else { false })
     }
 }
 

@@ -39,7 +39,7 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
     let placements: Vec<Placement> = []
     let points: Vec<geo.WorldPoint> = []
     let lines = Lines.new()
-    let thinner = Thinner.new()
+    let thinner = Thinner.new(features.grid)
     let thins: bool = features.thins_at(z)
     let goes_on: bool = false
     for rank in 0..features.items.len() {
@@ -48,10 +48,10 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
         let layer: u32 = features.places[head.layer.to_u64()]
         if head.kind() == .LineString {
             // Lines are never thinned out.
-            if z > head.zooms.max || !lines.cut(features, head, z, range.max) { continue }
+            if z > head.zooms.max || !lines.cut(features, head, z) { continue }
             if z < head.zooms.max { goes_on = true }
             if z >= head.zooms.min {
-                lines.place(mut placements, rank.to_u32(), layer, z, detail, features.tolerance.at(z, range))
+                lines.place(mut placements, rank.to_u32(), layer, z, detail, features.tolerance.at(z, range), features.keeps_nodes)
                 if thins && !features.starts_itself(rank.to_u32()) { lines.look(mut thinner, rank.to_u32(), layer) }
             }
             continue
@@ -60,7 +60,7 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
         // Longitudes past 180 and buffers across the antimeridian need the points one world over.
         for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
             for p in points {
-                let world: geo.WorldPoint = geo.snap(p, range.max)
+                let world: geo.WorldPoint = geo.snap(p, features.grid)
                 place(mut placements, geo.WorldPoint { x: world.x + shift, y: world.y }, rank.to_u32(), layer, z, detail)
             }
         }
