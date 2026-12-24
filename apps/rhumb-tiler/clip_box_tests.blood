@@ -1,0 +1,15 @@
+namespace rhumb_tiler
+
+fn clip_message(text: str) -> str { stop_of(["--clip-bounding-box=$text", "-o", "o.mbtiles", "in.json"]).message }
+
+test "input can be cut to several boxes" {
+    let boxes: Vec<ClipBox> = options_of(["--clip-bounding-box=-110,27,-92.5, 52", "--clip-bounding-box", "-1,-2,3,4", "-o", "o.mbtiles", "in.json"])?.clip_boxes
+    assert boxes == [ClipBox { west: -110.0, south: 27.0, east: -92.5, north: 52.0 }, ClipBox { west: -1.0, south: -2.0, east: 3.0, north: 4.0 }]
+}
+
+test "a box that is not one stops" {
+    assert clip_message("1,2,3") == "Can't parse bounding box --clip-bounding-box=1,2,3"
+    assert clip_message("1,2,3,x") == "Can't parse bounding box --clip-bounding-box=1,2,3,x"
+    assert clip_message("3,2,1,4") == "--clip-bounding-box=3,2,1,4: the southwest corner has to come first"
+    assert clip_message("nan,2,1,4") == "--clip-bounding-box=nan,2,1,4: the southwest corner has to come first"
+}

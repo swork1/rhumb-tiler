@@ -34,7 +34,7 @@ struct Hollow {
     rank: u32,
 }
 
-fn Lines.new(z: u8, detail: u8, tolerance: Option<f64>, notes: bool) -> Lines {
+fn Lines.new(z: u8, detail: u8, tolerance: Option<f64>, share: geo.Share, notes: bool) -> Lines {
     Lines {
         z,
         detail,
@@ -44,7 +44,7 @@ fn Lines.new(z: u8, detail: u8, tolerance: Option<f64>, notes: bool) -> Lines {
         spare: clip.Pieces.new(),
         drawn: clip.Drawn.new(),
         simpler: clip.Drawn.new(),
-        outline: clip.Outline.new(),
+        outline: clip.Outline.new(share),
         simplifier: simplify.Simplifier.new(),
         undrawn: [],
         raw: RawShapes.new(),

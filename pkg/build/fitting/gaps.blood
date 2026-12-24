@@ -97,9 +97,10 @@ priv fn Features.gaps_at(fs: Features, looks: Looks, z: u8) -> Vec<Gap> {
 priv fn Features.looks_at(fs: Features, z: u8) -> Looks {
     let looks = Looks.new(true)
     looks.strays = true
-    let lines = Lines.new(z, 0, .None, false)
+    let lines = Lines.new(z, 0, .None, fs.grid.share, false)
     let thinner = Thinner.new(fs.grid)
     let points: Vec<geo.WorldPoint> = []
+    let spots: Vec<geo.Spot> = []
     let placements: Vec<Placement> = []
     for i in 0..fs.items.len() {
         let rank: u32 = i.to_u32()
@@ -116,7 +117,8 @@ priv fn Features.looks_at(fs: Features, z: u8) -> Looks {
             .Point => {
                 fs.read_points(head, mut points)
                 placements.clear()
-                place_all(mut placements, fs.grid, points, rank, 0, z, 0)
+                fs.grid.spots(points.view_of(), z, mut spots)
+                place_all(mut placements, spots, rank, 0, 0)
                 thinner.list_tiles(placements, 0)
                 thinner.note(mut looks, points, rank, z)
             }
@@ -167,13 +169,7 @@ priv fn Shape.read_in(mut s: Shape, fs: Features, head: Head, tile: geo.TileId) 
 
 /// Keeps only the points that `tile` holds, also those from one world over.
 priv fn Shape.keep_in(mut s: Shape, grid: geo.Grid, tile: geo.TileId) {
-    let kept: Vec<geo.WorldPoint> = []
-    for p in s.points {
-        for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
-            let world = geo.WorldPoint { x: p.x + shift, y: p.y }
-            let near: geo.TileBox = grid.tiles_near(world, world, tile.z)
-            if near.holds(tile) { kept.push(world) }
-        }
-    }
-    s.points = kept
+    let spots: Vec<geo.Spot> = []
+    grid.spots(s.points.view_of(), tile.z, mut spots)
+    s.points = [spot.at for spot in spots if spot.tile == tile]
 }

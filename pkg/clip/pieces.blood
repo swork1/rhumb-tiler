@@ -71,6 +71,23 @@ fn Pieces.finish_tile(mut p: Pieces, x: u32, y: u32, from: u64, passed: Option<g
     p.passed.push(passed ?? around)
 }
 
+/// Takes out the lines from `lines` on, and the points from `points` on.
+fn Pieces.go_back(mut p: Pieces, lines: u64, points: u64) {
+    p.points.truncate(points)
+    p.kept.truncate(points)
+    p.lines.truncate(lines)
+}
+
+/// Cuts all lines to `box`, and tidies them up. `spare` is scratch space.
+pub fn Pieces.cut_to_box(mut p: Pieces, mut spare: Pieces, box: geo.Box) {
+    p.clear_tiles()
+    p.finish_tile(0, 0, 0, .None)
+    spare.clear()
+    spare.cut(p, p.tiles[0], box)
+    std.mem.swap(mut p, mut spare)
+    p.tidy()
+}
+
 /// Adds every line that `tile` has in `whole`.
 fn Pieces.take_all(mut p: Pieces, whole: Pieces, tile: InTile) {
     for l in tile.from..tile.to {

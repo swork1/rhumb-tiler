@@ -1,0 +1,97 @@
+/// The geometry of a feature as the tileset keeps it: on the world grid, and cut to the boxes that all of the
+/// input is cut to.
+namespace build
+
+struct Placed {
+    /// Points and lines, in world units.
+    parts: Vec<Vec<geo.WorldPoint>>,
+    /// The rings of a polygon, in units of the grid. They are closed and start where Tippecanoe starts them.
+    rings: Vec<repair.Ring>,
+}
+
+/// Whether nothing is left.
+fn Placed.is_empty(p: Placed) -> bool {
+    for part in p.parts { if part.len() > 0 { return false } }
+    for ring in p.rings { if ring.points.len() > 0 { return false } }
+    true
+}
+
+/// Leaves out what is outside a box, for all features added later. Its corners are input positions, the
+/// southwest one first. Of several boxes, features keep only what is in all of them.
+pub fn Features.cut_to(mut fs: Features, west: f64, south: f64, east: f64, north: f64) {
+    let a: geo.WorldPoint = fs.projection.place(west, south)
+    let b: geo.WorldPoint = fs.projection.place(east, north)
+    fs.boxes.push(geo.Box { min: geo.WorldPoint { x: a.x, y: b.y }, max: geo.WorldPoint { x: b.x, y: a.y } })
+}
+
+/// Places a feature on the world grid, and notes how far it reaches.
+fn Features.place(mut fs: Features, g: geojson.Geometry) -> Placed {
+    let parts: Vec<Vec<geo.WorldPoint>> = Vec.with_capacity(g.parts.len())
+    for part in g.parts { parts.push([fs.projection.place(p.lon, p.lat) for p in part]) }
+    for part in parts { for at in part { fs.reach.add_given(at) } }
+    if fs.boxes.len() == 0 {
+        for part in parts { for at in part { fs.reach.add_kept(at) } }
+        if g.kind != .Polygon { return Placed { parts: move parts, rings: [] } }
+        return Placed { parts: [], rings: grid_rings(parts, g.outers, fs.grid) }
+    }
+    let placed: Placed = match g.kind {
+        .Point => Placed { parts: fs.points_in_boxes(parts), rings: [] },
+        .LineString => Placed { parts: fs.lines_in_boxes(parts), rings: [] },
+        .Polygon => Placed { parts: [], rings: fs.rings_in_boxes(grid_rings(parts, g.outers, fs.grid)) },
+    }
+    for part in placed.parts { for at in part { fs.reach.add_kept(at) } }
+    for ring in placed.rings { for at in ring.points { fs.reach.add_kept(fs.grid.from_units(at)) } }
+    placed
+}
+
+/// The boxes in units of the grid. Tippecanoe cuts in those.
+priv fn Features.unit_boxes(fs: Features) -> Vec<geo.Box> { [geo.Box { min: fs.grid.to_units(b.min), max: fs.grid.to_units(b.max) } for b in fs.boxes] }
+
+priv fn Features.points_in_boxes(fs: Features, parts: Vec<Vec<geo.WorldPoint>>) -> Vec<Vec<geo.WorldPoint>> {
+    let boxes: Vec<geo.Box> = fs.unit_boxes()
+    let left: Vec<geo.WorldPoint> = []
+    for part in parts {
+        for p in part {
+            let at: geo.WorldPoint = fs.grid.to_units(p)
+            if boxes.all({ b => b.reaches(at) }) { left.push(fs.grid.from_units(at)) }
+        }
+    }
+    [left]
+}
+
+priv fn Features.lines_in_boxes(fs: Features, parts: Vec<Vec<geo.WorldPoint>>) -> Vec<Vec<geo.WorldPoint>> {
+    let lines = clip.Pieces.new()
+    let spare = clip.Pieces.new()
+    for part in parts {
+        lines.start_line()
+        for p in part { lines.add_point(fs.grid.to_units(p), false) }
+    }
+    for box in fs.unit_boxes() { lines.cut_to_box(mut spare, box) }
+    [[fs.grid.from_units(at) for at in lines.points_of(l)] for l in 0..lines.len()]
+}
+
+priv fn Features.rings_in_boxes(fs: Features, rings: Vec<repair.Ring>) -> Vec<repair.Ring> {
+    let left: Vec<repair.Ring> = rings.clone()
+    for box in fs.unit_boxes() {
+        let next: Vec<repair.Ring> = []
+        for ring in left {
+            let points: Vec<geo.WorldPoint> = repair.cut_to_box(ring.points.view_of(), box)
+            // A ring that is only a dot goes away.
+            if points.len() < 2 { continue }
+            points.push(points[0])
+            next.push(repair.Ring { points, outer: ring.outer })
+        }
+        left = next
+    }
+    left
+}
+
+/// The rings that `parts` make, in units of `grid`. `outers` says which of them are outside rings.
+fn grid_rings(parts: Vec<Vec<geo.WorldPoint>>, outers: Vec<bool>, grid: geo.Grid) -> Vec<repair.Ring> {
+    let rings: Vec<repair.Ring> = Vec.with_capacity(parts.len())
+    for i in 0..parts.len() {
+        let outer: bool = i < outers.len() && outers[i]
+        rings.push(repair.Ring { points: repair.fixed([grid.to_units(p) for p in parts[i]], outer), outer })
+    }
+    rings
+}

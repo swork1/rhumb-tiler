@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_tiler
 
-const CHOICES: [command.Choice; 75] = [
+const CHOICES: [command.Choice; 78] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "z", name: "maximum-zoom", takes_value: true },
     command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
@@ -23,6 +23,7 @@ const CHOICES: [command.Choice; 75] = [
     command.Choice { short: "K", name: "cluster-distance", takes_value: true },
     command.Choice { short: "k", name: "cluster-maxzoom", takes_value: true },
     command.Choice { short: "b", name: "buffer", takes_value: true },
+    command.Choice { short: "", name: "clip-bounding-box", takes_value: true },
     command.Choice { short: "l", name: "layer", takes_value: true },
     command.Choice { short: "n", name: "name", takes_value: true },
     command.Choice { short: "N", name: "description", takes_value: true },
@@ -66,6 +67,8 @@ const CHOICES: [command.Choice; 75] = [
     command.Choice { short: "", name: "extend-zooms-if-still-dropping-maximum", takes_value: true },
     command.Choice { short: "pb", name: "limit-base-zoom-to-maximum-zoom", takes_value: false },
     command.Choice { short: "pd", name: "force-feature-limit", takes_value: false },
+    command.Choice { short: "pc", name: "no-clipping", takes_value: false },
+    command.Choice { short: "pD", name: "no-duplication", takes_value: false },
     command.Choice { short: "ps", name: "no-line-simplification", takes_value: false },
     command.Choice { short: "pS", name: "simplify-only-low-zooms", takes_value: false },
     command.Choice { short: "pn", name: "no-simplification-of-shared-nodes", takes_value: false },

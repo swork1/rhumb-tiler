@@ -47,10 +47,11 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
 fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8) -> ZoomTiles {
     let placements: Vec<Placement> = []
     let points: Vec<geo.WorldPoint> = []
+    let spots: Vec<geo.Spot> = []
     let tolerance: Option<f64> = features.tolerance.at(z, range)
     let looks = Looks.new(features.uses_places() || features.rules.combines() || features.arrangement.merges)
     looks.strays = features.gaps.wanted
-    let lines = Lines.new(z, detail, tolerance, looks.wanted)
+    let lines = Lines.new(z, detail, tolerance, features.grid.share, looks.wanted)
     let reduces: bool = features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max)
     let polygons = Polygons.new(z, detail, tolerance, reduces)
     let thinner = Thinner.new(features.grid)
@@ -81,7 +82,8 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
         }
         if head.kind() == .Polygon { continue }
         features.read_points(head, mut points)
-        place_all(mut placements, features.grid, points, rank.to_u32(), layer, z, detail)
+        features.grid.spots(points.view_of(), z, mut spots)
+        place_all(mut placements, spots, rank.to_u32(), layer, detail)
         // What this zoom could draw, the next one can too, even if the feature starts at a higher zoom.
         if placements.len() > start && z < head.zooms.max { goes_on = true }
         if z > head.zooms.max {
@@ -152,25 +154,9 @@ priv fn arrange(mut placements: Vec<Placement>, mut features: Features, mut thin
 /// Where the feature at `rank` comes in the input.
 fn Features.at(fs: Features, rank: u32) -> u64 { fs.items[rank.to_u64()].at }
 
-/// Places `points`, also one world over for longitudes past 180 and buffers across the antimeridian.
-fn place_all(mut out: Vec<Placement>, grid: geo.Grid, points: Vec<geo.WorldPoint>, rank: u32, layer: u32, z: u8, detail: u8) {
-    for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
-        for p in points {
-            let world: geo.WorldPoint = grid.snap(p)
-            place(mut out, grid, geo.WorldPoint { x: world.x + shift, y: world.y }, rank, layer, z, detail)
-        }
-    }
-}
-
-/// Adds one placement for each tile whose buffered box holds `world`, edges included.
-fn place(mut out: Vec<Placement>, grid: geo.Grid, world: geo.WorldPoint, rank: u32, layer: u32, z: u8, detail: u8) {
-    let near: geo.TileBox = grid.tiles_near(world, world, z)
-    for y in near.north..=near.south {
-        for x in near.west..=near.east {
-            let at: geo.TilePoint = geo.local(world, geo.TileId { z, x: x.to_u32(), y: y.to_u32() }, detail)
-            out.push(Placement { tile: (x.to_u64() << 32) | y.to_u64(), rank, layer, at: pack_point(at) })
-        }
-    }
+/// Adds a placement for each of `spots`, which are those of the feature at `rank`.
+fn place_all(mut out: Vec<Placement>, spots: Vec<geo.Spot>, rank: u32, layer: u32, detail: u8) {
+    for s in spots { out.push(Placement { tile: tile_key(s.tile), rank, layer, at: pack_point(geo.local(s.at, s.tile, detail)) }) }
 }
 
 priv fn pack_point(p: geo.TilePoint) -> u64 { (p.x.to_u32().to_u64() << 32) | p.y.to_u32().to_u64() }

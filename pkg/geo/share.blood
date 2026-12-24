@@ -1,0 +1,98 @@
+/// Which tiles hold a feature that is in the boxes of more than one, and how much of it.
+namespace geo
+
+/// What a tile below zoom 0 holds of a feature that its box cuts.
+@derive(Copy, Eq)
+pub enum Share {
+    /// The part inside the box, buffer included.
+    Part,
+    /// All of it, if there is any such part.
+    Whole,
+    /// All of it, if the middle of the box around the feature is in the tile, not counting the buffer.
+    Once,
+}
+
+/// What the tiles of zoom `z` hold. The one of zoom 0 always gets the part inside its box, because
+/// features near the antimeridian are in it more than once.
+pub fn Grid.share_at(g: Grid, z: u8) -> Share { if z == 0 { .Part } else { g.share } }
+
+/// Whether the middle of the box is in `tile`. Halves go toward the corner of the tile, as in Tippecanoe.
+pub fn Box.is_centered_in(b: Box, tile: TileId) -> bool {
+    let t: Box = Box.from_tile(tile)
+    let x: i64 = (b.min.x + b.max.x - 2 * t.min.x) / 2
+    let y: i64 = (b.min.y + b.max.y - 2 * t.min.y) / 2
+    let span: i64 = t.max.x - t.min.x
+    x >= 0 && x < span && y >= 0 && y < span
+}
+
+/// One point as one tile holds it.
+@derive(Copy)
+pub struct Spot {
+    pub tile: TileId,
+    /// Rounded to the grid, and possibly one world over.
+    pub at: WorldPoint,
+}
+
+/// Replaces `out` with what the tiles of zoom `z` hold of a feature made of `points`. Longitudes past 180
+/// and buffers across the antimeridian get points one world over.
+pub fn Grid.spots(g: Grid, points: [WorldPoint], z: u8, mut out: Vec<Spot>) {
+    out.clear()
+    let share: Share = g.share_at(z)
+    if share == .Part {
+        g.add_parts(points, z, mut out)
+        return
+    }
+    g.add_parts(points, 0, mut out)
+    if out.len() == 0 { return }
+    let held: Vec<WorldPoint> = [s.at for s in out]
+    out.clear()
+    for tile in if share == .Once { g.centered(held.view_of(), z) } else { g.touched(held.view_of(), z) } {
+        for at in held { out.push(Spot { tile, at }) }
+    }
+}
+
+/// Adds each point for every tile whose box holds it, buffer and edges included.
+priv fn Grid.add_parts(g: Grid, points: [WorldPoint], z: u8, mut out: Vec<Spot>) {
+    for shift in [0i64, TILE_SPAN, -TILE_SPAN] {
+        for p in points {
+            let snapped: WorldPoint = g.snap(p)
+            let at = WorldPoint { x: snapped.x + shift, y: snapped.y }
+            let near: TileBox = g.tiles_near(at, at, z)
+            for y in near.north..=near.south {
+                for x in near.west..=near.east { out.push(Spot { tile: TileId { z, x: x.to_u32(), y: y.to_u32() }, at }) }
+            }
+        }
+    }
+}
+
+/// The tiles whose boxes hold any of `points`.
+priv fn Grid.touched(g: Grid, points: [WorldPoint], z: u8) -> Vec<TileId> {
+    let out: Vec<TileId> = []
+    for p in points {
+        let near: TileBox = g.tiles_near(p, p, z)
+        for y in near.north..=near.south {
+            for x in near.west..=near.east {
+                let tile = TileId { z, x: x.to_u32(), y: y.to_u32() }
+                if !out.contains(tile) { out.push(tile) }
+            }
+        }
+    }
+    out
+}
+
+/// The tiles that hold the middle of the box around `points`, of which there is at least one. It can be
+/// two, because of how halves are rounded.
+priv fn Grid.centered(g: Grid, points: [WorldPoint], z: u8) -> Vec<TileId> {
+    let around = Box { min: points[0], max: points[0] }
+    for p in points { around.add(p) }
+    let middle = WorldPoint { x: floor_div(around.min.x + around.max.x, 2), y: floor_div(around.min.y + around.max.y, 2) }
+    let near: TileBox = g.tiles_near(middle, WorldPoint { x: middle.x + 1, y: middle.y + 1 }, z)
+    let out: Vec<TileId> = []
+    for y in near.north..=near.south {
+        for x in near.west..=near.east {
+            let tile = TileId { z, x: x.to_u32(), y: y.to_u32() }
+            if around.is_centered_in(tile) { out.push(tile) }
+        }
+    }
+    out
+}

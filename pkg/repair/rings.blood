@@ -17,27 +17,37 @@ pub struct Ring {
 /// With `marks`, the ring also gets a point wherever it crosses a side of the tile proper, or the line
 /// that side is on, and those are added to `crossings`.
 pub fn clipped(points: [geo.WorldPoint], tile: geo.TileId, reach: i64, marks: bool, mut crossings: Vec<geo.WorldPoint>) -> Vec<geo.WorldPoint> {
+    let proper = geo.Box.from_tile(tile)
+    cut_ring(points, proper.min, proper.grown(reach), if marks { .Some(proper) } else { .None }, mut crossings)
+}
+
+/// The part of `points` inside `box`, cut in the same way.
+pub fn cut_to_box(points: [geo.WorldPoint], box: geo.Box) -> Vec<geo.WorldPoint> {
+    let crossings: Vec<geo.WorldPoint> = []
+    cut_ring(points, geo.WorldPoint { x: 0, y: 0 }, box, .None, mut crossings)
+}
+
+/// The part of `points` inside `box`, worked out as distances from `corner`. With `proper`, the ring also
+/// gets points where it crosses the sides of that.
+priv fn cut_ring(points: [geo.WorldPoint], corner: geo.WorldPoint, box: geo.Box, proper: Option<geo.Box>, mut crossings: Vec<geo.WorldPoint>) -> Vec<geo.WorldPoint> {
     let ring: Vec<geo.WorldPoint> = []
     for p in points { if ring.len() == 0 || ring[ring.len() - 1] != p { ring.push(p) } }
     if ring.len() > 1 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
     if ring.len() < 2 { return [] }
-    let span: i64 = geo.TILE_SPAN >> tile.z.to_i64()
-    let ox: i64 = tile.x.to_i64() * span
-    let oy: i64 = tile.y.to_i64() * span
-    let buffered = Sides { low: (0 - reach).to_f64(), high: (span + reach).to_f64() }
-    let proper: Option<Sides> = if marks { .Some(Sides { low: 0.0, high: span.to_f64() }) } else { .None }
+    let sides: Sides = Sides.of(box, corner)
+    let marked: Option<Sides> = if proper is .Some(b) { .Some(Sides.of(b, corner)) } else { .None }
     // With the closing point, a ring that starts inside still starts there once it is cut.
     ring.push(ring[0])
-    let out: Vec<Point> = [Point { x: (p.x - ox).to_f64(), y: (p.y - oy).to_f64() } for p in ring]
+    let out: Vec<Point> = [Point.of(p, corner) for p in ring]
     let crossed: Vec<Point> = []
     for edge in 0..4 {
         if out.len() == 0 { break }
-        out = cut_at(out.view_of(), edge, buffered, proper, mut crossed)
+        out = cut_at(out.view_of(), edge, sides, marked, mut crossed)
     }
-    for p in crossed { crossings.push(geo.WorldPoint { x: round_near(p.x) + ox, y: round_near(p.y) + oy }) }
+    for p in crossed { crossings.push(p.rounded(corner)) }
     let result: Vec<geo.WorldPoint> = []
     for p in out {
-        let q: geo.WorldPoint = geo.WorldPoint { x: round_near(p.x) + ox, y: round_near(p.y) + oy }
+        let q: geo.WorldPoint = p.rounded(corner)
         if result.len() == 0 || result[result.len() - 1] != q { result.push(q) }
     }
     while result.len() > 1 && result[0] == result[result.len() - 1] { result.pop() ?? break }
@@ -75,30 +85,36 @@ struct Point {
     y: f64,
 }
 
-/// Where the sides of a square are, the same for both directions.
+fn Point.of(p: geo.WorldPoint, corner: geo.WorldPoint) -> Point { Point { x: (p.x - corner.x).to_f64(), y: (p.y - corner.y).to_f64() } }
+
+fn Point.rounded(p: Point, corner: geo.WorldPoint) -> geo.WorldPoint { geo.WorldPoint { x: round_near(p.x) + corner.x, y: round_near(p.y) + corner.y } }
+
+/// Where the sides of a box are.
 @derive(Copy)
 struct Sides {
-    low: f64,
-    high: f64,
+    min: Point,
+    max: Point,
 }
+
+fn Sides.of(box: geo.Box, corner: geo.WorldPoint) -> Sides { Sides { min: Point.of(box.min, corner), max: Point.of(box.max, corner) } }
 
 /// Whether `p` is strictly inside `edge`: 0 top, 1 right, 2 bottom, 3 left.
 fn Sides.hold(s: Sides, p: Point, edge: u64) -> bool {
     match edge {
-        0 => p.y > s.low,
-        1 => p.x < s.high,
-        2 => p.y < s.high,
-        _ => p.x > s.low,
+        0 => p.y > s.min.y,
+        1 => p.x < s.max.x,
+        2 => p.y < s.max.y,
+        _ => p.x > s.min.x,
     }
 }
 
 /// Where the segment from `a` to `b` crosses `edge`.
 fn Sides.crossing(s: Sides, a: Point, b: Point, edge: u64) -> Point {
     match edge {
-        0 => Point { x: a.x + (b.x - a.x) * (s.low - a.y) / (b.y - a.y), y: s.low },
-        1 => Point { x: s.high, y: a.y + (b.y - a.y) * (s.high - a.x) / (b.x - a.x) },
-        2 => Point { x: a.x + (b.x - a.x) * (s.high - a.y) / (b.y - a.y), y: s.high },
-        _ => Point { x: s.low, y: a.y + (b.y - a.y) * (s.low - a.x) / (b.x - a.x) },
+        0 => Point { x: a.x + (b.x - a.x) * (s.min.y - a.y) / (b.y - a.y), y: s.min.y },
+        1 => Point { x: s.max.x, y: a.y + (b.y - a.y) * (s.max.x - a.x) / (b.x - a.x) },
+        2 => Point { x: a.x + (b.x - a.x) * (s.max.y - a.y) / (b.y - a.y), y: s.max.y },
+        _ => Point { x: s.min.x, y: a.y + (b.y - a.y) * (s.min.x - a.x) / (b.x - a.x) },
     }
 }
 

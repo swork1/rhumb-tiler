@@ -7,7 +7,7 @@ fn outline_text(line: [(i64, i64)], z: u8) -> str {
     p.cut_to_tiles(mut spare, z, geo.Grid.standard(z))
     let drawn = Drawn.new()
     p.draw(0, z, 12, mut drawn)
-    let out = Outline.new()
+    let out = Outline.new(.Part)
     drawn.outline(0, mut out)
     let unit: i64 = WORLD / 4096 >> z.to_i64()
     let text: str = ""
@@ -28,6 +28,16 @@ test "a line inside the tile, or with a point right on its edge, gets none" {
     assert outline_text([(1900, 100), (2048, 100)], 1) == "3800,200 4096,200"
 }
 
+test "a line gets no such point if tiles hold whole features" {
+    let tile = geo.TileId { z: 1, x: 0, y: 0 }
+    let line: [geo.WorldPoint] = [geo.WorldPoint { x: 9, y: 9 }, geo.WorldPoint { x: WORLD - 9, y: 9 }]
+    for (share, count) in [(geo.Share.Part, 3u64), (geo.Share.Whole, 2), (geo.Share.Once, 2)] {
+        let out = Outline.new(share)
+        line_outline(line, tile, mut out)
+        assert out.points.len() == count
+    }
+}
+
 test "a ring gets points that stay where it crosses the tile edge" {
     let unit: i64 = WORLD / 4096 >> 1
     let closed: Vec<geo.WorldPoint> = []
@@ -36,7 +46,7 @@ test "a ring gets points that stay where it crosses the tile edge" {
         closed.push(geo.WorldPoint { x: x * unit, y: y * unit })
     }
     let box = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: 4096 * unit, y: 4096 * unit } }
-    let out = Outline.new()
+    let out = Outline.new(.Part)
     ring_outline(closed.view_of(), box, mut out)
     let text: str = ""
     for i in 0..out.points.len() {
@@ -54,7 +64,7 @@ test "a ring inside the tile gets no points that stay" {
         closed.push(geo.WorldPoint { x: x * unit, y: y * unit })
     }
     let box = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: 4096 * unit, y: 4096 * unit } }
-    let out = Outline.new()
+    let out = Outline.new(.Part)
     ring_outline(closed.view_of(), box, mut out)
     assert out.points.len() == 4
     for stays in out.kept { assert !stays }

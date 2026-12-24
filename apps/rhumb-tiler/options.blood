@@ -20,6 +20,11 @@ pub struct Options {
     pub detail: geo.Detail,
     /// How far tiles reach past their edges, in 256ths of their width.
     pub buffer: u8,
+    /// The boxes that all of the input is cut to.
+    pub clip_boxes: Vec<ClipBox>,
+    /// Whether tiles hold whole features, and whether only one tile of each zoom does.
+    pub whole_features: bool,
+    pub no_copies: bool,
     pub force: bool,
     pub quiet: bool,
     pub order: build.DrawOrder,
@@ -89,6 +94,9 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         add_any: false,
         detail: geo.Detail { last: geo.USUAL_DETAIL, below: geo.USUAL_DETAIL },
         buffer: geo.BUFFER,
+        clip_boxes: [],
+        whole_features: false,
+        no_copies: false,
         force: false,
         quiet: false,
         order: .Geographic,
@@ -167,6 +175,9 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "low-detail" => o.detail.below = parse_detail(value, "Low detail", name)?,
         "minimum-detail" => o.min_detail = parse_detail(value, "Min detail", name)?,
         "buffer" => o.buffer = parse_up_to(value, "Buffer", name, 127)?,
+        "clip-bounding-box" => o.clip_boxes.push(parse_clip_box(value)?),
+        "no-clipping" => o.whole_features = true,
+        "no-duplication" => o.no_copies = true,
         "layer" => o.layer = value.clone(),
         "name" => o.name = .Some(value.clone()),
         "description" => o.description = .Some(value.clone()),
@@ -286,6 +297,9 @@ pub fn Options.tolerance(o: Options) -> build.Tolerance {
         last: if o.simplify && o.simplify_last { .Some(o.last_simplification ?? o.simplification) } else { .None },
     }
 }
+
+/// What tiles hold of features that are in more than one.
+pub fn Options.share(o: Options) -> geo.Share { if o.no_copies { .Once } else if o.whole_features { .Whole } else { .Part } }
 
 /// What to do about tiles that are too big.
 pub fn Options.shrink(o: Options) -> build.Shrink {
