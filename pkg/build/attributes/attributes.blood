@@ -8,6 +8,10 @@ pub struct AttributeRules {
     pub excluded: Vec<str>,
     /// Types to give attributes. The first one for a name counts.
     pub types: Vec<TypeRule>,
+    /// Values that every feature gets, in place of its own.
+    pub set: Vec<geojson.Property>,
+    /// How to combine the values of features that are left out or merged. The first method for a name counts.
+    pub methods: Vec<MethodRule>,
     /// Whether to store numbers that are not whole in single precision.
     pub single: bool,
     /// The attribute that holds feature IDs. It is left out where it can be one.
@@ -48,6 +52,8 @@ pub fn AttributeRules.new() -> AttributeRules {
         kept: [],
         excluded: [],
         types: [],
+        set: [],
+        methods: [],
         single: false,
         id_from: .None,
         text_ids: false,
@@ -66,12 +72,14 @@ struct Use {
     holds_id: bool,
     /// The type to give it, if not its own.
     kind: Option<AttributeType>,
+    /// How to combine its values.
+    method: Option<Method>,
 }
 
 fn AttributeRules.use_of(r: AttributeRules, name: str) -> Use {
     let holds_id: bool = false
     if r.id_from is .Some(from) { holds_id = from == name }
-    Use { wanted: r.keeps(name), holds_id, kind: r.type_of(name) }
+    Use { wanted: r.keeps(name), holds_id, kind: r.type_of(name), method: r.method_of(name) }
 }
 
 fn AttributeRules.keeps(r: AttributeRules, name: str) -> bool {
@@ -82,6 +90,14 @@ fn AttributeRules.type_of(r: AttributeRules, name: str) -> Option<AttributeType>
     for t in r.types { if t.name == name { return .Some(t.kind) } }
     .None
 }
+
+fn AttributeRules.method_of(r: AttributeRules, name: str) -> Option<Method> {
+    for m in r.methods { if m.name == name { return .Some(m.method) } }
+    .None
+}
+
+/// Whether features pass any values on.
+fn AttributeRules.combines(r: AttributeRules) -> bool { r.methods.len() > 0 }
 
 fn AttributeRules.description(r: AttributeRules, name: str) -> Option<str> {
     for d in r.descriptions { if d.name == name { return .Some(d.text.clone()) } }

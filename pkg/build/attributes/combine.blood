@@ -1,0 +1,124 @@
+/// Combining the values of an attribute, for features that pass theirs on to one that stays when they are
+/// left out of a tile or merged.
+namespace build
+
+@derive(Copy, Eq)
+pub enum Method {
+    Sum,
+    Product,
+    Mean,
+    Max,
+    Min,
+    /// Texts one after another, and the same with commas between them.
+    Concat,
+    Comma,
+    Count,
+}
+
+/// How to combine the values of one attribute.
+pub struct MethodRule {
+    pub name: str,
+    pub method: Method,
+}
+
+/// What the values of one attribute come to so far.
+struct Total {
+    /// The number of its name.
+    number: u64,
+    state: TotalState,
+    /// Only for `TotalState.Text`.
+    text: std.bytes.Bytes,
+}
+
+@derive(Copy)
+priv enum TotalState {
+    /// One of the values as it is, and where that is packed.
+    One(mvt.Span),
+    /// A number worked out from `count` values.
+    Number { value: f64, count: u64 },
+    Text,
+}
+
+/// Starts with the value of the feature that stays.
+fn Total.of(number: u64, at: mvt.Span) -> Total { Total { number, state: .One(at), text: std.bytes.Bytes.new() } }
+
+/// Starts with a value from another feature, if the one that stays has none.
+fn Total.passed_on(number: u64, at: mvt.Span, method: Method, packed: [u8]) -> Total {
+    let t = Total.of(number, at)
+    if method == .Count {
+        t.state = .Number { value: 1.0, count: 1 }
+    } else if method == .Mean {
+        t.state = .Number { value: number_in(packed, at), count: 1 }
+    }
+    t
+}
+
+/// Adds the value packed at `at`.
+fn Total.add(mut t: Total, at: mvt.Span, method: Method, packed: [u8]) {
+    match method {
+        .Sum => t.state = .Number { value: t.value(packed) + number_in(packed, at), count: 1 },
+        .Product => t.state = .Number { value: t.value(packed) * number_in(packed, at), count: 1 },
+        .Mean => {
+            let count: u64 = t.count()
+            t.state = .Number { value: (t.value(packed) * count.to_f64() + number_in(packed, at)) / (count + 1).to_f64(), count: count + 1 }
+        }
+        .Count => t.state = .Number { value: (t.count() + 1).to_f64(), count: t.count() + 1 },
+        .Max => if number_in(packed, at) > t.value(packed) { t.state = .One(at) },
+        .Min => if number_in(packed, at) < t.value(packed) { t.state = .One(at) },
+        .Concat => t.append("", at, packed),
+        .Comma => t.append(",", at, packed),
+    }
+}
+
+priv fn Total.append(mut t: Total, between: str, at: mvt.Span, packed: [u8]) {
+    if t.state is .One(first) {
+        t.text.push_str(text_in(packed, first))
+        t.state = .Text
+    }
+    t.text.push_str(between)
+    t.text.push_str(text_in(packed, at))
+}
+
+priv fn Total.value(t: Total, packed: [u8]) -> f64 {
+    match t.state {
+        .One(at) => number_in(packed, at),
+        .Number { value, .. } => value,
+        .Text => 0.0,
+    }
+}
+
+priv fn Total.count(t: Total) -> u64 { if t.state is .Number { count, .. } { count } else { 1 } }
+
+/// Where the result is packed, if it is one of the values as it is.
+fn Total.packed_at(t: Total) -> Option<mvt.Span> { if t.state is .One(at) { .Some(at) } else { .None } }
+
+/// The result, if it had to be worked out.
+fn Total.worked_out(t: Total, packed: [u8]) -> Written {
+    if t.state is .Text {
+        let text: str = std.text.from_utf8_lossy(t.text.view_of())
+        return Written { value: .String(text.clone()), text }
+    }
+    from_number(t.value(packed))
+}
+
+/// A packed value as a number. Text counts as the number it starts with, and anything else as 0.
+priv fn number_in(packed: [u8], at: mvt.Span) -> f64 {
+    match mvt.stored_value(packed, at) {
+        .Int(i) => i.to_f64(),
+        .Uint(u) => u.to_f64(),
+        .Number(d) => d,
+        .Text(s) => leading_number(std.text.from_utf8_lossy(packed[s.from..s.to])),
+        .Bool(_) | .Null => 0.0,
+    }
+}
+
+priv fn text_in(packed: [u8], at: mvt.Span) -> str {
+    match mvt.stored_value(packed, at) {
+        .Int(i) => "$i",
+        .Uint(u) => "$u",
+        .Number(d) => mvt.float_text(d),
+        .Text(s) => std.text.from_utf8_lossy(packed[s.from..s.to]),
+        .Bool(b) => if b { "true" } else { "false" },
+        .Null => "null",
+    }
+}

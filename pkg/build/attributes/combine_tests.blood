@@ -1,0 +1,84 @@
+namespace build
+
+/// A point with an attribute called "a", unless `value` is nothing, and one called "b".
+fn with_a(value: Option<mvt.Value>) -> geojson.InputFeature {
+    let f = pt(1.0, 1.0)
+    if value is .Some(v) { f.properties.push(geojson.Property { key: "a", value: .Some(v.clone()) }) }
+    f.properties.push(geojson.Property { key: "b", value: .Some(.Int(1)) })
+    f
+}
+
+/// The value of "a" that is left when all of these features become one, and how many values its statistics
+/// have.
+fn combined(values: Vec<Option<mvt.Value>>, method: Method) -> (str, u64) {
+    let rules = AttributeRules.new()
+    rules.methods = [MethodRule { name: "a", method }, MethodRule { name: "a", method: .Count }]
+    let fs = Features.new(move rules, .Degrees, 0)
+    for v in values { fs.add(with_a(v), "t") }
+    fs.shrink_by(.DropInZoom)
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    let tile: Tile = tiles.draw(fs, std.u64.MAX, std.u64.MAX)
+    fs.count_combined(tile)
+    assert tile.len() == 1
+    let text: str = if tile.layers[0].combined.len() == 1 { tile.layers[0].combined[0].written.text.clone() } else { "one of them" }
+    (text, stats_in(fs).attributes[0].count)
+}
+
+test "values are combined by their method, and the results are in the statistics" {
+    let numbers: Vec<Option<mvt.Value>> = [.Some(.Int(4)), .Some(.Double(0.5)), .Some(.Int(6))]
+    assert combined(numbers, .Sum) == ("10.5", 4)
+    assert combined(numbers, .Product) == ("12", 4)
+    assert combined(numbers, .Mean) == ("3.5", 4)
+    assert combined(numbers, .Count) == ("3", 4)
+    assert combined(numbers, .Comma) == ("4,0.5,6", 4)
+    assert combined(numbers, .Concat) == ("40.56", 4)
+    assert combined(numbers, .Max) == ("one of them", 3)
+    assert combined(numbers, .Min) == ("one of them", 3)
+}
+
+test "text counts as the number it starts with, and true as text" {
+    let mixed: Vec<Option<mvt.Value>> = [.Some(.String("4z")), .Some(.Bool(true)), .Some(.Double(2.5))]
+    assert combined(mixed, .Sum).0 == "6.5"
+    assert combined(mixed, .Comma).0 == "4z,true,2.5"
+}
+
+test "a feature without the attribute gets it from the first one that passes it on" {
+    let two: Vec<Option<mvt.Value>> = [.None, .Some(.Int(7)), .Some(.Int(9))]
+    assert combined(two, .Sum).0 == "16"
+    assert combined(two, .Mean).0 == "8"
+    assert combined(two, .Count).0 == "2"
+    // Tippecanoe stops with an error here.
+    assert combined(two, .Comma).0 == "7,9"
+    assert combined(two, .Product).0 == "63"
+    assert combined([.None, .Some(.Int(7))], .Comma).0 == "one of them"
+}
+
+test "set values take the place of a feature's own, or come last" {
+    let rules = AttributeRules.new()
+    rules.set = [geojson.Property { key: "z", value: .Some(.Int(5)) }, geojson.Property { key: "a", value: .None }, geojson.Property { key: "b", value: .Some(.Int(6)) }]
+    let fs = Features.new(move rules, .Degrees, 0)
+    fs.add(with_a(.Some(.Int(4))), "t")
+    let text = json(summarize(fs, .None, ONLY_0))
+    assert text.contains("\"attributeCount\":2") && text.contains("\"values\":[5]") && text.contains("\"values\":[6]")
+}
+
+test "the first feature that a tile looks at passes nothing on, even if none of it is drawn there" {
+    let rules = AttributeRules.new()
+    rules.methods = [MethodRule { name: "a", method: .Sum }]
+    let fs = Features.new(move rules, .Degrees, 1)
+    // This one sets its own zoom, so it does not count as the first.
+    let own: geojson.InputFeature = with_a(.Some(.Int(1)))
+    own.geometry.parts = [[geojson.LonLat { lon: -90.0, lat: 40.0 }]]
+    own.settings.minzoom = .Some(0)
+    fs.add(own, "t")
+    // The box around these two reaches the tile, but they are in others.
+    let wide: geojson.InputFeature = with_a(.Some(.Int(5)))
+    wide.geometry.parts = [[geojson.LonLat { lon: -90.0, lat: -40.0 }, geojson.LonLat { lon: 90.0, lat: 40.0 }]]
+    fs.add(wide, "t")
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 9, rate: 100.0 }, zooms(0, 1))
+    let tiles = place_features(mut fs, zooms(0, 1), 1)
+    let tile: Tile = tiles.next(fs) ?? fail NotFound {}
+    assert tile.id == geo.TileId { z: 1, x: 0, y: 0 } && tile.len() == 1 && tile.passed.len() == 0
+}

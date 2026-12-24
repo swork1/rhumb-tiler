@@ -1,0 +1,109 @@
+/// Which features pass values on in a tile, and what comes of it. A feature that is left out or merged
+/// passes on its values of the attributes that have a method, as in Tippecanoe. They go to the latest one
+/// before it, in geographic order, that stayed in the same layer with the same kind of geometry.
+namespace build
+
+/// A value worked out for one feature of a tile.
+struct Combined {
+    /// The number of the attribute's name.
+    number: u64,
+    written: Written,
+}
+
+/// The features that pass values on, sorted by the one that gets them. `placements` are all that the tile
+/// would draw, and `gone` what it dropped or merged of them, in order. Lines and polygons are never thinned
+/// out, so points are the only others that can go.
+fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, features: Features) -> Vec<Fate> {
+    if !features.rules.combines() { return [] }
+    let out: Vec<Fate> = gone.clone()
+    let drawn: Vec<u32> = [p.rank for p in placements]
+    drawn.sort()
+    // For each layer, the latest point that stayed, and whether any feature came before. The first one is
+    // never thinned out, even if the tile draws nothing of it.
+    let latest: Vec<Option<u32>> = Vec.filled(features.layers.len(), .None)
+    let begun: Vec<bool> = Vec.filled(features.layers.len(), false)
+    let next: u64 = 0
+    for rank in t.looks.ranks_in(placements[0].tile) {
+        let head: Head = features.head(features.items[rank.to_u64()].at)
+        let layer: u64 = head.layer.to_u64()
+        if next < gone.len() && gone[next].rank == rank {
+            next += 1
+        } else if head.kind() == .Point {
+            if has_rank(drawn, rank) {
+                latest[layer] = .Some(rank)
+            } else if features.is_thinned(rank, t.z) && begun[layer] {
+                if latest[layer] is .Some(into) { out.push(Fate { rank, into }) }
+            }
+        }
+        if !features.starts_itself(rank) { begun[layer] = true }
+    }
+    out.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.into.cmp(b.into).then(a.rank.cmp(b.rank)) }
+    out
+}
+
+/// The part of `passed` that goes to the feature at `rank`.
+fn passed_to(passed: Vec<Fate>, rank: u32) -> [Fate] {
+    let from: u64 = passed.view_of().partition_point(|f: Fate| -> bool { f.into < rank })
+    let to: u64 = from
+    while to < passed.len() && passed[to].into == rank { to += 1 }
+    passed.view_of()[from..to]
+}
+
+/// Starts the feature at `rank` in `layer`, like `start_in`, with the values that `givers` pass on. What
+/// has to be worked out for that also goes into `combined`. Attributes that got a value come last.
+fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers: [Fate], mut combined: Vec<Combined>) -> mvt.GeometryType {
+    let packed: [u8] = fs.packed.view_of()
+    let head: Head = fs.head(fs.at(rank))
+    let own: Vec<PackedProperty> = []
+    let next: u64 = head.properties
+    while next < head.geometry { own.push(fs.read_property(mut next)) }
+    let totals: Vec<Total> = []
+    for giver in givers { fs.add_values(fs.head(fs.at(giver.rank)), mut own, mut totals) }
+    layer.start_feature(head.id, head.kind())
+    for p in own { layer.add_property(p.number, packed[p.value.from..p.value.to]) }
+    let value = std.bytes.Bytes.new()
+    for total in totals {
+        if total.packed_at() is .Some(at) {
+            layer.add_property(total.number, packed[at.from..at.to])
+            continue
+        }
+        let written: Written = total.worked_out(packed)
+        value.clear()
+        mvt.push_value(mut value, written.value)
+        layer.add_property(total.number, value.view_of())
+        combined.push(Combined { number: total.number, written })
+    }
+    head.kind()
+}
+
+/// Adds the values of the feature that `giver` starts to `totals`. A total starts with the value in `own`,
+/// which goes from there.
+priv fn Features.add_values(fs: Features, giver: Head, mut own: Vec<PackedProperty>, mut totals: Vec<Total>) {
+    let packed: [u8] = fs.packed.view_of()
+    let layer: LayerBuild = fs.layers[fs.places[giver.layer.to_u64()].to_u64()]
+    let next: u64 = giver.properties
+    while next < giver.geometry {
+        let p: PackedProperty = fs.read_property(mut next)
+        let .Some(method) = layer.attributes[p.number].use.method else { continue }
+        let i: u64 = 0
+        while i < totals.len() && totals[i].number != p.number { i += 1 }
+        if i == totals.len() {
+            let mine: u64 = 0
+            while mine < own.len() && own[mine].number != p.number { mine += 1 }
+            if mine == own.len() {
+                totals.push(Total.passed_on(p.number, p.value, method, packed))
+                continue
+            }
+            totals.push(Total.of(p.number, own[mine].value))
+            own.try_remove(mine)
+        }
+        totals[i].add(p.value, method, packed)
+    }
+}
+
+/// Counts the values worked out for `tile` in the statistics.
+fn Features.count_combined(mut fs: Features, tile: Tile) {
+    for l in tile.layers {
+        for c in l.combined { fs.layers[l.place].attributes[c.number].add_written(c.written) }
+    }
+}

@@ -96,7 +96,7 @@ fn Written.as_id(w: Written, text_too: bool) -> Option<u64> {
     .Some(if id > 0 { id.to_u64() } else { std.u64.MAX - std.i64.unsigned_abs(id) + 1 })
 }
 
-priv fn from_number(d: f64) -> Written {
+fn from_number(d: f64) -> Written {
     Written { value: mvt.number_value(d), text: mvt.float_text(d) }
 }
 
@@ -114,6 +114,12 @@ priv fn without_leading_zeros(digits: str) -> str {
     let at: u64 = 0
     while at + 1 < digits.len() && digits.byte(at) == '0' { at += 1 }
     digits[at..digits.len()].clone()
+}
+
+/// The value of text that is meant to be a number. Whole numbers stay exact.
+pub fn number_from(text: str) -> mvt.Value {
+    if is_digits(text) { return to_whole(text).value }
+    mvt.number_value(leading_number(text))
 }
 
 /// The number that `text` starts with, after any spaces, or 0 if there is none. Unlike in

@@ -1,0 +1,120 @@
+/// The options about attributes: which ones features keep, with which values, and what the metadata says.
+namespace rhumb_tiler
+
+/// Applies an option about attributes.
+fn Options.set_about_attributes(mut o: Options, name: str, value: str) fails { command.Stop } {
+    match name {
+        "include" => {
+            o.attributes.only_kept = true
+            o.attributes.kept.push(value.clone())
+        }
+        "exclude" => o.attributes.excluded.push(value.clone()),
+        "exclude-all" => o.attributes.only_kept = true,
+        "attribute-description" => {
+            let colon: u64 = value.find(":") ?? fail command.Stop { status: command.USAGE, message: "-Y requires attribute:description" }
+            o.attributes.descriptions.push(build.Description { name: value[0..colon].clone(), text: value[colon + 1..value.len()].clone() })
+        }
+        "attribute-type" => {
+            let colon: u64 = value.find(":") ?? fail command.Stop { status: command.USAGE, message: "-T$value option must be in the form -Tname:type" }
+            o.attributes.types.push(build.TypeRule { name: value[0..colon].clone(), kind: parse_type(value[colon + 1..value.len()])? })
+        }
+        "set-attribute" => o.set_attribute(value)?,
+        "accumulate-attribute" => o.attributes.add_methods(value)?,
+        "single-precision" => o.attributes.single = true,
+        "use-attribute-for-id" => o.attributes.id_from = .Some(value.clone()),
+        "convert-stringified-ids-to-numbers" => o.attributes.text_ids = true,
+        "maximum-string-attribute-length" => {
+            let length: u64 = parse_limit(value, "Maximum string attribute length")?
+            // Tippecanoe takes 0 to mean any length.
+            o.attributes.longest_text = if length == 0 { build.NO_LIMIT } else { length }
+        }
+        "no-tile-stats" => o.attributes.stats.enabled = false,
+        "tile-stats-attributes-limit" => o.attributes.stats.attributes = parse_limit(value, "--$name")?,
+        "tile-stats-values-limit" => o.attributes.stats.values = parse_limit(value, "--$name")?,
+        "tile-stats-sample-values-limit" => o.attributes.stats.sampled = parse_limit(value, "--$name")?,
+        _ => fail command.unsupported("option --$name is"),
+    }
+}
+
+priv fn parse_type(text: str) -> build.AttributeType fails { command.Stop } {
+    match text {
+        "string" => .Text,
+        "float" => .Float,
+        "int" => .Int,
+        "bool" => .Bool,
+        _ => fail command.Stop { status: command.USAGE, message: "Attribute type ($text) must be int, float, string, or bool" },
+    }
+}
+
+/// A limit, where any number below zero means that there is none.
+priv fn parse_limit(text: str, what: str) -> u64 fails { command.Stop } {
+    let limit: i64 = std.num.parse_i64(text) catch {
+        _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
+    }
+    if limit < 0 { build.NO_LIMIT } else { limit.to_u64() }
+}
+
+/// Applies `--set-attribute`. As in Tippecanoe, a value that starts with a digit or a minus sign is a number.
+priv fn Options.set_attribute(mut o: Options, text: str) fails { command.Stop } {
+    if text.starts_with("{") {
+        for p in parse_object(text, "--set-attribute ")? { o.attributes.set_value(p) }
+        return
+    }
+    let colon: u64 = text.find(":") ?? fail command.Stop { status: command.USAGE, message: "--set-attribute $text option must be in the form --set-attribute name:value" }
+    let key: str = text[0..colon].clone()
+    let value: str = text[colon + 1..text.len()].clone()
+    if value == "" || (value.byte(0) != '-' && (value.byte(0) < '0' || value.byte(0) > '9')) {
+        o.attributes.set_value(geojson.Property { key, value: .Some(.String(value)) })
+        return
+    }
+    let number: mvt.Value = build.number_from(value)
+    if !is_number(value) {
+        let shown: str = mvt.float_text(number.number() ?? 0.0)
+        o.notes.push("--set-attribute $text: \"$value\" becomes the number $shown. To set text, write it as JSON: {\"$key\":\"$value\"}")
+    }
+    o.attributes.set_value(geojson.Property { key, value: .Some(number) })
+}
+
+/// The first value for a name counts.
+priv fn build.AttributeRules.set_value(mut r: build.AttributeRules, property: geojson.Property) {
+    for p in r.set { if p.key == property.key { return } }
+    r.set.push(property.clone())
+}
+
+/// Whether all of `text` is a number.
+priv fn is_number(text: str) -> bool {
+    let _ = std.num.parse_f64(text) catch { std.Malformed { .. } => return false }
+    true
+}
+
+/// Applies `-E`.
+priv fn build.AttributeRules.add_methods(mut r: build.AttributeRules, text: str) fails { command.Stop } {
+    if text.starts_with("{") {
+        for p in parse_object(text, "-E")? {
+            let .Some(.String(method)) = p.value else { fail command.Stop { status: command.BAD_JSON, message: "-E$text: the method for ${p.key} is not a string" } }
+            r.methods.push(build.MethodRule { name: p.key.clone(), method: parse_method(method)? })
+        }
+        return
+    }
+    let colon: u64 = text.find(":") ?? fail command.Stop { status: command.USAGE, message: "-E$text option must be in the form -Ename:method" }
+    r.methods.push(build.MethodRule { name: text[0..colon].clone(), method: parse_method(text[colon + 1..text.len()])? })
+}
+
+priv fn parse_method(text: str) -> build.Method fails { command.Stop } {
+    match text {
+        "sum" => .Sum,
+        "product" => .Product,
+        "mean" => .Mean,
+        "max" => .Max,
+        "min" => .Min,
+        "concat" => .Concat,
+        "comma" => .Comma,
+        "count" => .Count,
+        _ => fail command.Stop { status: command.USAGE, message: "Attribute method ($text) must be sum, product, mean, max, min, concat, comma, or count" },
+    }
+}
+
+/// The names and values in a JSON object, which came after `option`.
+priv fn parse_object(text: str, option: str) -> Vec<geojson.Property> fails { command.Stop } {
+    geojson.properties_in(text) ?? fail command.Stop { status: command.BAD_JSON, message: "$option$text: not a JSON object" }
+}

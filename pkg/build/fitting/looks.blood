@@ -27,7 +27,7 @@ fn Looks.sort(mut l: Looks) {
 }
 
 /// The ranks of the features that `tile` looked at, in order.
-priv fn Looks.ranks_in(l: Looks, tile: u64) -> Vec<u32> {
+fn Looks.ranks_in(l: Looks, tile: u64) -> Vec<u32> {
     let out: Vec<u32> = []
     let i: u64 = l.seen.view_of().partition_point(|s: Seen| -> bool { s.tile < tile })
     while i < l.seen.len() && l.seen[i].tile == tile {

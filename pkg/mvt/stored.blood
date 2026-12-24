@@ -72,6 +72,9 @@ priv fn read_layer(tile: [u8], message: Span) -> StoredLayer fails { Damaged } {
     layer
 }
 
+/// The value at `message`, or null if it is damaged.
+pub fn stored_value(tile: [u8], message: Span) -> StoredValue { read_value(tile, message) catch { Damaged {} => .Null } }
+
 priv fn read_value(tile: [u8], message: Span) -> StoredValue fails { Damaged } {
     let value: StoredValue = .Null
     let at: u64 = message.from

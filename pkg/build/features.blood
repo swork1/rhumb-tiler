@@ -131,38 +131,57 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
 priv fn Features.pack_properties(mut fs: Features, properties: Vec<geojson.Property>, layer: u64) -> Option<u64> {
     fs.properties.clear()
     let id: Option<u64> = .None
+    let set: Vec<geojson.Property> = fs.rules.set.clone()
+    // Where each value to set goes. Those for new attributes come last.
+    let places: Vec<u64> = [place_of(properties, s.key) for s in set]
     for i in 0..properties.len() {
-        let number: u64 = fs.layers[layer].number_of(properties[i].key, i, fs.rules)
-        let use: Use = fs.layers[layer].attributes[number].use
-        if !use.wanted && !use.holds_id { continue }
-        if use.kind is .None && !use.holds_id && !fs.rules.single {
-            if properties[i].value is .Some(value) {
-                fs.layers[layer].attributes[number].add(value)
-                fs.pack_property(number, value)
-            }
-            continue
-        }
-        let w: Written = match properties[i].value {
-            .Some(value) => as_written(value),
-            .None => {
-                // A null counts only where it gets a type.
-                if use.kind is .None { continue }
-                as_written(.String("null"))
-            }
-        }
-        if use.kind is .Some(kind) { w = convert(w.text, kind) }
-        if fs.rules.single { w = w.shortened() }
-        if use.holds_id {
-            if w.as_id(fs.rules.text_ids) is .Some(n) {
-                if id is .None { id = .Some(n) }
-                continue
-            }
-        }
-        if !use.wanted { continue }
-        fs.layers[layer].attributes[number].add_written(w)
-        fs.pack_property(number, w.value)
+        let s: u64 = places.index_of(i) ?? set.len()
+        fs.pack_attribute(if s < set.len() { set[s] } else { properties[i] }, i, layer, mut id)
+    }
+    let next: u64 = properties.len()
+    for s in 0..set.len() {
+        if places[s] < properties.len() { continue }
+        fs.pack_attribute(set[s], next, layer, mut id)
+        next += 1
     }
     id
+}
+
+/// Where the property called `key` is, or the number of properties if there is none.
+priv fn place_of(properties: Vec<geojson.Property>, key: str) -> u64 {
+    for i in 0..properties.len() { if properties[i].key == key { return i } }
+    properties.len()
+}
+
+/// Packs one property, unless it is left out or holds the feature's ID. It is at `place` in the feature.
+priv fn Features.pack_attribute(mut fs: Features, property: geojson.Property, place: u64, layer: u64, mut id: Option<u64>) {
+    let number: u64 = fs.layers[layer].number_of(property.key, place, fs.rules)
+    let use: Use = fs.layers[layer].attributes[number].use
+    if !use.wanted && !use.holds_id { return }
+    if use.kind is .None && !use.holds_id && !fs.rules.single {
+        if property.value is .Some(value) {
+            fs.layers[layer].attributes[number].add(value)
+            fs.pack_property(number, value)
+        }
+        return
+    }
+    let w: Written = match property.value {
+        .Some(value) => as_written(value),
+        .None => {
+            // A null counts only where it gets a type.
+            if use.kind is .None { return }
+            as_written(.String("null"))
+        }
+    }
+    if use.kind is .Some(kind) { w = convert(w.text, kind) }
+    if fs.rules.single { w = w.shortened() }
+    if use.holds_id && w.as_id(fs.rules.text_ids) is .Some(n) {
+        if id is .None { id = .Some(n) }
+        return
+    }
+    if !use.wanted { return }
+    fs.layers[layer].attributes[number].add_written(w)
+    fs.pack_property(number, w.value)
 }
 
 priv fn Features.pack_property(mut fs: Features, number: u64, value: mvt.Value) {
@@ -320,17 +339,31 @@ fn Features.read_points(fs: Features, head: Head, mut out: Vec<geo.WorldPoint>) 
 
 /// Starts a feature in `layer` with the id and properties of the one packed at `at`. Returns its kind.
 fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64) -> mvt.GeometryType {
-    let packed: [u8] = fs.packed.view_of()
     let head: Head = fs.head(at)
     layer.start_feature(head.id, head.kind())
     let next: u64 = head.properties
     while next < head.geometry {
-        let number: u64 = mvt.read_varint(packed, mut next)
-        let length: u64 = mvt.read_varint(packed, mut next)
-        layer.add_property(number, packed[next..next + length])
-        next += length
+        let p: PackedProperty = fs.read_property(mut next)
+        layer.add_property(p.number, fs.packed.view_of()[p.value.from..p.value.to])
     }
     head.kind()
+}
+
+/// A property of a packed feature: the number of its name, and where its value is.
+@derive(Copy)
+struct PackedProperty {
+    number: u64,
+    value: mvt.Span,
+}
+
+/// Reads the property at `next`, and goes past it.
+fn Features.read_property(fs: Features, mut next: u64) -> PackedProperty {
+    let packed: [u8] = fs.packed.view_of()
+    let number: u64 = mvt.read_varint(packed, mut next)
+    let length: u64 = mvt.read_varint(packed, mut next)
+    let from: u64 = next
+    next += length
+    PackedProperty { number, value: mvt.Span { from, to: next } }
 }
 
 /// Whether tiny polygons are reduced to squares at a zoom.
