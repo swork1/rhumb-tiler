@@ -1,0 +1,111 @@
+/// Guessing which zoom shows all the detail of the features, from how far apart positions are.
+///
+/// Positions next to each other in geographic order stand for the distance between them. The formulas and
+/// their numbers are those of Tippecanoe, so that both end at the same zoom.
+namespace build
+
+/// How many degrees a foot is, about.
+const DEGREES_IN_FOOT: f64 = 0.00000274
+
+/// The most tiles that polygons may fill, all zooms together.
+const MOST_TILES: f64 = 2097152.0
+
+/// The logarithms of steps in geographic order, seen one by one.
+@derive(Copy)
+struct Steps {
+    count: u64,
+    mean: f64,
+    /// The sum of squared distances from the mean.
+    spread: f64,
+}
+
+/// The highest zoom worth drawing with this detail, or nothing if all positions are in one place. The
+/// features have to be sorted. Call `end_at` with the zoom that the tileset gets.
+pub fn Features.guess_highest_zoom(fs: Features, detail: geo.Detail) -> Option<u8> {
+    let apart: Steps = fs.steps_between()
+    let within: Steps = fs.steps_within()
+    if apart.count == 0 && within.count == 0 { return .None }
+    let zoom: f64 = 0.0
+    // Features that are closer than usual still have to be two tile units apart, and positions within a
+    // feature eight.
+    if apart.count > 0 { zoom = zoom_for(feet(apart.mean - 1.5 * apart.deviation()) / 2.0, detail) }
+    if within.count > 0 { zoom = std.num.max(zoom, zoom_for(feet(within.mean) / 8.0, detail)) }
+    let finest: f64 = std.num.min(32 - detail.last, 33 - detail.below).to_f64()
+    .Some(fs.fewer_tiles(std.num.clamp(zoom, 0.0, finest).to_u8()))
+}
+
+/// Sets the last zoom, once it is known. Positions stay as exact as they were when features were added.
+pub fn Features.end_at(mut fs: Features, detail: geo.Detail, maxzoom: u8) { fs.detail = detail.fit(maxzoom) }
+
+/// The steps from each feature to the next.
+priv fn Features.steps_between(fs: Features) -> Steps {
+    let steps = Steps.new()
+    for i in 1..fs.items.len() { steps.add(fs.items[i - 1].key, fs.items[i].key) }
+    steps
+}
+
+/// The steps between the positions of each feature.
+priv fn Features.steps_within(fs: Features) -> Steps {
+    let steps = Steps.new()
+    let shape = Shape.new()
+    let keys: Vec<u64> = []
+    for item in fs.items {
+        let head: Head = fs.head(item.at)
+        if head.flags & ONE_POSITION != 0 { continue }
+        shape.read(fs, head)
+        keys.clear()
+        for p in shape.points { keys.push(geo.point_key(p)) }
+        keys.sort()
+        for i in 1..keys.len() { steps.add(keys[i - 1], keys[i]) }
+    }
+    steps
+}
+
+fn Steps.new() -> Steps { Steps { count: 0, mean: 0.0, spread: 0.0 } }
+
+/// Adds the step between two places in geographic order, unless they are the same. This is Welford's way
+/// to keep a mean and a spread.
+fn Steps.add(mut s: Steps, from: u64, to: u64) {
+    if from == to { return }
+    let step: f64 = std.f64.ln((to - from).to_f64())
+    s.count += 1
+    let off: f64 = step - s.mean
+    s.mean += off / s.count.to_f64()
+    s.spread += off * (step - s.mean)
+}
+
+fn Steps.deviation(s: Steps) -> f64 { std.f64.sqrt(s.spread / s.count.to_f64()) }
+
+/// About how far apart places are whose step in geographic order has this logarithm.
+priv fn feet(step: f64) -> f64 { std.f64.sqrt(std.f64.exp(step)) / 33.0 }
+
+/// The zoom at which a tile unit is this small.
+priv fn zoom_for(feet: f64, detail: geo.Detail) -> f64 {
+    std.f64.ceil(std.f64.ln(360.0 / (DEGREES_IN_FOOT * feet)) / std.f64.ln(2.0) - detail.last.to_f64())
+}
+
+/// `zoom`, or a lower one if polygons would fill too many tiles up to there.
+priv fn Features.fewer_tiles(fs: Features, zoom: u8) -> u8 {
+    if fs.polygon_points == 0 { return zoom }
+    let area: f64 = fs.polygon_area()
+    let tiles: f64 = 0.0
+    for z in 1..=zoom {
+        let across: f64 = (geo.TILE_SPAN >> z.to_i64()).to_f64()
+        tiles += std.f64.ceil(area / (across * across))
+        if tiles > MOST_TILES { return z - 1 }
+    }
+    zoom
+}
+
+/// What all polygons cover together, in world units squared.
+priv fn Features.polygon_area(fs: Features) -> f64 {
+    let area: f64 = 0.0
+    let rings: Vec<repair.Ring> = []
+    for item in fs.items {
+        let head: Head = fs.head(item.at)
+        if head.kind() != .Polygon { continue }
+        fs.read_polygons(head, mut rings)
+        area += repair.area(rings.view_of())
+    }
+    area
+}

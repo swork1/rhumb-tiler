@@ -25,8 +25,9 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
         }
     }
     let features = read_features(o)?
-    let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
     features.sort(o.order)
+    if o.guess_from is .Some(least) { guess_maxzoom(mut o, mut features, least)? }
+    let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
     features.thin(o.thinning(), range)
     features.simplify(o.tolerance())
     let mode: build.TinyMode = if o.no_tiny_polygons { .Never } else if o.no_tiny_at_max { .NotAtMax } else { .Always }
@@ -47,6 +48,17 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     if missing.out_of_range > 0 {
         std.sys.Stdio.eprintln("Left out ${missing.out_of_range} of ${features.len()} features, because their own \"minzoom\" and \"maxzoom\" leave no zoom from -Z${range.min} to -z${range.max}.")
     }
+}
+
+/// Chooses the highest zoom, which is at least `least`.
+priv fn guess_maxzoom(mut o: Options, mut features: build.Features, least: u8) needs { std.sys.Stdio } fails { command.Stop } {
+    let guess: Option<u8> = features.guess_highest_zoom(o.detail)
+    if guess is .None && least == 0 {
+        fail command.Stop { status: command.NO_FEATURES, message: "Can't guess maxzoom (-zg) without at least two distinct feature locations" }
+    }
+    o.maxzoom = std.num.max(std.num.max(guess ?? 0, least), o.minzoom)
+    features.end_at(o.detail, o.maxzoom)
+    if !o.quiet { std.sys.Stdio.eprintln("Chose zoom ${o.maxzoom} as the highest.") }
 }
 
 /// Reads every input, and stops if any feature would be drawn wrongly.

@@ -216,3 +216,12 @@ test "tiny polygons can be turned off or given a size" {
     assert options_of(["-ps", "-pt", "--tiny-polygon-size=5", "-o", "o.mbtiles", "in.json"])?.tiny_size == 5
     assert stop_of(["-ps", "-pt", "--tiny-polygon-size=x", "-o", "o.mbtiles", "in.json"]).message == "--tiny-polygon-size must be a number (got x)"
 }
+
+test "the highest zoom can be guessed, from a lowest guess on" {
+    assert options_of(["-z3", "-o", "o.mbtiles", "in.json"])?.guess_from is .None
+    let plain = options_of(["-zg", "-o", "o.mbtiles", "in.json"])?
+    assert plain.guess_from == .Some(0) && plain.maxzoom == 24 && plain.notes.len() == 0
+    let least = options_of(["--smallest-maximum-zoom-guess=3", "-zg", "-o", "o.mbtiles", "in.json"])?
+    assert least.guess_from == .Some(3) && least.detail.last == 12
+    assert stop_of(["--smallest-maximum-zoom-guess=25", "-o", "o.mbtiles", "in.json"]).status == 101
+}
