@@ -15,6 +15,9 @@ pub struct TileId {
     pub y: u32,
 }
 
+/// The tile one zoom lower that this one is in. Zoom 0 has none.
+pub fn TileId.parent(t: TileId) -> TileId { TileId { z: t.z - 1, x: t.x / 2, y: t.y / 2 } }
+
 /// Number of tiles across the world at zoom `z`.
 pub fn tiles_across(z: u8) -> u32 {
     (1u64 << z).to_u32()

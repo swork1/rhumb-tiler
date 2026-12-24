@@ -64,13 +64,13 @@ fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64()).to_f
 /// draws something, now or in `finish`, unless it should only `look` at where the polygon reaches.
 /// Returns whether any tile holds a part of it, even if too small to draw.
 fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<Placement>, mut looks: Looks, rank: u32, layer: u32, look: bool) -> bool {
-    let cuts: Vec<repair.Cut> = features.polygon_cuts(head, p.z)
+    let cuts: Vec<repair.Cut> = features.polygon_cuts(head, p.z, looks.strays)
     let reached: bool = false
     for c in cuts {
         if c.reached { reached = true }
         let tile: u64 = tile_key(c.tile)
-        looks.add(tile, rank)
-        if look { continue }
+        looks.add_cut(c, rank)
+        if look || c.stray { continue }
         if looks.wanted && c.rings.len() > 0 {
             p.raw.start(tile, rank, c.rings.len())
             for ring in c.rings { p.raw.add(ring.points.view_of(), ring.outer) }

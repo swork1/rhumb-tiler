@@ -98,6 +98,33 @@ fn Thinner.list_tiles(mut t: Thinner, placements: Vec<Placement>, start: u64) {
     }
 }
 
+/// Notes the tiles that look at a feature made of points. Call it after `list_tiles`.
+fn Thinner.note(mut t: Thinner, mut looks: Looks, points: Vec<geo.WorldPoint>, rank: u32, z: u8) {
+    t.find_nearby(points, z)
+    for tile in t.tiles { looks.add(tile, rank) }
+    for tile in t.nearby { looks.add(tile, rank) }
+    if looks.strays && z > 0 { for tile in t.strays(points, z) { looks.add_stray(tile_key(tile), rank) } }
+}
+
+/// The tiles that only get the points passed.
+priv fn Thinner.strays(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) -> Vec<geo.TileId> {
+    let out: Vec<geo.TileId> = []
+    let above: Vec<Drawn> = []
+    if z > 1 && points.len() > 1 {
+        let _ = t.find_parents(points, z - 2)
+        above = t.parents.clone()
+    }
+    let _ = t.find_parents(points, z - 1)
+    for p in t.parents {
+        let parent: geo.TileId = tile_id(z - 1, p.tile)
+        let held = geo.Box { min: p.min, max: p.max }
+        let passed: geo.Box = held
+        for a in above { if a.tile == tile_key(parent.parent()) { passed = geo.Box { min: a.min, max: a.max } } }
+        t.grid.strays(parent, passed, held, mut out)
+    }
+    out
+}
+
 /// Counts the tiles that look at a thinned out feature without drawing any of it. Call it right after
 /// `skip`, or after `list_tiles` for one that is not thinned out, which only takes the place of the
 /// first. Tippecanoe drops thinned out features before it looks closer. A tile that has no feature yet

@@ -1,0 +1,47 @@
+namespace build
+
+/// A box this far around the place where the equator meets 45 degrees east.
+fn box_around(degrees: f64) -> geojson.InputFeature {
+    let f = pt(0.0, 0.0)
+    let points: Vec<geojson.LonLat> = []
+    for (x, y) in [(-1.0f64, -1.0f64), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)] { points.push(geojson.LonLat { lon: 45.0 + x * degrees, lat: y * degrees }) }
+    f.geometry = geojson.Geometry { kind: .Polygon, parts: [points], outers: [true] }
+    f
+}
+
+/// The gap that a tile found for the second feature.
+fn second_gap(fs: Features, z: u8, x: u32, y: u32) -> Option<u64> { fs.gaps.find(z, tile_key(geo.TileId { z, x, y }), 1) }
+
+test "a feature gets a gap in the first tile without the one at the same place, and keeps it further down" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 5)
+    fs.shrink_by(.DropDensest)
+    for f in [box_around(1.0), box_around(40.0)] { fs.add(f, "t") }
+    fs.sort(.Geographic)
+    assert fs.measures[0] > 0 && fs.measures[1] == 0
+    let _ = place_features(mut fs, ZoomRange { min: 5, max: 5 }, 5)
+    // The small box is in the middle one of these two tiles.
+    assert second_gap(fs, 3, 4, 3) is .None && second_gap(fs, 4, 9, 7) is .None
+    let gap: u64 = second_gap(fs, 4, 8, 7) ?? 0
+    assert gap > 0 && second_gap(fs, 5, 17, 15) == .Some(gap)
+}
+
+test "a point just past the buffer of a tile is still the one before" {
+    // The point is 5.5 256ths of a tile of zoom 1 east of the west one, which only the line reaches.
+    let fs = packed([pt(180.0 * 5.5 / 256.0, 60.0), line(1, [(-20.0, 60.0), (-10.0, 60.0)])])
+    fs.shrink_by(.ClusterDensest)
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, ZoomRange { min: 1, max: 1 }, 1)
+    // Only tiles that can part features at the same place need to know.
+    assert !tiles.looks.seen.any({ s => s.stray })
+    fs.gaps.wanted = true
+    tiles = place_features(mut fs, ZoomRange { min: 1, max: 1 }, 1)
+    assert tiles.looks.seen.any({ s => s.stray && s.tile == 0 }) && tiles.looks.ranks_in(0).len() == 1
+}
+
+test "a tile looks at a dot on its edge although it holds nothing of it" {
+    let fs = packed([line(1, [(90.0, 10.0), (90.0, 10.0)])])
+    fs.shrink_by(.ClusterDensest)
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, ZoomRange { min: 2, max: 2 }, 2)
+    for x in [2u32, 3] { assert tiles.looks.ranks_in(tile_key(geo.TileId { z: 2, x, y: 1 })).len() == 1 }
+}
