@@ -100,7 +100,7 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
     let box_key: u64 = fs.pack_geometry(f.geometry.kind, f.geometry.parts, f.geometry.outers, one)
-    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else { box_key }
+    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else if f.geometry.kind == .Polygon { polygon_key(f.geometry.parts, f.geometry.outers, fs.projection, fs.grid) } else { box_key }
     fs.items.push(Item { key, at })
 }
 
@@ -168,12 +168,9 @@ priv fn Features.pack_value(mut fs: Features, value: mvt.Value) {
 priv fn Features.pack_geometry(mut fs: Features, kind: mvt.GeometryType, parts: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, one: bool) -> u64 {
     if !one { mvt.push_varint(mut fs.packed, parts.len()) }
     let any: bool = false
-    let first_any: bool = false
     let last = geo.WorldPoint { x: 0, y: 0 }
     let min = last
     let max = last
-    let first_min = last
-    let first_max = last
     for i in 0..parts.len() {
         let part: Vec<geojson.LonLat> = parts[i]
         if !one {
@@ -193,19 +190,8 @@ priv fn Features.pack_geometry(mut fs: Features, kind: mvt.GeometryType, parts: 
             }
             min = geo.WorldPoint { x: std.num.min(min.x, at.x), y: std.num.min(min.y, at.y) }
             max = geo.WorldPoint { x: std.num.max(max.x, at.x), y: std.num.max(max.y, at.y) }
-            if i == 0 {
-                if !first_any {
-                    first_min = at
-                    first_max = at
-                    first_any = true
-                }
-                first_min = geo.WorldPoint { x: std.num.min(first_min.x, at.x), y: std.num.min(first_min.y, at.y) }
-                first_max = geo.WorldPoint { x: std.num.max(first_max.x, at.x), y: std.num.max(first_max.y, at.y) }
-            }
         }
     }
-    // A polygon sorts by its first ring, as Tippecanoe does; points and lines by all their positions.
-    if kind == .Polygon && first_any { return geo.order_key(first_min, first_max) }
     geo.order_key(min, max)
 }
 
@@ -225,7 +211,7 @@ fn Features.line_key(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>) -> u64 {
     let sum: u64 = 0
     for at in points { sum = sum.wrapping_add((at.x / unit).to_u64()).wrapping_add((at.y / unit).to_u64()) }
     let at: geo.WorldPoint = points[sum % points.len()]
-    geo.order_key(at, at)
+    geo.point_key(at)
 }
 
 /// Replaces `out` with the lines of the feature that `head` starts, rounded and with nodes marked. If

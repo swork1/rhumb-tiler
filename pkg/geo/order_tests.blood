@@ -36,3 +36,11 @@ test "longitudes wrap for one turn, then stop" {
     assert same_place(key_at(-190.0, 10.0), key_at(170.0, 10.0))
     assert same_place(key_at(500.0, 10.0), key_at(0.0, 10.0))
 }
+
+test "a single position keeps its lowest bit" {
+    let odd = WorldPoint { x: 1001, y: 2001 }
+    let even = WorldPoint { x: 1000, y: 2000 }
+    assert point_key(odd) != point_key(even)
+    assert point_key(odd) > point_key(even)
+    assert point_key(WorldPoint { x: -1, y: -1 }) == point_key(WorldPoint { x: TILE_SPAN - 1, y: TILE_SPAN - 1 })
+}

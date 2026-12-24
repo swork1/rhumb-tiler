@@ -1,0 +1,44 @@
+namespace build
+
+fn square(lon0: f64, lat0: f64, lon1: f64, lat1: f64) -> Vec<geojson.LonLat> {
+    [
+        geojson.LonLat { lon: lon0, lat: lat0 },
+        geojson.LonLat { lon: lon1, lat: lat0 },
+        geojson.LonLat { lon: lon1, lat: lat1 },
+        geojson.LonLat { lon: lon0, lat: lat1 },
+    ]
+}
+
+test "a square sorts by the corner Tippecanoe picks" {
+    let ring = square(10.0, 10.0, 20.0, 20.0)
+    assert polygon_key([ring], [true], .Degrees, 0) == 10766519014252347392
+}
+
+test "the ring's start does not change a polygon's place" {
+    let ring: Vec<geojson.LonLat> = [
+        geojson.LonLat { lon: 20.0, lat: 10.0 },
+        geojson.LonLat { lon: 20.0, lat: 20.0 },
+        geojson.LonLat { lon: 10.0, lat: 20.0 },
+        geojson.LonLat { lon: 10.0, lat: 10.0 },
+    ]
+    assert polygon_key([ring], [true], .Degrees, 0) == 10766519014252347392
+}
+
+test "a hole and a collinear point change the place as in Tippecanoe" {
+    let outer = square(10.0, 10.0, 20.0, 20.0)
+    let hole = square(13.0, 13.0, 17.0, 17.0)
+    assert polygon_key([outer, hole], [true, false], .Degrees, 0) == 10748764100487020544
+    let with_point: Vec<geojson.LonLat> = [
+        geojson.LonLat { lon: 10.0, lat: 10.0 },
+        geojson.LonLat { lon: 15.0, lat: 10.0 },
+        geojson.LonLat { lon: 20.0, lat: 10.0 },
+        geojson.LonLat { lon: 20.0, lat: 20.0 },
+        geojson.LonLat { lon: 10.0, lat: 20.0 },
+    ]
+    assert polygon_key([with_point], [true], .Degrees, 0) == 10793120598574759936
+}
+
+test "the place is rounded for the highest zoom" {
+    let ring = square(10.0, 10.0, 20.0, 20.0)
+    assert polygon_key([ring], [true], .Degrees, 2) == 10766510149439848448
+}
