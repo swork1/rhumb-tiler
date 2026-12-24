@@ -17,6 +17,8 @@ tests/invalid-polygon/out/-z0.json
 tests/islands/out/-d7_-z7_--no-tiny-polygon-reduction-at-maximum-zoom_-pp.json
 tests/islands/out/-d7_-z7_-pp.json
 tests/islands/out/-d7_-z7_-pt_-pp.json
+tests/knox/out/-zg.json
+tests/knox/out/-zg_-P.json
 tests/longattr/out/-z0.json
 tests/longattr/out/-z0_--maximum-string-attribute-length_20.json
 tests/longjson/out/-z0.json
@@ -36,9 +38,11 @@ tests/ne_110m_admin_0_countries/out/-z4_-yname.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname_--no-tiny-polygon-reduction.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname_-S4.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname_-S4_--simplification-at-maximum-zoom_2.json
+tests/ne_110m_admin_0_countries/out/-zg_-yname.json
 tests/ne_110m_admin_1_states_provinces_lines/out/-X_-z4.json
 tests/ne_110m_admin_1_states_provinces_lines/out/-z5_-ymapcolor13_-ymapcolor9_-pSi_-d8_-D16.json
 tests/ne_110m_populated_places-minzoom/out/-yNAME_-ySCALERANK_-z5.json
+tests/ne_110m_populated_places/out/--smallest-maximum-zoom-guess_3.json
 tests/ne_110m_populated_places/out/-yNAME.json
 tests/ne_110m_populated_places/out/-yNAME_-z4_--no-tile-stats.json
 tests/ne_110m_populated_places/out/-yNAME_-z5.json
@@ -55,11 +59,13 @@ tests/nonascii/out/-z0.json
 tests/nullisland/out/-b0_-z4.json
 tests/nullisland/out/-b0_-z4_-ANullIsland.json
 tests/nullisland/out/-b0_-z4_-NNullIsland.json
+tests/onefeature-point/out/--smallest-maximum-zoom-guess_3.json
 tests/overflow/out/-z0.json
 tests/overlap/out/-z0.json
 tests/overture-235/out/-z0.json
 tests/pointlm/out/-z15_-Z15_--drop-smallest-as-needed_-M300.json
 tests/polygon-winding/out/-z0.json
+tests/single-polygons/out/-Z21_-zg_-D10_-d10.json
 tests/stable/out/-z20_-Z20.json
 tests/stable/out/-z3_-B0.json
 tests/stringid/out/-z0.json

@@ -85,13 +85,13 @@ fn point_area(key: u64, before: u64) -> u64 {
 }
 
 /// Scratch space to read a feature of any kind.
-priv struct Shape {
+struct Shape {
     points: Vec<geo.WorldPoint>,
     lines: clip.Pieces,
     rings: Vec<repair.Ring>,
 }
 
-priv fn Shape.new() -> Shape { Shape { points: [], lines: clip.Pieces.new(), rings: [] } }
+fn Shape.new() -> Shape { Shape { points: [], lines: clip.Pieces.new(), rings: [] } }
 
 priv fn Shape.gap(mut s: Shape, fs: Features, before: u64, head: Head) -> u64 {
     let from: geo.WorldPoint = geo.point_at(before)
@@ -102,7 +102,7 @@ priv fn Shape.gap(mut s: Shape, fs: Features, before: u64, head: Head) -> u64 {
 }
 
 /// Replaces `points` with every position of the feature that `head` starts, rounded.
-priv fn Shape.read(mut s: Shape, fs: Features, head: Head) {
+fn Shape.read(mut s: Shape, fs: Features, head: Head) {
     if head.kind() == .Point {
         fs.read_points(head, mut s.points)
         for p in mut s.points { p = fs.grid.snap(p) }

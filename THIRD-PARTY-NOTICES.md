@@ -104,7 +104,7 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF 
 IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-## The order to drop or merge features in
+## The order to drop or merge features in, and the choice of zooms
 
 `pkg/build/fitting/` follows Tippecanoe's rules for tiles that are too big: which features go first,
 how many to try to keep, and which ones the others are merged into. So tiles keep the same features.
@@ -112,6 +112,8 @@ The code is written anew.
 
 Where tiles drop the densest features, `pkg/build/middle.blood` finds the middle of a polygon as
 Tippecanoe does, which follows the center of mass in Turf.
+
+`pkg/build/guessing/` uses Tippecanoe's formulas, and the numbers in them, to choose the highest zoom.
 
 ### Tippecanoe
 

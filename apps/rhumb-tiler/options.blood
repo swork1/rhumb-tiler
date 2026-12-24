@@ -11,10 +11,13 @@ pub struct Options {
     pub attribution: Option<str>,
     pub minzoom: u8,
     pub maxzoom: u8,
+    /// The lowest that the highest zoom may be, if that is to be guessed.
+    pub guess_from: Option<u8>,
     pub detail: geo.Detail,
     /// How far tiles reach past their edges, in 256ths of their width.
     pub buffer: u8,
     pub force: bool,
+    pub quiet: bool,
     pub order: build.DrawOrder,
     /// How big a tile may be. The first two say whether it may be bigger.
     pub limit_features: bool,
@@ -74,9 +77,11 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         attribution: .None,
         minzoom: 0,
         maxzoom: 14,
+        guess_from: .None,
         detail: geo.Detail { last: geo.USUAL_DETAIL, below: geo.USUAL_DETAIL },
         buffer: geo.BUFFER,
         force: false,
+        quiet: false,
         order: .Geographic,
         limit_features: true,
         limit_size: true,
@@ -126,7 +131,12 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
 fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
     match name {
         "output" => o.output = value.clone(),
-        "maximum-zoom" => o.maxzoom = parse_zoom(value, "Maxzoom")?,
+        "maximum-zoom" => if value == "g" { o.guess_from = .Some(o.guess_from ?? 0) } else { o.maxzoom = parse_zoom(value, "Maxzoom")? },
+        "smallest-maximum-zoom-guess" => {
+            let least: u8 = parse_zoom(value, "Minimum maxzoom")?
+            if least > HIGHEST_ZOOM { fail command.Stop { status: command.USAGE, message: "$value: minimum maxzoom can be at most $HIGHEST_ZOOM" } }
+            o.guess_from = .Some(least)
+        }
         "minimum-zoom" => o.minzoom = parse_zoom(value, "Minzoom")?,
         "base-zoom" => o.base_zoom = .Some(parse_base_zoom(value)?),
         "drop-rate" => o.drop_rate = parse_drop_rate(value)?,
@@ -144,8 +154,9 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "attribution" => o.attribution = .Some(value.clone()),
         "projection" => o.projection = parse_projection(value)?,
         "force" => o.force = true,
-        // Nothing is reported but errors, and reading in parallel gives the same tiles.
-        "quiet" | "read-parallel" => {}
+        "quiet" => o.quiet = true,
+        // This gives the same tiles.
+        "read-parallel" => {}
         // Tippecanoe has stopped splitting polygons, and takes this option without doing anything.
         "no-polygon-splitting" => {}
         "preserve-input-order" => o.order = .Input,
@@ -238,7 +249,6 @@ priv fn parse_cap(text: str, what: str) -> Option<u64> fails { command.Stop } {
 }
 
 priv fn parse_zoom(text: str, what: str) -> u8 fails { command.Stop } {
-    if text == "g" { fail command.unsupported("guessing a zoom level is") }
     let zoom: u64 = std.num.parse_u64(text) catch {
         _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
     }
@@ -265,7 +275,7 @@ priv fn parse_base_zoom(text: str) -> u32 fails { command.Stop } {
 }
 
 priv fn parse_drop_rate(text: str) -> f64 fails { command.Stop } {
-    if text.starts_with("g") || text.starts_with("f") { fail command.unsupported("guessing the drop rate is") }
+    if text == "p" || text.starts_with("g") || text.starts_with("f") { fail command.unsupported("guessing the drop rate is") }
     let rate: f64 = std.num.parse_f64(text) catch {
         _ => fail command.Stop { status: command.USAGE, message: "Drop rate must be a number (got $text)" }
     }
@@ -354,7 +364,9 @@ fn Options.check(mut o: Options) fails { command.Stop } {
         o.notes.push("Highest supported zoom is -z$HIGHEST_ZOOM")
         o.maxzoom = HIGHEST_ZOOM
     }
-    let fitting: geo.Detail = o.detail.fit(o.maxzoom)
+    // Positions stay as exact as they can be until the zoom is known. The detail limits the zoom then.
+    if o.guess_from is .Some(_) { o.maxzoom = HIGHEST_ZOOM }
+    let fitting: geo.Detail = if o.guess_from is .Some(_) { o.detail } else { o.detail.fit(o.maxzoom) }
     if fitting.last != o.detail.last { o.notes.push("Highest supported detail with maxzoom ${o.maxzoom} is ${fitting.last}") }
     if fitting.below != o.detail.below { o.notes.push("Highest supported low detail with maxzoom ${o.maxzoom} is ${fitting.below}") }
     o.detail = fitting

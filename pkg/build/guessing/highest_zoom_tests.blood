@@ -1,0 +1,55 @@
+namespace build
+
+/// The highest zoom for these features with a detail of 12.
+fn guessed(inputs: [geojson.InputFeature]) -> Option<u8> {
+    let fs = Features.new(AttributeRules.new(), .Degrees, geo.MAX_ZOOM)
+    for f in inputs { fs.add(f, "t") }
+    fs.sort(.Geographic)
+    fs.guess_highest_zoom(geo.Detail { last: 12, below: 12 })
+}
+
+test "there is no guess for one place, however many features are there" {
+    assert guessed([pt(1.0, 2.0)]) == .None
+    assert guessed([pt(1.0, 2.0), pt(1.0, 2.0)]) == .None
+}
+
+test "closer features need higher zooms" {
+    // A thousand times closer is ten zooms, give or take one.
+    let far: u8 = guessed([pt(0.0, 0.0), pt(0.1, 0.0)]) ?? 99
+    let near: u8 = guessed([pt(0.0, 0.0), pt(0.0001, 0.0)]) ?? 99
+    assert far > 0 && near >= far + 9 && near <= far + 11
+}
+
+test "so do features with positions close together" {
+    let rough: u8 = guessed([line(1, [(0.0, 0.0), (1.0, 0.0)])]) ?? 99
+    let fine: u8 = guessed([line(1, [(0.0, 0.0), (0.001, 0.0), (0.002, 0.0)])]) ?? 99
+    assert fine > rough + 7
+    // The highest of both guesses counts.
+    assert guessed([line(1, [(0.0, 0.0), (0.001, 0.0), (0.002, 0.0)]), pt(90.0, 0.0)]) == .Some(fine)
+}
+
+test "the guess stays within what the detail leaves room for" {
+    assert guessed([pt(0.0, 0.0), pt(0.0000002, 0.0)]) == .Some(20)
+}
+
+test "large polygons with fine edges stop where they fill too many tiles" {
+    let around: Vec<(f64, f64)> = [(-179.0, -80.0)]
+    for i in 0..200 { around.push((179.0, -80.0 + i.to_f64() * 0.00001)) }
+    around.push((179.0, 80.0))
+    around.push((-179.0, 80.0))
+    around.push((-179.0, -80.0))
+    let f = line(1, around.view_of())
+    f.geometry.kind = .Polygon
+    f.geometry.outers = [true]
+    // Up to zoom 10 there are 1.4 million tiles in the world, and up to 11 there are 5.6 million.
+    assert guessed([f]) == .Some(10)
+}
+
+test "steps give their mean and deviation, without those that go nowhere" {
+    let steps = Steps.new()
+    for to in [1u64, 1, 4, 4] { steps.add(0, to) }
+    steps.add(7, 7)
+    assert steps.count == 4
+    assert std.f64.abs(steps.mean - std.f64.ln(2.0)) < 0.000000001
+    assert std.f64.abs(steps.deviation() - std.f64.ln(2.0)) < 0.000000001
+}
