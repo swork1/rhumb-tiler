@@ -212,17 +212,6 @@ priv fn parse_projection(text: str) -> geo.Projection fails { Stop } {
     }
 }
 
-/// Whether polygons can be drawn with these options, or which of the two things not done to them yet
-/// would change them.
-pub fn Options.polygon_limits(o: Options) -> Option<str> {
-    let t: build.Tolerance = o.tolerance()
-    let simplified: bool = t.last is .Some(_) || (o.minzoom < o.maxzoom && t.below is .Some(_))
-    if simplified { return .Some("simplifying polygons is") }
-    let tiny: bool = !o.no_tiny_polygons && (o.minzoom < o.maxzoom || !o.no_tiny_at_max)
-    if tiny { return .Some("tiny-polygon reduction is") }
-    .None
-}
-
 priv fn parse_tiny_size(text: str) -> u32 fails { Stop } {
     let size: u64 = std.num.parse_u64(text) catch {
         _ => fail Stop { status: USAGE, message: "--tiny-polygon-size must be a number (got $text)" }

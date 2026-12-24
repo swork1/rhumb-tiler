@@ -18,6 +18,7 @@ pub struct NodeSearch {
     once: Bits,
     again: Bits,
     passes: Vec<Pass>,
+    forced: Vec<u64>,
 }
 
 /// One line going through a place that may be a node.
@@ -33,7 +34,7 @@ const NOWHERE: u64 = 0x5851f42d4c957f2d
 
 /// Starts looking in lines that have `points` points together.
 pub fn NodeSearch.new(points: u64) -> NodeSearch {
-    NodeSearch { once: Bits.new(points * 8), again: Bits.new(points * 8), passes: [] }
+    NodeSearch { once: Bits.new(points * 8), again: Bits.new(points * 8), passes: [], forced: [] }
 }
 
 /// The first round. Call it for every line, and only then `visit`. No point repeats the one before.
@@ -68,6 +69,10 @@ pub fn NodeSearch.finish(move s: NodeSearch) -> Nodes {
         if p.way == s.passes[first].way { continue }
         if places.len() == 0 || places[places.len() - 1] != p.place { places.push(p.place) }
     }
+    for place in s.forced {
+        if places.len() == 0 || places[places.len() - 1] != place { places.push(place) }
+    }
+    places.sort_unstable_by(|a, b| a.cmp(b))
     let bits = Bits.new(places.len() * 16)
     for place in places { let _ = bits.add(mix(place)) }
     Nodes { places: move places, bits: move bits }
@@ -93,4 +98,34 @@ priv fn mix(v: u64) -> u64 {
     let m: u64 = (v ^ (v >> 32)).wrapping_mul(0xd6e8feb86659fd93)
     m = (m ^ (m >> 32)).wrapping_mul(0xd6e8feb86659fd93)
     m ^ (m >> 32)
+}
+
+/// A place that is always a shared node, whether or not it appears in different vertex triples.
+pub fn NodeSearch.force_point(mut s: NodeSearch, p: geo.WorldPoint) {
+    s.forced.push(place_of(p))
+}
+
+/// The first round over a polygon ring, whose last point is not repeated. The triples wrap around.
+pub fn NodeSearch.count_ring(mut s: NodeSearch, points: [geo.WorldPoint]) {
+    let n: u64 = points.len()
+    for i in 0..n {
+        let mixed: u64 = mix(place_of(points[i]))
+        if !s.once.add(mixed) { let _ = s.again.add(mixed) }
+    }
+}
+
+/// The second round over a polygon ring, whose last point is not repeated.
+pub fn NodeSearch.visit_ring(mut s: NodeSearch, points: [geo.WorldPoint]) {
+    let n: u64 = points.len()
+    if n == 0 { return }
+    let before: u64 = mix(place_of(points[n - 1]))
+    for i in 0..n {
+        let place: u64 = place_of(points[i])
+        let mixed: u64 = mix(place)
+        if s.again.has(mixed) {
+            let after: u64 = mix(place_of(points[(i + 1) % n]))
+            s.passes.push(Pass { place, way: before.wrapping_add(after) })
+        }
+        before = mixed
+    }
 }

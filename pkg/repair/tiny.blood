@@ -1,0 +1,121 @@
+/// Reducing polygons that are too small to be worth drawing at a zoom: accumulating their area
+/// across features in a tile, and putting a small square in their place when that passes the size
+/// threshold, as Tippecanoe does.
+namespace repair
+
+/// What a tiny-polygon reduction produced.
+pub struct Reduced {
+    pub rings: Vec<Ring>,
+    /// Area accumulated by this tile so far, in world units squared.
+    pub accum: f64,
+    /// Whether anything is left that should be simplified.
+    pub still: bool,
+    /// Whether any outer ring was accumulated as tiny.
+    pub reduced: bool,
+}
+
+/// Reduces `rings` in tile-local world units. `accum` is the tile's accumulated tiny area so far.
+pub fn reduce_tiny(mut rings: [Ring], tiny_size: i64, z: u8, detail: u8, mut accum: f64) -> Reduced {
+    let pixel: f64 = (1i64 << (32 - z - detail).to_i64()).to_f64() * tiny_size.to_f64()
+    let threshold: f64 = pixel * pixel
+    let out: Vec<Ring> = []
+    let included_last_outer: bool = false
+    let still: bool = false
+    let reduced: bool = false
+    for ring in rings {
+        let area: f64 = area_of(ring.points.view_of())
+        if area == 0.0 { continue }
+        if (area > 0.0 && area <= threshold) || (area < 0.0 && !included_last_outer) {
+            accum += area
+            reduced = true
+            if area > 0.0 && accum > threshold {
+                out.push(square(ring.points[0], pixel))
+                accum -= threshold
+            }
+            if area > 0.0 { included_last_outer = false }
+        } else {
+            out.push(ring.clone())
+            still = true
+            if area > 0.0 { included_last_outer = true }
+        }
+    }
+    Reduced { rings: out, accum, still, reduced }
+}
+
+/// A square of side `pixel` centered on `at`, in tile-local world units.
+fn square(at: geo.WorldPoint, pixel: f64) -> Ring {
+    let x0: f64 = at.x.to_f64() - pixel / 2.0
+    let y0: f64 = at.y.to_f64() - pixel / 2.0
+    let x1: f64 = x0 + pixel
+    let y1: f64 = y0 + pixel
+    Ring {
+        points: [
+            geo.WorldPoint { x: trunc(x0), y: trunc(y0) },
+            geo.WorldPoint { x: trunc(x1), y: trunc(y0) },
+            geo.WorldPoint { x: trunc(x1), y: trunc(y1) },
+            geo.WorldPoint { x: trunc(x0), y: trunc(y1) },
+        ],
+        outer: true,
+    }
+}
+
+/// Truncates toward zero, as a C++ conversion from double to long long does.
+fn trunc(v: f64) -> i64 {
+    if v >= 0.0 { std.f64.floor(v).to_i64() } else { std.f64.ceil(v).to_i64() }
+}
+
+/// Twice the signed area of a ring, with the same overflow handling as Tippecanoe's `get_area`.
+fn area_of(points: [geo.WorldPoint]) -> f64 {
+    let n: u64 = points.len()
+    if n < 3 { return 0.0 }
+    let bx: f64 = points[0].x.to_f64()
+    let by: f64 = points[0].y.to_f64()
+    let area: f64 = 0.0
+    let overflow: bool = false
+    for i in 0..n {
+        let a: geo.WorldPoint = points[i]
+        let b: geo.WorldPoint = points[(i + 1) % n]
+        area += (a.x.to_f64() - bx) * (b.y.to_f64() - by)
+        if absf(area) >= MAX_EXACT { overflow = true }
+        area -= (a.y.to_f64() - by) * (b.x.to_f64() - bx)
+        if absf(area) >= MAX_EXACT { overflow = true }
+    }
+    area /= 2.0
+    if overflow {
+        let scaled: f64 = area_scaled(points)
+        if (area < 0.0 && scaled > 0.0) || (area > 0.0 && scaled < 0.0) { area = -area }
+    }
+    area
+}
+
+const MAX_EXACT: f64 = 9007199254740991.0
+
+fn absf(v: f64) -> f64 { if v < 0.0 { -v } else { v } }
+
+/// The area recomputed with the coordinates scaled down until the terms fit in a double.
+fn area_scaled(points: [geo.WorldPoint]) -> f64 {
+    let scale: i64 = 2
+    while scale < (1i64 << 30) {
+        if area_at(points, scale) is .Some(area) { return area }
+        scale *= 2
+    }
+    0.0
+}
+
+/// The area with coordinates divided by `scale`, or nothing if the sum passes what a double holds
+/// exactly.
+fn area_at(points: [geo.WorldPoint], scale: i64) -> Option<f64> {
+    let n: u64 = points.len()
+    let bx: f64 = points[0].x.to_f64()
+    let by: f64 = points[0].y.to_f64()
+    let area: f64 = 0.0
+    for i in 0..n {
+        let a: geo.WorldPoint = points[i]
+        let b: geo.WorldPoint = points[(i + 1) % n]
+        area += ((a.x.to_f64() - bx) / scale.to_f64()) * ((b.y.to_f64() - by) / scale.to_f64())
+        if absf(area) >= MAX_EXACT { return .None }
+        area -= ((a.y.to_f64() - by) / scale.to_f64()) * ((b.x.to_f64() - bx) / scale.to_f64())
+        if absf(area) >= MAX_EXACT { return .None }
+    }
+    .Some(area / 2.0 * scale.to_f64() * scale.to_f64())
+}

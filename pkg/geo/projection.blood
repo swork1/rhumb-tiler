@@ -111,6 +111,13 @@ pub fn local(p: WorldPoint, t: TileId, detail: u8) -> TilePoint {
     }
 }
 
+/// Rounds a tile-local position in world units to tile units at zoom `z`, with exact halves away
+/// from zero.
+pub fn local_point(p: WorldPoint, z: u8, detail: u8) -> TilePoint {
+    let shift: u8 = 32 - z - detail
+    TilePoint { x: round_local(p.x, shift).to_i32(), y: round_local(p.y, shift).to_i32() }
+}
+
 /// Divides by `2^shift`, rounding exact halves away from zero.
 priv fn round_local(v: i64, shift: u8) -> i64 {
     if shift == 0 {

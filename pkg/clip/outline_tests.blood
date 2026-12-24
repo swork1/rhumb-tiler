@@ -27,3 +27,35 @@ test "a line inside the tile, or with a point right on its edge, gets none" {
     assert outline_text([(100, 100), (200, 100)], 1) == "200,200 400,200"
     assert outline_text([(1900, 100), (2048, 100)], 1) == "3800,200 4096,200"
 }
+
+test "a ring gets points that stay where it crosses the tile edge" {
+    let unit: i64 = WORLD / 4096 >> 1
+    let closed: Vec<geo.WorldPoint> = []
+    let corners: [(i64, i64)] = [(3800, 200), (4300, 200), (4300, 400), (3800, 400), (3800, 200)]
+    for (x, y) in corners {
+        closed.push(geo.WorldPoint { x: x * unit, y: y * unit })
+    }
+    let box = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: 4096 * unit, y: 4096 * unit } }
+    let out = Outline.new()
+    ring_outline(closed.view_of(), box, mut out)
+    let text: str = ""
+    for i in 0..out.points.len() {
+        let star: str = if out.kept[i] { "*" } else { "" }
+        text = "$text${out.points[i].x / unit},${out.points[i].y / unit}$star "
+    }
+    assert std.text.trim_end(text).clone() == "3800,200 4096,200* 4300,200 4300,400 4096,400* 3800,400 3800,200"
+}
+
+test "a ring inside the tile gets no points that stay" {
+    let unit: i64 = WORLD / 4096 >> 1
+    let closed: Vec<geo.WorldPoint> = []
+    let corners: [(i64, i64)] = [(100, 100), (200, 100), (200, 200), (100, 100)]
+    for (x, y) in corners {
+        closed.push(geo.WorldPoint { x: x * unit, y: y * unit })
+    }
+    let box = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: 4096 * unit, y: 4096 * unit } }
+    let out = Outline.new()
+    ring_outline(closed.view_of(), box, mut out)
+    assert out.points.len() == 4
+    for stays in out.kept { assert !stays }
+}

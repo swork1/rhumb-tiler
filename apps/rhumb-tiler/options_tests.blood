@@ -148,14 +148,7 @@ test "attributes get types and hold ids" {
     assert stop_of(["-ac", "-o", "o.mbtiles", "in.json"]).message == "option -ac is not supported yet"
 }
 
-test "polygons can be drawn only when nothing would change them" {
-    assert options_of(["-ps", "-pt", "-o", "o.mbtiles", "in.json"])?.polygon_limits() is .None
-    assert options_of(["-ps", "-pT", "-Z2", "-z2", "-o", "o.mbtiles", "in.json"])?.polygon_limits() is .None
-    assert options_of(["-pS", "-pt", "-Z2", "-z2", "-o", "o.mbtiles", "in.json"])?.polygon_limits() is .None
-    assert options_of(["-pS", "-pt", "-o", "o.mbtiles", "in.json"])?.polygon_limits() == .Some("simplifying polygons is")
-    assert options_of(["-pt", "-o", "o.mbtiles", "in.json"])?.polygon_limits() == .Some("simplifying polygons is")
-    assert options_of(["-ps", "-o", "o.mbtiles", "in.json"])?.polygon_limits() == .Some("tiny-polygon reduction is")
-    assert options_of(["-ps", "-pT", "-o", "o.mbtiles", "in.json"])?.polygon_limits() == .Some("tiny-polygon reduction is")
+test "tiny polygons can be turned off or given a size" {
     assert options_of(["-ps", "-pt", "--tiny-polygon-size=5", "-o", "o.mbtiles", "in.json"])?.tiny_size == 5
     assert stop_of(["-ps", "-pt", "--tiny-polygon-size=x", "-o", "o.mbtiles", "in.json"]).message == "--tiny-polygon-size must be a number (got x)"
 }

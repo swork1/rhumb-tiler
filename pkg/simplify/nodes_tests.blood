@@ -59,3 +59,41 @@ test "a set of bits knows what it was given" {
     assert bits.add(5) && !bits.add(5) && !bits.add(133)
     assert bits.has(5) && !bits.has(6)
 }
+
+/// The numbers of the places that are nodes of these rings, up to 8.
+fn ring_nodes_of(rings: [[i64]], forced: [i64]) -> Vec<i64> {
+    let drawn: Vec<Vec<geo.WorldPoint>> = []
+    let points: u64 = 0
+    for ring in rings {
+        let r: Vec<geo.WorldPoint> = []
+        for n in ring { r.push(at(n)) }
+        points += r.len()
+        drawn.push(move r)
+    }
+    let search = NodeSearch.new(points)
+    for r in drawn { search.count_ring(r.view_of()) }
+    for r in drawn { search.visit_ring(r.view_of()) }
+    for n in forced { search.force_point(at(n)) }
+    let nodes = search.finish()
+    let found: Vec<i64> = []
+    for n in 1i64..9 { if nodes.has(at(n)) { found.push(n) } }
+    found
+}
+
+test "a corner of a ring is a node when another ring turns differently there" {
+    assert ring_nodes_of([[1, 2, 3, 4], [1, 5, 6, 7]], []) == [1]
+    // The same ring the other way round turns the same way at every corner.
+    assert ring_nodes_of([[1, 2, 3, 4], [4, 3, 2, 1]], []) == []
+    // A ring that comes back to a point on a different way is a node there.
+    assert ring_nodes_of([[1, 2, 3, 4, 2, 5]], []) == [2]
+    assert ring_nodes_of([[1, 2, 3, 4]], []) == []
+}
+
+test "a ring that shares a stretch with another has nodes at its ends" {
+    assert ring_nodes_of([[1, 2, 3, 4, 5, 6], [7, 2, 3, 4, 8]], []) == [2, 4]
+}
+
+test "a point that has to stay is a node" {
+    assert ring_nodes_of([], [5]) == [5]
+    assert ring_nodes_of([[1, 2, 3, 4]], [3]) == [3]
+}

@@ -41,3 +41,20 @@ priv fn Outline.add(mut o: Outline, at: geo.WorldPoint, stays: bool) {
     o.points.push(at)
     o.kept.push(stays)
 }
+
+/// Replaces `out` with a closed polygon ring in tile-local world coordinates, with another point
+/// wherever it enters or leaves the tile proper, not counting the buffer. Both tiles at an edge
+/// then draw the ring through the same place, whatever is left out on either side.
+pub fn ring_outline(points: [geo.WorldPoint], box: geo.Box, mut out: Outline) {
+    out.points.clear()
+    out.kept.clear()
+    out.add(points[0], false)
+    for at in 1..points.len() {
+        let s = geo.Segment { from: points[at - 1], to: points[at] }
+        if s.cut(box) is .Some(inside) {
+            if inside.from != s.from { out.add(inside.from, true) }
+            if inside.to != s.to { out.add(inside.to, true) }
+        }
+        out.add(s.to, false)
+    }
+}

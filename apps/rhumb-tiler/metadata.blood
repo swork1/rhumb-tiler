@@ -3,7 +3,7 @@ namespace rhumb_tiler
 
 /// Rows for one tileset. `thinned_out` counts the features thinned out of the tiles of each zoom from
 /// 0 up. `words` is the command line, program name first.
-pub fn metadata_rows(o: Options, summary: build.Summary, thinned_out: Vec<u64>, words: [str]) -> Vec<mbtiles.Entry> {
+pub fn metadata_rows(o: Options, summary: build.Summary, thinned_out: Vec<u64>, tiny: Vec<u64>, words: [str]) -> Vec<mbtiles.Entry> {
     let name: str = o.name ?? o.output
     let rows: Vec<mbtiles.Entry> = [
         row("name", name),
@@ -21,18 +21,28 @@ pub fn metadata_rows(o: Options, summary: build.Summary, thinned_out: Vec<u64>, 
         row("generator_options", command_line(words)),
     ]
     if o.attribution is .Some(text) { rows.push(row("attribution", text)) }
-    if strategies(thinned_out) is .Some(text) { rows.push(row("strategies", text)) }
+    if strategies(thinned_out, tiny) is .Some(text) { rows.push(row("strategies", text)) }
     if !o.default_thinning(summary.maxzoom) { rows.push(row("tippecanoe_decisions", decisions(o.thinning()))) }
     rows
 }
 
 /// What was left out of each zoom, or nothing if no zoom left anything out.
-fn strategies(thinned_out: Vec<u64>) -> Option<str> {
+fn strategies(thinned_out: Vec<u64>, tiny: Vec<u64>) -> Option<str> {
     let any: bool = false
     let zooms: Vec<str> = []
-    for count in thinned_out {
-        if count > 0 { any = true }
-        zooms.push(if count > 0 { "{\"dropped_by_rate\":$count}" } else { "{}" })
+    for i in 0..thinned_out.len() {
+        let count: u64 = thinned_out[i]
+        let small: u64 = if i < tiny.len() { tiny[i] } else { 0 }
+        if count > 0 || small > 0 { any = true }
+        zooms.push(if count > 0 && small > 0 {
+            "{\"dropped_by_rate\":$count,\"tiny_polygons\":$small}"
+        } else if count > 0 {
+            "{\"dropped_by_rate\":$count}"
+        } else if small > 0 {
+            "{\"tiny_polygons\":$small}"
+        } else {
+            "{}"
+        })
     }
     if any { .Some("[${std.text.join(zooms, ",")}]") } else { .None }
 }

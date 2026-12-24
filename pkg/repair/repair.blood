@@ -9,7 +9,7 @@ pub fn cut(rings: [Ring], tile: geo.TileId, detail: u8) -> Vec<Vec<geo.TilePoint
     let local: Vec<Ring> = []
     for ring in rings {
         let norm: Vec<geo.WorldPoint> = normalized(ring.points.view_of(), ring.outer)
-        let clipped_ring: Vec<geo.WorldPoint> = clipped(norm.view_of(), ring.outer, tile)
+        let clipped_ring: Vec<geo.WorldPoint> = clipped(norm.view_of(), tile)
         if clipped_ring.len() < 3 { continue }
         let points: Vec<geo.WorldPoint> = Vec.with_capacity(clipped_ring.len())
         for p in clipped_ring {
