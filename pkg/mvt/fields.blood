@@ -1,0 +1,97 @@
+/// Reading Protobuf messages that someone else wrote, so every length and number is checked.
+namespace mvt
+
+/// A tile that breaks off or does not follow the format.
+@derive(Copy)
+pub struct Damaged {}
+
+/// Where some bytes of a tile are.
+@derive(Copy, Eq)
+pub struct Span {
+    pub from: u64,
+    pub to: u64,
+}
+
+/// What a field holds, by how it is written.
+@derive(Copy)
+enum Content {
+    Number(u64),
+    Fixed64(u64),
+    Fixed32(u32),
+    Bytes(Span),
+}
+
+@derive(Copy)
+struct Field {
+    number: u64,
+    content: Content,
+}
+
+/// Reads the field at `at` and moves `at` past it. The message ends at `end`.
+fn read_field(tile: [u8], mut at: u64, end: u64) -> Field fails { Damaged } {
+    let key: u64 = checked_varint(tile, mut at, end)?
+    let content: Content = match key & 7 {
+        0 => .Number(checked_varint(tile, mut at, end)?),
+        1 => .Fixed64(fixed(tile, take(mut at, end, 8)?)),
+        2 => {
+            let length: u64 = checked_varint(tile, mut at, end)?
+            .Bytes(take(mut at, end, length)?)
+        }
+        5 => .Fixed32(fixed(tile, take(mut at, end, 4)?).to_u32()),
+        _ => fail Damaged {},
+    }
+    if key >> 3 == 0 { fail Damaged {} }
+    Field { number: key >> 3, content }
+}
+
+/// Reads a varint that has to end before `end`.
+fn checked_varint(tile: [u8], mut at: u64, end: u64) -> u64 fails { Damaged } {
+    let value: u64 = 0
+    let shift: u64 = 0
+    while at < end {
+        let b: u64 = tile[at].to_u64()
+        at += 1
+        // The tenth byte has room for only one more bit.
+        if shift == 63 && b > 1 { fail Damaged {} }
+        value |= (b & 0x7f) << shift
+        if b < 0x80 { return value }
+        shift += 7
+    }
+    fail Damaged {}
+}
+
+/// The next `length` bytes.
+priv fn take(mut at: u64, end: u64, length: u64) -> Span fails { Damaged } {
+    if length > end - at { fail Damaged {} }
+    let from: u64 = at
+    at += length
+    Span { from, to: at }
+}
+
+/// A number with its lowest byte first.
+priv fn fixed(tile: [u8], at: Span) -> u64 {
+    let value: u64 = 0
+    for i in at.from..at.to { value |= tile[i].to_u64() << ((i - at.from) * 8) }
+    value
+}
+
+/// The bytes or message in a field.
+fn Field.span(f: Field) -> Span fails { Damaged } {
+    match f.content {
+        .Bytes(at) => at,
+        _ => fail Damaged {},
+    }
+}
+
+/// The whole number in a field.
+fn Field.whole(f: Field) -> u64 fails { Damaged } {
+    match f.content {
+        .Number(n) => n,
+        _ => fail Damaged {},
+    }
+}
+
+/// The whole number in a field of 32 bits, of which any others are left out.
+fn Field.small(f: Field) -> u32 fails { Damaged } { low_bits(f.whole()?) }
+
+fn low_bits(n: u64) -> u32 { (n & 0xffffffff).to_u32() }

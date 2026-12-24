@@ -1,0 +1,95 @@
+/// Writing one feature: its number, attributes, and geometry.
+namespace rhumb_decode
+
+/// Writes the feature that was read last.
+fn Printer.push_feature(mut p: Printer, o: Options, tile: [u8], layer: mvt.StoredLayer, at: mbtiles.Place) fails { command.Stop } {
+    p.text.push_str("{ \"type\": \"Feature\"")
+    if p.feature.id is .Some(id) { p.text.push_str(", \"id\": $id") }
+    if o.shape == .Lines {
+        p.text.push_str(", \"tippecanoe\": { \"layer\": ")
+        push_quoted(mut p.text, tile[layer.name.from..layer.name.to])
+        p.text.push_str(", \"minzoom\": ${at.z}, \"maxzoom\": ${at.z} }")
+    }
+    p.text.push_str(", \"properties\": {")
+    p.push_attributes(o, tile, layer)?
+    p.text.push_str(" }, \"geometry\": {")
+    p.push_geometry(o, Grid.of(o, layer.extent, at))?
+    p.text.push_str(" } }")
+}
+
+priv fn Printer.push_attributes(mut p: Printer, o: Options, tile: [u8], layer: mvt.StoredLayer) fails { command.Stop } {
+    let first: bool = true
+    // A name without a value at the end is left out.
+    for i in 0..p.feature.tags.len() / 2 {
+        let key: u64 = p.feature.tags[i * 2].to_u64()
+        let value: u64 = p.feature.tags[i * 2 + 1].to_u64()
+        if key >= layer.keys.len() || value >= layer.values.len() {
+            fail command.Stop { status: command.IMPOSSIBLE_TILE, message: "Error: an attribute that is not in the layer's list" }
+        }
+        let name: [u8] = tile[layer.keys[key].from..layer.keys[key].to]
+        if !wanted(o.attributes, name) { continue }
+        p.text.push_str(if first { " " } else { ", " })
+        first = false
+        push_quoted(mut p.text, name)
+        p.text.push_str(": ")
+        match layer.values[value] {
+            .Null => p.text.push_str("null"),
+            .Text(text) => push_quoted(mut p.text, tile[text.from..text.to]),
+            .Int(n) => p.text.push_str("$n"),
+            .Uint(n) => p.text.push_u64(n),
+            .Number(n) => p.text.push_str(mvt.float_text(n)),
+            .Bool(b) => p.text.push_str(if b { "true" } else { "false" }),
+        }
+    }
+    if first { p.text.push_byte(' ') }
+}
+
+/// How the points of a layer become coordinates.
+@derive(Copy)
+struct Grid {
+    coordinates: Coordinates,
+    projection: geo.Projection,
+    extent: f64,
+    /// The north-west corner of the tile and the size of a tile unit, on the world grid.
+    left: f64,
+    top: f64,
+    unit: f64,
+}
+
+fn Grid.of(o: Options, extent: u32, at: mbtiles.Place) -> Grid {
+    let span: i64 = geo.TILE_SPAN >> at.z.to_i64()
+    Grid {
+        coordinates: o.coordinates,
+        projection: o.projection,
+        extent: extent.to_f64(),
+        left: (at.x.to_i64() * span).to_f64(),
+        top: (at.y.to_i64() * span).to_f64(),
+        unit: (span / extent.to_i64()).to_f64(),
+    }
+}
+
+/// Writes one point as a pair of coordinates.
+fn Grid.push_point(g: Grid, mut out: std.bytes.Bytes, s: mvt.Step) {
+    let x: f64 = s.x.to_f64()
+    let y: f64 = s.y.to_f64()
+    out.push_str("[ ")
+    match g.coordinates {
+        .Whole => {
+            out.push_str(mvt.float_text(x))
+            out.push_str(", ")
+            out.push_str(mvt.float_text(y))
+        }
+        .Fraction => {
+            out.push_str(mvt.float_text(x / g.extent))
+            out.push_str(", ")
+            out.push_str(mvt.float_text(y / g.extent))
+        }
+        .World => {
+            let (east, north) = g.projection.position(g.left + g.unit * x, g.top + g.unit * y)
+            mvt.push_fixed(mut out, east)
+            out.push_str(", ")
+            mvt.push_fixed(mut out, north)
+        }
+    }
+    out.push_str(" ]")
+}

@@ -1,0 +1,76 @@
+namespace rhumb_decode
+
+/// Options as the system passes them, for the file `t`.
+fn options_of(args: [str]) -> Options fails { command.Stop } {
+    let words: Vec<std.bytes.Bytes> = []
+    for a in args { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(a))) }
+    words.push(std.bytes.Bytes.from_vec(std.bytes.of_str("t")))
+    parse_options(words)?
+}
+
+/// A tile with one feature in the layer `a"b`, which is 100 units wide.
+fn tile_of(kind: mvt.GeometryType, parts: [[(i32, i32)]]) -> std.bytes.Bytes {
+    let layer = mvt.Layer.new("a\"b", 100)
+    layer.start_feature(.Some(7), kind)
+    let value = std.bytes.Bytes.new()
+    mvt.push_value(mut value, .String("x\n"))
+    layer.add_property(0, value.view_of())
+    for part in parts {
+        layer.start_part()
+        for (x, y) in part { layer.add_point(geo.TilePoint { x, y }) }
+    }
+    let tile = std.bytes.Bytes.new()
+    mvt.push_layer(mut tile, layer, ["k"])
+    tile
+}
+
+/// What is written for a tile at zoom 1.
+fn written(args: [str], tile: std.bytes.Bytes) -> str fails { command.Stop } {
+    let p = Printer.new()
+    p.push_tile(options_of(args)?, mbtiles.Place { z: 1, x: 1, y: 0 }, tile.view_of())?
+    std.text.from_utf8_lossy(p.text.view_of())
+}
+
+/// The geometry of a feature, in tile units.
+fn geometry(kind: mvt.GeometryType, parts: [[(i32, i32)]]) -> str fails { command.Stop } {
+    let all: str = written(["-c", "-I"], tile_of(kind, parts))?
+    let from: u64 = all.find("\"geometry\": ") ?? 0
+    all[from + 12..all.len() - 2].clone()
+}
+
+test "a tile is a collection of layers" {
+    assert written([], tile_of(.Point, [[(50, 50)]]))? == "{ \"type\": \"FeatureCollection\", \"properties\": { \"zoom\": 1, \"x\": 1, \"y\": 0, \"compressed\": false }, \"features\": [\n{ \"type\": \"FeatureCollection\", \"properties\": { \"layer\": \"a\\\"b\", \"version\": 2, \"extent\": 100 }, \"features\": [\n{ \"type\": \"Feature\", \"id\": 7, \"properties\": { \"k\": \"x\\u000a\" }, \"geometry\": { \"type\": \"Point\", \"coordinates\": [ 89.999998, 66.513261 ] } }\n] }\n] }\n"
+}
+
+test "points, lines, and polygons have their own shapes" {
+    assert geometry(.Point, [[(1, 2), (3, 4)]])? == "{ \"type\": \"MultiPoint\", \"coordinates\": [ [ 1, 2 ], [ 3, 4 ] ] }"
+    assert geometry(.LineString, [[(1, 2), (3, 4)]])? == "{ \"type\": \"LineString\", \"coordinates\": [ [ 1, 2 ], [ 3, 4 ] ] }"
+    assert geometry(.LineString, [[(1, 2), (3, 4)], [(5, 6), (7, 8)]])? == "{ \"type\": \"MultiLineString\", \"coordinates\": [ [ [ 1, 2 ], [ 3, 4 ] ], [ [ 5, 6 ], [ 7, 8 ] ] ] }"
+    assert geometry(.Polygon, [[(0, 0), (9, 0), (9, 9)], [(5, 2), (7, 4), (7, 3)]])? == "{ \"type\": \"Polygon\", \"coordinates\": [ [ [ 0, 0 ], [ 9, 0 ], [ 9, 9 ], [ 0, 0 ] ], [ [ 5, 2 ], [ 7, 4 ], [ 7, 3 ], [ 5, 2 ] ] ] }"
+    assert geometry(.Polygon, [[(0, 0), (1, 0), (1, 1)], [(2, 0), (3, 0), (3, 1)]])? == "{ \"type\": \"MultiPolygon\", \"coordinates\": [ [ [ [ 0, 0 ], [ 1, 0 ], [ 1, 1 ], [ 0, 0 ] ] ], [ [ [ 2, 0 ], [ 3, 0 ], [ 3, 1 ], [ 2, 0 ] ] ] ] }"
+}
+
+test "a polygon that starts with a hole stops unless forced" {
+    let hole = tile_of(.Polygon, [[(0, 0), (9, 9), (9, 0)]])
+    let message: str = ""
+    try { let _ = written([], hole)? } catch { command.Stop { message: m, .. } => { message = m.clone() } }
+    assert message == "Polygon begins with an inner ring in tile 1/1/0"
+    assert written(["-f", "-c", "-F"], hole)?.ends_with("[ [ [ 0, 0 ], [ 0.09, 0.09 ], [ 0.09, 0 ], [ 0, 0 ] ] ] } }")
+}
+
+test "layers and attributes can be left out" {
+    let point = tile_of(.Point, [[(50, 50)]])
+    assert written(["-l", "other", "-c"], point)? == ""
+    assert written(["-l", "a\"b", "-y", "z", "-c"], point)?.contains("\"properties\": {  }")
+    assert written(["-S"], point)? == "{ \"zoom\": 1, \"x\": 1, \"y\": 0, \"bytes\": ${point.len()}, \"compressed\": false, \"layers\": { \"a\\\"b\": { \"points\": 1, \"lines\": 0, \"polygons\": 0, \"extent\": 100 } } }\n"
+}
+
+test "packed tiles are unpacked, and damaged ones stop" {
+    let point = tile_of(.Point, [[(50, 50)]])
+    let packed = std.bytes.Bytes.from_vec(std.compress.gzip.compress(point.view_of()))
+    assert written(["-c"], packed)? == written(["-c"], point)?
+    for broken in [packed.view_range(0, packed.len() - 9), point.view_range(0, 5)] {
+        let p = Printer.new()
+        assert (try p.push_tile(options_of([])?, mbtiles.Place { z: 0, x: 0, y: 0 }, broken)) is .Err(_)
+    }
+}

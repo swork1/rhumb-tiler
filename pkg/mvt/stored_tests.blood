@@ -1,0 +1,98 @@
+namespace mvt
+
+/// A tile with one layer that has everything a layer can have.
+fn sample() -> std.bytes.Bytes {
+    let layer = std.bytes.Bytes.new()
+    push_str_field(mut layer, 1, "roads")
+    let feature = std.bytes.Bytes.new()
+    push_uint_field(mut feature, 1, 18446744073709551615)
+    push_bytes_field(mut feature, 2, [0, 0, 1, 2])
+    push_uint_field(mut feature, 3, 3)
+    // Move to 1,2, two lines, and close.
+    push_bytes_field(mut feature, 4, [9, 2, 4, 18, 20, 0, 0, 5, 15])
+    push_bytes_field(mut layer, 2, feature.view_of())
+    push_str_field(mut layer, 3, "name")
+    push_str_field(mut layer, 3, "size")
+    for value in [Value.String("A"), Value.Int(5), Value.Sint(-5), Value.Uint(18446744073709551615), Value.Float(0.5), Value.Double(0.1), Value.Bool(true)] {
+        let bytes = std.bytes.Bytes.new()
+        push_value(mut bytes, value)
+        push_bytes_field(mut layer, 4, bytes.view_of())
+    }
+    push_uint_field(mut layer, 5, 4096)
+    push_uint_field(mut layer, 15, 2)
+    let tile = std.bytes.Bytes.new()
+    push_bytes_field(mut tile, 3, layer.view_of())
+    tile
+}
+
+test "a layer reads back as it was written" {
+    let bytes = sample()
+    let tile: [u8] = bytes.view_of()
+    let layers: Vec<StoredLayer> = read_layers(tile)?
+    assert layers.len() == 1
+    assert std.text.from_utf8_lossy(tile[layers[0].name.from..layers[0].name.to]) == "roads"
+    assert layers[0].version == 2 && layers[0].extent == 4096
+    assert layers[0].keys.len() == 2 && layers[0].features.len() == 1
+    let v = layers[0].values
+    assert v.len() == 7
+    assert v[0] is .Text(at) && tile[at.from..at.to] == b"A"
+    assert v[1] is .Int(5) && v[2] is .Int(-5) && v[3] is .Uint(18446744073709551615)
+    assert v[4] is .Number(half) && half == 0.5
+    assert v[5] is .Number(tenth) && tenth == 0.1
+    assert v[6] is .Bool(true)
+}
+
+test "a feature reads back as steps" {
+    let bytes = sample()
+    let layers: Vec<StoredLayer> = read_layers(bytes.view_of())?
+    let f = StoredFeature.new()
+    // Reading twice gives the same, because nothing is left from before.
+    for _ in 0..2 {
+        f.read(bytes.view_of(), layers[0].features[0])?
+        assert f.id is .Some(18446744073709551615) && f.kind == 3
+        assert f.tags == [0, 0, 1, 2]
+        assert f.steps == [
+            Step { action: .Move, x: 1, y: 2 },
+            Step { action: .Line, x: 11, y: 2 },
+            Step { action: .Line, x: 11, y: -1 },
+            Step { action: .Close, x: 0, y: 0 },
+        ]
+    }
+}
+
+/// The steps of a feature with these drawing commands, or nothing if it is damaged.
+fn step_count(kind: u64, commands: [u8]) -> Option<u64> {
+    let feature = std.bytes.Bytes.new()
+    push_uint_field(mut feature, 3, kind)
+    push_bytes_field(mut feature, 4, commands)
+    let f = StoredFeature.new()
+    try {
+        f.read(feature.view_of(), Span { from: 0, to: feature.len() })?
+        .Some(f.steps.len())
+    } catch { Damaged {} => .None }
+}
+
+test "drawing commands that make no sense are damage" {
+    assert step_count(2, [9, 2, 4, 10, 2, 2]) is .Some(2)
+    // The last command names two points and has one.
+    assert step_count(2, [9, 2, 4, 18, 2, 2]) is .Some(2)
+    assert step_count(2, [9, 2, 4, 15]) is .None
+    assert step_count(3, [9, 2, 4, 11]) is .None
+}
+
+test "a tile cut off anywhere is damaged or whole, and never read past its end" {
+    let bytes = sample()
+    assert read_layers([])?.len() == 0
+    for end in 1..bytes.len() { assert (try read_layers(bytes.view_range(0, end))) is .Err(_) }
+}
+
+test "numbers and lengths that are too large are damage" {
+    let all: [u8; 11] = [0xff; 11]
+    let at: u64 = 0
+    assert (try checked_varint(all, mut at, 11)) is .Err(_)
+    // A layer that says it is longer than the tile.
+    assert (try read_layers([0x1a, 5, 0])) is .Err(_)
+    // A group, which is an old kind of field, and a field without a number.
+    assert (try read_layers([0x1b])) is .Err(_)
+    assert (try read_layers([0x00, 1])) is .Err(_)
+}

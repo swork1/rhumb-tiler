@@ -1,0 +1,159 @@
+/// Reading vector tiles: first where the parts of each layer are, then one feature at a time.
+namespace mvt
+
+/// A layer in a tile. Names and text stay in the tile, which can hold any bytes there.
+pub struct StoredLayer {
+    pub name: Span,
+    pub version: u32,
+    pub extent: u32,
+    pub keys: Vec<Span>,
+    pub values: Vec<StoredValue>,
+    pub features: Vec<Span>,
+}
+
+@derive(Copy)
+pub enum StoredValue {
+    Null,
+    Text(Span),
+    Int(i64),
+    Uint(u64),
+    Number(f64),
+    Bool(bool),
+}
+
+/// A feature in a tile. Reading the next one into it reuses its memory.
+pub struct StoredFeature {
+    pub id: Option<u64>,
+    /// 1 for points, 2 for lines, and 3 for polygons. Anything else is unknown.
+    pub kind: u64,
+    /// Pairs of places in the layer's `keys` and `values`.
+    pub tags: Vec<u32>,
+    pub steps: Vec<Step>,
+    commands: Vec<u32>,
+}
+
+/// One step in drawing a feature, in tile units.
+@derive(Copy, Eq)
+pub struct Step {
+    pub action: Action,
+    pub x: i64,
+    pub y: i64,
+}
+
+@derive(Copy, Eq)
+pub enum Action { Move, Line, Close }
+
+/// The layers of an unpacked tile.
+pub fn read_layers(tile: [u8]) -> Vec<StoredLayer> fails { Damaged } {
+    let layers: Vec<StoredLayer> = []
+    let at: u64 = 0
+    while at < tile.len() {
+        let field: Field = read_field(tile, mut at, tile.len())?
+        if field.number == 3 { layers.push(read_layer(tile, field.span()?)?) }
+    }
+    layers
+}
+
+priv fn read_layer(tile: [u8], message: Span) -> StoredLayer fails { Damaged } {
+    let layer = StoredLayer { name: Span { from: 0, to: 0 }, version: 0, extent: 0, keys: [], values: [], features: [] }
+    let at: u64 = message.from
+    while at < message.to {
+        let field: Field = read_field(tile, mut at, message.to)?
+        match field.number {
+            1 => layer.name = field.span()?,
+            2 => layer.features.push(field.span()?),
+            3 => layer.keys.push(field.span()?),
+            4 => layer.values.push(read_value(tile, field.span()?)?),
+            5 => layer.extent = field.small()?,
+            15 => layer.version = field.small()?,
+            _ => {}
+        }
+    }
+    layer
+}
+
+priv fn read_value(tile: [u8], message: Span) -> StoredValue fails { Damaged } {
+    let value: StoredValue = .Null
+    let at: u64 = message.from
+    while at < message.to {
+        let field: Field = read_field(tile, mut at, message.to)?
+        match (field.number, field.content) {
+            (1, .Bytes(text)) => value = .Text(text),
+            (2, .Fixed32(bits)) => value = .Number(std.f32.from_bits(bits).to_f64()),
+            (3, .Fixed64(bits)) => value = .Number(std.f64.from_bits(bits)),
+            (4, .Number(n)) => value = .Int(signed(n)),
+            (5, .Number(n)) => value = .Uint(n),
+            (6, .Number(n)) => value = .Int(unzigzag(n)),
+            (7, .Number(n)) => value = .Bool(n != 0),
+            (n, _) if n >= 1 && n <= 7 => fail Damaged {},
+            _ => {}
+        }
+    }
+    value
+}
+
+/// A negative number is stored as if it went on from the highest one.
+priv fn signed(n: u64) -> i64 {
+    if n <= std.i64.MAX.to_u64() { n.to_i64() } else { -(std.u64.MAX - n).to_i64() - 1 }
+}
+
+pub fn StoredFeature.new() -> StoredFeature {
+    StoredFeature { id: .None, kind: 0, tags: [], steps: [], commands: [] }
+}
+
+/// Reads the feature at `message`, which comes from the `features` of a layer in the same tile.
+pub fn StoredFeature.read(mut f: StoredFeature, tile: [u8], message: Span) fails { Damaged } {
+    f.id = .None
+    f.kind = 0
+    f.tags.clear()
+    f.commands.clear()
+    let at: u64 = message.from
+    while at < message.to {
+        let field: Field = read_field(tile, mut at, message.to)?
+        match field.number {
+            1 => f.id = .Some(field.whole()?),
+            2 => read_numbers(tile, field.span()?, mut f.tags)?,
+            3 => f.kind = field.whole()?,
+            4 => read_numbers(tile, field.span()?, mut f.commands)?,
+            _ => {}
+        }
+    }
+    f.follow()?
+}
+
+priv fn read_numbers(tile: [u8], list: Span, mut out: Vec<u32>) fails { Damaged } {
+    let at: u64 = list.from
+    while at < list.to { out.push(low_bits(checked_varint(tile, mut at, list.to)?)) }
+}
+
+/// Turns the drawing commands into steps. A command that breaks off ends the feature there. Closing has
+/// no place, and only polygons can close.
+priv fn StoredFeature.follow(mut f: StoredFeature) fails { Damaged } {
+    f.steps.clear()
+    let x: i64 = 0
+    let y: i64 = 0
+    let at: u64 = 0
+    while at < f.commands.len() {
+        let command: u64 = f.commands[at].to_u64()
+        let action: Action = match command & 7 {
+            1 => .Move,
+            2 => .Line,
+            7 => .Close,
+            _ => fail Damaged {},
+        }
+        at += 1
+        if action == .Close {
+            if f.kind == 1 || f.kind == 2 { fail Damaged {} }
+            f.steps.push(Step { action, x: 0, y: 0 })
+            continue
+        }
+        let left: u64 = command >> 3
+        while left > 0 && at + 1 < f.commands.len() {
+            x += unzigzag(f.commands[at].to_u64())
+            y += unzigzag(f.commands[at + 1].to_u64())
+            f.steps.push(Step { action, x, y })
+            at += 2
+            left -= 1
+        }
+    }
+}

@@ -69,6 +69,17 @@ priv fn from_middle(meters: f64) -> f64 {
     std.num.clamp(meters * half / RADIUS / std.f64.PI + half, -FARTHEST, FARTHEST)
 }
 
+/// Undoes `place`: the input position of a place on the world grid. The place is in decimals so that one
+/// far outside the world still has a position.
+pub fn Projection.position(p: Projection, x: f64, y: f64) -> (f64, f64) {
+    let span: f64 = TILE_SPAN.to_f64()
+    let half: f64 = span / 2.0
+    match p {
+        .Degrees => (360.0 * x / span - 180.0, std.f64.atan(std.f64.sinh(std.f64.PI * (1.0 - 2.0 * y / span))) * 180.0 / std.f64.PI),
+        .WebMeters => ((x - half) * std.f64.PI * RADIUS / half, (span - 1.0 - y - half) * std.f64.PI * RADIUS / half),
+    }
+}
+
 /// Nearest integer, with exact halves going up. Tippecanoe rounds projected coordinates this way.
 pub fn round_world(v: f64) -> i64 {
     std.f64.floor(v + 0.5).to_i64()

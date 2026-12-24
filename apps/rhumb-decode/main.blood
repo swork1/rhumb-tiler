@@ -1,0 +1,128 @@
+/// The program: read a tileset or a single tile, and write it as GeoJSON.
+namespace rhumb_decode
+
+/// How much text to gather before writing it out, in bytes.
+const BATCH: u64 = 65_536
+
+/// Larger files are not single tiles, in bytes.
+const LARGEST_TILE: u64 = 262_144_000
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let o: Options = parse_options(std.os.args_bytes())?
+            let p = Printer.new()
+            run(o, mut p)?
+            for note in p.notes { std.sys.Stdio.eprintln("${command.program_name()}: $note") }
+            0
+        } catch {
+            stop => command.report(stop)
+        }
+    }
+}
+
+fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    let path: str = o.file.to_str_lossy()
+    try {
+        match kind_of(o.file)? {
+            .Tileset => {
+                if !o.file.is_valid_utf8() { fail command.unsupported("$path: a file name that is not valid UTF-8 is") }
+                let reader = mbtiles.Reader.open(path)?
+                defer mbtiles.Reader.close(move reader)
+                if o.tile is .Some(at) { decode_one(o, mut p, mut reader, at)? } else { decode_all(o, mut p, mut reader)? }
+            }
+            .Tile => {
+                let at = o.tile ?? fail command.Stop { status: command.USAGE, message: "Must specify zoom/x/y to decode a single pbf file" }
+                let data = std.bytes.Bytes.new()
+                std.sys.Fs.read_into_os(o.file, mut data)?
+                p.push_tile(o, at, data.view_of())?
+            }
+            .Folder => fail command.unsupported("$path: a folder of tiles is")
+            .Pmtiles => fail command.unsupported("$path: PMTiles input is")
+        }
+        write_out(mut p)?
+    } catch {
+        command.Stop { status, message } => fail command.Stop { status, message: message.clone() }
+        std.sys.IoError { kind, path: place } => fail command.Stop { status: if place == "<stdout>" { command.CANNOT_WRITE } else { command.CANNOT_OPEN }, message: "$place: ${kind.message()}" }
+        mbtiles.Impossible { row } => fail command.Stop { status: command.IMPOSSIBLE_TILE, message: "$path: impossible tile $row" }
+        _ => fail command.Stop { status: command.BAD_DATABASE, message: "$path: could not read the tileset" }
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Kind { Tileset, Tile, Folder, Pmtiles }
+
+/// What a file is, by how it starts.
+priv fn kind_of(file: std.path.OsPath) -> Kind needs { std.sys.Fs } fails { std.sys.IoError, command.Stop } {
+    if std.sys.Fs.stat_follow_os(file)?.kind == .Dir { return .Folder }
+    let fd = std.sys.Fs.open_os(file, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let start = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(fd, 0, 16, mut start)?
+    if start.len() == 0 || start.view_of() == b"SQLite format 3\0" { return .Tileset }
+    if start.len() >= 7 && start.view_range(0, 7) == b"PMTiles" { return .Pmtiles }
+    if std.sys.Fs.size(fd)? > LARGEST_TILE {
+        fail command.Stop { status: command.BAD_TILE, message: "${file.to_str_lossy()}: too large for a single tile" }
+    }
+    .Tile
+}
+
+/// Writes one tile. If the tileset does not have it, that is the nearest tile above it.
+priv fn decode_one(o: Options, mut p: Printer, mut reader: mbtiles.Reader, wanted: mbtiles.Place) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error } {
+    let at: mbtiles.Place = wanted
+    loop {
+        if reader.tile(at)? is .Some(data) {
+            if at != wanted {
+                std.sys.Stdio.eprintln("${o.file.to_str_lossy()}: Warning: using tile ${at.z}/${at.x}/${at.y} instead of ${wanted.z}/${wanted.x}/${wanted.y}")
+            }
+            p.push_tile(o, at, data)?
+            return
+        }
+        if at.z == 0 { return }
+        at = mbtiles.Place { z: at.z - 1, x: at.x / 2, y: at.y / 2 }
+    }
+}
+
+/// Writes every tile between the lowest and highest zoom, after the metadata.
+priv fn decode_all(o: Options, mut p: Printer, mut reader: mbtiles.Reader) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error, mbtiles.Impossible, std.Malformed, std.sys.IoError } {
+    match o.shape {
+        .Nested => push_metadata(mut p.text, reader.metadata()?, o.hidden_rows),
+        .Stats => p.text.push_str("[\n"),
+        .Lines => {}
+    }
+    let first: bool = true
+    for at in reader.places()? {
+        if at.z < o.minzoom || at.z > o.maxzoom { continue }
+        // The tileset names this tile but has no data for it.
+        let data: Vec<u8> = reader.tile(at)? ?? continue
+        if !first && o.shape != .Lines { p.text.push_str(",\n") }
+        first = false
+        p.push_tile(o, at, data)?
+        if p.text.len() >= BATCH { write_out(mut p)? }
+    }
+    p.text.push_str(match o.shape {
+        .Nested => "] }\n",
+        .Stats => "]\n",
+        .Lines => "\n",
+    })
+}
+
+/// Starts the collection of tiles with the metadata, except for the rows in `hidden`.
+fn push_metadata(mut out: std.bytes.Bytes, rows: [mbtiles.Entry], hidden: [std.bytes.Bytes]) {
+    out.push_str("{ \"type\": \"FeatureCollection\", \"properties\": {\n")
+    let first: bool = true
+    for row in rows {
+        if contains(hidden, std.bytes.of_str(row.name)) { continue }
+        if !first { out.push_str(",\n") }
+        first = false
+        push_quoted(mut out, std.bytes.of_str(row.name))
+        out.push_str(": ")
+        push_quoted(mut out, std.bytes.of_str(row.value))
+    }
+    out.push_str("\n}, \"features\": [\n")
+}
+
+priv fn write_out(mut p: Printer) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(p.text.view_of())?
+    p.text.clear()
+}

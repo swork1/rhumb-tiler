@@ -14,8 +14,10 @@ pub const USAGE: u8 = 101
 pub const OUTPUT_EXISTS: u8 = 104
 pub const IMPOSSIBLE_TILE: u8 = 106
 pub const BAD_NUMBER: u8 = 107
+pub const BAD_GZIP: u8 = 109
 pub const NO_FEATURES: u8 = 110
 pub const CANNOT_OPEN: u8 = 111
+pub const BAD_TILE: u8 = 112
 pub const BAD_DATABASE: u8 = 116
 pub const CANNOT_WRITE: u8 = 120
 

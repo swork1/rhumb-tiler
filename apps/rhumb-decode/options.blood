@@ -1,0 +1,126 @@
+/// The options that this program has, with Tippecanoe's names and letters for them.
+namespace rhumb_decode
+
+const CHOICES: [command.Choice; 11] = [
+    command.Choice { short: "s", name: "projection", takes_value: true },
+    command.Choice { short: "F", name: "fractional-coordinates", takes_value: false },
+    command.Choice { short: "I", name: "integer-coordinates", takes_value: false },
+    command.Choice { short: "z", name: "maximum-zoom", takes_value: true },
+    command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
+    command.Choice { short: "l", name: "layer", takes_value: true },
+    command.Choice { short: "c", name: "tag-layer-and-zoom", takes_value: false },
+    command.Choice { short: "S", name: "stats", takes_value: false },
+    command.Choice { short: "f", name: "force", takes_value: false },
+    command.Choice { short: "x", name: "exclude-metadata-row", takes_value: true },
+    command.Choice { short: "y", name: "include", takes_value: true },
+]
+
+pub struct Options {
+    pub file: std.path.OsPath,
+    /// The one tile to decode. Without it, every tile is decoded.
+    pub tile: Option<mbtiles.Place>,
+    pub minzoom: u8,
+    pub maxzoom: u8,
+    pub coordinates: Coordinates,
+    pub projection: geo.Projection,
+    pub shape: Shape,
+    /// The layers and attributes to show. Empty means all of them.
+    pub layers: Vec<std.bytes.Bytes>,
+    pub attributes: Vec<std.bytes.Bytes>,
+    /// Metadata rows to leave out.
+    pub hidden_rows: Vec<std.bytes.Bytes>,
+    /// Whether to carry on after polygons that are drawn wrongly.
+    pub force: bool,
+}
+
+/// How to write the place of a point.
+@derive(Copy, Eq)
+pub enum Coordinates {
+    /// In the chosen projection.
+    World,
+    /// In tile units.
+    Whole,
+    /// As a part of the tile's width.
+    Fraction,
+}
+
+/// What to write.
+@derive(Copy, Eq)
+pub enum Shape {
+    /// A collection of tiles, which hold collections of layers.
+    Nested,
+    /// One feature to a line, each with its own layer and zoom.
+    Lines,
+    /// How much is in each tile.
+    Stats,
+}
+
+/// Reads the arguments after the program name.
+pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } {
+    let words: Vec<std.path.OsPath> = []
+    let o = Options {
+        file: std.path.OsPath.from_bytes([]),
+        tile: .None,
+        minzoom: 0,
+        maxzoom: 32,
+        coordinates: .World,
+        projection: .Degrees,
+        shape: .Nested,
+        layers: [],
+        attributes: [],
+        hidden_rows: [],
+        force: false,
+    }
+    for word in command.read_words(args, CHOICES)? {
+        match word {
+            .File(path) => words.push(path.clone()),
+            .Flag { name, value } => o.set(name, value)?,
+        }
+    }
+    if words.len() != 1 && words.len() != 4 {
+        fail command.Stop { status: command.USAGE, message: "name one file, and add a zoom, column, and row to decode one tile: file.mbtiles [zoom x y]" }
+    }
+    o.file = words[0].clone()
+    if words.len() == 4 { o.tile = .Some(place_of(words[1].to_str_lossy(), words[2].to_str_lossy(), words[3].to_str_lossy())?) }
+    o
+}
+
+/// Applies one option, by its long name.
+priv fn Options.set(mut o: Options, name: str, value: std.bytes.Bytes) fails { command.Stop } {
+    let text: str = std.text.from_utf8_lossy(value.view_of())
+    match name {
+        "projection" => o.projection = match text {
+            "EPSG:4326" => .Degrees,
+            "EPSG:3857" => .WebMeters,
+            _ => fail command.Stop { status: command.USAGE, message: "Unknown projection (-s): $text" },
+        },
+        "fractional-coordinates" => o.coordinates = .Fraction,
+        "integer-coordinates" => o.coordinates = .Whole,
+        "maximum-zoom" => o.maxzoom = std.num.min(parse_number(text, "Maximum zoom")?, 32).to_u8(),
+        "minimum-zoom" => o.minzoom = std.num.min(parse_number(text, "Minimum zoom")?, 33).to_u8(),
+        "layer" => o.layers.push(value.clone()),
+        // Stats win over lines, whichever comes first.
+        "tag-layer-and-zoom" => if o.shape == .Nested { o.shape = .Lines },
+        "stats" => o.shape = .Stats,
+        "force" => o.force = true,
+        "exclude-metadata-row" => o.hidden_rows.push(value.clone()),
+        "include" => o.attributes.push(value.clone()),
+        _ => fail command.unsupported("option --$name is"),
+    }
+}
+
+priv fn place_of(zoom: str, column: str, row: str) -> mbtiles.Place fails { command.Stop } {
+    let z: u64 = parse_number(zoom, "Zoom")?
+    let x: u64 = parse_number(column, "Column")?
+    let y: u64 = parse_number(row, "Row")?
+    if z > 31 || x >> z != 0 || y >> z != 0 {
+        fail command.Stop { status: command.IMPOSSIBLE_TILE, message: "Impossible tile $z/$x/$y" }
+    }
+    mbtiles.Place { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() }
+}
+
+priv fn parse_number(text: str, what: str) -> u64 fails { command.Stop } {
+    std.num.parse_u64(text) catch {
+        _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
+    }
+}

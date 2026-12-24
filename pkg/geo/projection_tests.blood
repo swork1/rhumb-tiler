@@ -110,3 +110,12 @@ test "latitudes stop short of the poles" {
     assert project(10.0, 95.0).y < 0
     assert project(10.0, -90.0).y == 6_962_489_413
 }
+
+test "a position goes back to where it came from" {
+    for p in [Projection.Degrees, Projection.WebMeters] {
+        for at in [WorldPoint { x: 0, y: 0 }, WorldPoint { x: 1_264_800_290, y: 1_614_264_114 }, WorldPoint { x: 4_294_967_295, y: 4_294_967_295 }] {
+            let (x, y) = p.position(at.x.to_f64(), at.y.to_f64())
+            assert p.place(x, y) == at
+        }
+    }
+}
