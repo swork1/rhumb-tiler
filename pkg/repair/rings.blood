@@ -34,7 +34,7 @@ pub fn without_repeats(points: [geo.WorldPoint]) -> Vec<geo.WorldPoint> {
 /// the ring the way Tippecanoe does: Sutherland-Hodgman against the top, right, bottom and left
 /// sides in turn, with the points in tile-local world units and crossings kept as fractions until
 /// each point left is rounded to a whole world unit.
-pub fn clipped(points: [geo.WorldPoint], outer: bool, tile: geo.TileId) -> Vec<geo.WorldPoint> {
+pub fn clipped(points: [geo.WorldPoint], tile: geo.TileId) -> Vec<geo.WorldPoint> {
     let ring: Vec<geo.WorldPoint> = []
     for p in points { if ring.len() == 0 || ring[ring.len() - 1] != p { ring.push(p) } }
     if ring.len() > 1 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
@@ -108,4 +108,55 @@ fn intersect(a: Point, b: Point, edge: u64, minx: f64, miny: f64, maxx: f64, max
 /// Nearest whole number, exact halves away from zero.
 fn round_near(v: f64) -> i64 {
     if v >= 0.0 { std.f64.floor(v + 0.5).to_i64() } else { 0 - std.f64.floor(0.0 - v + 0.5).to_i64() }
+}
+
+/// The ring closed, padded to at least four points, wound the way `outer` needs, and rotated to
+/// start at its far point: furthest from the rounded average of its points, then furthest from
+/// that one. Points are in units of the finest grid of the highest zoom.
+pub fn fixed(ring: Vec<geo.WorldPoint>, outer: bool) -> Vec<geo.WorldPoint> {
+    let r: Vec<geo.WorldPoint> = Vec.with_capacity(ring.len() + 4)
+    for p in ring { r.push(p) }
+    if r.len() == 0 { return r }
+    // Rings come open, with the closing point left off; Tippecanoe closes it before rounding.
+    r.push(r[0])
+    while r.len() < 4 { r.push(r[0]) }
+    let sign: i32 = area_sign(r.view_of())
+    if (sign > 0) != outer { r.reverse() }
+    let count: u64 = r.len() - 1
+    let sx: i64 = 0
+    let sy: i64 = 0
+    for i in 0..count {
+        sx += r[i].x
+        sy += r[i].y
+    }
+    let middle: geo.WorldPoint = geo.WorldPoint { x: sx / count.to_i64(), y: sy / count.to_i64() }
+    let first: u64 = furthest(r.view_of(), count, middle)
+    let second: u64 = furthest(r.view_of(), count, r[first])
+    let out: Vec<geo.WorldPoint> = Vec.with_capacity(r.len())
+    for a in 0..r.len() {
+        out.push(r[(a + second) % count])
+    }
+    out
+}
+
+/// The point of the first `count` points that is furthest from `from`, measured in steps of 16
+/// with the division rounded toward zero. Ties go to the point that sorts first from the bottom.
+fn furthest(ring: [geo.WorldPoint], count: u64, from: geo.WorldPoint) -> u64 {
+    let best: u64 = 0
+    let best_d2: i64 = 0
+    for a in 0..count {
+        let xd: i64 = (ring[a].x - from.x) / 16
+        let yd: i64 = (ring[a].y - from.y) / 16
+        let d2: i64 = xd * xd + yd * yd
+        if d2 > best_d2 || (d2 == best_d2 && earlier(ring[a], ring[best])) {
+            best = a
+            best_d2 = d2
+        }
+    }
+    best
+}
+
+/// Whether `a` comes before `b` when sorted from the bottom up, then west to east.
+pub fn earlier(a: geo.WorldPoint, b: geo.WorldPoint) -> bool {
+    a.y < b.y || (a.y == b.y && a.x < b.x)
 }

@@ -6,7 +6,8 @@ namespace repair
 /// What one tile of the zoom draws of the polygon.
 pub struct Cut {
     pub tile: geo.TileId,
-    pub rings: Vec<Vec<geo.TilePoint>>,
+    /// The rings of the polygon in tile-local world units.
+    pub rings: Vec<Ring>,
     /// Whether the polygon reaches the tile at all before rounding, which lets the next zoom go on.
     pub reached: bool,
 }
@@ -27,7 +28,12 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: u8, detail: u8) -> Vec<Cut> {
     let reach0: i64 = geo.buffer_reach(0)
     let current: Vec<Shape> = []
     let start: u8 = if extent.min.x <= reach0 || extent.max.x >= geo.TILE_SPAN - reach0 {
-        for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] { current.push(Shape { x: 0, y: 0, rings: shifted(rings, shift) }) }
+        // Tippecanoe adds a copy shifted a world over to the other side, for each side the polygon
+        // comes near, and cuts the whole thing to the one tile of the lowest zoom.
+        let both: Vec<Ring> = copied(rings)
+        if extent.min.x <= reach0 { append_shifted(mut both, rings, geo.TILE_SPAN) }
+        if extent.max.x >= geo.TILE_SPAN - reach0 { append_shifted(mut both, rings, -geo.TILE_SPAN) }
+        current.push(Shape { x: 0, y: 0, rings: both })
         0
     } else if extent.min.y < 0 || extent.max.y > geo.TILE_SPAN {
         current.push(Shape { x: 0, y: 0, rings: copied(rings) })
@@ -65,18 +71,19 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: u8, detail: u8) -> Vec<Cut> {
     let out: Vec<Cut> = []
     for shape in current {
         let tile = geo.TileId { z, x: shape.x.to_u32(), y: shape.y.to_u32() }
+        let span: i64 = geo.TILE_SPAN >> z.to_i64()
+        let ox: i64 = tile.x.to_i64() * span
+        let oy: i64 = tile.y.to_i64() * span
         let local: Vec<Ring> = []
         for ring in shape.rings {
             let points: Vec<geo.WorldPoint> = Vec.with_capacity(ring.points.len())
             for p in ring.points {
-                let at: geo.TilePoint = geo.local(p, tile, detail)
-                points.push(geo.WorldPoint { x: at.x.to_i64(), y: at.y.to_i64() })
+                points.push(geo.WorldPoint { x: p.x - ox, y: p.y - oy })
             }
             local.push(Ring { points, outer: ring.outer })
         }
-        let drawn: Vec<Vec<geo.TilePoint>> = fill_local(local)
         let reached: bool = any_points(shape.rings.view_of())
-        if drawn.len() > 0 || reached { out.push(Cut { tile, rings: drawn, reached }) }
+        if local.len() > 0 || reached { out.push(Cut { tile, rings: local, reached }) }
     }
     out
 }
@@ -123,20 +130,18 @@ fn copied(rings: [Ring]) -> Vec<Ring> {
     out
 }
 
-fn shifted(rings: [Ring], shift: i64) -> Vec<Ring> {
-    let out: Vec<Ring> = Vec.with_capacity(rings.len())
+fn append_shifted(mut out: Vec<Ring>, rings: [Ring], shift: i64) {
     for ring in rings {
         let points: Vec<geo.WorldPoint> = Vec.with_capacity(ring.points.len())
         for p in ring.points { points.push(geo.WorldPoint { x: p.x + shift, y: p.y }) }
         out.push(Ring { points, outer: ring.outer })
     }
-    out
 }
 
 fn clip_rings(rings: [Ring], tile: geo.TileId) -> Vec<Ring> {
     let out: Vec<Ring> = []
     for ring in rings {
-        let c: Vec<geo.WorldPoint> = clipped(ring.points.view_of(), ring.outer, tile)
+        let c: Vec<geo.WorldPoint> = clipped(ring.points.view_of(), tile)
         if c.len() >= 3 { out.push(Ring { points: c, outer: ring.outer }) }
     }
     out

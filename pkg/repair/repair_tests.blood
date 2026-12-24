@@ -30,7 +30,7 @@ test "a hole is cut out of a square" {
 test "the pieces of a clipped square" {
     let ring = square_ring(100.0, 0.0, 101.0, 1.0, true, 0)
     let norm: Vec<geo.WorldPoint> = normalized(ring.points.view_of(), true)
-    let c: Vec<geo.WorldPoint> = clipped(norm.view_of(), true, geo.TileId { z: 0, x: 0, y: 0 })
+    let c: Vec<geo.WorldPoint> = clipped(norm.view_of(), geo.TileId { z: 0, x: 0, y: 0 })
     assert c.len() == 4
     let edges: Vec<Directed> = []
     for i in 0..c.len() { edges.push(Directed { a: c[i], b: c[(i + 1) % c.len()] }) }
@@ -61,7 +61,7 @@ test "a bowtie keeps one of its two lobes" {
 test "the pieces of a bowtie" {
     let pts: Vec<geo.WorldPoint> = snapped([(100.0, 0.0), (101.0, 1.0), (101.0, 0.0), (100.0, 1.0)], 0)
     let norm: Vec<geo.WorldPoint> = normalized(pts.view_of(), true)
-    let c: Vec<geo.WorldPoint> = clipped(norm.view_of(), true, geo.TileId { z: 0, x: 0, y: 0 })
+    let c: Vec<geo.WorldPoint> = clipped(norm.view_of(), geo.TileId { z: 0, x: 0, y: 0 })
     assert c.len() == 4
     let edges: Vec<Directed> = []
     for i in 0..c.len() { edges.push(Directed { a: c[i], b: c[(i + 1) % c.len()] }) }

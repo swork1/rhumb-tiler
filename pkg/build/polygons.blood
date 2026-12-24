@@ -1,5 +1,5 @@
-/// The polygons of one zoom, cut and repaired for each tile they reach, and packed until each tile is
-/// put together.
+/// The polygons of one zoom, cut, reduced, simplified and repaired for each tile they reach, and
+/// packed until each tile is put together.
 ///
 /// Each one is packed as: how many rings it has in the tile, then for each the number of its points
 /// and the points, in tile units, each as the distance from the one before.
@@ -7,24 +7,115 @@ namespace build
 
 struct Polygons {
     packed: std.bytes.Bytes,
+    /// The tiny area accumulated in each tile so far, in world units squared.
+    accum: std.Map<u64, f64>,
+    /// How many features this zoom reduced as tiny polygons.
+    tiny_polygons: u64,
 }
 
-fn Polygons.new() -> Polygons { Polygons { packed: std.bytes.Bytes.new() } }
+/// What one zoom does with a polygon: only look for where it reaches, draw it as it is, or draw it
+/// with tiny polygons reduced to squares.
+@derive(Copy, Eq)
+pub enum Drawing {
+    Look,
+    WithoutTiny,
+    WithTiny,
+}
+
+fn Polygons.new() -> Polygons { Polygons { packed: std.bytes.Bytes.new(), accum: std.Map.new(), tiny_polygons: 0 } }
 
 /// Cuts the polygon that `head` starts to the tiles of zoom `z`. Adds a placement for each tile that
 /// draws something, if `draw` is true. Returns whether any tile holds a part of it, even if too small
 /// to draw.
-fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<Placement>, rank: u32, layer: u32, z: u8, detail: u8, draw: bool) -> bool {
+fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<Placement>, rank: u32, layer: u32, z: u8, detail: u8, drawing: Drawing, tolerance: Option<f64>) -> bool {
+    let draw: bool = drawing != .Look
+    let reduce_tiny: bool = drawing == .WithTiny
     let cuts: Vec<repair.Cut> = features.polygon_cuts(head, z, detail)
     let reached: bool = false
     for c in cuts {
         if c.reached { reached = true }
-        if draw && c.rings.len() > 0 {
-            let at: u64 = p.pack(c.rings)
-            out.push(Placement { tile: (c.tile.x.to_u64() << 32) | c.tile.y.to_u64(), rank, layer, at })
+        if !draw { continue }
+        let tile: geo.TileId = c.tile
+        let rings: Vec<repair.Ring> = c.rings.clone()
+        let still: bool = true
+        if reduce_tiny {
+            let tile_key: u64 = (tile.x.to_u64() << 32) | tile.y.to_u64()
+            let accum: f64 = match p.accum.get_cloned(tile_key) {
+                .Some(a) => a,
+                .None => 0.0,
+            }
+            let cut = repair.reduce_tiny(mut rings, features.tiny_size.to_i64(), z, detail, mut accum)
+            p.accum.insert(tile_key, cut.accum)
+            still = cut.still
+            if cut.reduced { p.tiny_polygons += 1 }
+            rings = cut.rings
         }
+        if rings.len() == 0 { continue }
+        if too_small(rings.view_of(), z, detail) { continue }
+        if tolerance is .Some(t) && still {
+            let unit: i64 = 1 << (32 - z - detail).to_i64()
+            rings = simplified_rings(rings.view_of(), tile, t * unit.to_f64(), features)
+        }
+        let tile_rings: Vec<repair.Ring> = []
+        for ring in rings {
+            let points: Vec<geo.WorldPoint> = Vec.with_capacity(ring.points.len())
+            for at in ring.points {
+                let place: geo.TilePoint = geo.local_point(at, z, detail)
+                points.push(geo.WorldPoint { x: place.x.to_i64(), y: place.y.to_i64() })
+            }
+            tile_rings.push(repair.Ring { points, outer: ring.outer })
+        }
+        let drawn: Vec<Vec<geo.TilePoint>> = repair.fill_local(tile_rings)
+        if drawn.len() == 0 { continue }
+        let at: u64 = p.pack(drawn)
+        out.push(Placement { tile: (tile.x.to_u64() << 32) | tile.y.to_u64(), rank, layer, at })
     }
     reached
+}
+
+/// Whether every point of `rings` rounds to the same place in the tile, as Tippecanoe checks before
+/// it draws one.
+fn too_small(rings: [repair.Ring], z: u8, detail: u8) -> bool {
+    let first = geo.local_point(rings[0].points[0], z, detail)
+    for ring in rings {
+        for p in ring.points {
+            if geo.local_point(p, z, detail) != first { return false }
+        }
+    }
+    true
+}
+
+/// Leaves out the points that a ring hardly needs, with every shared node and tile-boundary crossing.
+/// Rings are in tile-local world units.
+fn simplified_rings(rings: [repair.Ring], tile: geo.TileId, tolerance: f64, features: Features) -> Vec<repair.Ring> {
+    let span: i64 = geo.TILE_SPAN >> tile.z.to_i64()
+    let ox: i64 = tile.x.to_i64() * span
+    let oy: i64 = tile.y.to_i64() * span
+    let box = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: span, y: span } }
+    let out: Vec<repair.Ring> = Vec.with_capacity(rings.len())
+    for ring in rings {
+        let closed: Vec<geo.WorldPoint> = Vec.with_capacity(ring.points.len() + 1)
+        for at in ring.points { closed.push(at) }
+        closed.push(ring.points[0])
+        let outline = clip.Outline.new()
+        clip.ring_outline(closed.view_of(), box, mut outline)
+        if features.nodes is .Some(nodes) {
+            for i in 0..outline.points.len() {
+                let at: geo.WorldPoint = outline.points[i]
+                if nodes.has(geo.WorldPoint { x: at.x + ox, y: at.y + oy }) { outline.kept[i] = true }
+            }
+        }
+        let simpler = simplify.Simplifier.new()
+        simpler.polygon(outline.points.view_of(), tolerance, 4, features.keeps_nodes, mut outline.kept)
+        let points: Vec<geo.WorldPoint> = []
+        for i in 0..outline.points.len() {
+            if outline.kept[i] { points.push(outline.points[i]) }
+        }
+        if points.len() > 1 && points[0] == points[points.len() - 1] { points.truncate(points.len() - 1) }
+        if points.len() < 3 { continue }
+        out.push(repair.Ring { points, outer: ring.outer })
+    }
+    out
 }
 
 /// Packs the rings of one tile. Returns where they start.

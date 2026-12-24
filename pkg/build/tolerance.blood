@@ -22,24 +22,71 @@ pub fn Features.keep_nodes(mut fs: Features) {
 /// features are added.
 pub fn Features.simplify(mut fs: Features, tolerance: Tolerance) {
     fs.tolerance = tolerance
-    if fs.keeps_nodes && fs.line_points > 0 && (tolerance.below is .Some(_) || tolerance.last is .Some(_)) { fs.nodes = .Some(fs.find_nodes()) }
+    if fs.keeps_nodes && (fs.line_points > 0 || fs.polygon_points > 0) && (tolerance.below is .Some(_) || tolerance.last is .Some(_)) { fs.nodes = .Some(fs.find_nodes()) }
 }
 
 /// Whether lines are known to meet at `p`.
 fn Features.is_node(fs: Features, p: geo.WorldPoint) -> bool { if fs.nodes is .Some(n) { n.has(p) } else { false } }
 
 priv fn Features.find_nodes(fs: Features) -> simplify.Nodes {
-    let search = simplify.NodeSearch.new(fs.line_points)
+    let search = simplify.NodeSearch.new(fs.line_points + fs.polygon_points)
     let lines = clip.Pieces.new()
+    let rings: Vec<repair.Ring> = []
     for first in [true, false] {
         for item in fs.items {
             let head: Head = fs.head(item.at)
-            if head.kind() != .LineString { continue }
-            fs.read_lines(head, mut lines)
-            for l in 0..lines.len() { if first { search.count(lines.points_of(l)) } else { search.visit(lines.points_of(l)) } }
+            if head.kind() == .LineString {
+                fs.read_lines(head, mut lines)
+                for l in 0..lines.len() { if first { search.count(lines.points_of(l)) } else { search.visit(lines.points_of(l)) } }
+                continue
+            }
+            if head.kind() != .Polygon { continue }
+            fs.read_polygons(head, mut rings)
+            for ring in rings {
+                if ring.points.len() < 3 { continue }
+                if first { search.count_ring(ring.points.view_of()) } else {
+                    search.visit_ring(ring.points.view_of())
+                    search.force_point(ring.points[0])
+                    let which: u64 = furthest_from(ring.points.view_of())
+                    search.force_point(ring.points[which])
+                    search.force_point(ring.points[furthest_from_line(ring.points.view_of(), which)])
+                }
+            }
         }
     }
     search.finish()
+}
+
+/// The point after the first one that is furthest from the first point. Ties go to the point that
+/// sorts first from the bottom.
+fn furthest_from(points: [geo.WorldPoint]) -> u64 {
+    let best: u64 = 0
+    let far: f64 = 0.0
+    for k in 1..points.len() {
+        let xd: f64 = (points[k].x - points[0].x).to_f64()
+        let yd: f64 = (points[k].y - points[0].y).to_f64()
+        let d: f64 = xd * xd + yd * yd
+        if d > far || (d == far && repair.earlier(points[k], points[best])) {
+            far = d
+            best = k
+        }
+    }
+    best
+}
+
+/// The point after the first one that is furthest from the line from the first point to the one at
+/// `which`.
+fn furthest_from_line(points: [geo.WorldPoint], which: u64) -> u64 {
+    let best: u64 = 0
+    let most: f64 = 0.0
+    for k in 1..points.len() {
+        let d: f64 = simplify.distance_from_line(points[k], points[0], points[which])
+        if d > most || (d == most && repair.earlier(points[k], points[best])) {
+            most = d
+            best = k
+        }
+    }
+    best
 }
 
 fn Tolerance.at(t: Tolerance, z: u8, range: ZoomRange) -> Option<f64> { if z == range.max { t.last } else { t.below } }

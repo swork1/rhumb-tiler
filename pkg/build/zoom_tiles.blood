@@ -26,6 +26,8 @@ pub struct ZoomTiles {
     /// Of the tiles handed out, the one with the most points, counting buffer copies and ends of lines.
     /// Ties go to the smallest column, then row.
     pub fullest: Option<geo.TileId>,
+    /// How many features this zoom reduced as tiny polygons.
+    pub tiny_polygons: u64,
     most: u64,
     /// Features thinned out, as Tippecanoe counts them: once for each tile that looked at them.
     pub thinned_out: u64,
@@ -60,8 +62,15 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
         if head.kind() == .Polygon {
             // Polygons are never thinned out either.
             if z > head.zooms.max { continue }
-            let draw: bool = z >= head.zooms.min
-            let reached: bool = polygons.place(features, head, mut placements, rank.to_u32(), layer, z, detail, draw)
+            let tolerance: Option<f64> = features.tolerance.at(z, range)
+            let draw: build.Drawing = if z < head.zooms.min {
+                .Look
+            } else if features.tiny_mode != .Never && !(features.tiny_mode == .NotAtMax && z == range.max) {
+                .WithTiny
+            } else {
+                .WithoutTiny
+            }
+            let reached: bool = polygons.place(features, head, mut placements, rank.to_u32(), layer, z, detail, draw, tolerance)
             if reached && z < head.zooms.max { goes_on = true }
             continue
         }
@@ -92,7 +101,8 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
         }
     }
     arrange(mut placements, mut features, mut thinner, z)
-    ZoomTiles { z, detail, placements: move placements, lines: move lines, polygons: move polygons, done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, goes_on }
+    let tiny_count: u64 = polygons.tiny_polygons
+    ZoomTiles { z, detail, placements: move placements, lines: move lines, polygons: move polygons, done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
 }
 
 /// Sorts what one zoom draws, and leaves out what is thinned out after all.

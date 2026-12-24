@@ -42,6 +42,8 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     features.sort(o.order)
     features.thin(o.thinning(), range)
     features.simplify(o.tolerance())
+    let mode: build.TinyMode = if o.no_tiny_polygons { .Never } else if o.no_tiny_at_max { .NotAtMax } else { .Always }
+    features.tiny_polygons(o.tiny_size, mode)
     let words: Vec<str> = [program_name()]
     for a in args { words.push(std.text.from_utf8_lossy(a.view_of())) }
     // The old tileset goes only once there is something to replace it with.
@@ -82,9 +84,6 @@ priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: b
             let piece: Vec<geojson.InputFeature> = []
             more = reader.next(mut piece)?
             for f in piece {
-                if f.geometry.kind == .Polygon {
-                    if o.polygon_limits() is .Some(what) { fail unsupported("$path: $what") }
-                }
                 features.add(f, layer)
             }
         }
@@ -94,7 +93,6 @@ priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: b
     } catch {
         std.sys.IoError { kind, .. } => fail Stop { status: NO_FEATURES, message: "$path: ${kind.message()}" }
         geojson.Broken { line, problem } => fail broken(path, line, problem)
-        Stop { status, message } => fail Stop { status, message: message.clone() }
     }
 }
 
@@ -129,9 +127,11 @@ priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomR
     let fullest: Option<geo.TileId> = .None
     let shown: build.ZoomRange = range
     let thinned_out: Vec<u64> = Vec.filled(range.max.to_u64() + 1, 0)
+    let tiny: Vec<u64> = Vec.filled(range.max.to_u64() + 1, 0)
     for z in range.min..=range.max {
         let tiles = build.place_features(mut features, range, z)
         thinned_out[z.to_u64()] = tiles.thinned_out
+        tiny[z.to_u64()] = tiles.tiny_polygons
         while tiles.next(features) is .Some(tile) { writer.add_tile(pack(o, tile, features)?)? }
         if z == range.max { fullest = tiles.fullest }
         if !tiles.goes_on {
@@ -140,7 +140,7 @@ priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomR
             break
         }
     }
-    writer.finish(metadata_rows(o, build.summarize(features, fullest, shown), thinned_out, words))?
+    writer.finish(metadata_rows(o, build.summarize(features, fullest, shown), thinned_out, tiny, words))?
 }
 
 /// Encodes and compresses one tile, and stops if it is over a limit.

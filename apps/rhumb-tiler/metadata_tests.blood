@@ -11,8 +11,14 @@ test "other words are quoted for a shell" {
 }
 
 test "strategies list every zoom, if any was thinned out" {
-    assert (strategies([292, 281, 0]) ?? "") == "[{\"dropped_by_rate\":292},{\"dropped_by_rate\":281},{}]"
-    assert strategies([0, 0]) == .None
+    assert (strategies([292, 281, 0], []) ?? "") == "[{\"dropped_by_rate\":292},{\"dropped_by_rate\":281},{}]"
+    assert strategies([0, 0], [0, 0]) == .None
+}
+
+test "strategies count tiny polygons" {
+    assert (strategies([0, 0], [0, 3]) ?? "") == "[{},{\"tiny_polygons\":3}]"
+    assert (strategies([5, 0], [0, 3]) ?? "") == "[{\"dropped_by_rate\":5},{\"tiny_polygons\":3}]"
+    assert (strategies([5, 0], [2, 0]) ?? "") == "[{\"dropped_by_rate\":5,\"tiny_polygons\":2},{}]"
 }
 
 test "decisions name the base zoom and drop rate" {

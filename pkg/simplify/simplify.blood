@@ -100,3 +100,64 @@ priv fn Way.distance(w: Way, p: geo.WorldPoint) -> f64 {
     let across_y: f64 = y.to_f64() - part * w.dy.to_f64()
     std.f64.floor(std.f64.sqrt(across_x * across_x + across_y * across_y) * 16.0 + 0.5) / 16.0
 }
+
+/// Simplifies a closed polygon ring, with `retain` points to keep regardless of distance, as
+/// Tippecanoe does for polygons. `points` includes the repeated closing point at the end. `kept`
+/// marks the points that must stay: endpoints, boundary crossings and shared nodes. When `shared`
+/// is true, the retain count is reduced by one for each such necessary point after the first.
+pub fn Simplifier.polygon(mut s: Simplifier, points: [geo.WorldPoint], tolerance: f64, retain_in: u64, shared: bool, mut kept: Vec<bool>) {
+    let n: u64 = points.len()
+    if n < 2 { return }
+    kept[0] = true
+    kept[n - 1] = true
+    let retain: u64 = retain_in
+    if shared {
+        for here in 1..n {
+            if kept[here] && retain > 0 { retain -= 1 }
+        }
+    }
+    let kept_count: u64 = 2
+    let prev: u64 = 0
+    for here in 1..n {
+        if kept[here] {
+            s.open.push(Stretch { from: prev, to: here })
+            prev = here
+        }
+    }
+    loop {
+        let stretch: Stretch = s.open.pop() ?? break
+        let first: u64 = stretch.from
+        let second: u64 = stretch.to
+        let forward: bool = is_before(points[first], points[second])
+        let way: Way = if forward { Way.new(points[first], points[second]) } else { Way.new(points[second], points[first]) }
+        let best: Option<u64> = .None
+        let best_at: u64 = first
+        let most: f64 = -1.0
+        for i in 1..second - first {
+            let at: u64 = if forward { first + i } else { second - i }
+            let d: f64 = way.distance(points[at])
+            if (d > tolerance || kept_count < retain) && (d > most || (d == most && is_before(points[at], points[best_at]))) {
+                most = d
+                best = .Some(at)
+                best_at = at
+            }
+        }
+        if best is .Some(at) {
+            kept[at] = true
+            kept_count += 1
+            if forward {
+                if at - first > 1 { s.open.push(Stretch { from: first, to: at }) }
+                if second - at > 1 { s.open.push(Stretch { from: at, to: second }) }
+            } else {
+                if second - at > 1 { s.open.push(Stretch { from: at, to: second }) }
+                if at - first > 1 { s.open.push(Stretch { from: first, to: at }) }
+            }
+        }
+    }
+}
+
+/// The distance from `point` to the line from `a` to `b`, rounded to a 16th of a world unit, as
+/// Tippecanoe's `distance_from_line` computes it.
+pub fn distance_from_line(point: geo.WorldPoint, a: geo.WorldPoint, b: geo.WorldPoint) -> f64 {
+    Way.new(a, b).distance(point)
+}

@@ -42,3 +42,22 @@ test "the place is rounded for the highest zoom" {
     let ring = square(10.0, 10.0, 20.0, 20.0)
     assert polygon_key([ring], [true], .Degrees, 2) == 10766510149439848448
 }
+
+test "a hole that rounds to one point still counts its closing point" {
+    let outer: Vec<geojson.LonLat> = [
+        geojson.LonLat { lon: 1.0589, lat: 10.5348 },
+        geojson.LonLat { lon: -4.6175, lat: 13.9891 },
+        geojson.LonLat { lon: -7.3768, lat: 13.9871 },
+        geojson.LonLat { lon: -7.1479, lat: 11.1489 },
+        geojson.LonLat { lon: -7.0992, lat: 10.8675 },
+        geojson.LonLat { lon: -7.0711, lat: 8.0702 },
+        geojson.LonLat { lon: -3.9399, lat: 6.0844 },
+    ]
+    let hole: Vec<geojson.LonLat> = [
+        geojson.LonLat { lon: -4.2478, lat: 10.1459 },
+        geojson.LonLat { lon: -4.2457, lat: 10.136 },
+        geojson.LonLat { lon: -4.2383, lat: 10.1279 },
+        geojson.LonLat { lon: -4.2149, lat: 10.141 },
+    ]
+    assert polygon_key([outer, hole], [true, false], .Degrees, 0) == 4582963476174995456
+}

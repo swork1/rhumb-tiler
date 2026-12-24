@@ -31,6 +31,9 @@ pub struct Features {
     latest: u64,
     /// Whether any feature sets its own lowest or highest zoom.
     has_zooms: bool,
+    /// How small polygons are reduced to squares or dropped, as Tippecanoe does.
+    tiny_size: u32,
+    tiny_mode: TinyMode,
     /// How many points the lines have together.
     line_points: u64,
     /// How many points the polygons have together.
@@ -66,6 +69,8 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         places: [],
         latest: 0,
         has_zooms: false,
+        tiny_size: 2,
+        tiny_mode: .Always,
         line_points: 0,
         polygon_points: 0,
         reach: Reach.new(),
@@ -240,6 +245,7 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
     let packed: [u8] = fs.packed.view_of()
     let next: u64 = head.geometry
     let parts: u64 = mvt.read_varint(packed, mut next)
+    let unit: i64 = geo.finest_unit(fs.grid)
     let p = geo.WorldPoint { x: 0, y: 0 }
     for _ in 0..parts {
         let outer: bool = packed[next] != 0
@@ -251,7 +257,17 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
             p.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
             points.push(geo.snap(p, fs.grid))
         }
-        out.push(repair.Ring { points: repair.normalized(points.view_of(), outer), outer })
+        let scaled: Vec<geo.WorldPoint> = Vec.with_capacity(count)
+        for q in points {
+            scaled.push(geo.WorldPoint { x: q.x / unit, y: q.y / unit })
+        }
+        let fixed: Vec<geo.WorldPoint> = repair.fixed(scaled, outer)
+        let open: Vec<geo.WorldPoint> = Vec.with_capacity(fixed.len())
+        for p in fixed {
+            open.push(geo.WorldPoint { x: p.x * unit, y: p.y * unit })
+        }
+        if open.len() > 1 && open[0] == open[open.len() - 1] { open.truncate(open.len() - 1) }
+        out.push(repair.Ring { points: open, outer })
     }
 }
 
@@ -298,6 +314,20 @@ fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64) -> mvt.Geometr
 }
 
 /// Whether there are no features.
+/// Whether tiny polygons are reduced to squares at a zoom.
+@derive(Copy, Eq)
+pub enum TinyMode {
+    Always,
+    Never,
+    NotAtMax,
+}
+
+/// Sets how small a polygon may be before it is reduced to a square or left out, and when.
+pub fn Features.tiny_polygons(mut fs: Features, size: u32, mode: TinyMode) {
+    fs.tiny_size = size
+    fs.tiny_mode = mode
+}
+
 pub fn Features.is_empty(fs: Features) -> bool { fs.items.len() == 0 }
 
 pub fn Features.len(fs: Features) -> u64 { fs.items.len() }

@@ -1,0 +1,80 @@
+namespace repair
+
+/// A square ring of side `side` in world units, starting at `x`, `y`, wound as an outside ring.
+fn box_ring(x: i64, y: i64, side: i64, outer: bool) -> Ring {
+    let points: Vec<geo.WorldPoint> = [
+        geo.WorldPoint { x, y },
+        geo.WorldPoint { x: x + side, y },
+        geo.WorldPoint { x: x + side, y: y + side },
+        geo.WorldPoint { x, y: y + side },
+    ]
+    if !outer { points.reverse() }
+    Ring { points, outer }
+}
+
+fn texts(rings: [Ring]) -> str {
+    let out: str = ""
+    for ring in rings {
+        for p in ring.points { out = "$out${p.x},${p.y} " }
+        out = "$out/ "
+    }
+    std.text.trim_end(out).clone()
+}
+
+test "a ring the size of the pixel adds up but makes no square" {
+    // At zoom 12 with detail 12, a world unit is a tile unit, and size 2 is a pixel of 512.
+    let rings = [box_ring(0, 0, 512, true)]
+    let accum = 0.0
+    let r = reduce_tiny(mut rings, 2, 12, 12, mut accum)
+    assert r.rings.len() == 0 && r.reduced && !r.still
+    assert r.accum == 262144.0
+    // One unit more makes it real.
+    let big_rings = [box_ring(0, 0, 513, true)]
+    let big_accum = 0.0
+    let big = reduce_tiny(mut big_rings, 2, 12, 12, mut big_accum)
+    assert big.rings.len() == 1 && !big.reduced && big.still && big.accum == 0.0
+}
+
+test "a square comes out once enough tiny rings add up" {
+    let rings = [box_ring(0, 0, 500, true)]
+    let accum = 0.0
+    let r = reduce_tiny(mut rings, 2, 12, 12, mut accum)
+    assert r.rings.len() == 0 && r.accum == 250000.0
+    let more_rings = [box_ring(1000, 2000, 500, true)]
+    let more_accum = r.accum
+    let more = reduce_tiny(mut more_rings, 2, 12, 12, mut more_accum)
+    assert more.rings.len() == 1 && more.reduced && !more.still
+    // Centered on the first point of the ring that went over, and one pixel of area taken off.
+    assert texts(more.rings.view_of()) == "744,1744 1256,1744 1256,2256 744,2256 /"
+    assert more.accum == 237856.0
+}
+
+test "a tiny hole in a real outer ring stays" {
+    let rings = [box_ring(0, 0, 2000, true), box_ring(500, 500, 100, false)]
+    let accum = 0.0
+    let r = reduce_tiny(mut rings, 2, 12, 12, mut accum)
+    assert r.rings.len() == 2 && !r.reduced && r.still && r.accum == 0.0
+}
+
+test "a tiny outer ring takes its tiny hole down with it" {
+    let rings = [box_ring(0, 0, 500, true), box_ring(100, 100, 100, false)]
+    let accum = 0.0
+    let r = reduce_tiny(mut rings, 2, 12, 12, mut accum)
+    assert r.rings.len() == 0 && r.reduced && !r.still && r.accum == 240000.0
+}
+
+test "area is measured from the first point" {
+    let ring = Ring {
+        points: [
+            geo.WorldPoint { x: 1000, y: 2000 },
+            geo.WorldPoint { x: 1500, y: 2000 },
+            geo.WorldPoint { x: 1500, y: 2500 },
+            geo.WorldPoint { x: 1000, y: 2500 },
+        ],
+        outer: true,
+    }
+    assert area_of(ring.points.view_of()) == 250000.0
+    let back = Ring { points: ring.points.clone(), outer: true }
+    back.points.reverse()
+    assert area_of(back.points.view_of()) == -250000.0
+}

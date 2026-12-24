@@ -1,11 +1,13 @@
 # Tippecanoe tests that our programs pass. scripts/compat.sh --update adds to this list; nothing may leave it.
 tests/attribute-type/out/-z0_-Tinttype%3aint_-Tfloattype%3afloat_-Tbooltype%3abool_-Tstringtype%3astring.json
 tests/attribute-type/out/-z0_-pN.json
+tests/curve/out/-z2.json
 tests/epsg-3857/out/-yNAME_-z5_-sEPSG%3a3857.json
 tests/high-longitude/out/-z1.json
 tests/highzoom/out/-z30.json
 tests/id/out/-Z11.json
 tests/invalid-linestring/out/-z0.json
+tests/invalid-polygon/out/-z0.json
 tests/longattr/out/-z0.json
 tests/longattr/out/-z0_--maximum-string-attribute-length_20.json
 tests/longjson/out/-z0.json
@@ -28,7 +30,9 @@ tests/ne_110m_populated_places/out/-z0_-r1_-yNAME_-ySOV0NAME_-yELEVATION_-YNAME%
 tests/nested/out/-z0_--preserve-input-order.json
 tests/nonascii/out/-z0.json
 tests/overflow/out/-z0.json
+tests/overlap/out/-z0.json
 tests/overture-235/out/-z0.json
+tests/polygon-winding/out/-z0.json
 tests/stable/out/-z20_-Z20.json
 tests/stable/out/-z3_-B0.json
 tests/stringid/out/-z0.json
