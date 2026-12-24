@@ -14,10 +14,12 @@ pub struct Features {
     order: DrawOrder,
     arrangement: Arrangement,
     clustering: Clustering,
+    multiplier: Multiplier,
     /// How big each item is. Empty unless tiles draw features by size.
     sizes: Vec<u64>,
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
+    drop_rate: f64,
     /// What tiles do when they are too big, and what that takes to know about each item.
     shrink: Shrink,
     measures: Vec<u64>,
@@ -73,11 +75,13 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         order: .Geographic,
         arrangement: Arrangement.new(),
         clustering: Clustering.new(),
+        multiplier: Multiplier.new(),
         sizes: [],
         tolerance: Tolerance { below: .None, last: .None },
         nodes: .None,
         keeps_nodes: false,
         lowest: [],
+        drop_rate: 1.0,
         shrink: .Coarser,
         measures: [],
         layers: [],

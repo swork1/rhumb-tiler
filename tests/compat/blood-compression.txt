@@ -6,6 +6,7 @@ tests/muni/out/-Z11_-z13_-M10000.json
 tests/muni/out/-Z11_-z13_-M10000_-ad.json
 tests/muni/out/-Z11_-z13_-M10000_-pd.json
 tests/muni/out/-Z11_-z13_-M5000_-as.json
+tests/muni/out/-z10_--retain-points-multiplier_10_-M10000_--drop-smallest-as-needed.json
 tests/ne_110m_admin_0_countries/out/-ae_-zg_-M5000_--drop-densest-as-needed.json
 tests/ne_110m_admin_0_countries/out/-ae_-zg_-M5000_--drop-fraction-as-needed.json
 tests/ne_110m_admin_0_countries/out/-ae_-zg_-M5000_--drop-smallest-as-needed.json

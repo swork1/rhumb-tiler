@@ -1,0 +1,67 @@
+/// Whether a tile keeps each feature, before it knows if they all fit.
+namespace build
+
+@derive(Copy, Eq)
+enum Standing {
+    /// It stays, and leads a group.
+    Kept,
+    /// It can stay as one of the group before it, if that has room.
+    Joins,
+    /// It stays because there is nothing else near.
+    Fills,
+    /// It goes, if there is a feature to stand for it.
+    ThinnedOut,
+}
+
+/// Goes through the features that one tile looks at, in geographic order.
+struct Standings {
+    z: f64,
+    /// Features that zooms up to this one keep can join a group.
+    reach: f64,
+    times: u64,
+    gap: Option<u64>,
+    /// How many have joined the latest group of each layer, by its number. Nothing before its first feature.
+    joined: Vec<Option<u64>>,
+    /// The place of the latest one that is not thinned out.
+    before: u64,
+}
+
+fn Standings.new(features: Features, z: u8) -> Standings {
+    let m: Multiplier = features.multiplier
+    let more: f64 = if m.times > 1 { natural_log(m.times.to_f64()) / natural_log(features.drop_rate) } else { 0.0 }
+    Standings { z: z.to_f64(), reach: z.to_f64() + more, times: m.times, gap: m.gap_at(z), joined: Vec.filled(features.layers.len(), .None), before: 0 }
+}
+
+/// The standing of the next feature, at `key` in the layer with this number. `lowest` is the lowest zoom that
+/// keeps it, or nothing if it sets that itself.
+fn Standings.next(mut s: Standings, layer: u64, key: u64, lowest: Option<u8>) -> Standing {
+    let standing: Standing = s.judge(layer, key, lowest)
+    if standing != .ThinnedOut { s.before = key }
+    standing
+}
+
+priv fn Standings.judge(mut s: Standings, layer: u64, key: u64, lowest: Option<u8>) -> Standing {
+    let .Some(zoom) = lowest else { return .Kept }
+    let .Some(joined) = s.joined[layer] else {
+        // The first one always stays.
+        s.joined[layer] = .Some(0)
+        return .Kept
+    }
+    // Between two zooms, the place decides, so that a group can have any size.
+    let from: f64 = zoom.to_f64() - (key >> 2).reverse_bits().to_f64() / 18446744073709551616.0
+    if s.z >= from {
+        s.joined[layer] = .Some(0)
+        return .Kept
+    }
+    if s.reach >= from && joined + 1 < s.times {
+        s.joined[layer] = .Some(joined + 1)
+        return .Joins
+    }
+    if s.gap is .Some(gap) && key - s.before > gap { .Fills } else { .ThinnedOut }
+}
+
+/// The lowest zoom that keeps the feature at `rank`, or nothing if it sets that itself.
+fn Features.lowest_of(fs: Features, rank: u32) -> Option<u8> {
+    if fs.lowest.len() == 0 { return .Some(0) }
+    if fs.starts_itself(rank) { .None } else { .Some(fs.lowest[rank.to_u64()] & ZOOM) }
+}

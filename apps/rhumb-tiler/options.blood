@@ -25,6 +25,7 @@ pub struct Options {
     pub order: build.DrawOrder,
     pub arrangement: build.Arrangement,
     pub clustering: build.Clustering,
+    pub multiplier: build.Multiplier,
     /// Whether only the highest zoom does not cluster.
     pub cluster_below_highest: bool,
     /// How big a tile may be. The first two say whether it may be bigger.
@@ -93,6 +94,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         order: .Geographic,
         arrangement: build.Arrangement.new(),
         clustering: build.Clustering.new(),
+        multiplier: build.Multiplier.new(),
         cluster_below_highest: false,
         limit_features: true,
         limit_size: true,
@@ -155,6 +157,8 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "base-zoom" => o.thinning.set_base(value)?,
         "drop-rate" => o.thinning.set_rate(value)?,
         "limit-base-zoom-to-maximum-zoom" => o.thinning.past_highest = false,
+        "retain-points-multiplier" => o.multiplier.times = parse_multiplier(value, name)?,
+        "preserve-multiplier-density-threshold" => o.multiplier.density = parse_count(value, "Preserve multiplier density threshold")?,
         "full-detail" => {
             let detail: u8 = parse_detail(value, "Full detail", name)?
             // Tippecanoe takes 0 to mean the usual detail.
@@ -221,6 +225,12 @@ priv fn parse_count(text: str, what: str) -> u64 fails { command.Stop } {
     std.num.parse_u64(text) catch {
         _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
     }
+}
+
+priv fn parse_multiplier(text: str, name: str) -> u64 fails { command.Stop } {
+    let times: u64 = parse_count(text, "Multiply the fraction of points retained by zoom level")?
+    if times == 0 { fail command.Stop { status: command.USAGE, message: "--$name must be at least 1" } }
+    times
 }
 
 /// Tippecanoe takes 0 to mean no cap.
@@ -314,10 +324,10 @@ pub fn Options.limits(o: Options) -> build.Limits {
 /// Whether another zoom may be added after `added` of them.
 pub fn Options.may_add_zoom(o: Options, added: u64) -> bool { o.add_any || added < o.most_added }
 
-/// Whether tiles up to `highest` are thinned out as they are without `-B` or `-r`.
+/// Whether tiles up to `highest` are thinned out as they are without `-B`, `-r` or `--retain-points-multiplier`.
 pub fn Options.default_thinning(o: Options, highest: u8) -> bool {
     let t: build.Thinning = o.thinning.settled(o.maxzoom)
-    t.base == highest.to_u32() && t.rate == DEFAULT_DROP_RATE
+    t.base == highest.to_u32() && t.rate == DEFAULT_DROP_RATE && o.multiplier.times == 1
 }
 
 /// Checks the options against each other, and stops at combinations that would give wrong tiles.

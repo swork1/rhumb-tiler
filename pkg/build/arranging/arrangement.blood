@@ -28,8 +28,11 @@ pub fn Arrangement.new() -> Arrangement { Arrangement { groups: false, merges: f
 /// Sets how tiles arrange features. Call this before `sort`.
 pub fn Features.arrange_by(mut fs: Features, move arrangement: Arrangement) { fs.arrangement = move arrangement }
 
-/// Whether there is anything to do.
-fn Arrangement.is_any(a: Arrangement) -> bool { a.groups || a.merges || a.by.len() > 0 }
+/// Whether tiles arrange features once they are drawn. Groups stay together in input order, which takes that.
+fn Features.arranges(fs: Features) -> bool {
+    let a: Arrangement = fs.arrangement
+    a.groups || a.merges || a.by.len() > 0 || (fs.has_groups() && fs.order == .Input)
+}
 
 fn Arrangement.by_size(a: Arrangement) -> bool {
     for k in a.by { if k.by is .Size { return true } }

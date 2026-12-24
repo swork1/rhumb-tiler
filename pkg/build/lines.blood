@@ -147,8 +147,9 @@ fn Lines.save(mut l: Lines, rank: u32) {
     }
 }
 
-/// Draws the feature at `rank` in `tile` together with `others`. Returns where the lines are packed.
-fn Lines.merge(mut l: Lines, tile: geo.TileId, rank: u32, others: Vec<u32>, edges: EdgeNodes, features: Features) -> u64 {
+/// Draws the feature at `rank` in `tile` together with `others`. Returns where the lines are packed, or
+/// nothing if simplifying leaves none.
+fn Lines.merge(mut l: Lines, tile: geo.TileId, rank: u32, others: Vec<u32>, edges: EdgeNodes, features: Features) -> Option<u64> {
     let lines: Vec<repair.Ring> = l.raw.find(tile_key(tile), rank)
     for other in others {
         let more: Vec<repair.Ring> = l.raw.find(tile_key(tile), other)
@@ -156,14 +157,14 @@ fn Lines.merge(mut l: Lines, tile: geo.TileId, rank: u32, others: Vec<u32>, edge
     }
     if features.keeps_nodes && l.tolerance is .Some(t) {
         l.simplify_merged(lines, tile, edges, features, t)
-        return l.pack()
+    } else {
+        // Lines that meet end to end become one here, before they are simplified.
+        l.drawn.begin(tile, l.detail)
+        for line in lines { for i in 0..line.points.len() { l.drawn.add(line.points[i], i == 0) } }
+        l.drawn.finish()
+        if l.tolerance is .Some(t) { l.simplify(tile, t) }
     }
-    // Lines that meet end to end become one here, before they are simplified.
-    l.drawn.begin(tile, l.detail)
-    for line in lines { for i in 0..line.points.len() { l.drawn.add(line.points[i], i == 0) } }
-    l.drawn.finish()
-    if l.tolerance is .Some(t) { l.simplify(tile, t) }
-    l.pack()
+    if l.drawn.len() == 0 { .None } else { .Some(l.pack()) }
 }
 
 /// Replaces `drawn` with merged lines without the points they hardly need, but with every node.

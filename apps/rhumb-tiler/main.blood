@@ -90,6 +90,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     features.draw_with(o.detail, o.buffer, o.maxzoom)
     features.shrink_by(o.shrink())
     features.cluster_by(o.clustering)
+    features.multiply_by(o.multiplier)
     if move chosen is .Some(f) { features.filter_by(move f) }
     if o.may_add_zoom(0) { features.keep_exact() }
     if o.keep_nodes { features.keep_nodes() }
@@ -163,7 +164,7 @@ priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomR
         write_zoom(mut writer, mut fit, mut tiles, mut features, o)?
         all = fit.range
         shown = all
-        zooms.push(.Some(LeftOut { thinned_out: tiles.thinned_out, tiny_polygons: tiles.tiny_polygons, reduced: fit.reduced }))
+        zooms.push(.Some(LeftOut { thinned_out: tiles.thinned_out + fit.reduced.thinned_out, tiny_polygons: tiles.tiny_polygons, reduced: fit.reduced.clone() }))
         if z == all.max { fullest = tiles.fullest }
         if !tiles.goes_on {
             // Points past the poles reach only the low zooms, and features can set their own highest zoom.

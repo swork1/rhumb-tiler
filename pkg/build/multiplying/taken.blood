@@ -1,0 +1,36 @@
+/// What a tile takes in when it keeps more points than the drop rate allows.
+namespace build
+
+@derive(Copy)
+struct Taken {
+    rank: u32,
+    layer: u32,
+    /// Whether it leads a group.
+    leads: bool,
+    /// Its place in input order among those in its layer.
+    sequence: u64,
+}
+
+/// Works out the sequence of each, even of those that the tile draws nothing of. They are in order of rank.
+fn Features.count_sequences(fs: Features, mut taken: Vec<Taken>) {
+    let order: Vec<u64> = [i for i in 0..taken.len()]
+    order.sort_by_key(|i| fs.at(taken[i].rank))
+    let next: Vec<u64> = Vec.filled(fs.layers.len(), 0)
+    for i in order {
+        let layer: u64 = taken[i].layer.to_u64()
+        taken[i].sequence = next[layer]
+        next[layer] += 1
+    }
+}
+
+/// Notes that a tile shows these, even those that its zoom would thin out.
+fn Features.mark_taken(mut fs: Features, taken: Vec<Taken>) {
+    if fs.lowest.len() > 0 { for t in taken { fs.mark_shown(t.rank) } }
+}
+
+fn leads_group(taken: Vec<Taken>, rank: u32) -> bool { if taken_at(taken, rank) is .Some(k) { k.leads } else { false } }
+
+fn taken_at(taken: Vec<Taken>, rank: u32) -> Option<Taken> {
+    let i: u64 = taken.view_of().partition_point(|t: Taken| -> bool { t.rank < rank })
+    if i < taken.len() && taken[i].rank == rank { .Some(taken[i]) } else { .None }
+}

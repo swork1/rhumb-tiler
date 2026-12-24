@@ -52,3 +52,10 @@ test "tiny polygons count unless they are dropped" {
     // The first one is too small to draw, so the large one is the first that stays.
     assert tile.len() == 1 && tile.gone == 1 && tile.tiny == 1
 }
+
+test "merged lines that simplifying leaves nothing of are not drawn, but still count" {
+    // Both go there and back, less than one unit off their first point.
+    let back: geojson.InputFeature = line(1, [(10.0, 0.0), (10.08, 0.0), (10.0, 0.0)])
+    let tile: Tile = squeezed([back.clone(), back, pt(90.0, 0.0)], .MergeInZoom)
+    assert tile.len() == 1 && tile.hollow == 1 && tile.gone == 1
+}

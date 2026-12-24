@@ -8,6 +8,10 @@ the limit, and the tiles, layers, and metadata have to be the same. A tile may k
 fewer, but then the smaller set has to be a part of the larger one. Where features are merged (--coalesce-),
 which ones are can differ too, but together they have to draw the same: every point, and the same area.
 
+With --retain-points-multiplier, a tile may take as many times the limit as it has features for each group.
+Which feature leads a group, and the numbers of the features, can then differ too, but each tile has to have
+groups that are small enough and numbers without gaps.
+
 Usage: scripts/compat_close.py ACTUAL EXPECTED
 """
 import collections
@@ -28,6 +32,9 @@ FEW_FEATURES = 5
 FEW_TIMES = 2
 # How far off the area of merged polygons may be, because of points that simplifying left out.
 AREA_SHARE = 0.001
+
+GROUP_FIRST = "tippecanoe:retain_points_multiplier_first"
+GROUP_SEQUENCE = "tippecanoe:retain_points_multiplier_sequence"
 
 SIZE = re.compile(r'("bytes": )(\d+)')
 MAY_DIFFER = {
@@ -54,7 +61,9 @@ def text_differences(actual, expected):
     return [f"a tile takes {a} bytes, too far from {b}" for a, b in sizes if not is_close(a, b, FEW_BYTES, SHARE)]
 
 
-def metadata_differences(ours, theirs):
+def metadata_differences(ours, theirs, times):
+    # A feature that is dropped takes those in its group along, and those count as thinned out.
+    may_differ = {**MAY_DIFFER, "dropped_by_rate": MAY_DIFFER["dropped_as_needed"]} if times > 1 else MAY_DIFFER
     ours, theirs = dict(ours), dict(theirs)
     zooms, their_zooms = (json.loads(rows.pop("strategies", "[]")) for rows in (ours, theirs))
     problems = [f"metadata row {name} differs" for name in sorted(ours.keys() | theirs.keys()) if ours.get(name) != theirs.get(name)]
@@ -63,7 +72,7 @@ def metadata_differences(ours, theirs):
     for zoom, (a, b) in enumerate(zip(zooms, their_zooms)):
         for name in sorted(a.keys() | b.keys()):
             x, y = a.get(name, 0), b.get(name, 0)
-            if x != y and not (name in MAY_DIFFER and is_close(x, y, *MAY_DIFFER[name])):
+            if x != y and not (name in may_differ and is_close(x, y, *may_differ[name])):
                 problems.append(f"zoom {zoom}: {name} is {x}, not {y}")
     return problems
 
@@ -72,6 +81,33 @@ def tiles_of(output):
     """The layers of every tile, by zoom, column, and row."""
     key = lambda tile: tuple(tile["properties"][name] for name in ("zoom", "x", "y"))
     return {key(tile): {layer["properties"]["layer"]: layer for layer in tile["features"]} for tile in output["features"]}
+
+
+def group_problems(tiles, times):
+    """What is wrong with the groups in our tiles, which have at most `times` features each."""
+    problems = []
+    for key, layers in tiles.items():
+        for name, layer in layers.items():
+            properties = [f["properties"] for f in layer["features"]]
+            if sorted(p.get(GROUP_SEQUENCE, -1) for p in properties) != list(range(len(properties))):
+                problems.append(f"tile {key}, layer {name}: the sequence has gaps")
+            starts = [i for i, p in enumerate(properties) if p.get(GROUP_FIRST) is True] + [len(properties)]
+            if starts[0] != 0 or max(b - a for a, b in zip([0] + starts, starts)) > times:
+                problems.append(f"tile {key}, layer {name}: a group has no first feature or more than {times}")
+    return problems
+
+
+def without_groups(tiles):
+    """Takes the attributes about groups out of every feature."""
+    for layers in tiles.values():
+        for feature in (f for layer in layers.values() for f in layer["features"]):
+            feature["properties"] = {k: v for k, v in feature["properties"].items() if k not in (GROUP_FIRST, GROUP_SEQUENCE)}
+    return tiles
+
+
+def features_and_groups(layers):
+    properties = [f["properties"] for layer in layers.values() for f in layer["features"]]
+    return len(properties), sum(p.get(GROUP_FIRST) is True for p in properties)
 
 
 def ring_area(ring):
@@ -131,13 +167,19 @@ def tile_differences(ours, theirs, merges):
     return problems
 
 
-def limit_problems(tileset, limit):
-    """The tiles in the file `tileset` that take more than `limit` bytes."""
+def limit_problems(tileset, limit, tiles):
+    """The tiles in the file `tileset` that take more than `limit` bytes for each group of features."""
     if not os.path.exists(tileset):
         return [f"{tileset} is not there to check its tiles"]
     with sqlite3.connect(tileset) as db:
-        rows = db.execute("SELECT zoom_level, tile_column, length(tile_data) FROM tiles").fetchall()
-    return [f"a tile at zoom {z}, column {x} takes {size} bytes, over the limit of {limit}" for z, x, size in rows if size > limit]
+        rows = db.execute("SELECT zoom_level, tile_column, (1 << zoom_level) - 1 - tile_row, length(tile_data) FROM tiles").fetchall()
+    problems = []
+    for z, x, y, size in rows:
+        features, groups = features_and_groups(tiles[z, x, y])
+        most = limit * features // groups if groups else limit
+        if size > most:
+            problems.append(f"tile {(z, x, y)} takes {size} bytes, over the limit of {most}")
+    return problems
 
 
 def main():
@@ -146,9 +188,15 @@ def main():
     limit = re.search(r"_-M(\d+)", os.path.basename(path))
     if limit:
         ours, theirs = json.loads(actual), json.loads(expected)
-        problems = limit_problems(re.sub(r"\.out$", ".mbtiles", path), int(limit[1]))
-        problems += metadata_differences(ours["properties"], theirs["properties"])
-        problems += tile_differences(tiles_of(ours), tiles_of(theirs), "--coalesce-" in path)
+        multiplier = re.search(r"--retain-points-multiplier_(\d+)", path)
+        times = int(multiplier[1]) if multiplier else 1
+        tiles, their_tiles = tiles_of(ours), tiles_of(theirs)
+        problems = limit_problems(re.sub(r"\.out$", ".mbtiles", path), int(limit[1]), tiles)
+        problems += metadata_differences(ours["properties"], theirs["properties"], times)
+        if times > 1:
+            problems += group_problems(tiles, times)
+            tiles, their_tiles = without_groups(tiles), without_groups(their_tiles)
+        problems += tile_differences(tiles, their_tiles, "--coalesce-" in path)
     else:
         problems = text_differences(actual, expected)
     for problem in problems[:20]:

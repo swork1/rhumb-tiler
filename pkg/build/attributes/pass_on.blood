@@ -16,6 +16,11 @@ struct Combined {
 fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, absent: Vec<u32>, features: Features) -> Vec<Fate> {
     if !features.rules.combines() { return [] }
     let out: Vec<Fate> = gone.clone()
+    if features.multiplies() {
+        // Then the tile chose which points to thin out as well.
+        out.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.compare(b) }
+        return out
+    }
     let drawn: Vec<u32> = [p.rank for p in placements]
     drawn.sort()
     // For each layer, the latest point that stayed, and whether any feature came before. The first one is
@@ -38,9 +43,12 @@ fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, a
         }
         if !features.starts_itself(rank) { begun[layer] = true }
     }
-    out.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.into.cmp(b.into).then(a.rank.cmp(b.rank)) }
+    out.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.compare(b) }
     out
 }
+
+/// By the feature that gets the values, then by the one that passes them on.
+priv fn Fate.compare(a: Fate, b: Fate) -> std.Ordering { a.into.cmp(b.into).then(a.rank.cmp(b.rank)) }
 
 /// The part of `passed` that goes to the feature at `rank`.
 fn passed_to(passed: Vec<Fate>, rank: u32) -> [Fate] {
@@ -50,10 +58,29 @@ fn passed_to(passed: Vec<Fate>, rank: u32) -> [Fate] {
     passed.view_of()[from..to]
 }
 
-/// Starts the feature at `rank` in `layer`, like `start_in`, with the values that `givers` pass on. What
-/// has to be worked out for that also goes into `combined`. Attributes that got a value come last, and
-/// `late` is set to how many those are.
-fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers: [Fate], filtered: Filtered, mut combined: Vec<Combined>, mut late: u64) -> mvt.GeometryType {
+/// Starts the feature at `rank` in `layer`, whose place is `place`, with all that `tile` adds to its
+/// attributes. What has to be worked out for that also goes into `combined`. Attributes that got a value
+/// come last, and `late` is set to how many those are. Returns its kind.
+fn ZoomTiles.start(t: ZoomTiles, mut layer: mvt.Layer, tile: Tile, rank: u32, place: u64, features: Features, mut combined: Vec<Combined>, mut late: u64) -> mvt.GeometryType {
+    let givers: [Fate] = passed_to(tile.passed, rank)
+    let taken: Option<Taken> = if features.has_groups() { taken_at(tile.taken, rank) } else { .None }
+    let mark: Option<u64> = if taken is .Some(k) && k.leads { .Some(features.layers[place].group_numbers[0]) } else { .None }
+    late = 0
+    let kind: mvt.GeometryType = if givers.len() == 0 && mark is .None {
+        features.start_in(mut layer, features.at(rank), t.filtered.hidden_from(rank))
+    } else {
+        features.start_combined(mut layer, rank, givers, mark, t.filtered, mut combined, mut late)
+    }
+    if taken is .Some(k) {
+        add_mark(mut layer, features.layers[place].group_numbers[1], mvt.whole_value(k.sequence), mut combined)
+        late += 1
+    }
+    if cluster_at(tile.clusters, rank) is .Some(c) { late += add_counts(mut layer, features.layers[place].count_numbers, c.others + 1, mut combined) }
+    kind
+}
+
+/// The same for the values that `givers` pass on, and the attribute `mark` if there is one.
+priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers: [Fate], mark: Option<u64>, filtered: Filtered, mut combined: Vec<Combined>, mut late: u64) -> mvt.GeometryType {
     let packed: [u8] = fs.packed.view_of()
     let head: Head = fs.head(fs.at(rank))
     let own: Vec<PackedProperty> = []
@@ -67,6 +94,10 @@ fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers
     late = totals.len()
     layer.start_feature(head.id, head.kind())
     for p in own { layer.add_property(p.number, packed[p.value.from..p.value.to]) }
+    if mark is .Some(number) {
+        add_mark(mut layer, number, .Bool(true), mut combined)
+        late += 1
+    }
     let value = std.bytes.Bytes.new()
     for total in totals {
         if total.packed_at() is .Some(at) {
@@ -139,14 +170,10 @@ struct Unseen {
 
 /// Works out what the feature at `rank` gets, whose layer is at `place`, without drawing it. As in Tippecanoe, statistics count that too.
 fn ZoomTiles.combine_unseen(t: ZoomTiles, tile: Tile, rank: u32, place: u64, features: Features, mut combined: Vec<Combined>) {
+    if !features.has_groups() && passed_to(tile.passed, rank).len() == 0 && cluster_at(tile.clusters, rank) is .None { return }
     let nowhere = mvt.Layer.new("", 1)
     let late: u64 = 0
-    let givers: [Fate] = passed_to(tile.passed, rank)
-    if givers.len() > 0 { features.start_combined(mut nowhere, rank, givers, t.filtered, mut combined, mut late) }
-    if cluster_at(tile.clusters, rank) is .Some(c) {
-        if givers.len() == 0 { nowhere.start_feature(.None, .Point) }
-        let _ = add_counts(mut nowhere, features.layers[place].count_numbers, c.others + 1, mut combined)
-    }
+    let _ = t.start(mut nowhere, tile, rank, place, features, mut combined, mut late)
 }
 
 /// Notes what the features get that `tile` takes in although it draws nothing of them.
@@ -155,6 +182,7 @@ fn ZoomTiles.note_unseen(t: ZoomTiles, mut tile: Tile, placements: Vec<Placement
     drawn.sort()
     let ranks: Vec<u32> = [f.into for f in tile.passed]
     for c in tile.clusters { if c.others > 0 { ranks.push(c.rank) } }
+    if features.has_groups() { for k in tile.taken { ranks.push(k.rank) } }
     ranks.sort()
     ranks.dedup()
     for rank in ranks {

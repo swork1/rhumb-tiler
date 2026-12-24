@@ -25,11 +25,17 @@ pub fn Layer.id_of(l: Layer, feature: u64) -> Option<u64> { l.features[feature].
 
 pub fn Layer.kind_of(l: Layer, feature: u64) -> GeometryType { l.features[feature].geometry }
 
-/// Starts a feature with the id, kind and properties of one in `from`, but without its parts.
-pub fn Layer.start_copy(mut l: Layer, from: Layer, feature: u64) {
+/// Starts a feature with the id, kind and properties of one in `from`, but without its parts. A property with
+/// the key `last` goes after the others.
+pub fn Layer.start_copy(mut l: Layer, from: Layer, feature: u64, last: Option<u64>) {
     l.start_feature(from.id_of(feature), from.kind_of(feature))
     for i in 0..from.property_count(feature) {
         let (key, at) = from.property(feature, i)
-        l.add_property(key, from.values.view_of()[at.from..at.to])
+        if last != .Some(key) { l.add_property(key, from.values.view_of()[at.from..at.to]) }
+    }
+    if last is .None { return }
+    for i in 0..from.property_count(feature) {
+        let (key, at) = from.property(feature, i)
+        if last == .Some(key) { l.add_property(key, from.values.view_of()[at.from..at.to]) }
     }
 }

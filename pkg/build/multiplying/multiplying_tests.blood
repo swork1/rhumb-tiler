@@ -1,0 +1,57 @@
+namespace build
+
+/// 40 points in a row, of which zoom 0 keeps about one in 10 by the drop rate.
+fn multiplied(multiplier: Multiplier, order: DrawOrder) -> (Tile, Features) {
+    let fs = row_of(40)
+    fs.multiply_by(multiplier)
+    fs.sort(order)
+    fs.thin(Thinning { base: 1, rate: 10.0 }, ONLY_0)
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    (tiles.draw(fs, 0, ANY_ROOM, false), fs)
+}
+
+/// The names of what each feature has, in short.
+fn marks_in(tile: Tile, fs: Features) -> str {
+    let out: str = ""
+    let drawn: mvt.Layer = tile.layers[0].drawn
+    for i in 0..drawn.len() {
+        for k in 0..drawn.property_count(i) {
+            let (key, _) = drawn.property(i, k)
+            out = if fs.layers[0].names[key] == GROUP_NAMES[0] { "${out}F" } else { "${out}s" }
+        }
+        out = "$out "
+    }
+    out
+}
+
+test "each feature that the drop rate keeps leads a group with others after it" {
+    let (plain, _) = multiplied(Multiplier.new(), .Geographic)
+    assert plain.len() == 4 && plain.taken.len() == 0
+    // Ten times as many are all that the zoom above keeps.
+    let (tile, fs) = multiplied(Multiplier { times: 10, density: 0 }, .Geographic)
+    assert [t.rank for t in tile.taken if t.leads].len() == 4 && tile.len() == 40 && tile.thinned_out == 0
+    assert marks_in(tile, fs).starts_with("Fs s ")
+}
+
+test "a group stays together in input order, with its mark last" {
+    let (tile, fs) = multiplied(Multiplier { times: 10, density: 0 }, .Input)
+    assert marks_in(tile, fs).starts_with("sF s ")
+}
+
+test "points far from the one before stay outside of any group" {
+    let standings = Standings.new(row_of(1), 0)
+    standings.joined = [.None]
+    standings.gap = .Some(100)
+    let all: Vec<Standing> = [standings.next(0, key, .Some(1)) for key in [1000u64, 1100, 1101, 1202]]
+    assert all == [.Kept, .ThinnedOut, .Fills, .Fills]
+    // One that sets its own lowest zoom always stays.
+    assert standings.next(0, 1203, .None) == .Kept && standings.next(0, 1204, .Some(1)) == .ThinnedOut
+}
+
+test "a feature that would be dropped joins the group before it while that has room" {
+    let fs = row_of(40)
+    fs.multiply_by(Multiplier { times: 4, density: 0 })
+    let (text, reduced) = rounds_with(mut fs, .DropInZoom, Limits { features: .Some(20), ..FREE })?
+    let last: str = text[(text.find("|") ?? 0) + 1..text.len()]
+    assert std.num.parse_u64(last)? > 20 && reduced.dropped > 0
+}
