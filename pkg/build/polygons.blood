@@ -17,6 +17,8 @@ struct Polygons {
     edges: EdgeNodes,
     /// Parts with a point that may be an edge node of another polygon, until all of those are known.
     waiting: Vec<Part>,
+    /// Tiles that looked at a polygon without drawing any of it.
+    undrawn: Vec<Look>,
     /// Whether tiny polygons are reduced at this zoom.
     reduces: bool,
     /// Only if tiles may drop or merge features.
@@ -52,7 +54,7 @@ struct Part {
 /// `tolerance` is in tile units. `reduces` says whether tiny polygons are reduced to squares.
 fn Polygons.new(z: u8, detail: u8, tolerance: Option<f64>, reduces: bool) -> Polygons {
     let in_world: Option<f64> = if tolerance is .Some(t) { .Some(t * unit_at(z, detail)) } else { .None }
-    Polygons { z, detail, tolerance: in_world, packed: std.bytes.Bytes.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], reduces, raw: RawShapes.new() }
+    Polygons { z, detail, tolerance: in_world, packed: std.bytes.Bytes.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], reduces, raw: RawShapes.new() }
 }
 
 /// A tile unit in world units.
@@ -67,7 +69,7 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
     for c in cuts {
         if c.reached { reached = true }
         let tile: u64 = tile_key(c.tile)
-        if !look || features.filter is .Some(_) { looks.add(tile, rank) }
+        looks.add(tile, rank)
         if look { continue }
         if looks.wanted && c.rings.len() > 0 {
             p.raw.start(tile, rank, c.rings.len())
@@ -80,7 +82,10 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
             p.tiny.insert(tile, tiny)
             if part.reduced { p.tiny_polygons += 1 }
         }
-        if part.rings.len() == 0 || too_small(part.rings.view_of(), p.z, p.detail) { continue }
+        if part.rings.len() == 0 || too_small(part.rings.view_of(), p.z, p.detail) {
+            p.undrawn.push(part.unseen())
+            continue
+        }
         if features.keeps_nodes && p.tolerance is .Some(_) {
             p.edges.add(c.tile, rank, c.crossings.view_of())
             part.waits = part.simplify && part.may_share(c.crossings.view_of())
@@ -89,6 +94,8 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
             p.waiting.push(part)
         } else if p.drawn(part, features) is .Some(placement) {
             out.push(placement)
+        } else {
+            p.undrawn.push(part.unseen())
         }
     }
     reached
@@ -103,8 +110,10 @@ fn Polygons.finish(mut p: Polygons, features: Features, mut out: Vec<Placement>)
     p.raw.sort()
     let parts: Vec<Part> = []
     std.mem.swap(mut parts, mut p.waiting)
-    for part in parts { if p.drawn(part, features) is .Some(placement) { out.push(placement) } }
+    for part in parts { if p.drawn(part, features) is .Some(placement) { out.push(placement) } else { p.undrawn.push(part.unseen()) } }
 }
+
+priv fn Part.unseen(part: Part) -> Look { Look { group: Group { tile: tile_key(part.tile), layer: part.layer }, rank: part.rank, thinned: false } }
 
 /// What `tile` holds of a polygon before tiny rings are reduced. It may have no rings.
 fn Polygons.raw_part(p: Polygons, tile: u64, polygon: Candidate, features: Features) -> Part {

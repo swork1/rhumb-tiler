@@ -75,30 +75,35 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
     // The part of its features that a tile keeps, and how much coarser its grid is.
     let share: f64 = 1.0
     let lower: u8 = 0
+    // Whether the tile has to say what it could drop.
+    let choose: bool = false
+    let room: Room = f.room()
     loop {
         tiles.done = start
-        let tile: Tile = tiles.draw(features, after, f.cap())
-        if lower > 0 { tile = f.draw_coarser(tile.id, lower, mut features, after, tiles.detail) }
-        let count: u64 = tile.len()
-        if count == 0 { return .None }
-        let drops: bool = features.shrink.drops(count, tile.layers.len())
-        if f.limits.features is .Some(most) && count > most {
-            f.reduced.features = std.num.max(f.reduced.features, count)
-            let too_big = TooBig { id: tile.id, size: count, limit: most, bytes: false }
-            if !drops { fail too_big }
-            share = std.num.min(share * most.to_f64() / count.to_f64() * features.shrink.margin(false), 0.8)
-            after = f.go_further(tiles, start, features, share, after) ?? fail too_big
-            continue
-        }
-        let data: Vec<u8> = std.compress.gzip.compress(tile.encode(features).view_of())
-        if f.limits.bytes is .Some(most) && data.len() > most {
-            f.reduced.bytes = std.num.max(f.reduced.bytes, data.len())
-            let too_big = TooBig { id: tile.id, size: data.len(), limit: most, bytes: true }
-            if drops {
-                share = std.num.min(share * most.to_f64() / data.len().to_f64() * features.shrink.margin(true), 0.8)
-                after = f.go_further(tiles, start, features, share, after) ?? fail too_big
+        let tile: Tile = tiles.draw(features, after, room, choose)
+        if lower > 0 { tile = f.draw_coarser(tile.id, lower, mut features, after, tiles.detail, choose) }
+        if tile.len() == 0 { return .None }
+        let tally: Tally = tile.tally.clone()
+        let count: u64 = tally.estimate(tile.len())
+        let too_many: bool = tally.has_too_many(count)
+        let data: Vec<u8> = if too_many { [] } else { std.compress.gzip.compress(tile.encode(features).view_of()) }
+        let size: u64 = tally.estimate(data.len())
+        if too_many || tally.is_too_large(size) {
+            if features.shrink != .Coarser && tile.samples is .None {
+                choose = true
+                continue
+            }
+            let too_big: TooBig = if too_many {
+                TooBig { id: tile.id, size: count, limit: f.limits.features ?? 0, bytes: false }
             } else {
-                if tiles.detail - lower <= f.limits.min_detail { fail too_big }
+                TooBig { id: tile.id, size, limit: f.limits.bytes ?? 0, bytes: true }
+            }
+            f.note_too_big(too_big)
+            if features.shrink.drops(tile.len(), tile.seen_layers) {
+                share = std.num.min(share * tally.stretched(too_big.limit).to_f64() / too_big.size.to_f64() * features.shrink.margin(!too_many), 0.8)
+                after = f.go_further(tile, features, share, after) ?? fail too_big
+            } else {
+                if too_many || tiles.detail - lower <= f.limits.min_detail { fail too_big }
                 lower += 1
                 f.reduced.coarser += 1
             }
@@ -113,24 +118,30 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
     }
 }
 
-/// The score to let features go up to so that about `share` of them stay in the tile at `start`. It is
-/// past `after`, or nothing if no more can go. The rest of the zoom may have to follow.
-priv fn ZoomFit.go_further(mut f: ZoomFit, tiles: ZoomTiles, start: u64, features: Features, share: f64, after: u64) -> Option<u64> {
-    let further: u64 = drop_up_to(tiles.candidates(tiles.placements_from(start), features), share, after) ?? return .None
+priv fn ZoomFit.note_too_big(mut f: ZoomFit, big: TooBig) {
+    if big.bytes { f.reduced.bytes = std.num.max(f.reduced.bytes, big.size) } else { f.reduced.features = std.num.max(f.reduced.features, big.size) }
+}
+
+/// The score to let features go up to so that about `share` of them stay in `tile`. It is past `after`, or
+/// nothing if no more can go. The rest of the zoom may have to follow.
+priv fn ZoomFit.go_further(mut f: ZoomFit, tile: Tile, features: Features, share: f64, after: u64) -> Option<u64> {
+    let .Some(samples) = tile.samples else { return .None }
+    let further: u64 = samples.drop_up_to(share, after) ?? return .None
     f.drops = true
     if features.shrink != .DropInTile { f.furthest = std.num.max(f.furthest, further) }
     .Some(further)
 }
 
-priv fn ZoomFit.cap(f: ZoomFit) -> u64 {
+/// How much each tile may hold.
+priv fn ZoomFit.room(f: ZoomFit) -> Room {
     let cap: Option<u64> = if f.z == f.range.max && f.limits.last_cap is .Some(_) { f.limits.last_cap } else { f.limits.cap }
-    cap ?? std.u64.MAX
+    Room { features: f.limits.features, bytes: f.limits.bytes, cap: cap ?? std.u64.MAX }
 }
 
 /// Draws a tile with `lower` less than the usual `detail`.
-priv fn ZoomFit.draw_coarser(mut f: ZoomFit, id: geo.TileId, lower: u8, mut features: Features, after: u64, detail: u8) -> Tile {
+priv fn ZoomFit.draw_coarser(mut f: ZoomFit, id: geo.TileId, lower: u8, mut features: Features, after: u64, detail: u8, choose: bool) -> Tile {
     let i: u64 = lower.to_u64() - 1
     if i == f.coarser.len() { f.coarser.push(place_with_detail(mut features, f.range, f.z, detail - lower)) }
     if !f.coarser[i].go_to(id) { return Tile.empty(id) }
-    f.coarser[i].draw(features, after, f.cap())
+    f.coarser[i].draw(features, after, f.room(), choose)
 }

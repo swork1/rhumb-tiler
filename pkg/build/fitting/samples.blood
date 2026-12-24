@@ -1,0 +1,34 @@
+/// The scores that a tile chooses from when it has to drop features.
+namespace build
+
+struct Samples {
+    scores: Vec<u64>,
+    /// One in so many features gives its score.
+    every: u64,
+}
+
+/// More scores than this are thinned out by half, as in Tippecanoe.
+const MOST_SAMPLES: u64 = 100_000
+
+fn Samples.new() -> Samples { Samples { scores: [], every: 1 } }
+
+/// Adds the score of the feature at `place` in the tile.
+fn Samples.add(mut s: Samples, score: u64, place: u64) {
+    if place % s.every != 0 { return }
+    s.scores.push(score)
+    if s.scores.len() <= MOST_SAMPLES { return }
+    for i in 0..(s.scores.len() + 1) / 2 { s.scores[i] = s.scores[i * 2] }
+    s.scores.truncate((s.scores.len() + 1) / 2)
+    s.every *= 2
+}
+
+/// The score to drop features up to so that about `share` of them stay. It is above `after`, where the
+/// last try dropped them, or nothing if no more can go.
+fn Samples.drop_up_to(s: Samples, share: f64, after: u64) -> Option<u64> {
+    let scores: Vec<u64> = s.scores.clone()
+    if scores.len() == 0 { return .None }
+    scores.sort()
+    let i: u64 = ((scores.len() - 1).to_f64() * (1.0 - share)).to_u64()
+    while i + 1 < scores.len() && scores[i] <= after { i += 1 }
+    if scores[i] > after { .Some(scores[i]) } else { .None }
+}

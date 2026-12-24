@@ -96,19 +96,6 @@ test "each layer stops at its cap, which can be another one at the highest zoom"
     assert last == "5"
 }
 
-/// Candidates of one layer and kind with these scores, all drawn.
-fn scored(scores: Vec<u64>) -> Vec<Candidate> {
-    [Candidate { rank: i.to_u32(), score: scores[i], kind: .Point, layer: 0, group: 0, drawn: true } for i in 0..scores.len()]
-}
-
-test "features to drop are the first in order, past those dropped before" {
-    let five = scored([50, 10, 40, 20, 30])
-    assert drop_up_to(five, 0.5, 0) == .Some(30)
-    assert drop_up_to(five, 0.5, 30) == .Some(40)
-    assert drop_up_to(scored([50, 10]), 0.5, 50) == .None
-    assert drop_up_to([], 0.5, 0) == .None
-}
-
 test "the densest go below a gap, and the others up to a score" {
     assert Shrink.DropInZoom.takes(5, 0.0, 5) && Shrink.DropSmallest.takes(5, 0.0, 5) && !Shrink.DropDensest.takes(5, 0.0, 5)
     // Smallest features stop merging once they add up to enough.
@@ -181,4 +168,15 @@ fn rounds_with_added_zoom(shrink: Shrink) -> (str, u8) fails { TooBig } {
 test "another zoom makes the highest one a lower zoom, which counts if it is done again" {
     assert rounds_with_added_zoom(.DropInZoom)? == ("20 at 12|20 at 9", 1)
     assert rounds_with_added_zoom(.DropInTile)? == ("20 at 12", 1)
+}
+
+test "a point that comes once the tile is full cannot stand for others" {
+    // The lines come first and fill the tile. The last kind of feature never gets in on the first try, so
+    // nothing of it can go, and all three count towards the size of the tile.
+    let fs = packed([line(1, [(-100.0, 60.0), (-90.0, 60.0)]), line(2, [(-100.0, 59.0), (-90.0, 59.0)]), line(3, [(-100.0, 58.0), (-90.0, 58.0)]), pt(100.0, -60.0), pt(101.0, -60.0), pt(102.0, -60.0)])
+    fs.shrink_by(.DropInZoom)
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    let tile: Tile = tiles.draw(fs, std.u64.MAX, Room { features: .Some(0), ..ANY_ROOM }, false)
+    assert tile.len() == 1 && tile.tally.skipped == 3 && tile.gone == 2
 }

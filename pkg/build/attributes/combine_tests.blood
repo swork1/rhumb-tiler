@@ -18,7 +18,7 @@ fn combined(values: Vec<Option<mvt.Value>>, method: Method) -> (str, u64) {
     fs.shrink_by(.DropInZoom)
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
-    let tile: Tile = tiles.draw(fs, std.u64.MAX, std.u64.MAX)
+    let tile: Tile = tiles.draw(fs, std.u64.MAX, ANY_ROOM, false)
     fs.count_combined(tile)
     assert tile.len() == 1
     let text: str = if tile.layers[0].combined.len() == 1 { tile.layers[0].combined[0].written.text.clone() } else { "one of them" }
@@ -81,4 +81,17 @@ test "the first feature that a tile looks at passes nothing on, even if none of 
     let tiles = place_features(mut fs, zooms(0, 1), 1)
     let tile: Tile = tiles.next(fs) ?? fail NotFound {}
     assert tile.id == geo.TileId { z: 1, x: 0, y: 0 } && tile.len() == 1 && tile.passed.len() == 0
+}
+
+test "text that was cut short counts in the statistics once it stands for several" {
+    let rules = AttributeRules.new()
+    rules.methods = [MethodRule { name: "a", method: .Max }]
+    rules.longest_text = 2
+    let fs = Features.new(move rules, .Degrees, 0)
+    for text in ["111", "222"] { fs.add(with_a(.Some(.String(text.clone()))), "t") }
+    fs.shrink_by(.DropInZoom)
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    fs.count_combined(tiles.draw(fs, std.u64.MAX, ANY_ROOM, false))
+    assert stats_in(fs).attributes[0].count == 3
 }

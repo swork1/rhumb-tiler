@@ -1,0 +1,18 @@
+namespace build
+
+fn samples_of(scores: Vec<u64>) -> Samples { Samples { scores: scores.clone(), every: 1 } }
+
+test "features to drop are the first in order, past those dropped before" {
+    let five = samples_of([50, 10, 40, 20, 30])
+    assert five.drop_up_to(0.5, 0) == .Some(30)
+    assert five.drop_up_to(0.5, 30) == .Some(40)
+    assert samples_of([50, 10]).drop_up_to(0.5, 50) == .None
+    assert Samples.new().drop_up_to(0.5, 0) == .None
+}
+
+test "only some of very many features give their score" {
+    let s = Samples.new()
+    for i in 0..MOST_SAMPLES + 5 { s.add(i, i) }
+    assert s.every == 2 && s.scores.len() == MOST_SAMPLES / 2 + 3
+    assert s.scores[1] == 2 && s.scores[s.scores.len() - 1] == MOST_SAMPLES + 4
+}
