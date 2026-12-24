@@ -13,6 +13,7 @@ pub struct Features {
     items: Vec<Item>,
     order: DrawOrder,
     arrangement: Arrangement,
+    clustering: Clustering,
     /// How big each item is. Empty unless tiles draw features by size.
     sizes: Vec<u64>,
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
@@ -71,6 +72,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         items: [],
         order: .Geographic,
         arrangement: Arrangement.new(),
+        clustering: Clustering.new(),
         sizes: [],
         tolerance: Tolerance { below: .None, last: .None },
         nodes: .None,
@@ -130,7 +132,7 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
     let box_key: u64 = fs.pack_geometry(f.geometry.kind, f.geometry.parts, f.geometry.outers, one)
-    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else if f.geometry.kind == .Polygon { polygon_key(f.geometry.parts, f.geometry.outers, fs.projection, fs.grid, fs.shrink.is_densest()) } else { box_key }
+    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else if f.geometry.kind == .Polygon { polygon_key(f.geometry.parts, f.geometry.outers, fs.projection, fs.grid, fs.shrink.uses_middles()) } else { box_key }
     fs.items.push(Item { key, at })
 }
 

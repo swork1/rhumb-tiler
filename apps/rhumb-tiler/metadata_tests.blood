@@ -12,7 +12,7 @@ test "other words are quoted for a shell" {
 
 /// What a zoom left out: thinned out, tiny polygons, and what the limits took.
 fn zoom(thinned_out: u64, tiny_polygons: u64, dropped: u64, coarser: u64, bytes: u64, features: u64) -> Option<LeftOut> {
-    .Some(LeftOut { thinned_out, tiny_polygons: tiny_polygons + 1, reduced: build.Reduced { dropped, merged: 0, tiny: -1, capped: 0, coarser, bytes, features } })
+    .Some(LeftOut { thinned_out, tiny_polygons: tiny_polygons + 1, reduced: build.Reduced { dropped, merged: 0, clustered: 0, tiny: -1, capped: 0, coarser, bytes, features } })
 }
 
 test "strategies list every zoom, if any left something out" {

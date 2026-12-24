@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_tiler
 
-const CHOICES: [command.Choice; 68] = [
+const CHOICES: [command.Choice; 73] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "z", name: "maximum-zoom", takes_value: true },
     command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
@@ -18,6 +18,8 @@ const CHOICES: [command.Choice; 68] = [
     command.Choice { short: "O", name: "maximum-tile-features", takes_value: true },
     command.Choice { short: "", name: "limit-tile-feature-count", takes_value: true },
     command.Choice { short: "", name: "limit-tile-feature-count-at-maximum-zoom", takes_value: true },
+    command.Choice { short: "K", name: "cluster-distance", takes_value: true },
+    command.Choice { short: "k", name: "cluster-maxzoom", takes_value: true },
     command.Choice { short: "b", name: "buffer", takes_value: true },
     command.Choice { short: "l", name: "layer", takes_value: true },
     command.Choice { short: "n", name: "name", takes_value: true },
@@ -32,6 +34,7 @@ const CHOICES: [command.Choice; 68] = [
     command.Choice { short: "T", name: "attribute-type", takes_value: true },
     command.Choice { short: "", name: "set-attribute", takes_value: true },
     command.Choice { short: "E", name: "accumulate-attribute", takes_value: true },
+    command.Choice { short: "", name: "accumulate-numeric-attributes", takes_value: true },
     command.Choice { short: "", name: "use-attribute-for-id", takes_value: true },
     command.Choice { short: "", name: "maximum-string-attribute-length", takes_value: true },
     command.Choice { short: "", name: "tile-stats-attributes-limit", takes_value: true },
@@ -51,6 +54,8 @@ const CHOICES: [command.Choice; 68] = [
     command.Choice { short: "pk", name: "no-tile-size-limit", takes_value: false },
     command.Choice { short: "ad", name: "drop-fraction-as-needed", takes_value: false },
     command.Choice { short: "as", name: "drop-densest-as-needed", takes_value: false },
+    command.Choice { short: "aC", name: "cluster-densest-as-needed", takes_value: false },
+    command.Choice { short: "aa", name: "keep-point-cluster-position", takes_value: false },
     command.Choice { short: "an", name: "drop-smallest-as-needed", takes_value: false },
     command.Choice { short: "aS", name: "coalesce-densest-as-needed", takes_value: false },
     command.Choice { short: "aN", name: "coalesce-smallest-as-needed", takes_value: false },

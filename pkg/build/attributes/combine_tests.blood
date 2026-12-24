@@ -95,3 +95,17 @@ test "text that was cut short counts in the statistics once it stands for severa
     fs.count_combined(tiles.draw(fs, std.u64.MAX, ANY_ROOM, false))
     assert stats_in(fs).attributes[0].count == 3
 }
+
+test "numbers combine in four ways under new names, and others do not" {
+    let rules = AttributeRules.new()
+    rules.numeric = .Some("all")
+    let fs = Features.new(move rules, .Degrees, 0)
+    for value in [mvt.Value.Int(4), .Int(7), .String("x")] { fs.add(with_a(.Some(value.clone())), "t") }
+    fs.shrink_by(.DropInZoom)
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    fs.count_combined(tiles.draw(fs, std.u64.MAX, ANY_ROOM, false))
+    let shown: str = ""
+    for a in stats_in(fs).attributes { if a.name.ends_with(":a") { shown = "$shown ${a.name}=${a.max}" } }
+    assert shown == " all:count:a=2.0 all:max:a=7.0 all:min:a=4.0 all:sum:a=11.0"
+}

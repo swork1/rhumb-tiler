@@ -48,11 +48,11 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     let placements: Vec<Placement> = []
     let points: Vec<geo.WorldPoint> = []
     let tolerance: Option<f64> = features.tolerance.at(z, range)
-    let lines = Lines.new(z, detail, tolerance)
+    let looks = Looks.new(features.uses_places() || features.rules.combines() || features.arrangement.merges)
+    let lines = Lines.new(z, detail, tolerance, looks.wanted)
     let reduces: bool = features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max)
     let polygons = Polygons.new(z, detail, tolerance, reduces)
     let thinner = Thinner.new(features.grid)
-    let looks = Looks.new(features.shrink != .Coarser || features.rules.combines() || features.arrangement.merges)
     let filtered: Filtered = features.filter_at(z)
     let thins: bool = features.thins_at(z)
     // Polygons come first, because lines need to know where those cross the edges of tiles.
@@ -111,7 +111,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     if in_polygons > 0 { placements.sort_by_key(|p| p.rank) }
     arrange(mut placements, mut features, mut thinner, z)
     looks.sort()
-    lines.raw.sort()
+    lines.finish()
     let tiny_count: u64 = polygons.tiny_polygons
     ZoomTiles { z, detail, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
 }
@@ -201,7 +201,7 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, room: Room, 
     let tile = Tile.empty(tile_id(t.z, t.placements[start].tile))
     t.done = start + t.placements_from(start).len()
     let tile_number: u64 = t.placements[start].tile
-    if after == 0 && !choose && !room.may_overflow(t.looks.count_in(tile_number)) {
+    if after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && !room.may_overflow(t.looks.count_in(tile_number)) {
         tile.passed = t.passed_on(t.placements_from(start), [], [], features)
         t.draw_all(mut tile, t.placements_from(start), features, room.cap)
         tile.tally.room = room
@@ -211,10 +211,14 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, room: Room, 
     let packed: (u64, u64) = (t.polygons.packed.len(), t.lines.packed.len())
     let choice: Choice = t.choose(t.placements_from(start).to_vec(), after, room, features)
     tile.passed = t.passed_on(t.placements_from(start), choice.gone, choice.absent, features)
+    tile.hollow = choice.hollow
+    tile.clusters = choice.clusters.clone()
     t.draw_all(mut tile, choice.placements.view_of(), features, room.cap)
+    t.note_unseen(mut tile, choice.placements, features)
     t.polygons.packed.truncate(packed.0)
     t.lines.packed.truncate(packed.1)
-    tile.gone = choice.gone.len()
+    tile.gone = choice.gone.len() - choice.clustered
+    tile.clustered = choice.clustered
     tile.tiny = choice.tiny
     tile.tally = choice.tally.clone()
     // A layer that is cut short on purpose lifts what kept the tile from being finished.
@@ -274,6 +278,7 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
             capped = !arranges && layer.len() >= cap
             if capped {
                 tile.capped += 1
+                t.combine_unseen(tile, p.rank, place, features, mut combined)
             } else {
                 let givers: [Fate] = passed_to(tile.passed, p.rank)
                 let late: u64 = 0
@@ -282,6 +287,7 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
                 } else {
                     features.start_combined(mut layer, p.rank, givers, t.filtered, mut combined, mut late)
                 }
+                if cluster_at(tile.clusters, p.rank) is .Some(c) { late += add_counts(mut layer, features.layers[place].count_numbers, c.others + 1, mut combined) }
                 if kind == .Point { layer.start_part() }
                 if arranges { members.push(Member { rank: p.rank, late }) }
             }

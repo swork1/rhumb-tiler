@@ -71,8 +71,11 @@ fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers
     for total in totals {
         if total.packed_at() is .Some(at) {
             layer.add_property(total.number, packed[at.from..at.to])
-            // The statistics have the whole text, but not what is left of it here.
-            if fs.rules.longest_text != NO_LIMIT && mvt.stored_value(packed, at) is .Text(s) {
+            // The statistics have the value unless its attribute is new. They have the whole text, but not what is
+            // left of it here.
+            if fs.is_new(head, total.number) {
+                combined.push(Combined { number: total.number, written: as_written(value_in(packed, at)) })
+            } else if fs.rules.longest_text != NO_LIMIT && mvt.stored_value(packed, at) is .Text(s) {
                 combined.push(Combined { number: total.number, written: as_written(.String(std.text.from_utf8_lossy(packed[s.from..s.to]))) })
             }
             continue
@@ -86,6 +89,12 @@ fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers
     head.kind()
 }
 
+/// Whether the attribute `number` is not in the input, for a feature in the layer of the one that `head` starts.
+priv fn Features.is_new(fs: Features, head: Head, number: u64) -> bool {
+    let layer: LayerBuild = fs.layers[fs.places[head.layer.to_u64()].to_u64()]
+    layer.numeric_numbers.len() > 0 && number >= layer.numeric_numbers.len()
+}
+
 /// Adds the values of the feature that `giver` starts to `totals`. A total starts with the value in `own`,
 /// which goes from there.
 priv fn Features.add_values(fs: Features, giver: Head, hidden: [Hidden], mut own: Vec<PackedProperty>, mut totals: Vec<Total>) {
@@ -95,20 +104,65 @@ priv fn Features.add_values(fs: Features, giver: Head, hidden: [Hidden], mut own
     while next < giver.geometry {
         let p: PackedProperty = fs.read_property(mut next)
         if !p.shows(hidden) { continue }
-        let .Some(method) = layer.attributes[p.number].use.method else { continue }
-        let i: u64 = 0
-        while i < totals.len() && totals[i].number != p.number { i += 1 }
-        if i == totals.len() {
-            let mine: u64 = 0
-            while mine < own.len() && own[mine].number != p.number { mine += 1 }
-            if mine == own.len() {
-                totals.push(Total.passed_on(p.number, p.value, method, packed))
-                continue
-            }
-            totals.push(Total.of(p.number, own[mine].value))
-            own.try_remove(mine)
+        if layer.attributes[p.number].use.method is .Some(method) {
+            add_value(p.number, p, method, packed, mut own, mut totals)
+        } else if p.number < layer.numeric_numbers.len() && layer.numeric_numbers[p.number].len() > 0 && is_numeric(packed, p.value) {
+            for i in 0..NUMERIC.len() { add_value(layer.numeric_numbers[p.number][i], p, NUMERIC[i].1, packed, mut own, mut totals) }
         }
-        totals[i].add(p.value, method, packed)
+    }
+}
+
+/// Adds the value of `p` to the total for the attribute `number`. If there is none yet, it starts with the
+/// feature's own value of that attribute, or else with a copy of its value of the one that `p` is of.
+priv fn add_value(number: u64, p: PackedProperty, method: Method, packed: [u8], mut own: Vec<PackedProperty>, mut totals: Vec<Total>) {
+    let i: u64 = 0
+    while i < totals.len() && totals[i].number != number { i += 1 }
+    if i == totals.len() {
+        if own.find_index({ o => o.number == number }) is .Some(mine) {
+            totals.push(Total.of(number, own[mine].value))
+            own.try_remove(mine)
+        } else if own.find_index({ o => o.number == p.number }) is .Some(source) {
+            totals.push(Total.of(number, own[source].value))
+        } else {
+            totals.push(Total.passed_on(number, p.value, method, packed))
+            return
+        }
+    }
+    totals[i].add(p.value, method, packed)
+}
+
+/// Values worked out for a feature in the layer at `place` in the tileset that a tile does not show.
+struct Unseen {
+    place: u64,
+    combined: Vec<Combined>,
+}
+
+/// Works out what the feature at `rank` gets, whose layer is at `place`, without drawing it. As in Tippecanoe, statistics count that too.
+fn ZoomTiles.combine_unseen(t: ZoomTiles, tile: Tile, rank: u32, place: u64, features: Features, mut combined: Vec<Combined>) {
+    let nowhere = mvt.Layer.new("", 1)
+    let late: u64 = 0
+    let givers: [Fate] = passed_to(tile.passed, rank)
+    if givers.len() > 0 { features.start_combined(mut nowhere, rank, givers, t.filtered, mut combined, mut late) }
+    if cluster_at(tile.clusters, rank) is .Some(c) {
+        if givers.len() == 0 { nowhere.start_feature(.None, .Point) }
+        let _ = add_counts(mut nowhere, features.layers[place].count_numbers, c.others + 1, mut combined)
+    }
+}
+
+/// Notes what the features get that `tile` takes in although it draws nothing of them.
+fn ZoomTiles.note_unseen(t: ZoomTiles, mut tile: Tile, placements: Vec<Placement>, features: Features) {
+    let drawn: Vec<u32> = [p.rank for p in placements]
+    drawn.sort()
+    let ranks: Vec<u32> = [f.into for f in tile.passed]
+    for c in tile.clusters { if c.others > 0 { ranks.push(c.rank) } }
+    ranks.sort()
+    ranks.dedup()
+    for rank in ranks {
+        if has_rank(drawn, rank) { continue }
+        let place: u64 = features.places[features.head(features.at(rank)).layer.to_u64()].to_u64()
+        let combined: Vec<Combined> = []
+        t.combine_unseen(tile, rank, place, features, mut combined)
+        tile.unseen.push(Unseen { place, combined })
     }
 }
 
@@ -117,4 +171,5 @@ fn Features.count_combined(mut fs: Features, tile: Tile) {
     for l in tile.layers {
         for c in l.combined { fs.layers[l.place].attributes[c.number].add_written(c.written) }
     }
+    for u in tile.unseen { for c in u.combined { fs.layers[u.place].attributes[c.number].add_written(c.written) } }
 }

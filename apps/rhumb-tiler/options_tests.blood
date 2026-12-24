@@ -209,3 +209,12 @@ test "zooms are only added when asked to, up to a number or as many as it takes"
     assert two.may_add_zoom(1) && !two.may_add_zoom(2)
     assert options_of(["-ae", "--extend-zooms-if-still-dropping-maximum=2", "-o", "o.mbtiles", "in.json"])?.may_add_zoom(9)
 }
+
+test "clustering has a distance and a last zoom, which can be the one below the highest" {
+    let plain = options_of(["-K10", "-o", "o.mbtiles", "in.json"])?
+    assert plain.clustering.distance == 10 && plain.clustering.end == 25 && !plain.clustering.keeps_place
+    assert options_of(["-K10", "-k3", "-o", "o.mbtiles", "in.json"])?.clustering.end == 4
+    assert options_of(["-K10", "-kg", "-aa", "-o", "o.mbtiles", "in.json"])?.cluster_below_highest
+    assert stop_of(["-K256", "-o", "o.mbtiles", "in.json"]).message == "--cluster-distance can be at most 255"
+    assert options_of(["-aC", "-aS", "-o", "o.mbtiles", "in.json"])?.shrink() == .ClusterDensest
+}

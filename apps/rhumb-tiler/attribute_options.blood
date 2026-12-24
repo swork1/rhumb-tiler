@@ -20,6 +20,7 @@ fn Options.set_about_attributes(mut o: Options, name: str, value: str) fails { c
         }
         "set-attribute" => o.set_attribute(value)?,
         "accumulate-attribute" => o.attributes.add_methods(value)?,
+        "accumulate-numeric-attributes" => o.attributes.numeric = if value == "" { .None } else { .Some(value.clone()) },
         "single-precision" => o.attributes.single = true,
         "use-attribute-for-id" => o.attributes.id_from = .Some(value.clone()),
         "convert-stringified-ids-to-numbers" => o.attributes.text_ids = true,

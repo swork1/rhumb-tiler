@@ -14,7 +14,7 @@ fn ZoomTiles.sort_values(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, f
     let by: Vec<SortKey> = features.arrangement.by
     let layer: LayerBuild = features.layers[place]
     let keys: Vec<Option<u64>> = [if k.by is .Attribute(name) { layer.numbers.get_cloned(name) } else { .None } for k in by]
-    let points: Vec<(u32, u64)> = if features.arrangement.by_size() && features.shrink != .Coarser { t.point_areas(tile_key(tile), features) } else { [] }
+    let points: Vec<(u32, u64)> = if features.arrangement.by_size() && features.uses_places() { t.point_areas(tile_key(tile), features) } else { [] }
     let out: Vec<Vec<SortValue>> = []
     for i in 0..drawn.len() {
         let values: Vec<SortValue> = []
@@ -32,7 +32,7 @@ fn ZoomTiles.sort_values(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, f
     out
 }
 
-/// Points are all as big, unless tiles that are too big drop or merge features. That is how it is in
+/// Points are all as big, unless tiles cluster features, or drop or merge them when they are too big. That is how it is in
 /// Tippecanoe, which only then knows how far each is from the one before.
 priv fn size_of(rank: u32, kind: mvt.GeometryType, points: Vec<(u32, u64)>, features: Features) -> u64 {
     if kind != .Point { return features.sizes[rank.to_u64()] }

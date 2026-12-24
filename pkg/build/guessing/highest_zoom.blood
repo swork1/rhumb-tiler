@@ -41,7 +41,7 @@ pub fn Features.guess_highest_zoom(fs: Features, detail: geo.Detail, with_rate: 
     // Features that are closer than usual still have to be two tile units apart, and positions within a
     // feature eight.
     if apart.count > 0 {
-        zoom = std.num.max(0.0, zoom_for(feet(apart.mean - 1.5 * apart.deviation()) / 2.0, detail))
+        zoom = fs.keep_apart(std.num.max(0.0, zoom_for(feet(apart.mean - 1.5 * apart.deviation()) / 2.0, detail)), apart, detail)
         if with_rate {
             let spaced: f64 = rate_for(apart.deviation())
             zoom += zooms_for_copies((fs.items.len() - 1) / apart.count, spaced)
@@ -51,6 +51,15 @@ pub fn Features.guess_highest_zoom(fs: Features, detail: geo.Detail, with_rate: 
     if within.count > 0 { zoom = std.num.max(zoom, zoom_for(feet(within.mean) / 8.0, detail)) }
     let finest: f64 = std.num.min(32 - detail.last, 33 - detail.below).to_f64()
     .Some(HighestZoom { zoom: fs.fewer_tiles(std.num.clamp(zoom, 0.0, finest).to_u8()), rate })
+}
+
+/// `zoom`, or a higher one if clustering would not leave most features on their own.
+priv fn Features.keep_apart(fs: Features, zoom: f64, apart: Steps, detail: geo.Detail) -> f64 {
+    let most: f64 = std.num.min(32 - detail.last, 33 - detail.below).to_f64()
+    if zoom >= most { return zoom }
+    let z: u8 = zoom.to_u8()
+    while z.to_f64() < most && z + 1 < fs.clustering.end && std.f64.exp(apart.mean) <= fs.clustering.gap_at(z).to_f64() { z += 1 }
+    z.to_f64()
 }
 
 /// The drop rate for steps with this deviation. The more evenly features are spread, the higher it is.

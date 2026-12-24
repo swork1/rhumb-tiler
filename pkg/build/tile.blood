@@ -17,10 +17,16 @@ pub struct Tile {
     hollow: u64,
     /// How many were dropped or merged to make it smaller.
     gone: u64,
+    /// How many were clustered because they are close together.
+    clustered: u64,
+    /// Which features stand for others, in order of rank.
+    clusters: Vec<Cluster>,
     /// How many tiny polygons it had after that.
     tiny: u64,
     /// The features that pass values on, by the one that gets them.
     passed: Vec<Fate>,
+    /// What features get that the tile draws nothing of.
+    unseen: Vec<Unseen>,
     tally: Tally,
     /// What to choose from if it has to drop features, and how many layers it looked at. Only known if it
     /// made a choice.
@@ -28,7 +34,7 @@ pub struct Tile {
     seen_layers: u64,
 }
 
-fn Tile.empty(id: geo.TileId) -> Tile { Tile { id, layers: [], capped: 0, hollow: 0, gone: 0, tiny: 0, passed: [], tally: Tally.new(ANY_ROOM), samples: .None, seen_layers: 0 } }
+fn Tile.empty(id: geo.TileId) -> Tile { Tile { id, layers: [], capped: 0, hollow: 0, gone: 0, clustered: 0, clusters: [], tiny: 0, passed: [], unseen: [], tally: Tally.new(ANY_ROOM), samples: .None, seen_layers: 0 } }
 
 /// One layer of a tile. `place` is where the layer comes in the tileset.
 struct TileLayer {
