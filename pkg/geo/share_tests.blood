@@ -1,0 +1,44 @@
+namespace geo
+
+/// The tiles of zoom `z` that hold any of `points`, each with how many. Positions are in 4096ths of the world.
+fn spots_text(share: Share, points: [(i64, i64)], z: u8) -> str {
+    let unit: i64 = TILE_SPAN / 4096
+    let places: Vec<WorldPoint> = [WorldPoint { x: p.0 * unit, y: p.1 * unit } for p in points]
+    let grid: Grid = Grid.standard(4)
+    grid.share = share
+    let out: Vec<Spot> = []
+    grid.spots(places.view_of(), z, mut out)
+    let text: str = ""
+    let i: u64 = 0
+    while i < out.len() {
+        let from: u64 = i
+        while i < out.len() && out[i].tile == out[from].tile { i += 1 }
+        text = "$text${out[from].tile.x}/${out[from].tile.y}:${i - from} "
+    }
+    std.text.trim_end(text).clone()
+}
+
+test "tiles hold their part of the points, all of them, or all in one tile" {
+    let far: [(i64, i64)] = [(1000, 1000), (3000, 1000)]
+    assert spots_text(.Part, far, 1) == "0/0:1 1/0:1"
+    assert spots_text(.Whole, far, 1) == "0/0:2 1/0:2"
+    assert spots_text(.Once, far, 1) == "0/0:2"
+    // The middle is in a tile that no point is in.
+    assert spots_text(.Once, [(100, 100), (3100, 100)], 2) == "1/0:2"
+}
+
+test "a point in a buffer is in one tile if there are to be no copies" {
+    assert spots_text(.Whole, [(2040, 100)], 1) == "0/0:1 1/0:1"
+    assert spots_text(.Once, [(2040, 100)], 1) == "0/0:1"
+    assert spots_text(.Once, [(2048, 100)], 1) == "1/0:1"
+}
+
+test "zoom 0 always holds the points near the antimeridian twice" {
+    for share in [Share.Part, Share.Whole, Share.Once] { assert spots_text(share, [(10, 100)], 0) == "0/0:2" }
+}
+
+test "a middle half a unit before a tile counts for both" {
+    let edge: i64 = TILE_SPAN / 2
+    let around = Box { min: WorldPoint { x: edge - 1, y: 5 }, max: WorldPoint { x: edge, y: 5 } }
+    assert around.is_centered_in(TileId { z: 1, x: 0, y: 0 }) && around.is_centered_in(TileId { z: 1, x: 1, y: 0 })
+}

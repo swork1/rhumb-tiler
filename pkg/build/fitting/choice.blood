@@ -334,10 +334,9 @@ priv fn ZoomTiles.reaches(t: ZoomTiles, candidate: Candidate, tile: u64, feature
     if candidate.drawn { return true }
     let points: Vec<geo.WorldPoint> = []
     features.read_points(features.head(features.at(candidate.rank)), mut points)
-    let placed: Vec<Placement> = []
-    place_all(mut placed, features.grid, points, candidate.rank, candidate.layer, t.z, t.detail)
-    for p in placed { if p.tile == tile { return true } }
-    false
+    let spots: Vec<geo.Spot> = []
+    features.grid.spots(points.view_of(), t.z, mut spots)
+    spots.any({ s => tile_key(s.tile) == tile })
 }
 
 priv fn count_true(flags: Vec<bool>) -> u64 {

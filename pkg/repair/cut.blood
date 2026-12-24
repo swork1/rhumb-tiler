@@ -76,9 +76,8 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, extras: Extras) -> Vec<
             for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
                 for column in std.num.max(x, near.west)..=std.num.min(x + 1, near.east) {
                     let tile: geo.TileId = geo.TileId { z: zoom, x: column.to_u32(), y: row.to_u32() }
-                    let inner: geo.Box = geo.Box.from_tile(tile)
                     let crossings: Vec<geo.WorldPoint> = []
-                    let child: Vec<Ring> = if inner.holds(parent_box) { parent.rings.clone() } else { clip_rings(parent.rings.view_of(), tile, grid.reach(zoom), extras.crossings, mut crossings) }
+                    let child: Vec<Ring> = held(parent.rings.view_of(), parent_box, tile, grid, extras.crossings, mut crossings)
                     if zoom < z {
                         for ring in mut child { for i in 0..ring.points.len() { ring.points[i] = grid.snap(ring.points[i]) } }
                     }
@@ -91,6 +90,18 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, extras: Extras) -> Vec<
     let out: Vec<Cut> = [Cut { tile, rings: [], crossings: [], reached: false, stray: true } for tile in strays]
     for shape in current { out.push(shape.cut(z)) }
     out
+}
+
+/// What `tile` holds of the `rings` of its parent, which have the box `around` them.
+priv fn held(rings: [Ring], around: geo.Box, tile: geo.TileId, grid: geo.Grid, marks: bool, mut crossings: Vec<geo.WorldPoint>) -> Vec<Ring> {
+    if geo.Box.from_tile(tile).holds(around) { return copied(rings) }
+    let part: Vec<Ring> = clip_rings(rings, tile, grid.reach(tile.z), marks, mut crossings)
+    let takes: bool = match grid.share_at(tile.z) {
+        .Part => return part,
+        .Whole => part.len() > 0,
+        .Once => around.is_centered_in(tile),
+    }
+    if takes { copied(rings) } else { [] }
 }
 
 /// What the shape draws in its tile of zoom `z`.

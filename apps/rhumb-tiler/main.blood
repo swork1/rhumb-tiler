@@ -88,6 +88,8 @@ priv fn guess_thinning(mut o: Options, features: build.Features) needs { std.sys
 priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let features = build.Features.new(o.attributes.clone(), o.projection, o.maxzoom)
     features.draw_with(o.detail, o.buffer, o.maxzoom)
+    features.share_by(o.share())
+    for b in o.clip_boxes { features.cut_to(b.west, b.south, b.east, b.north) }
     features.shrink_by(o.shrink())
     features.cluster_by(o.clustering)
     features.multiply_by(o.multiplier)
@@ -159,6 +161,9 @@ priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomR
     let zooms: Vec<Option<LeftOut>> = Vec.filled(range.min.to_u64(), .None)
     let z: u8 = range.min
     while z <= all.max {
+        if features.is_too_wide_at(z, all.max) {
+            fail command.Stop { status: command.TOO_BIG, message: "zoom $z: a feature is too wide for a tile to hold all of it. Choose a lower highest zoom or less detail, or cut features to their tiles by leaving out -pc and -pD." }
+        }
         let tiles = build.place_features(mut features, all, z)
         let fit = build.ZoomFit.new(o.limits(), all, z)
         write_zoom(mut writer, mut fit, mut tiles, mut features, o)?

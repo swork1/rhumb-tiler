@@ -208,7 +208,7 @@ priv fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Pa
     let box = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: whole.max.x - corner.x, y: whole.max.y - corner.y } }
     let out: Vec<repair.Ring> = Vec.with_capacity(rings.len())
     let left: u64 = 0
-    let outline = clip.Outline.new()
+    let outline = clip.Outline.new(features.grid.share)
     let simplifier = simplify.Simplifier.new()
     for ring in rings {
         let closed: Vec<geo.WorldPoint> = Vec.with_capacity(ring.points.len() + 1)

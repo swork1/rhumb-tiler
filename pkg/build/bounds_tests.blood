@@ -76,7 +76,7 @@ test "center at zoom zero clamps the world midpoint to the bounds" {
 
 fn bounds_at(lon: f64, lat: f64) -> str {
     let r = Reach.new()
-    r.add(geo.project(lon, lat))
+    r.add_kept(geo.project(lon, lat))
     bounds_text(box_of(r.clipped, r.rows))
 }
 

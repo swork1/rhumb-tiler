@@ -147,8 +147,10 @@ fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
         return
     }
     // One point is in the box around itself, unless the antimeridian repeats it, which starts at zoom 0.
-    if points.len() == 1 && z > 1 { return }
-    if t.find_parents(points, z - 1) == 1 { return }
+    // But if each feature is in one tile only, others can be near it.
+    let share: geo.Share = t.grid.share
+    if points.len() == 1 && z > 1 && share == .Part { return }
+    if t.find_parents(points, z - 1) == 1 && share != .Once { return }
     for i in 0..t.parents.len() {
         let p: Drawn = t.parents[i]
         let near: geo.TileBox = t.grid.tiles_near(p.min, p.max, z)
@@ -167,21 +169,10 @@ fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
 /// again for every tile it is in.
 priv fn Thinner.find_parents(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) -> u64 {
     t.parents.clear()
-    let drawn: u64 = 0
-    for p in points {
-        let at: geo.WorldPoint = t.grid.snap(p)
-        for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
-            let world = geo.WorldPoint { x: at.x + shift, y: at.y }
-            let near: geo.TileBox = t.grid.tiles_near(world, world, z)
-            for row in near.north..=near.south {
-                for column in near.west..=near.east {
-                    t.add_parent((column.to_u64() << 32) | row.to_u64(), world)
-                    drawn += 1
-                }
-            }
-        }
-    }
-    drawn
+    let spots: Vec<geo.Spot> = []
+    t.grid.spots(points.view_of(), z, mut spots)
+    for s in spots { t.add_parent(tile_key(s.tile), s.at) }
+    spots.len()
 }
 
 priv fn Thinner.add_parent(mut t: Thinner, tile: u64, at: geo.WorldPoint) {

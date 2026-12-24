@@ -75,6 +75,26 @@ priv fn Pieces.add_copies(mut p: Pieces) {
     p.finish_tile(0, 0, 0, .None)
 }
 
+/// Adds what `tile` holds of what `parent` has in `whole`.
+priv fn Pieces.take(mut p: Pieces, whole: Pieces, parent: InTile, tile: geo.TileId, grid: geo.Grid) {
+    let inner = geo.Box.from_tile(tile)
+    let share: geo.Share = grid.share_at(tile.z)
+    if inner.holds(parent.around) || (share == .Once && parent.around.is_centered_in(tile)) {
+        p.take_all(whole, parent)
+        return
+    }
+    if share == .Once { return }
+    let lines: u64 = p.lines.len()
+    let points: u64 = p.points.len()
+    // This leaves out dots, so they stay only in a tile that holds all of the feature. Nothing draws them,
+    // but the zooms go on as long as there are any.
+    p.cut(whole, parent, inner.grown(grid.reach(tile.z)))
+    if share == .Whole && p.lines.len() > lines {
+        p.go_back(lines, points)
+        p.take_all(whole, parent)
+    }
+}
+
 /// Cuts what `parent` has in `whole` to the tiles of `zoom` inside it. With `rounds`, positions
 /// are rounded to the grid.
 priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: u8, grid: geo.Grid, rounds: bool) {
@@ -82,23 +102,12 @@ priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: 
     let near: geo.TileBox = grid.tiles_near(parent.around.min, parent.around.max, zoom)
     let x: i64 = parent.x.to_i64() * 2
     let y: i64 = parent.y.to_i64() * 2
-    let reach: i64 = grid.reach(zoom)
     for column in std.num.max(x, near.west)..=std.num.min(x + 1, near.east) {
         for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
-            let inner = geo.Box.from_tile(geo.TileId { z: zoom, x: column.to_u32(), y: row.to_u32() })
-            let box = geo.Box {
-                min: geo.WorldPoint { x: inner.min.x - reach, y: inner.min.y - reach },
-                max: geo.WorldPoint { x: inner.max.x + reach, y: inner.max.y + reach },
-            }
+            let tile = geo.TileId { z: zoom, x: column.to_u32(), y: row.to_u32() }
             let from: u64 = p.lines.len()
             let start: u64 = p.points.len()
-            if inner.holds(parent.around) {
-                p.take_all(whole, parent)
-            } else {
-                // This leaves out dots, so they stay only in a tile that holds all of the feature. Nothing
-                // draws them, but the zooms go on as long as there are any.
-                p.cut(whole, parent, box)
-            }
+            p.take(whole, parent, tile, grid)
             if rounds {
                 for i in start..p.points.len() { p.points[i] = grid.snap(p.points[i]) }
             }

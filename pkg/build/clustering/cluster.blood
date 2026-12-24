@@ -38,19 +38,14 @@ fn cluster_at(clusters: Vec<Cluster>, rank: u32) -> Option<Cluster> {
 fn ZoomTiles.only_point(t: ZoomTiles, rank: u32, tile: u64, features: Features) -> Option<geo.WorldPoint> {
     let points: Vec<geo.WorldPoint> = []
     features.read_points(features.head(features.at(rank)), mut points)
-    let x: i64 = (tile >> 32).to_i64()
-    let y: i64 = (tile & 0xffffffff).to_i64()
-    let span: i64 = geo.TILE_SPAN >> t.z.to_i64()
+    let corner: geo.WorldPoint = geo.Box.from_tile(tile_id(t.z, tile)).min
+    let spots: Vec<geo.Spot> = []
+    features.grid.spots(points.view_of(), t.z, mut spots)
     let found: Option<geo.WorldPoint> = .None
-    for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
-        for p in points {
-            let at: geo.WorldPoint = features.grid.snap(p)
-            let world = geo.WorldPoint { x: at.x + shift, y: at.y }
-            let near: geo.TileBox = features.grid.tiles_near(world, world, t.z)
-            if x < near.west || x > near.east || y < near.north || y > near.south { continue }
-            if found is .Some(_) { return .None }
-            found = .Some(geo.WorldPoint { x: world.x - x * span, y: world.y - y * span })
-        }
+    for s in spots {
+        if tile_key(s.tile) != tile { continue }
+        if found is .Some(_) { return .None }
+        found = .Some(geo.WorldPoint { x: s.at.x - corner.x, y: s.at.y - corner.y })
     }
     found
 }

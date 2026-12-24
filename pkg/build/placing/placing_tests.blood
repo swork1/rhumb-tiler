@@ -1,0 +1,57 @@
+namespace build
+
+/// Features of a tileset with one zoom, `z`, that is cut to the box from -22.5,-10 to 22.5,10.
+fn boxed(z: u8, features: [geojson.InputFeature]) -> Features {
+    let fs = Features.new(AttributeRules.new(), .Degrees, z)
+    fs.cut_to(-22.5, -10.0, 22.5, 10.0)
+    for f in features { fs.add(f, "t") }
+    fs
+}
+
+fn shape_of(kind: mvt.GeometryType, parts: Vec<Vec<(f64, f64)>>) -> geojson.InputFeature {
+    let f = pt(0.0, 0.0)
+    let outers: Vec<bool> = [true for _ in parts]
+    f.geometry = geojson.Geometry { kind, parts: [[geojson.LonLat { lon: p.0, lat: p.1 } for p in part] for part in parts], outers }
+    f
+}
+
+/// How many positions there are, and the bounds.
+fn boxed_text(f: geojson.InputFeature) -> str {
+    let fs = boxed(10, [f.clone()])
+    if fs.is_empty() { return "nothing" }
+    let shape = Shape.new()
+    shape.read(fs, fs.head(fs.items[0].at))
+    "${shape.points.len()} in ${bounds_text(bounds_of(fs).bounds)}"
+}
+
+test "input is cut to a box, whose edges are inside" {
+    assert boxed_text(shape_of(.Point, [[(22.5, 0.0), (23.0, 0.0), (0.0, 0.0)]])) == "2 in 0.000000,0.000000,22.500000,0.000000"
+    assert boxed_text(shape_of(.LineString, [[(0.0, 0.0), (45.0, 0.0)]])) == "2 in 0.000000,0.000000,22.500000,0.000000"
+    assert boxed_text(shape_of(.Polygon, [[(0.0, 0.0), (45.0, 0.0), (45.0, 5.0), (0.0, 5.0)]])) == "4 in 0.000000,0.000000,22.500000,4.999974"
+}
+
+test "a feature outside the box leaves no trace, but for the adjusted bounds" {
+    let far = pt(45.0, 0.0)
+    far.settings.layer = .Some("other")
+    let fs = boxed(3, [far, pt(0.0, 0.0)])
+    assert fs.len() == 1 && fs.layers.len() == 1
+    let e = bounds_of(fs)
+    assert e.bounds.max_lon == 0.0 && e.adjusted.max_lon == 45.0
+    assert boxed_text(shape_of(.Polygon, [[(23.0, 0.0), (30.0, 0.0), (30.0, 9.0)]])) == "nothing"
+    assert boxed_text(shape_of(.LineString, [[(23.0, 0.0), (30.0, 0.0)]])) == "nothing"
+}
+
+/// Whether zoom `z` cannot hold the points whole.
+fn too_wide(points: Vec<(f64, f64)>, z: u8) -> bool {
+    let fs = Features.new(AttributeRules.new(), .Degrees, z)
+    fs.share_by(.Whole)
+    fs.add(shape_of(.Point, [points.clone()]), "t")
+    fs.is_too_wide_at(z, z)
+}
+
+test "whole features are too wide only at the highest zooms" {
+    assert too_wide([(-100.0, 0.0), (100.0, 0.0)], 20) && !too_wide([(-100.0, 0.0), (100.0, 0.0)], 18)
+    assert !too_wide([(-80.0, 0.0), (80.0, 0.0)], 20)
+    // The copy on the other side of the antimeridian is a world away.
+    assert too_wide([(179.9, 0.0)], 20)
+}

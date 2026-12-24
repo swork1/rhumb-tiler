@@ -8,6 +8,8 @@ pub struct Grid {
     pub shift: u8,
     /// How far tiles reach past their edges, in 256ths of their width.
     pub buffer: u8,
+    /// What a tile holds of a feature that its box cuts.
+    pub share: Share,
 }
 
 /// The buffer of a tile unless asked for another.
@@ -22,8 +24,14 @@ pub fn Grid.unit(g: Grid) -> i64 { 1 << g.shift.to_i64() }
 /// Rounds `p` to the grid. Tippecanoe does this before it makes any tile, so lower zooms round an
 /// already rounded position.
 pub fn Grid.snap(g: Grid, p: WorldPoint) -> WorldPoint {
-    WorldPoint { x: round_local(p.x, g.shift) * g.unit(), y: round_local(p.y, g.shift) * g.unit() }
+    g.from_units(g.to_units(p))
 }
+
+/// `p` in units of the grid, rounded.
+pub fn Grid.to_units(g: Grid, p: WorldPoint) -> WorldPoint { WorldPoint { x: round_local(p.x, g.shift), y: round_local(p.y, g.shift) } }
+
+/// Undoes `to_units`, but for the rounding.
+pub fn Grid.from_units(g: Grid, p: WorldPoint) -> WorldPoint { WorldPoint { x: p.x * g.unit(), y: p.y * g.unit() } }
 
 /// Width of the buffer at zoom `z` in world units. It is a whole number at every zoom.
 pub fn Grid.reach(g: Grid, z: u8) -> i64 { (TILE_SPAN >> z.to_i64()) * g.buffer.to_i64() / 256 }

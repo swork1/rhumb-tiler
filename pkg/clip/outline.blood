@@ -1,14 +1,19 @@
 /// Lines with the places where they cross the edge of their tile.
 namespace clip
 
-/// One line, ready to be simplified.
+/// One line or ring, ready to be simplified.
 pub struct Outline {
     pub points: Vec<geo.WorldPoint>,
     /// Whether each point has to stay.
     pub kept: Vec<bool>,
+    /// Whether it gets another point, which has to stay, wherever it enters or leaves the tile, not counting
+    /// the buffer. Both tiles at an edge then draw it through the same place, whatever is left out on either
+    /// side.
+    crosses: bool,
 }
 
-pub fn Outline.new() -> Outline { Outline { points: [], kept: [] } }
+/// Tiles that hold whole features have no edges to agree on.
+pub fn Outline.new(share: geo.Share) -> Outline { Outline { points: [], kept: [], crosses: share == .Part } }
 
 /// Replaces `out` with line `i` as it was before rounding.
 pub fn Drawn.outline(d: Drawn, i: u64, mut out: Outline) { out.trace(d.places.view_of()[d.lines[i].from..d.lines[i].to], .None, d.tile) }
@@ -22,21 +27,24 @@ pub fn Pieces.outline(p: Pieces, l: u64, tile: geo.TileId, mut out: Outline) {
 /// Replaces `out` with `line`, which is in `tile`.
 pub fn line_outline(line: [geo.WorldPoint], tile: geo.TileId, mut out: Outline) { out.trace(line, .None, tile) }
 
-/// Replaces `out` with `line`, whose points in `kept` have to stay, and with another such point wherever
-/// it enters or leaves the tile, not counting the buffer. Both tiles at an edge then draw the line
-/// through the same place, whatever is left out on either side.
+/// Replaces `out` with `line`, whose points in `kept` have to stay, and with its crossings.
 priv fn Outline.trace(mut out: Outline, line: [geo.WorldPoint], kept: Option<[bool]>, tile: geo.TileId) {
     out.points.clear()
     out.kept.clear()
     let box = geo.Box.from_tile(tile)
     out.add(line[0], if kept is .Some(k) { k[0] } else { false })
     for at in 1..line.len() {
-        let s = geo.Segment { from: line[at - 1], to: line[at] }
-        if s.cut(box) is .Some(inside) {
-            if inside.from != s.from { out.add(inside.from, true) }
-            if inside.to != s.to { out.add(inside.to, true) }
-        }
-        out.add(s.to, if kept is .Some(k) { k[at] } else { false })
+        out.add_crossings(geo.Segment { from: line[at - 1], to: line[at] }, box)
+        out.add(line[at], if kept is .Some(k) { k[at] } else { false })
+    }
+}
+
+/// Adds the places where `s` crosses the edge of `box`, if the outline has those.
+priv fn Outline.add_crossings(mut o: Outline, s: geo.Segment, box: geo.Box) {
+    if !o.crosses { return }
+    if s.cut(box) is .Some(inside) {
+        if inside.from != s.from { o.add(inside.from, true) }
+        if inside.to != s.to { o.add(inside.to, true) }
     }
 }
 
@@ -45,19 +53,14 @@ priv fn Outline.add(mut o: Outline, at: geo.WorldPoint, stays: bool) {
     o.kept.push(stays)
 }
 
-/// Replaces `out` with a closed polygon ring in tile-local world coordinates, with another point
-/// wherever it enters or leaves the tile proper, not counting the buffer. Both tiles at an edge
-/// then draw the ring through the same place, whatever is left out on either side.
+/// Replaces `out` with a closed polygon ring in tile-local world coordinates and its crossings. `box` is
+/// the tile without its buffer.
 pub fn ring_outline(points: [geo.WorldPoint], box: geo.Box, mut out: Outline) {
     out.points.clear()
     out.kept.clear()
     out.add(points[0], false)
     for at in 1..points.len() {
-        let s = geo.Segment { from: points[at - 1], to: points[at] }
-        if s.cut(box) is .Some(inside) {
-            if inside.from != s.from { out.add(inside.from, true) }
-            if inside.to != s.to { out.add(inside.to, true) }
-        }
-        out.add(s.to, false)
+        out.add_crossings(geo.Segment { from: points[at - 1], to: points[at] }, box)
+        out.add(points[at], false)
     }
 }

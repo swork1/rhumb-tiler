@@ -23,7 +23,7 @@ test "each tile that a line crosses gets its part" {
 test "a line sorts by one of its points, which all of them decide" {
     // At zoom 0 the points are in units of a 4096th of the world.
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
-    let parts: Vec<Vec<geojson.LonLat>> = [[geojson.LonLat { lon: -180.0, lat: 0.0 }, geojson.LonLat { lon: 0.0, lat: 0.0 }], [geojson.LonLat { lon: 90.0, lat: 0.0 }]]
+    let parts: Vec<Vec<geo.WorldPoint>> = [[geo.project(-180.0, 0.0), geo.project(0.0, 0.0)], [geo.project(90.0, 0.0)]]
     // 0 + 2048, 2048 + 2048, and 3072 + 2048 come to 11264, which leaves 2 over.
     let third: geo.WorldPoint = geo.project(90.0, 0.0)
     assert fs.line_key(parts) == geo.order_key(third, third)
@@ -104,9 +104,9 @@ test "lines keep the points where they meet if asked to" {
 test "with nodes kept, a line is tidied up before it gets its place in the order" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
     fs.keep_nodes()
-    let a = geojson.LonLat { lon: -90.0, lat: 0.0 }
-    let b = geojson.LonLat { lon: 90.0, lat: 0.0 }
-    let dot = geojson.LonLat { lon: 10.0, lat: 10.0 }
+    let a = geo.project(-90.0, 0.0)
+    let b = geo.project(90.0, 0.0)
+    let dot = geo.project(10.0, 10.0)
     assert fs.line_key([[a, b]]) == fs.line_key([[a, a], [dot], [a, a, b, b]])
 }
 

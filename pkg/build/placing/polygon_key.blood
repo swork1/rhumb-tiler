@@ -6,18 +6,10 @@
 /// takes the middle of the polygon instead.
 namespace build
 
-/// The sort key of a polygon made of `parts`, whose rings say in `outers` whether they are outside
-/// rings. Positions are projected and rounded to `grid` first.
-pub fn polygon_key(parts: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, projection: geo.Projection, grid: geo.Grid, by_middle: bool) -> u64 {
-    let unit: i64 = grid.unit()
-    let rings: Vec<repair.Ring> = []
-    for i in 0..parts.len() {
-        let outer: bool = if i < outers.len() { outers[i] } else { false }
-        let ring: Vec<geo.WorldPoint> = scaled_ring(parts[i], projection, grid, unit)
-        rings.push(repair.Ring { points: repair.fixed(ring, outer), outer })
-    }
+/// The sort key of a polygon made of `rings`, which are as in `Placed`.
+fn polygon_key(rings: Vec<repair.Ring>, grid: geo.Grid, by_middle: bool) -> u64 {
     let at: geo.WorldPoint = if by_middle { middle(rings) } else { chosen_point(rings) ?? return 0 }
-    geo.point_key(geo.WorldPoint { x: at.x * unit, y: at.y * unit })
+    geo.point_key(grid.from_units(at))
 }
 
 /// The point whose place in the list is the sum of all coordinates modulo how many there are.
@@ -32,14 +24,3 @@ priv fn chosen_point(rings: Vec<repair.Ring>) -> Option<geo.WorldPoint> {
     }
     .Some(all[sum % all.len()])
 }
-
-/// The points of one ring, rounded to `grid` and divided by `unit`.
-fn scaled_ring(part: Vec<geojson.LonLat>, projection: geo.Projection, grid: geo.Grid, unit: i64) -> Vec<geo.WorldPoint> {
-    let out: Vec<geo.WorldPoint> = Vec.with_capacity(part.len())
-    for p in part {
-        let world: geo.WorldPoint = grid.snap(projection.place(p.lon, p.lat))
-        out.push(geo.WorldPoint { x: world.x / unit, y: world.y / unit })
-    }
-    out
-}
-

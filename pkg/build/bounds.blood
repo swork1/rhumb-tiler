@@ -29,19 +29,22 @@ pub struct Extents {
 }
 
 /// How far the positions added so far reach, in world units.
-@derive(Copy)
 struct Reach {
+    /// Of what is left once the input is cut to boxes.
     clipped: Range,
     rows: Range,
+    /// Of everything, because Tippecanoe works out the adjusted bounds before it cuts.
     wrapped: Range,
     eastward: Range,
+    all_rows: Range,
 }
 
 fn Reach.new() -> Reach {
-    Reach { clipped: Range.new(), rows: Range.new(), wrapped: Range.new(), eastward: Range.new() }
+    Reach { clipped: Range.new(), rows: Range.new(), wrapped: Range.new(), eastward: Range.new(), all_rows: Range.new() }
 }
 
-fn Reach.add(mut r: Reach, p: geo.WorldPoint) {
+/// Adds a position that is left after cutting.
+fn Reach.add_kept(mut r: Reach, p: geo.WorldPoint) {
     if p.x >= 0 && p.x < geo.TILE_SPAN {
         r.clipped.add(p.x)
     } else {
@@ -50,6 +53,11 @@ fn Reach.add(mut r: Reach, p: geo.WorldPoint) {
         r.clipped.add(geo.TILE_SPAN)
     }
     r.rows.add(std.num.clamp(p.y, 0, geo.TILE_SPAN))
+}
+
+/// Adds a position of the input.
+fn Reach.add_given(mut r: Reach, p: geo.WorldPoint) {
+    r.all_rows.add(std.num.clamp(p.y, 0, geo.TILE_SPAN))
     let turned: i64 = p.x % geo.TILE_SPAN
     let x: i64 = if turned < 0 { turned + geo.TILE_SPAN } else { turned }
     r.wrapped.add(x)
@@ -58,9 +66,9 @@ fn Reach.add(mut r: Reach, p: geo.WorldPoint) {
 
 /// Bounds of all feature coordinates, or zeros when there are none.
 pub fn bounds_of(features: Features) -> Extents {
-    let r: Reach = features.reach
+    let r = features.reach.clone()
     let columns: Range = if r.eastward.max - r.eastward.min < r.wrapped.max - r.wrapped.min { r.eastward } else { r.wrapped }
-    Extents { bounds: box_of(r.clipped, r.rows), adjusted: box_of(columns, r.rows) }
+    Extents { bounds: box_of(r.clipped, r.rows), adjusted: box_of(columns, r.all_rows) }
 }
 
 /// The smallest and largest of the numbers added. Without any, `min` is above `max`.

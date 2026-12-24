@@ -51,6 +51,8 @@ pub struct Features {
     /// How many points the polygons have together.
     polygon_points: u64,
     reach: Reach,
+    /// What all of the input is cut to, in world units.
+    boxes: Vec<geo.Box>,
     /// Scratch space.
     value: std.bytes.Bytes,
     properties: std.bytes.Bytes,
@@ -96,6 +98,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         line_points: 0,
         polygon_points: 0,
         reach: Reach.new(),
+        boxes: [],
         value: std.bytes.Bytes.new(),
         properties: std.bytes.Bytes.new(),
         lines: clip.Pieces.new(),
@@ -116,12 +119,14 @@ pub fn Features.keep_exact(mut fs: Features) { fs.grid.shift = 0 }
 /// Sets how tiles that are too big get smaller. Call this before adding features.
 pub fn Features.shrink_by(mut fs: Features, shrink: Shrink) { fs.shrink = shrink }
 
+/// Sets what tiles hold of features that are in more than one. Call this after `draw_with`.
+pub fn Features.share_by(mut fs: Features, share: geo.Share) { fs.grid.share = share }
+
 /// Adds a feature after those already there, in `layer` unless it names its own. One without any
-/// positions is ignored.
+/// positions, or outside the boxes that the input is cut to, is ignored.
 pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
-    let positions: u64 = 0
-    for part in f.geometry.parts { positions += part.len() }
-    if positions == 0 { return }
+    let placed: Placed = fs.place(f.geometry)
+    if placed.is_empty() { return }
     let at: u64 = fs.packed.len()
     let number: u32 = match f.settings.layer {
         .Some(name) => fs.layer_of(name),
@@ -131,14 +136,26 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     let id: Option<u64> = fs.pack_properties(f.properties, number.to_u64())
     if id is .None { id = f.id }
     if id is .None && fs.rules.text_ids { id = f.text_id }
-    let one: bool = f.geometry.kind != .Polygon && f.geometry.parts.len() == 1 && positions == 1
     if f.settings.minzoom is .Some(_) || f.settings.maxzoom is .Some(_) { fs.has_zooms = true }
-    if f.geometry.kind == .LineString { fs.line_points += positions }
-    if f.geometry.kind == .Polygon { fs.polygon_points += positions }
+    let one: bool = placed.parts.len() == 1 && placed.parts[0].len() == 1
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
-    let box_key: u64 = fs.pack_geometry(f.geometry.kind, f.geometry.parts, f.geometry.outers, one)
-    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else if f.geometry.kind == .Polygon { polygon_key(f.geometry.parts, f.geometry.outers, fs.projection, fs.grid, fs.shrink.uses_middles()) } else { box_key }
+    let key: u64 = match f.geometry.kind {
+        .Point => points_key(placed.parts),
+        .LineString => fs.line_key(placed.parts),
+        .Polygon => polygon_key(placed.rings, fs.grid, fs.shrink.uses_middles()),
+    }
+    if f.geometry.kind == .Polygon {
+        fs.pack_rings(placed.rings)
+    } else {
+        if !one { mvt.push_varint(mut fs.packed, placed.parts.len()) }
+        let last = geo.WorldPoint { x: 0, y: 0 }
+        for part in placed.parts {
+            if !one { mvt.push_varint(mut fs.packed, part.len()) }
+            fs.pack_positions(part.view_of(), mut last)
+            if f.geometry.kind == .LineString { fs.line_points += part.len() }
+        }
+    }
     fs.items.push(Item { key, at })
 }
 
@@ -227,46 +244,51 @@ priv fn Features.pack_value(mut fs: Features, value: mvt.Value) {
     mvt.push_value(mut fs.value, value)
 }
 
-/// Packs positions, of which there is at least one. Returns where the box around them
-/// comes in geographic order. Each ring of a polygon also gets a byte: 1 if it is an outer ring.
-priv fn Features.pack_geometry(mut fs: Features, kind: mvt.GeometryType, parts: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, one: bool) -> u64 {
-    if !one { mvt.push_varint(mut fs.packed, parts.len()) }
-    let any: bool = false
+/// Packs the rings of a polygon, each after a byte that is 1 if it is an outside ring. They are packed as
+/// `Placed` has them, but for the closing point.
+priv fn Features.pack_rings(mut fs: Features, rings: Vec<repair.Ring>) {
+    mvt.push_varint(mut fs.packed, rings.len())
     let last = geo.WorldPoint { x: 0, y: 0 }
-    let min = last
-    let max = last
-    for i in 0..parts.len() {
-        let part: Vec<geojson.LonLat> = parts[i]
-        if !one {
-            if kind == .Polygon { fs.packed.push_byte(if outers[i] { 1 } else { 0 }) }
-            mvt.push_varint(mut fs.packed, part.len())
-        }
-        for p in part {
-            let at: geo.WorldPoint = fs.projection.place(p.lon, p.lat)
-            fs.reach.add(at)
-            mvt.push_varint(mut fs.packed, mvt.zigzag(at.x - last.x))
-            mvt.push_varint(mut fs.packed, mvt.zigzag(at.y - last.y))
-            last = at
-            if !any {
-                min = at
-                max = at
-                any = true
-            }
-            min = geo.WorldPoint { x: std.num.min(min.x, at.x), y: std.num.min(min.y, at.y) }
-            max = geo.WorldPoint { x: std.num.max(max.x, at.x), y: std.num.max(max.y, at.y) }
+    for ring in rings {
+        let open: [geo.WorldPoint] = ring.points.view_of()[..std.num.max(ring.points.len(), 1) - 1]
+        fs.packed.push_byte(if ring.outer { 1 } else { 0 })
+        mvt.push_varint(mut fs.packed, open.len())
+        let points: Vec<geo.WorldPoint> = [fs.grid.from_units(p) for p in open]
+        fs.pack_positions(points.view_of(), mut last)
+        fs.polygon_points += open.len()
+    }
+}
+
+/// Packs positions in world units, each as the distance from the one before, which is `last` at first.
+priv fn Features.pack_positions(mut fs: Features, points: [geo.WorldPoint], mut last: geo.WorldPoint) {
+    for at in points {
+        mvt.push_varint(mut fs.packed, mvt.zigzag(at.x - last.x))
+        mvt.push_varint(mut fs.packed, mvt.zigzag(at.y - last.y))
+        last = at
+    }
+}
+
+/// The place of points in geographic order: that of the box around them.
+priv fn points_key(parts: Vec<Vec<geo.WorldPoint>>) -> u64 {
+    let around: Option<geo.Box> = .None
+    for part in parts {
+        for at in part {
+            let box: geo.Box = around ?? geo.Box { min: at, max: at }
+            box.add(at)
+            around = .Some(box)
         }
     }
-    geo.order_key(min, max)
+    if around is .Some(b) { geo.order_key(b.min, b.max) } else { 0 }
 }
 
 /// The place of a line in geographic order: that of one of its positions. Which one depends on all of
 /// them, as in Tippecanoe.
-fn Features.line_key(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>) -> u64 {
+fn Features.line_key(mut fs: Features, parts: Vec<Vec<geo.WorldPoint>>) -> u64 {
     fs.lines.clear()
     for part in parts {
         if part.len() == 0 { continue }
         fs.lines.start_line()
-        for p in part { fs.lines.add_point(fs.grid.snap(fs.projection.place(p.lon, p.lat)), false) }
+        for p in part { fs.lines.add_point(fs.grid.snap(p), false) }
     }
     if fs.keeps_nodes { fs.lines.tidy() }
     let points: [geo.WorldPoint] = fs.lines.all_points()
@@ -301,15 +323,13 @@ fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
     if fs.keeps_nodes { out.tidy() }
 }
 
-/// Replaces `out` with the rings of the polygon that `head` starts, rounded to the grid.
+/// Replaces `out` with the rings of the polygon that `head` starts, without closing points.
 fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
     out.clear()
     let packed: [u8] = fs.packed.view_of()
     let next: u64 = head.geometry
-    let parts: u64 = mvt.read_varint(packed, mut next)
-    let unit: i64 = fs.grid.unit()
     let p = geo.WorldPoint { x: 0, y: 0 }
-    for _ in 0..parts {
+    for _ in 0..mvt.read_varint(packed, mut next) {
         let outer: bool = packed[next] != 0
         next += 1
         let count: u64 = mvt.read_varint(packed, mut next)
@@ -317,19 +337,9 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
         for _ in 0..count {
             p.x += mvt.unzigzag(mvt.read_varint(packed, mut next))
             p.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
-            points.push(fs.grid.snap(p))
+            points.push(p)
         }
-        let scaled: Vec<geo.WorldPoint> = Vec.with_capacity(count)
-        for q in points {
-            scaled.push(geo.WorldPoint { x: q.x / unit, y: q.y / unit })
-        }
-        let fixed: Vec<geo.WorldPoint> = repair.fixed(scaled, outer)
-        let open: Vec<geo.WorldPoint> = Vec.with_capacity(fixed.len())
-        for p in fixed {
-            open.push(geo.WorldPoint { x: p.x * unit, y: p.y * unit })
-        }
-        if open.len() > 1 && open[0] == open[open.len() - 1] { open.truncate(open.len() - 1) }
-        out.push(repair.Ring { points: open, outer })
+        out.push(repair.Ring { points, outer })
     }
 }
 

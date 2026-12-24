@@ -21,11 +21,19 @@ pub fn Box.from_tile(t: TileId) -> Box {
     Box { min, max: WorldPoint { x: min.x + span, y: min.y + span } }
 }
 
+/// The box with every side moved out by `reach`.
+pub fn Box.grown(b: Box, reach: i64) -> Box {
+    Box { min: WorldPoint { x: b.min.x - reach, y: b.min.y - reach }, max: WorldPoint { x: b.max.x + reach, y: b.max.y + reach } }
+}
+
 /// Makes the box hold `at`.
 pub fn Box.add(mut b: Box, at: WorldPoint) {
     b.min = WorldPoint { x: std.num.min(b.min.x, at.x), y: std.num.min(b.min.y, at.y) }
     b.max = WorldPoint { x: std.num.max(b.max.x, at.x), y: std.num.max(b.max.y, at.y) }
 }
+
+/// Whether `at` is inside, or on an edge.
+pub fn Box.reaches(b: Box, at: WorldPoint) -> bool { !b.side_of(at).is_outside() }
 
 /// Whether all of `other` is inside, without touching an edge.
 pub fn Box.holds(b: Box, other: Box) -> bool {

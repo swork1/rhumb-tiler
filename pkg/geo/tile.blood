@@ -53,4 +53,4 @@ pub fn Detail.fit(d: Detail, maxzoom: u8) -> Detail {
 pub fn Detail.at(d: Detail, z: u8, maxzoom: u8) -> u8 { if z == maxzoom { d.last } else { d.below } }
 
 /// The grid that holds every position a tile at `maxzoom` can have.
-pub fn Detail.grid(d: Detail, maxzoom: u8, buffer: u8) -> Grid { Grid { shift: 32 - maxzoom - d.last, buffer } }
+pub fn Detail.grid(d: Detail, maxzoom: u8, buffer: u8) -> Grid { Grid { shift: 32 - maxzoom - d.last, buffer, share: .Part } }
