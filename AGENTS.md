@@ -1,6 +1,6 @@
 # Rhumb Tiler
 
-A vector tile builder written in [Blood](https://blood-lang.org/). Agree on a plan before adding an app or a package.
+A vector tile builder. Language: [Blood](https://blood-lang.org/). Agree on a plan before adding an app or a package.
 
 ## Route
 
@@ -69,7 +69,7 @@ In a new clone, run `git config core.hooksPath .githooks` once so the guardrails
 
 - Never credit an AI tool as an author or co-author, or add a "Generated with" line, in commits or pull requests.
 - Only `swork1` and the Google Labs Stitch app can open pull requests or create branches.
-- GitHub Actions runs the same checks on every pull request.
+- GitHub Actions runs the same checks on every pull request. A newer push stops the older run.
 - [pull-requests.yml](.github/workflows/pull-requests.yml) squash-merges what passes, oldest first, and deletes the branch. Open a draft to hold one back.
 - If yours conflicts or fails a check, you get one comment per commit. Fix it and push. For a conflict, merge `main` into your branch; do not force-push.
 

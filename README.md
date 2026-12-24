@@ -2,7 +2,15 @@
 
 # Rhumb Tiler
 
-A vector tile builder written in [Blood](https://blood-lang.org/). It will turn GeoJSON and CSV into vector tiles, saved as MBTiles, PMTiles, or a directory of tiles.
+A vector tile builder. It will turn GeoJSON and CSV into vector tiles, saved as MBTiles, PMTiles, or a directory of tiles.
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%"><a href="https://github.com/swork1/rhumb-tile"><img src="https://raw.githubusercontent.com/swork1/rhumb-tile/main/assets/icon.svg" width="44" alt=""><br><b>Rhumb Tile</b></a><br>The map file format</td>
+    <td align="center" valign="top" width="33%"><a href="https://github.com/swork1/rhumb-tiler"><img src="https://raw.githubusercontent.com/swork1/rhumb-tiler/main/assets/icon.svg" width="44" alt=""><br><b>Rhumb Tiler</b></a><br>Turns map data into tiles</td>
+    <td align="center" valign="top" width="33%"><a href="https://github.com/swork1/rhumb-map"><img src="https://raw.githubusercontent.com/swork1/rhumb-map/main/assets/icon.svg" width="44" alt=""><br><b>Rhumb Map</b></a><br>Serves and draws the map</td>
+  </tr>
+</table>
 
 > **Status: pre-alpha.** So far it tiles points, thinning them out at low zooms, lines, simplifying them, and polygons when `-ps -pt` keeps them unsimplified, into MBTiles. It stops with a message at anything it cannot do yet.
 
