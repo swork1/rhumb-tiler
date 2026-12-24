@@ -93,6 +93,10 @@ pub fn Features.draw_with(mut fs: Features, detail: geo.Detail, buffer: u8, maxz
     fs.grid = fs.detail.grid(maxzoom, buffer)
 }
 
+/// Keeps positions as exact as they come, instead of rounding them for the highest zoom. Tilesets that can
+/// get more zooms need this. Call it after `draw_with`, and before adding features.
+pub fn Features.keep_exact(mut fs: Features) { fs.grid.shift = 0 }
+
 /// Sets how tiles that are too big get smaller. Call this before adding features.
 pub fn Features.shrink_by(mut fs: Features, shrink: Shrink) { fs.shrink = shrink }
 

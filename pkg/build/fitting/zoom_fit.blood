@@ -10,11 +10,13 @@ pub struct Packed {
 
 pub struct ZoomFit {
     limits: Limits,
-    range: ZoomRange,
+    pub range: ZoomRange,
     z: u8,
     /// Where this round began to drop features, and the furthest that a tile had to go.
     after: u64,
     furthest: u64,
+    /// Whether any tile had to drop or merge features.
+    drops: bool,
     /// The zoom on coarser grids, each with half the detail of the one before. Made only when needed.
     coarser: Vec<ZoomTiles>,
     pub reduced: Reduced,
@@ -22,7 +24,7 @@ pub struct ZoomFit {
 
 /// For zoom `z`, one of those in `range`.
 pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
-    ZoomFit { limits, range, z, after: 0, furthest: 0, coarser: [], reduced: Reduced.none() }
+    ZoomFit { limits, range, z, after: 0, furthest: 0, drops: false, coarser: [], reduced: Reduced.none() }
 }
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
@@ -37,6 +39,20 @@ pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features
 /// Whether the zoom has to be done again. The tiles from this round are then of no use, even those from
 /// before this turned true.
 pub fn ZoomFit.is_spoiled(f: ZoomFit) -> bool { f.furthest > f.after }
+
+/// Whether features are missing at the highest zoom that another one could show. Call it after the last
+/// tile.
+pub fn ZoomFit.needs_zoom(f: ZoomFit) -> bool { f.drops && f.z == f.range.max && f.z < geo.MAX_ZOOM }
+
+/// Adds a zoom above the highest, which was this one. If this zoom has to be done again, that is on the
+/// grid of a lower zoom, for which `detail` is what the options ask for. Call it before `again`.
+pub fn ZoomFit.add_zoom(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features, detail: geo.Detail) {
+    f.range.max += 1
+    features.end_at(detail, f.range.max)
+    if !f.is_spoiled() { return }
+    f.coarser = []
+    tiles = place_features(mut features, f.range, f.z)
+}
 
 /// Call this after the last tile. If the zoom has to be done again, it goes back to the first tile and
 /// returns true.
@@ -100,6 +116,7 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
 /// past `after`, or nothing if no more can go. The rest of the zoom may have to follow.
 priv fn ZoomFit.go_further(mut f: ZoomFit, tiles: ZoomTiles, start: u64, features: Features, share: f64, after: u64) -> Option<u64> {
     let further: u64 = drop_up_to(tiles.candidates(tiles.placements_from(start), features), share, after) ?? return .None
+    f.drops = true
     if features.shrink != .DropInTile { f.furthest = std.num.max(f.furthest, further) }
     .Some(further)
 }

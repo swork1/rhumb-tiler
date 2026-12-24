@@ -158,3 +158,27 @@ test "tiles can drop the features closest to the one before" {
 test "a point stands for a larger area the further it is from the one before" {
     assert point_area(1600, 0) == 314 && point_area(1600, 1600) == 1 && point_area(5, 9) == 1
 }
+
+/// How many features the first round at zoom 0 leaves, and the second one if there is one, when a zoom is
+/// added in between. Then the highest zoom.
+fn rounds_with_added_zoom(shrink: Shrink) -> (str, u8) fails { TooBig } {
+    let detail = geo.Detail { last: 12, below: 9 }
+    let fs = row_of(40)
+    fs.end_at(detail, 0)
+    fs.shrink_by(shrink)
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    let fit = ZoomFit.new(Limits { features: .Some(20), ..FREE }, ONLY_0, 0)
+    let out: str = ""
+    loop {
+        while fit.next(mut tiles, mut fs)? is .Some(tile) { out = "$out${features_in(tile)?} at ${tiles.detail}" }
+        if fit.needs_zoom() { fit.add_zoom(mut tiles, mut fs, detail) }
+        if !fit.again(mut tiles) { return (out, fit.range.max) }
+        out = "$out|"
+    }
+}
+
+test "another zoom makes the highest one a lower zoom, which counts if it is done again" {
+    assert rounds_with_added_zoom(.DropInZoom)? == ("20 at 12|20 at 9", 1)
+    assert rounds_with_added_zoom(.DropInTile)? == ("20 at 12", 1)
+}

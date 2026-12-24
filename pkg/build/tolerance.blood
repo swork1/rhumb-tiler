@@ -15,7 +15,7 @@ pub struct Tolerance {
 /// start. Call this before adding features.
 pub fn Features.keep_nodes(mut fs: Features) {
     fs.keeps_nodes = true
-    fs.grid.shift = 0
+    fs.keep_exact()
 }
 
 /// Simplifies lines when their tiles are placed. Without this, they keep every point. Call it once all
