@@ -5,7 +5,8 @@ fn guessed(inputs: [geojson.InputFeature]) -> Option<u8> {
     let fs = Features.new(AttributeRules.new(), .Degrees, geo.MAX_ZOOM)
     for f in inputs { fs.add(f, "t") }
     fs.sort(.Geographic)
-    fs.guess_highest_zoom(geo.Detail { last: 12, below: 12 })
+    let guess: HighestZoom = fs.guess_highest_zoom(geo.Detail { last: 12, below: 12 }, false) ?? return .None
+    .Some(guess.zoom)
 }
 
 test "there is no guess for one place, however many features are there" {
@@ -52,4 +53,22 @@ test "steps give their mean and deviation, without those that go nowhere" {
     assert steps.count == 4
     assert std.f64.abs(steps.mean - std.f64.ln(2.0)) < 0.000000001
     assert std.f64.abs(steps.deviation() - std.f64.ln(2.0)) < 0.000000001
+}
+
+test "a drop rate is higher for features that are spread evenly" {
+    assert rate_for(0.0) == 1000000000.0 && rate_for(0.0000000000001) == 1000000000.0
+    assert rate_for(1.0) == 4.86468 && rate_for(5.0) == 1.41311
+}
+
+test "many features in each place make the highest zoom higher, if a rate goes with it" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, geo.MAX_ZOOM)
+    for x in [0.0f64, 1.0, 1.1, 50.0] { for _ in 0..40 { fs.add(pt(x, 0.0), "t") } }
+    fs.sort(.Geographic)
+    let detail = geo.Detail { last: 12, below: 12 }
+    let plain: HighestZoom = fs.guess_highest_zoom(detail, false) ?? fail NotFound {}
+    let spaced: HighestZoom = fs.guess_highest_zoom(detail, true) ?? fail NotFound {}
+    let rate: f64 = spaced.rate ?? 0.0
+    assert plain.rate is .None && rate > 1.0
+    // Four places have 159 more features among three steps.
+    assert spaced.zoom.to_f64() == plain.zoom.to_f64() + std.f64.round(std.f64.ln(53.0) / std.f64.ln(rate))
 }

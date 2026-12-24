@@ -29,7 +29,7 @@ pub fn metadata_rows(o: Options, summary: build.Summary, zooms: [Option<LeftOut>
     ]
     if o.attribution is .Some(text) { rows.push(row("attribution", text)) }
     if strategies(zooms) is .Some(text) { rows.push(row("strategies", text)) }
-    if !o.default_thinning(summary.maxzoom) { rows.push(row("tippecanoe_decisions", decisions(o.thinning()))) }
+    if !o.default_thinning(summary.maxzoom) { rows.push(row("tippecanoe_decisions", decisions(o.thinning.settled(o.maxzoom)))) }
     rows
 }
 

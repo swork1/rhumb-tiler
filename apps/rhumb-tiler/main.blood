@@ -28,7 +28,8 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     features.sort(o.order)
     if o.guess_from is .Some(least) { guess_maxzoom(mut o, mut features, least)? }
     let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
-    features.thin(o.thinning(), range)
+    guess_thinning(mut o, features)
+    features.thin(o.thinning.settled(o.maxzoom), range)
     features.simplify(o.tolerance())
     let mode: build.TinyMode = if o.no_tiny_polygons { .Never } else if o.no_tiny_at_max { .NotAtMax } else { .Always }
     features.tiny_polygons(o.tiny_size, mode)
@@ -52,13 +53,32 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
 
 /// Chooses the highest zoom, which is at least `least`.
 priv fn guess_maxzoom(mut o: Options, mut features: build.Features, least: u8) needs { std.sys.Stdio } fails { command.Stop } {
-    let guess: Option<u8> = features.guess_highest_zoom(o.detail)
+    let guess: Option<build.HighestZoom> = features.guess_highest_zoom(o.detail, o.thinning.rate is .FromSpacing)
     if guess is .None && least == 0 {
         fail command.Stop { status: command.NO_FEATURES, message: "Can't guess maxzoom (-zg) without at least two distinct feature locations" }
     }
-    o.maxzoom = std.num.max(std.num.max(guess ?? 0, least), o.minzoom)
+    let zoom: u8 = least
+    if guess is .Some(g) {
+        zoom = g.zoom
+        if g.rate is .Some(rate) { o.thinning.rate = .By(rate) }
+    } else if !(o.thinning.rate is .By(_)) {
+        // All features are in one place, so there is no telling them apart at any zoom.
+        o.thinning.rate = .By(1.0)
+    }
+    // Without a marker width, all features show at the zoom that fits them, whatever the lowest guess is.
+    if o.thinning.base is .Guess && o.thinning.marker_width == 1.0 { o.thinning.base = .At(zoom.to_u32()) }
+    o.maxzoom = std.num.max(std.num.max(zoom, least), o.minzoom)
     features.end_at(o.detail, o.maxzoom)
     if !o.quiet { std.sys.Stdio.eprintln("Chose zoom ${o.maxzoom} as the highest.") }
+}
+
+/// Chooses the base zoom and the drop rate, if they are to be guessed.
+priv fn guess_thinning(mut o: Options, features: build.Features) needs { std.sys.Stdio } {
+    let .Some(goal) = o.thinning.goal(o.maxzoom) else { return }
+    let t: build.Thinning = features.guess_thinning(goal, o.maxzoom)
+    o.thinning.base = .At(t.base)
+    o.thinning.rate = .By(t.rate)
+    if !o.quiet { std.sys.Stdio.eprintln("Chose zoom ${t.base} as the base zoom, and a drop rate of ${t.rate}.") }
 }
 
 /// Reads every input, and stops if any feature would be drawn wrongly.

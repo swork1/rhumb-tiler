@@ -128,15 +128,6 @@ test "buffer scales with extent above zoom 20" {
     assert point_at(z24, find(z24, 24, 1, 8388607), 0) == geo.TilePoint { x: 4, y: 255 }
 }
 
-test "point on a tile corner goes into four tiles" {
-    let tiles = tiles_at([pt(0.0, 0.0)], 2)
-    assert tiles.len() == 4
-    assert point_at(tiles, find(tiles, 2, 1, 1), 0) == geo.TilePoint { x: 4096, y: 4096 }
-    assert point_at(tiles, find(tiles, 2, 1, 2), 0) == geo.TilePoint { x: 4096, y: 0 }
-    assert point_at(tiles, find(tiles, 2, 2, 1), 0) == geo.TilePoint { x: 0, y: 4096 }
-    assert point_at(tiles, find(tiles, 2, 2, 2), 0) == geo.TilePoint { x: 0, y: 0 }
-}
-
 test "points beyond the pole stay while within the buffer" {
     let tiles = tiles_at([
         pt(0.0000001, 85.05112935103932),

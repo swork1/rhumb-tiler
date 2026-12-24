@@ -100,11 +100,11 @@ test "an amount of simplification is over zero" {
 test "zooms run from 0 to 14, and all but the last are thinned out" {
     let o = options_of(["-o", "o.mbtiles", "in.json"])?
     assert o.minzoom == 0 && o.maxzoom == 14
-    assert !o.default_thinning(3) && o.default_thinning(o.maxzoom) && o.thinning().base == 14 && o.thinning().rate == 2.5
+    assert !o.default_thinning(3) && o.default_thinning(o.maxzoom) && o.thinning.settled(o.maxzoom).base == 14 && o.thinning.settled(o.maxzoom).rate == 2.5
     let same = options_of(["-z5", "-B5", "-r2.5", "-o", "o.mbtiles", "in.json"])?
     assert same.default_thinning(same.maxzoom)
     let set = options_of(["-z5", "--base-zoom=3", "--drop-rate", "1e1", "-o", "o.mbtiles", "in.json"])?
-    assert !set.default_thinning(set.maxzoom) && set.thinning().base == 3 && set.thinning().rate == 10.0
+    assert !set.default_thinning(set.maxzoom) && set.thinning.settled(set.maxzoom).base == 3 && set.thinning.settled(set.maxzoom).rate == 10.0
 }
 
 test "zooms past the highest are lowered to it, with a note" {
@@ -167,8 +167,6 @@ test "an output name that is not UTF-8 stops before any file is touched" {
 }
 
 test "what would give wrong tiles stops instead" {
-    assert stop_of(["-Bg", "-o", "o.mbtiles", "in.json"]).message == "guessing the base zoom is not supported yet"
-    assert stop_of(["-rf500", "-o", "o.mbtiles", "in.json"]).message == "guessing the drop rate is not supported yet"
     assert stop_of(["-B-1", "-o", "o.mbtiles", "in.json"]).status == 1
     assert stop_of(["-r-2", "-o", "o.mbtiles", "in.json"]).status == 1
     assert stop_of(["-z0", "--reorder", "-o", "o.mbtiles", "in.json"]).message == "option --reorder is not supported yet"

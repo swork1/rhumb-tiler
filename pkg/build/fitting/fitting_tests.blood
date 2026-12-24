@@ -121,8 +121,8 @@ test "features that lower zooms keep go last, even below the lowest zoom of the 
     fs.thin(Thinning { base: 2, rate: 3.0 }, ZoomRange { min: 2, max: 2 })
     // Nothing is thinned out at zoom 2, but zoom 1 would keep every third one.
     assert !fs.thins_at(2)
-    for low in [3u32, 6, 9] {
-        for high in [0u32, 1, 2, 4, 5, 7, 8, 10, 11] { assert fs.drop_order(low) > fs.drop_order(high) }
+    for low in [0u32, 3, 6, 9] {
+        for high in [1u32, 2, 4, 5, 7, 8, 10, 11] { assert fs.drop_order(low) > fs.drop_order(high) }
     }
 }
 

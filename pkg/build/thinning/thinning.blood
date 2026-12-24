@@ -1,8 +1,8 @@
 /// Thinning: low zooms keep only some of the features. Each zoom below the base zoom keeps about one
 /// in `rate` of what the zoom above it keeps, spread evenly over the geographic order.
 ///
-/// Every zoom counts features, and is due to keep one each time its interval goes by. It takes the
-/// first feature after that which the zoom above keeps too. On top of that, no layer of a tile loses
+/// Every zoom counts features, and is due to keep one each time its interval goes by, starting with the
+/// first. It takes the first feature after that which the zoom above keeps too. On top of that, no layer of a tile loses
 /// its first feature, which `place_features` sees to. A feature that sets its own lowest zoom is counted
 /// too, but stays from that zoom up. Lines and polygons are neither counted nor thinned out.
 namespace build
@@ -48,24 +48,26 @@ pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
 struct Counter {
     /// One for each zoom that thins out features, from 0 up.
     intervals: Vec<f64>,
-    waited: Vec<f64>,
+    /// Counts up to the next feature that each zoom is due to keep, which is at zero. Counting up from
+    /// zero to the interval would add up to other rounding errors than in Tippecanoe.
+    due: Vec<f64>,
 }
 
 fn Counter.new(thinning: Thinning, highest: u8) -> Counter {
     let intervals: Vec<f64> = []
     let end: u64 = std.num.min(thinning.base.to_u64(), highest.to_u64() + 1)
     for z in 0..end { intervals.push(interval(thinning.rate, thinning.base - z.to_u32())) }
-    let waited: Vec<f64> = Vec.filled(intervals.len(), 0.0)
-    Counter { intervals: move intervals, waited: move waited }
+    let due: Vec<f64> = Vec.filled(intervals.len(), 0.0)
+    Counter { intervals: move intervals, due: move due }
 }
 
 /// The lowest zoom of the next feature.
 fn Counter.next(mut c: Counter) -> u8 {
     let kept: u64 = c.intervals.len()
-    for w in mut c.waited { w += 1.0 }
-    while kept > 0 && c.waited[kept - 1] >= c.intervals[kept - 1] {
+    for d in mut c.due { d += 1.0 }
+    while kept > 0 && c.due[kept - 1] >= 0.0 {
         kept -= 1
-        c.waited[kept] -= c.intervals[kept]
+        c.due[kept] -= c.intervals[kept]
     }
     kept.to_u8()
 }

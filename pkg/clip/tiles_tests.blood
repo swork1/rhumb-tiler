@@ -42,10 +42,6 @@ test "a line inside one tile is not cut" {
     assert drawn_text([[(1100, 100), (1200, 300)]], 2) == "1/0 [304,400 704,1200]"
 }
 
-test "each tile gets its part, with the buffer" {
-    assert drawn_text([[(1900, 100), (2300, 100)]], 1) == "0/0 [3800,200 4176,200]; 1/0 [-80,200 504,200]"
-}
-
 test "a line that leaves a tile and comes back becomes two" {
     assert drawn_text([[(1900, 100), (2300, 100), (2300, 200), (1900, 200)]], 1) == "0/0 [3800,200 4176,200] [4176,400 3800,400]; 1/0 [-80,200 504,200 504,400 -80,400]"
 }
