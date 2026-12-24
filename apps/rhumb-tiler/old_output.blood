@@ -1,0 +1,37 @@
+/// What is already where the output goes: an old tileset, and files that a crash can leave next to one.
+namespace rhumb_tiler
+
+/// What SQLite adds to the name of a database for the files that belong to it. The database is first, because
+/// without its journal it could look whole when it is not.
+const DATABASE_FILES: [str; 4] = ["", "-journal", "-wal", "-shm"]
+
+/// The files that are there for the tileset at `path`. SQLite would take any of them as part of a new one.
+fn files_at(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found: Vec<str> = []
+    for ending in DATABASE_FILES {
+        let file: str = "$path$ending"
+        if std.sys.Fs.exists(file)? { found.push(file) }
+    }
+    found
+}
+
+/// Removes all of them.
+fn remove_files_at(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for file in files_at(path)? { std.sys.Fs.remove(file)? }
+}
+
+/// Stops if there are any, unless they may be replaced.
+fn check_output(path: str, force: bool) needs { std.sys.Fs } fails { command.Stop } {
+    let found: Vec<str> = files_at(path) catch {
+        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+    }
+    if force || found.len() == 0 { return }
+    fail command.Stop {
+        status: command.OUTPUT_EXISTS,
+        message: if found[0] == path {
+            "Tileset \"$path\" already exists. You can use --force if you want to delete the old tileset."
+        } else {
+            "\"${found[0]}\" is left from an old tileset. You can use --force if you want to delete it."
+        },
+    }
+}

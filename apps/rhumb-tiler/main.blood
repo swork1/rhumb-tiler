@@ -15,15 +15,7 @@ pub fn main() -> u8 {
 fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let o = parse_options(args)?
     for note in o.notes { std.sys.Stdio.eprintln(note) }
-    let exists: bool = std.sys.Fs.exists(o.output) catch {
-        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "${o.output}: ${kind.message()}" }
-    }
-    if exists && !o.force {
-        fail command.Stop {
-            status: command.OUTPUT_EXISTS,
-            message: "Tileset \"${o.output}\" already exists. You can use --force if you want to delete the old tileset.",
-        }
-    }
+    check_output(o.output, o.force)?
     let chosen: Option<filter.Filter> = o.filter.read()?
     let features = read_features(o, move chosen)?
     features.arrange_by(o.arrangement.clone())
@@ -39,11 +31,11 @@ fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Env, std.sys.Fs, st
     features.tiny_polygons(o.tiny_size, mode)
     let words: Vec<str> = [command.program_name()]
     for a in args { words.push(std.text.from_utf8_lossy(a.view_of())) }
-    // The old tileset goes only once there is something to replace it with.
-    if exists {
-        std.sys.Fs.remove(o.output) catch {
-            std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
-        }
+    // The old tileset goes only once there is something to replace it with. Another
+    // program can have put one there since the first check.
+    check_output(o.output, o.force)?
+    remove_files_at(o.output) catch {
+        std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
     }
     range = write_tileset(o, mut features, range, words)?
     let missing: build.Missing = features.missing(range)
@@ -146,7 +138,7 @@ priv fn write_tileset(o: Options, mut features: build.Features, range: build.Zoo
 /// Removes an unfinished tileset. Returns `message`, with a note if the file is still there.
 priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
     try {
-        if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+        remove_files_at(path)?
         message.clone()
     } catch {
         std.sys.IoError { kind, .. } => "$message. An unfinished file is left there: ${kind.message()}"
