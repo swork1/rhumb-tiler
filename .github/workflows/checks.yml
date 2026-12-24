@@ -8,6 +8,11 @@ on:
 
 permissions: {}
 
+# A newer push to the same pull request stops the older run.
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 env:
   REPO_URL: https://github.com/${{ github.repository }}.git
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}

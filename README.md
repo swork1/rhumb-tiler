@@ -2,7 +2,7 @@
 
 # Rhumb Tiler
 
-A vector tile builder written in [Blood](https://blood-lang.org/). It will turn GeoJSON and CSV into vector tiles, saved as MBTiles, PMTiles, or a directory of tiles.
+A vector tile builder. It will turn GeoJSON and CSV into vector tiles, saved as MBTiles, PMTiles, or a directory of tiles.
 
 > **Status: pre-alpha.** So far it tiles points, thinning them out at low zooms, and lines, simplifying them, into MBTiles. It stops with a message at anything it cannot do yet.
 
