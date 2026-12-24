@@ -13,6 +13,7 @@ tests/curve/out/-z2.json
 tests/dateline/out/-z5.json
 tests/dateline/out/-z5_-b0.json
 tests/epsg-3857/out/-yNAME_-z5_-sEPSG%3a3857.json
+tests/feature-filter/out/-z0_-Jtests%2ffeature-filter%2ffilter.json
 tests/geometry/out/-z3.json
 tests/high-longitude/out/-z1.json
 tests/highzoom/out/-z30.json
@@ -55,6 +56,7 @@ tests/ne_110m_populated_places/out/--smallest-maximum-zoom-guess_2_-Bf20_-rf20_-
 tests/ne_110m_populated_places/out/--smallest-maximum-zoom-guess_3.json
 tests/ne_110m_populated_places/out/--smallest-maximum-zoom-guess_3_-Bg.json
 tests/ne_110m_populated_places/out/--smallest-maximum-zoom-guess_3_-rp.json
+tests/ne_110m_populated_places/out/-r1_-z8_-J_tests%2ffeature-filter%2fplaces-filter.json
 tests/ne_110m_populated_places/out/-yNAME.json
 tests/ne_110m_populated_places/out/-yNAME_-z4_--no-tile-stats.json
 tests/ne_110m_populated_places/out/-yNAME_-z5.json

@@ -1,0 +1,70 @@
+/// Reading text as a number the way C does, which is what Tippecanoe's filters go by.
+namespace filter
+
+/// The number that `text` starts with, if any. "nan", "inf" and hexadecimal count too, so "Nancy" is a
+/// number here.
+fn number_at_start(text: str) -> Option<f64> {
+    let at: u64 = 0
+    while at < text.len() && (text.byte(at) == ' ' || (text.byte(at) >= 9 && text.byte(at) <= 13)) { at += 1 }
+    let negative: bool = at < text.len() && text.byte(at) == '-'
+    if negative || (at < text.len() && text.byte(at) == '+') { at += 1 }
+    let size: f64 = if starts_with(text, at, "nan") {
+        std.f64.NAN
+    } else if starts_with(text, at, "inf") {
+        std.f64.INFINITY
+    } else if starts_with(text, at, "0x") && hexadecimal(text, at + 2) is .Some(number) {
+        number
+    } else {
+        return mvt.leading_number(text)
+    }
+    .Some(if negative { -size } else { size })
+}
+
+/// Whether `word`, in lower case, is at `at` in any case.
+priv fn starts_with(text: str, at: u64, word: str) -> bool {
+    if at + word.len() > text.len() { return false }
+    for i in 0..word.len() { if text.byte(at + i) | 0x20 != word.byte(i) { return false } }
+    true
+}
+
+/// The hexadecimal number at `from`, which can have a point and a power of two, such as "1.8p3".
+priv fn hexadecimal(text: str, from: u64) -> Option<f64> {
+    let at: u64 = from
+    let number: f64 = 0.0
+    let digits: u64 = 0
+    let scale: f64 = 1.0
+    let pointed: bool = false
+    while at < text.len() {
+        if text.byte(at) == '.' && !pointed {
+            pointed = true
+        } else {
+            let digit: u8 = hex_digit(text.byte(at)) ?? break
+            number = number * 16.0 + digit.to_f64()
+            if pointed { scale /= 16.0 }
+            digits += 1
+        }
+        at += 1
+    }
+    if digits == 0 { return .None }
+    .Some(number * scale * power_at(text, at))
+}
+
+priv fn hex_digit(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    let lower: u8 = c | 0x20
+    if lower >= 'a' && lower <= 'f' { .Some(lower - 'a' + 10) } else { .None }
+}
+
+/// The power of two at `from`, such as "p-5", or 1.
+priv fn power_at(text: str, from: u64) -> f64 {
+    if !starts_with(text, from, "p") { return 1.0 }
+    let at: u64 = from + 1
+    let negative: bool = at < text.len() && text.byte(at) == '-'
+    if negative || (at < text.len() && text.byte(at) == '+') { at += 1 }
+    let power: f64 = 0.0
+    while at < text.len() && text.byte(at) >= '0' && text.byte(at) <= '9' {
+        power = power * 10.0 + (text.byte(at) - '0').to_f64()
+        at += 1
+    }
+    std.f64.pow(2.0, if negative { -power } else { power })
+}

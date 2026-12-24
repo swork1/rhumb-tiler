@@ -6,6 +6,7 @@ Package {
     deps: [
         Dep { name: "build", caps: [] },
         Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "filter", caps: [] },
         Dep { name: "geo", caps: [] },
         Dep { name: "geojson", caps: [] },
         Dep { name: "geojson.read", caps: [.Fs] },

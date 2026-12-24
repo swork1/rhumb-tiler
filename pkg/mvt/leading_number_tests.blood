@@ -1,0 +1,12 @@
+namespace mvt
+
+test "a number is read from the start of text" {
+    let cases: Vec<(str, f64)> = [(" 7", 7.0), ("\t-3.5abc", -3.5), ("+5", 5.0), (".5", 0.5), ("5.", 5.0), ("-.5e1", -5.0), ("1e", 1.0), ("1e+", 1.0), ("1.5e-2x", 0.015), ("1,5", 1.0), ("0x1F", 0.0)]
+    for (text, number) in cases {
+        assert leading_number(text) == .Some(number)
+    }
+}
+
+test "other text has no number, and nor do infinity and nan" {
+    for text in ["", "-", ".", "e5", "abc", "-abc", "\u{a0}3", "inf", "-infinity", "nan"] { assert leading_number(text) is .None }
+}

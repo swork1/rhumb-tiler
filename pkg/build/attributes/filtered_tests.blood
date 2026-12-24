@@ -1,0 +1,61 @@
+namespace build
+
+/// Points one degree apart from west to east, with these values of "a". A nothing is a null.
+fn filtered(values: [Option<i64>], expression: str, zooms: ZoomRange, methods: Vec<MethodRule>) -> Features fails { filter.Wrong } {
+    let rules = AttributeRules.new()
+    rules.methods = methods.clone()
+    let fs = Features.new(move rules, .Degrees, zooms.max)
+    fs.filter_by(filter.parse(std.bytes.of_str("{\"t\":$expression}"))?)
+    for i in 0..values.len() {
+        let f = pt(10.0 + i.to_f64(), 20.0)
+        f.id = .Some(i)
+        let value: Option<mvt.Value> = if values[i] is .Some(v) { .Some(.Int(v)) } else { .None }
+        f.properties.push(geojson.Property { key: "a", value })
+        fs.add(f, "t")
+    }
+    fs.sort(.Geographic)
+    fs
+}
+
+/// How many features the tile at `z` draws, which has them all.
+fn count_at(mut fs: Features, range: ZoomRange, z: u8) -> u64 {
+    let tiles = place_features(mut fs, range, z)
+    if tiles.next(fs) is .Some(tile) { tile.len() } else { 0 }
+}
+
+test "a feature that one zoom leaves out can show at the next" {
+    let range = ZoomRange { min: 0, max: 1 }
+    let fs = filtered([.Some(0), .Some(1)], "[\"any\",[\"==\",\"$$zoom\",1],[\"==\",\"$$id\",7]]", range, [])?
+    assert place_features(mut fs, range, 0).goes_on
+    assert count_at(mut fs, range, 0) == 0 && count_at(mut fs, range, 1) == 2
+}
+
+test "a filter sees nulls, which are never drawn" {
+    let range = ZoomRange { min: 0, max: 0 }
+    let fs = filtered([.Some(1), .None], "[\"all\",[\"has\",\"a\"],[\"==\",\"a\",null]]", range, [])?
+    let tiles = place_features(mut fs, range, 0)
+    let tile = tiles.next(fs) ?? fail NotFound {}
+    assert tile.len() == 1 && !has(tile.encode(fs), "a")
+}
+
+test "a feature left out by a filter is not the first of its tile" {
+    let range = ZoomRange { min: 0, max: 0 }
+    // Only the first of five features stays by the drop rate, and the filter leaves that one out.
+    let fs = filtered([.Some(0), .Some(1), .Some(1), .Some(1), .Some(1)], "[\">\",\"a\",0]", range, [])?
+    fs.thin(Thinning { base: 1, rate: 10.0 }, range)
+    let tiles = place_features(mut fs, range, 0)
+    let tile = tiles.next(fs) ?? fail NotFound {}
+    assert tile.len() == 1 && tiles.thinned_out == 3
+    assert fs.missing(range).thinned_out == 3
+}
+
+test "a feature passes on neither what it hides nor anything if it is left out" {
+    let range = ZoomRange { min: 0, max: 0 }
+    let values: [Option<i64>; 4] = [.Some(1), .Some(10), .Some(100), .Some(1000)]
+    let sum: Vec<MethodRule> = [MethodRule { name: "a", method: .Sum }]
+    let fs = filtered(values, "[\"all\",[\"!=\",\"a\",10],[\"attribute-filter\",\"a\",[\"!=\",\"a\",100]]]", range, sum)?
+    fs.thin(Thinning { base: 1, rate: 10.0 }, range)
+    let tiles = place_features(mut fs, range, 0)
+    let tile = tiles.next(fs) ?? fail NotFound {}
+    assert tile.len() == 1 && tile.layers[0].combined[0].written.text == "1001"
+}

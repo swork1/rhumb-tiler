@@ -1,0 +1,29 @@
+/// Where the filter comes from: `-j` has it written out, and `-J` names a file. The last one counts.
+namespace rhumb_tiler
+
+pub enum FilterSource {
+    None,
+    Written(str),
+    File(str),
+}
+
+/// Reads the filter and checks all of it, so that a mistake stops the program before it starts.
+fn FilterSource.read(s: FilterSource) -> Option<filter.Filter> needs { std.sys.Fs } fails { command.Stop } {
+    match s {
+        .None => .None,
+        .Written(text) => .Some(parse_filter("-j", std.bytes.of_str(text))?),
+        .File(path) => {
+            let text: Vec<u8> = std.sys.Fs.read(path) catch {
+                std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+            }
+            .Some(parse_filter(path, text.view_of())?)
+        }
+    }
+}
+
+/// `source` says where `text` is from.
+fn parse_filter(source: str, text: [u8]) -> filter.Filter fails { command.Stop } {
+    filter.parse(text) catch {
+        filter.Wrong { not_json, reason } => fail command.Stop { status: if not_json { command.BAD_JSON } else { command.BAD_FILTER }, message: "$source: $reason" }
+    }
+}

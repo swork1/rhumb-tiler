@@ -21,6 +21,8 @@ pub struct Features {
     detail: geo.Detail,
     grid: geo.Grid,
     rules: AttributeRules,
+    /// Which features tiles draw, if not all.
+    filter: Option<filter.Filter>,
     tolerance: Tolerance,
     /// Where lines meet, once they are simplified without losing those places.
     nodes: Option<simplify.Nodes>,
@@ -61,6 +63,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         detail: geo.Detail.standard(maxzoom),
         grid: geo.Grid.standard(maxzoom),
         rules: move rules,
+        filter: .None,
         packed: std.bytes.Bytes.new(),
         items: [],
         order: .Geographic,
@@ -158,6 +161,11 @@ priv fn Features.pack_attribute(mut fs: Features, property: geojson.Property, pl
     let number: u64 = fs.layers[layer].number_of(property.key, place, fs.rules)
     let use: Use = fs.layers[layer].attributes[number].use
     if !use.wanted && !use.holds_id { return }
+    if property.value is .None && use.kind is .None {
+        // A null counts only where it gets a type. Otherwise, only a filter sees it.
+        if use.wanted && fs.filter is .Some(_) { fs.pack_null(number) }
+        return
+    }
     if use.kind is .None && !use.holds_id && !fs.rules.single {
         if property.value is .Some(value) {
             fs.layers[layer].attributes[number].add(value)
@@ -167,11 +175,7 @@ priv fn Features.pack_attribute(mut fs: Features, property: geojson.Property, pl
     }
     let w: Written = match property.value {
         .Some(value) => as_written(value),
-        .None => {
-            // A null counts only where it gets a type.
-            if use.kind is .None { return }
-            as_written(.String("null"))
-        }
+        .None => as_written(.String("null")),
     }
     if use.kind is .Some(kind) { w = convert(w.text, kind) }
     if fs.rules.single { w = w.shortened() }
@@ -190,6 +194,12 @@ priv fn Features.pack_property(mut fs: Features, number: u64, value: mvt.Value) 
     mvt.push_varint(mut fs.properties, number)
     mvt.push_varint(mut fs.properties, fs.value.len())
     fs.properties.push_bytes(fs.value.view_of())
+}
+
+/// Packs a null, which takes no bytes.
+priv fn Features.pack_null(mut fs: Features, number: u64) {
+    mvt.push_varint(mut fs.properties, number)
+    mvt.push_varint(mut fs.properties, 0)
 }
 
 /// Encodes a value into `fs.value`, with text cut to the longest allowed.
@@ -337,14 +347,15 @@ fn Features.read_points(fs: Features, head: Head, mut out: Vec<geo.WorldPoint>) 
     }
 }
 
-/// Starts a feature in `layer` with the id and properties of the one packed at `at`. Returns its kind.
-fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64) -> mvt.GeometryType {
+/// Starts a feature in `layer` with the id and properties of the one packed at `at`, but for those in
+/// `hidden`. Returns its kind.
+fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64, hidden: [Hidden]) -> mvt.GeometryType {
     let head: Head = fs.head(at)
     layer.start_feature(head.id, head.kind())
     let next: u64 = head.properties
     while next < head.geometry {
         let p: PackedProperty = fs.read_property(mut next)
-        layer.add_property(p.number, fs.packed.view_of()[p.value.from..p.value.to])
+        if p.shows(hidden) { layer.add_property(p.number, fs.packed.view_of()[p.value.from..p.value.to]) }
     }
     head.kind()
 }

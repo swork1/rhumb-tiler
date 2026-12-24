@@ -1,0 +1,178 @@
+/// Reading a filter from JSON. All of it is checked here. Tippecanoe finds a mistake only once a feature
+/// gets that far, so it can go unnoticed there.
+namespace filter
+
+/// Why a filter cannot be used.
+pub struct Wrong {
+    /// Whether it is not even a JSON object.
+    pub not_json: bool,
+    pub reason: str,
+}
+
+/// Reads a filter: a JSON object with an expression for each layer. The one for "*" goes for all layers.
+pub fn parse(text: [u8]) -> Filter fails { Wrong } {
+    let doc = std.json.Doc.parse_bytes(text) catch {
+        std.json.Bad { .. } => fail Wrong { not_json: true, reason: "it is not valid JSON" }
+    }
+    let root = doc.root()
+    if !root.is_object() { fail Wrong { not_json: true, reason: "it is not a JSON object with a filter for each layer" } }
+    let f = Filter { names: [], layers: [] }
+    let it = root.fields()
+    while it.next(root) is .Some(field) {
+        let layer: str = field.key_str()
+        let keeps: Expression = f.read(field.value)?
+        // The first one for a layer counts.
+        let known: bool = false
+        for l in f.layers { if l.layer == layer { known = true } }
+        if !known { f.layers.push(LayerFilter { layer, keeps }) }
+    }
+    f
+}
+
+priv fn wrong(node: std.json.DocNode, problem: str) -> Wrong {
+    Wrong { not_json: false, reason: "$problem: ${std.text.from_utf8_lossy(node.raw_bytes())}" }
+}
+
+/// The place of `name` among the names, which is new if the name is.
+priv fn Filter.place_of(mut f: Filter, name: str) -> u64 {
+    for i in 0..f.names.len() { if f.names[i] == name { return i } }
+    f.names.push(name.clone())
+    f.names.len() - 1
+}
+
+priv fn Filter.read(mut f: Filter, node: std.json.DocNode) -> Expression fails { Wrong } {
+    match literal(node)? {
+        .Null => return .Always(true),
+        .Bool(b) => return .Always(b),
+        .Number(n) => return .Always(n != 0.0),
+        .Text(s) => return .Always(s != ""),
+        .Other => {}
+    }
+    if !node.is_array() { fail wrong(node, "a filter has to be a list") }
+    let count: u64 = count_items(node)
+    if count == 0 { fail wrong(node, "a filter cannot be an empty list") }
+    // Felt's syntax has the operation in the middle. It comes first when both fit.
+    if count == 3 && f.read_felt(node)? is .Some(e) { return e }
+    f.read_mapbox(node, count)?
+}
+
+/// An expression in Felt's syntax, or nothing if it is not one.
+priv fn Filter.read_felt(mut f: Filter, node: std.json.DocNode) -> Option<Expression> fails { Wrong } {
+    let operation: str = text_at(node, 1) ?? return .None
+    let name: Option<str> = text_at(node, 0)
+    let right = node.at(2) ?? return .None
+    if operation == "and" || operation == "or" {
+        let left: Expression = if name is .Some(n) { .Flag(f.place_of(n)) } else { f.read(node.at(0) ?? return .None)? }
+        let e: Expression = f.read(right)?
+        return .Some(if operation == "and" { .And { left: move left, right: move e } } else { .Or { left: move left, right: move e } })
+    }
+    let n: str = name ?? return .None
+    let relation: Relation = match operation {
+        "lt" => .Less,
+        "le" => .AtMost,
+        "eq" => .Equal,
+        "ne" => .NotEqual,
+        "ge" => .AtLeast,
+        "gt" => .Greater,
+        "is" | "isnt" => {
+            if !right.is_null() { fail wrong(node, "\"$operation\" only goes with null") }
+            return .Some(unless(operation == "isnt", .IsNull(f.place_of(n))))
+        }
+        "cn" | "nc" => {
+            let text: str = match literal(right)? {
+                .Text(s) => s.clone(),
+                // Nothing contains null, or lacks it.
+                .Null => return .Some(.CompareAs { name: f.place_of(n), relation: .Equal, to: .Null }),
+                _ => fail wrong(node, "\"$operation\" only goes with text"),
+            }
+            return .Some(unless(operation == "nc", .Contains { name: f.place_of(n), text }))
+        }
+        "in" | "ni" => {
+            if right.is_null() { return .Some(.CompareAs { name: f.place_of(n), relation: .Equal, to: .Null }) }
+            if !right.is_array() { fail wrong(node, "\"$operation\" only goes with a list") }
+            let among: Vec<Literal> = literals_from(right, 0)?
+            for to in among { if to is .Other { fail wrong(node, "\"$operation\" cannot look for lists or objects") } }
+            return .Some(unless(operation == "ni", .OneOfAs { name: f.place_of(n), among }))
+        }
+        _ => return .None,
+    }
+    let to: Literal = literal(right)?
+    if to is .Other { fail wrong(node, "\"$operation\" cannot compare with a list or an object") }
+    .Some(.CompareAs { name: f.place_of(n), relation, to })
+}
+
+/// An expression in the syntax of Mapbox style filters, with `count` items.
+priv fn Filter.read_mapbox(mut f: Filter, node: std.json.DocNode, count: u64) -> Expression fails { Wrong } {
+    let operation: str = text_at(node, 0) ?? fail wrong(node, "a filter has to start with an operation")
+    let relation: Relation = match operation {
+        "all" => return .All(f.read_parts(node)?),
+        "any" => return .Any(f.read_parts(node)?),
+        "none" => return .Not(.Any(f.read_parts(node)?)),
+        "has" | "!has" => {
+            if count != 2 { fail wrong(node, "\"$operation\" takes one attribute name") }
+            return unless(operation == "!has", .Has(f.place_of(attribute_in(node)?)))
+        }
+        "in" | "!in" => return unless(operation == "!in", .OneOf { name: f.place_of(attribute_in(node)?), among: literals_from(node, 2)? }),
+        "attribute-filter" => {
+            if count != 3 { fail wrong(node, "\"attribute-filter\" takes an attribute name and a filter") }
+            let name: u64 = f.place_of(attribute_in(node)?)
+            return .HideUnless { name, holds: f.read(node.at(2) ?? node)? }
+        }
+        "<" => .Less,
+        "<=" => .AtMost,
+        "==" => .Equal,
+        "!=" => .NotEqual,
+        ">=" => .AtLeast,
+        ">" => .Greater,
+        _ => fail wrong(node, "unknown filter operation \"$operation\""),
+    }
+    if count != 3 { fail wrong(node, "\"$operation\" takes an attribute name and a value") }
+    .Compare { name: f.place_of(attribute_in(node)?), relation, to: literal(node.at(2) ?? node)? }
+}
+
+/// The filters after the operation.
+priv fn Filter.read_parts(mut f: Filter, node: std.json.DocNode) -> Vec<Expression> fails { Wrong } {
+    let parts: Vec<Expression> = []
+    for i in 1..count_items(node) { parts.push(f.read(node.at(i) ?? node)?) }
+    parts
+}
+
+priv fn unless(opposite: bool, move e: Expression) -> Expression { if opposite { .Not(move e) } else { move e } }
+
+/// The attribute name after the operation.
+priv fn attribute_in(node: std.json.DocNode) -> str fails { Wrong } {
+    text_at(node, 1) ?? fail wrong(node, "an attribute name has to come after the operation")
+}
+
+priv fn text_at(node: std.json.DocNode, at: u64) -> Option<str> {
+    let item = node.at(at) ?? return .None
+    let text = item.as_str() ?? return .None
+    .Some(text.clone())
+}
+
+priv fn count_items(node: std.json.DocNode) -> u64 {
+    let count: u64 = 0
+    let it = node.elems()
+    while it.next(node) is .Some(_) { count += 1 }
+    count
+}
+
+/// The items of a list, from the one at `first` on.
+priv fn literals_from(node: std.json.DocNode, first: u64) -> Vec<Literal> fails { Wrong } {
+    let out: Vec<Literal> = []
+    let at: u64 = 0
+    let it = node.elems()
+    while it.next(node) is .Some(item) {
+        if at >= first { out.push(literal(item)?) }
+        at += 1
+    }
+    out
+}
+
+priv fn literal(node: std.json.DocNode) -> Literal fails { Wrong } {
+    if node.is_null() { return .Null }
+    if node.as_bool() is .Some(b) { return .Bool(b) }
+    if node.as_str() is .Some(s) { return .Text(s.clone()) }
+    if node.is_number() { return .Number(node.as_f64() ?? fail wrong(node, "a number is too large")) }
+    .Other
+}
