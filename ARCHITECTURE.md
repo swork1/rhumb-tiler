@@ -28,11 +28,11 @@ pkg/geo    coordinates, tile math, and geometry types
 | A command-line flag | `apps/<tool>/`. `scripts/compat.sh` lists the tool names |
 | An input format | `pkg/<format>/`, such as `pkg/geojson/` |
 | An output format | `pkg/<format>/`, such as `pkg/mbtiles/` or `pkg/pmtiles/` |
-| A change to one geometry step | `pkg/clip/`, `pkg/simplify/`, `pkg/drop/`, or `pkg/cluster/` |
+| A change to one geometry step | `pkg/clip/`, `pkg/repair/`, `pkg/simplify/`, `pkg/drop/`, or `pkg/cluster/` |
 | Filter expressions | `pkg/filter/` |
 | Tile encoding or decoding | `pkg/mvt/` |
 | Zoom, tile size, or retry decisions | `pkg/build/` |
-| Projection or tile math | `pkg/geo/` |
+| Projection, tile math, or cutting segments to boxes | `pkg/geo/` |
 | A test from Tippecanoe's suite | Nothing: `scripts/compat.sh` runs them all |
 | A speed test | The table in `bench/compare.py`. New kinds of made-up data go in `bench/data/` |
 | A repository check | `scripts/guardrails.sh`, with a case in `scripts/guardrails_test.sh` |

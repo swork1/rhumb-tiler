@@ -13,6 +13,9 @@ pub struct Geometry {
     /// Points of a MultiPoint share one part; each polygon ring is its own part, without a repeated
     /// closing point.
     pub parts: Vec<Vec<LonLat>>,
+    /// For polygons, whether each ring is the outside of a polygon: the first ring of each is, and the
+    /// rest are holes. Empty for other kinds.
+    pub outers: Vec<bool>,
 }
 
 /// One property, in input order. `value` is nothing for null.

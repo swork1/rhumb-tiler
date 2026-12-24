@@ -23,6 +23,12 @@ pub struct Options {
     pub last_simplification: Option<f64>,
     /// Whether to keep every point where lines meet.
     pub keep_nodes: bool,
+    /// Whether small polygons are left as they are instead of being turned into squares or dropped.
+    pub no_tiny_polygons: bool,
+    /// Whether that applies only at the highest zoom.
+    pub no_tiny_at_max: bool,
+    /// The size in tile units below which a polygon counts as tiny.
+    pub tiny_size: u32,
     /// The lowest zoom that keeps every feature. Without it, that is the highest zoom.
     pub base_zoom: Option<u32>,
     /// Each zoom below the base zoom keeps about one in this many of the features in the zoom above.
@@ -57,6 +63,9 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { Stop } {
         simplification: 1.0,
         last_simplification: .None,
         keep_nodes: false,
+        no_tiny_polygons: false,
+        no_tiny_at_max: false,
+        tiny_size: 2,
         base_zoom: .None,
         drop_rate: DEFAULT_DROP_RATE,
         attributes: build.AttributeRules.new(),
@@ -101,6 +110,9 @@ fn Options.set(mut o: Options, name: str, value: str) fails { Stop } {
         "no-line-simplification" => o.simplify = false,
         "simplify-only-low-zooms" => o.simplify_last = false,
         "no-simplification-of-shared-nodes" => o.keep_nodes = true,
+        "no-tiny-polygon-reduction" => o.no_tiny_polygons = true,
+        "no-tiny-polygon-reduction-at-maximum-zoom" => o.no_tiny_at_max = true,
+        "tiny-polygon-size" => o.tiny_size = parse_tiny_size(value)?,
         "simplification" => o.simplification = parse_simplification(value, name)?,
         "simplification-at-maximum-zoom" => o.last_simplification = .Some(parse_simplification(value, name)?),
         _ => o.attributes.set(name, value)?,
@@ -198,6 +210,24 @@ priv fn parse_projection(text: str) -> geo.Projection fails { Stop } {
         "EPSG:3857" => .WebMeters,
         _ => fail Stop { status: USAGE, message: "Unknown projection (-s): $text" },
     }
+}
+
+/// Whether polygons can be drawn with these options, or which of the two things not done to them yet
+/// would change them.
+pub fn Options.polygon_limits(o: Options) -> Option<str> {
+    let t: build.Tolerance = o.tolerance()
+    let simplified: bool = t.last is .Some(_) || (o.minzoom < o.maxzoom && t.below is .Some(_))
+    if simplified { return .Some("simplifying polygons is") }
+    let tiny: bool = !o.no_tiny_polygons && (o.minzoom < o.maxzoom || !o.no_tiny_at_max)
+    if tiny { return .Some("tiny-polygon reduction is") }
+    .None
+}
+
+priv fn parse_tiny_size(text: str) -> u32 fails { Stop } {
+    let size: u64 = std.num.parse_u64(text) catch {
+        _ => fail Stop { status: USAGE, message: "--tiny-polygon-size must be a number (got $text)" }
+    }
+    std.num.min(size, std.u32.MAX.to_u64()).to_u32()
 }
 
 /// How the options thin out features at low zooms.

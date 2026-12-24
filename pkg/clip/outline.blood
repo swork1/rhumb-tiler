@@ -25,10 +25,10 @@ pub fn Pieces.outline(p: Pieces, l: u64, tile: geo.TileId, mut out: Outline) {
 priv fn Outline.trace(mut out: Outline, line: [geo.WorldPoint], kept: Option<[bool]>, tile: geo.TileId) {
     out.points.clear()
     out.kept.clear()
-    let box = Box.from_tile(tile)
+    let box = geo.Box.from_tile(tile)
     out.add(line[0], if kept is .Some(k) { k[0] } else { false })
     for at in 1..line.len() {
-        let s = Segment { from: line[at - 1], to: line[at] }
+        let s = geo.Segment { from: line[at - 1], to: line[at] }
         if s.cut(box) is .Some(inside) {
             if inside.from != s.from { out.add(inside.from, true) }
             if inside.to != s.to { out.add(inside.to, true) }

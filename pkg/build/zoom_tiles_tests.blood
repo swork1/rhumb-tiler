@@ -3,7 +3,7 @@ namespace build
 fn pt(lon: f64, lat: f64) -> geojson.InputFeature {
     geojson.InputFeature {
         id: .None,
-        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon, lat }]] },
+        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon, lat }]], outers: [] },
         properties: [],
         text_id: .None,
         settings: geojson.Settings.none(),
@@ -15,7 +15,7 @@ fn multipoint(lons: [f64], lat: f64) -> geojson.InputFeature {
     for lon in lons { points.push(geojson.LonLat { lon, lat }) }
     geojson.InputFeature {
         id: .None,
-        geometry: geojson.Geometry { kind: .Point, parts: [points] },
+        geometry: geojson.Geometry { kind: .Point, parts: [points], outers: [] },
         properties: [],
         text_id: .None,
         settings: geojson.Settings.none(),
@@ -212,14 +212,14 @@ test "seam points appear in the first and last tiles" {
 test "empty points and polygons are skipped" {
     let polygon = geojson.InputFeature {
         id: .None,
-        geometry: geojson.Geometry { kind: .Polygon, parts: [[geojson.LonLat { lon: 0.1, lat: 0.1 }, geojson.LonLat { lon: 0.2, lat: 0.2 }]] },
+        geometry: geojson.Geometry { kind: .Polygon, parts: [[geojson.LonLat { lon: 0.1, lat: 0.1 }, geojson.LonLat { lon: 0.2, lat: 0.2 }]], outers: [true] },
         properties: [],
         text_id: .None,
         settings: geojson.Settings.none(),
     }
     let empty = geojson.InputFeature {
         id: .None,
-        geometry: geojson.Geometry { kind: .Point, parts: [[]] },
+        geometry: geojson.Geometry { kind: .Point, parts: [[]], outers: [] },
         properties: [],
         text_id: .None,
         settings: geojson.Settings.none(),

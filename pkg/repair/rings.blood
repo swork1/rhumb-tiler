@@ -1,0 +1,99 @@
+/// Polygon rings as they come in, and cutting a ring to the box of a tile.
+namespace repair
+
+/// One ring of a polygon, in world units before rounding for the highest zoom.
+pub struct Ring {
+    pub points: Vec<geo.WorldPoint>,
+    /// Whether it is the outside of a polygon, rather than a hole.
+    pub outer: bool,
+}
+
+/// The box that a tile draws, buffer included.
+pub fn tile_box(tile: geo.TileId) -> geo.Box {
+    let span: i64 = geo.TILE_SPAN >> tile.z.to_i64()
+    let reach: i64 = geo.buffer_reach(tile.z)
+    let min = geo.WorldPoint { x: tile.x.to_i64() * span - reach, y: tile.y.to_i64() * span - reach }
+    geo.Box { min, max: geo.WorldPoint { x: min.x + span + 2 * reach, y: min.y + span + 2 * reach } }
+}
+
+/// The ring without repeated points in a row, turned the way its role needs: an outer ring winds
+/// clockwise on the screen, a hole the other way. A ring that winds neither way is turned as an outer
+/// ring that does not.
+pub fn normalized(points: [geo.WorldPoint], outer: bool) -> Vec<geo.WorldPoint> {
+    let out: Vec<geo.WorldPoint> = []
+    for p in points {
+        if out.len() == 0 || out[out.len() - 1] != p { out.push(p) }
+    }
+    if out.len() > 1 && out[0] == out[out.len() - 1] { out.truncate(out.len() - 1) }
+    if out.len() < 2 { return out }
+    let sign: i32 = area_sign(out.view_of())
+    let wrong: bool = if outer { sign <= 0 } else { sign >= 0 }
+    if wrong { out.reverse() }
+    out
+}
+
+/// The part of `points` inside `box`, as a ring, or nothing. Edges that leave and come back along the
+/// box edge may leave a ring that runs along that edge more than once; the winding inside the box is
+/// still right. Each side cuts the ring the way a line is cut to the box, top and bottom first.
+pub fn clipped(points: [geo.WorldPoint], outer: bool, box: geo.Box) -> Vec<geo.WorldPoint> {
+    // Cut the ring the way it is written, as a line is cut, then turn it the way its role needs.
+    let ring: Vec<geo.WorldPoint> = []
+    for p in points { if ring.len() == 0 || ring[ring.len() - 1] != p { ring.push(p) } }
+    if ring.len() > 1 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
+    if ring.len() < 3 { return [] }
+    let far: i64 = 1 << 44
+    let sides: [geo.Box; 4] = [
+        geo.Box { min: geo.WorldPoint { x: -far, y: box.min.y }, max: geo.WorldPoint { x: far, y: far } },
+        geo.Box { min: geo.WorldPoint { x: -far, y: -far }, max: geo.WorldPoint { x: far, y: box.max.y } },
+        geo.Box { min: geo.WorldPoint { x: box.min.x, y: -far }, max: geo.WorldPoint { x: far, y: far } },
+        geo.Box { min: geo.WorldPoint { x: -far, y: -far }, max: geo.WorldPoint { x: box.max.x, y: far } },
+    ]
+    let current: Vec<geo.WorldPoint> = ring
+    for side in sides {
+        if current.len() == 0 { break }
+        current = clip_side(current.view_of(), side)
+    }
+    if current.len() < 3 { return [] }
+    let sign: i32 = area_sign(current.view_of())
+    let wrong: bool = if outer { sign <= 0 } else { sign >= 0 }
+    if wrong { current.reverse() }
+    current
+}
+
+fn in_box(box: geo.Box, p: geo.WorldPoint) -> bool {
+    p.x >= box.min.x && p.x <= box.max.x && p.y >= box.min.y && p.y <= box.max.y
+}
+
+/// Sutherland-Hodgman clipping against one side of the box, which reaches far enough past the box on
+/// the other sides to hold any point.
+fn clip_side(points: [geo.WorldPoint], side: geo.Box) -> Vec<geo.WorldPoint> {
+    let out: Vec<geo.WorldPoint> = []
+    let n: u64 = points.len()
+    let prev: geo.WorldPoint = points[n - 1]
+    let prev_in: bool = in_box(side, prev)
+    for i in 0..n {
+        let cur: geo.WorldPoint = points[i]
+        let cur_in: bool = in_box(side, cur)
+        if cur_in {
+            if !prev_in {
+                if geo.Segment.cut(geo.Segment { from: prev, to: cur }, side) is .Some(c) { push_distinct(mut out, c.from) }
+            }
+            push_distinct(mut out, cur)
+        } else if prev_in {
+            if geo.Segment.cut(geo.Segment { from: prev, to: cur }, side) is .Some(c) { push_distinct(mut out, c.to) }
+        }
+        prev = cur
+        prev_in = cur_in
+    }
+    if out.len() > 1 && out[0] == out[out.len() - 1] { out.truncate(out.len() - 1) }
+    out
+}
+
+fn push_distinct(mut out: Vec<geo.WorldPoint>, p: geo.WorldPoint) {
+    if out.len() == 0 || out[out.len() - 1] != p { out.push(p) }
+}
+
+/// Nearest whole number, exact halves away from zero.
+fn round_near(v: f64) -> i64 {
+    if v >= 0.0 { std.f64.floor(v + 0.5).to_i64() } else { 0 - std.f64.floor(0.0 - v + 0.5).to_i64() }
+}

@@ -25,7 +25,7 @@ struct InTile {
     y: u32,
     from: u64,
     to: u64,
-    around: Box,
+    around: geo.Box,
 }
 
 pub fn Pieces.new() -> Pieces { Pieces { points: [], kept: [], lines: [], tiles: [] } }
@@ -53,19 +53,13 @@ pub fn Pieces.add_point(mut p: Pieces, at: geo.WorldPoint, stays: bool) {
 /// Puts the lines from `from` on in a tile.
 fn Pieces.finish_tile(mut p: Pieces, x: u32, y: u32, from: u64) {
     let none = geo.WorldPoint { x: 0, y: 0 }
-    let around = Box { min: none, max: none }
+    let around = geo.Box { min: none, max: none }
     if from < p.lines.len() {
         let start: u64 = p.lines[from].from
-        around = Box { min: p.points[start], max: p.points[start] }
+        around = geo.Box { min: p.points[start], max: p.points[start] }
         for i in start..p.points.len() { around.add(p.points[i]) }
     }
     p.tiles.push(InTile { x, y, from, to: p.lines.len(), around })
-}
-
-/// Makes the box hold `at`.
-fn Box.add(mut b: Box, at: geo.WorldPoint) {
-    b.min = geo.WorldPoint { x: std.num.min(b.min.x, at.x), y: std.num.min(b.min.y, at.y) }
-    b.max = geo.WorldPoint { x: std.num.max(b.max.x, at.x), y: std.num.max(b.max.y, at.y) }
 }
 
 /// Adds every line that `tile` has in `whole`.
@@ -79,12 +73,12 @@ fn Pieces.take_all(mut p: Pieces, whole: Pieces, tile: InTile) {
 /// Adds what is inside `box` of every line that `tile` has in `whole`. A line that leaves the box and
 /// comes back somewhere else becomes two. One that starts exactly where the last one ended becomes part
 /// of it, which can show once the line is simplified.
-fn Pieces.cut(mut p: Pieces, whole: Pieces, tile: InTile, box: Box) {
+fn Pieces.cut(mut p: Pieces, whole: Pieces, tile: InTile, box: geo.Box) {
     let start: u64 = p.points.len()
     for l in tile.from..tile.to {
         let line: Line = whole.lines[l]
         for i in line.from + 1..line.to {
-            let s = Segment { from: whole.points[i - 1], to: whole.points[i] }
+            let s = geo.Segment { from: whole.points[i - 1], to: whole.points[i] }
             if s.cut(box) is .Some(inside) {
                 let end: u64 = p.points.len()
                 if end == start || p.points[end - 1] != inside.from {

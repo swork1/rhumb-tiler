@@ -5,7 +5,7 @@ fn with_attributes(names: [str]) -> geojson.InputFeature {
     for name in names { properties.push(geojson.Property { key: name.clone(), value: .Some(.String("héllo")) }) }
     geojson.InputFeature {
         id: .None,
-        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]] },
+        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]], outers: [] },
         properties,
         text_id: .None,
         settings: geojson.Settings.none(),

@@ -1,0 +1,88 @@
+/// Signed numbers of 128 bits, built from 64-bit halves. Cross products and areas of world
+/// coordinates need more than 64 bits to keep their sign exact.
+namespace repair
+
+/// A signed number, as a sign and a magnitude in two halves. Zero has no sign.
+@derive(Copy, Eq)
+pub struct Wide {
+    neg: bool,
+    hi: u64,
+    lo: u64,
+}
+
+pub fn Wide.zero() -> Wide { Wide { neg: false, hi: 0, lo: 0 } }
+
+pub fn Wide.from_i64(v: i64) -> Wide {
+    if v == 0 { return Wide.zero() }
+    Wide { neg: v < 0, hi: 0, lo: v.unsigned_abs() }
+}
+
+/// `a * b`, exactly.
+pub fn Wide.mul(a: i64, b: i64) -> Wide {
+    if a == 0 || b == 0 { return Wide.zero() }
+    let product = std.u64.mul_wide(a.unsigned_abs(), b.unsigned_abs())
+    Wide { neg: (a < 0) != (b < 0), hi: product.hi, lo: product.lo }
+}
+
+pub fn Wide.negate(w: Wide) -> Wide {
+    if w.is_zero() { return w }
+    Wide { neg: !w.neg, hi: w.hi, lo: w.lo }
+}
+
+pub fn Wide.is_zero(w: Wide) -> bool { w.hi == 0 && w.lo == 0 }
+
+pub fn Wide.is_neg(w: Wide) -> bool { w.neg && !w.is_zero() }
+
+/// -1, 0, or 1.
+pub fn Wide.sign(w: Wide) -> i32 {
+    if w.is_zero() { 0 } else if w.neg { -1 } else { 1 }
+}
+
+/// The magnitude of `w` compared with that of `o`: -1, 0, or 1.
+fn magnitude_cmp(w: Wide, o: Wide) -> i32 {
+    if w.hi != o.hi { return if w.hi < o.hi { -1 } else { 1 } }
+    if w.lo != o.lo { return if w.lo < o.lo { -1 } else { 1 } }
+    0
+}
+
+pub fn Wide.add(w: Wide, o: Wide) -> Wide {
+    if w.neg == o.neg {
+        let lo: u64 = w.lo.wrapping_add(o.lo)
+        let carry: u64 = if lo < w.lo { 1 } else { 0 }
+        return Wide { neg: w.neg, hi: w.hi.wrapping_add(o.hi).wrapping_add(carry), lo }
+    }
+    let c: i32 = magnitude_cmp(w, o)
+    if c == 0 { return Wide.zero() }
+    let (big, small) = if c > 0 { (w, o) } else { (o, w) }
+    let borrow: u64 = if big.lo < small.lo { 1 } else { 0 }
+    Wide { neg: big.neg, hi: big.hi.wrapping_sub(small.hi).wrapping_sub(borrow), lo: big.lo.wrapping_sub(small.lo) }
+}
+
+pub fn Wide.sub(w: Wide, o: Wide) -> Wide { w.add(o.negate()) }
+
+/// Twice the signed area of a ring: positive when it winds clockwise on the screen, whose y grows
+/// down, as an outer ring of a tile does.
+pub fn area_sign(points: [geo.WorldPoint]) -> i32 {
+    let sum = Wide.zero()
+    for i in 0..points.len() {
+        let a: geo.WorldPoint = points[i]
+        let b: geo.WorldPoint = points[(i + 1) % points.len()]
+        sum = sum.add(Wide.mul(a.x, b.y).sub(Wide.mul(b.x, a.y)))
+    }
+    sum.sign()
+}
+
+/// Which way `c` turns from `a` to `b`: 1 if to the cross-positive side, -1 if the other, 0 if in
+/// line.
+pub fn turn(a: geo.WorldPoint, b: geo.WorldPoint, c: geo.WorldPoint) -> i32 {
+    let dx1: i64 = b.x - a.x
+    let dy1: i64 = b.y - a.y
+    let dx2: i64 = c.x - a.x
+    let dy2: i64 = c.y - a.y
+    Wide.mul(dx1, dy2).sub(Wide.mul(dy1, dx2)).sign()
+}
+
+/// The sign of the cross product of directions `(ax, ay)` and `(bx, by)`.
+pub fn direction_turn(ax: i64, ay: i64, bx: i64, by: i64) -> i32 {
+    Wide.mul(ax, by).sub(Wide.mul(ay, bx)).sign()
+}
