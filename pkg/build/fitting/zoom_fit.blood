@@ -21,7 +21,7 @@ pub struct ZoomFit {
 }
 
 /// For zoom `z`, one of those in `range`.
-pub fn ZoomFit.new(limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
+pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
     ZoomFit { limits, range, z, after: 0, furthest: 0, coarser: [], reduced: Reduced.none() }
 }
 

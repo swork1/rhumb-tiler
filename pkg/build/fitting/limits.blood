@@ -13,7 +13,6 @@ pub enum Shrink {
     DropInTile,
 }
 
-@derive(Copy)
 pub struct Limits {
     /// The most bytes a compressed tile may take.
     pub bytes: Option<u64>,
@@ -29,6 +28,7 @@ pub struct Limits {
 }
 
 /// Why a tile cannot be made small enough.
+@derive(Copy)
 pub struct TooBig {
     pub id: geo.TileId,
     /// What it takes, and the most it may take.

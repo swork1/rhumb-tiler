@@ -114,12 +114,11 @@ priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomR
     defer mbtiles.Writer.close(move writer)
     let fullest: Option<geo.TileId> = .None
     let shown: build.ZoomRange = range
-    let limits: build.Limits = o.limits()
     let zooms: Vec<Option<LeftOut>> = Vec.filled(range.max.to_u64() + 1, .None)
     for z in range.min..=range.max {
         let tiles = build.place_features(mut features, range, z)
-        let fit = build.ZoomFit.new(limits, range, z)
-        write_zoom(mut writer, mut fit, mut tiles, mut features, limits.shrink)?
+        let fit = build.ZoomFit.new(o.limits(), range, z)
+        write_zoom(mut writer, mut fit, mut tiles, mut features, o.limits().shrink)?
         zooms[z.to_u64()] = .Some(LeftOut { thinned_out: tiles.thinned_out, tiny_polygons: tiles.tiny_polygons, reduced: fit.reduced })
         if z == range.max { fullest = tiles.fullest }
         if !tiles.goes_on {

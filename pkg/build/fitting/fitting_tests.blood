@@ -6,10 +6,10 @@ const ONLY_0: ZoomRange = ZoomRange { min: 0, max: 0 }
 
 /// How many features the tiles of zoom 0 have in every round, with `|` between rounds, and what the zoom
 /// left out in the end.
-fn rounds(mut fs: Features, limits: Limits) -> (str, Reduced) fails { TooBig } {
+fn rounds(mut fs: Features, move limits: Limits) -> (str, Reduced) fails { TooBig } {
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
-    let fit = ZoomFit.new(limits, ONLY_0, 0)
+    let fit = ZoomFit.new(move limits, ONLY_0, 0)
     let out: str = ""
     loop {
         while fit.next(mut tiles, mut fs)? is .Some(tile) {
