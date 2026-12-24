@@ -1,4 +1,5 @@
 # Tippecanoe tests that our programs pass. scripts/compat.sh --update adds to this list; nothing may leave it.
+enumerate-test
 tests/attribute-type/out/-z0_-Tinttype%3aint_-Tfloattype%3afloat_-Tbooltype%3abool_-Tstringtype%3astring.json
 tests/attribute-type/out/-z0_-pN.json
 tests/curve/out/-z2.json

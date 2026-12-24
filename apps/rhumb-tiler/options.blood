@@ -47,7 +47,7 @@ const HIGHEST_ZOOM: u8 = 24
 const DEFAULT_DROP_RATE: f64 = 2.5
 
 /// Reads the arguments after the program name.
-pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { Stop } {
+pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } {
     let o = Options {
         output: "",
         inputs: [],
@@ -77,13 +77,13 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { Stop } {
         projection: .Degrees,
         notes: [],
     }
-    for word in read_words(args)? {
+    for word in command.read_words(args, CHOICES)? {
         match word {
             .File(path) => o.inputs.push(path.clone()),
             .Flag { name, value } => {
                 // bsqlite opens only names that are valid UTF-8. Changing the name could replace another file.
                 if name == "output" && !std.path.OsPath.from_bytes(value.view_of()).is_valid_utf8() {
-                    fail unsupported("an output file name that is not valid UTF-8 is")
+                    fail command.unsupported("an output file name that is not valid UTF-8 is")
                 }
                 o.set(name, std.text.from_utf8_lossy(value.view_of()))?
             }
@@ -94,7 +94,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { Stop } {
 }
 
 /// Applies one option, by its long name.
-fn Options.set(mut o: Options, name: str, value: str) fails { Stop } {
+fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
     match name {
         "output" => o.output = value.clone(),
         "maximum-zoom" => o.maxzoom = parse_zoom(value, "Maxzoom")?,
@@ -138,7 +138,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { Stop } {
 }
 
 /// Applies an option about attributes.
-priv fn build.AttributeRules.set(mut r: build.AttributeRules, name: str, value: str) fails { Stop } {
+priv fn build.AttributeRules.set(mut r: build.AttributeRules, name: str, value: str) fails { command.Stop } {
     match name {
         "include" => {
             r.only_kept = true
@@ -147,11 +147,11 @@ priv fn build.AttributeRules.set(mut r: build.AttributeRules, name: str, value: 
         "exclude" => r.excluded.push(value.clone()),
         "exclude-all" => r.only_kept = true,
         "attribute-description" => {
-            let colon: u64 = value.find(":") ?? fail Stop { status: USAGE, message: "-Y requires attribute:description" }
+            let colon: u64 = value.find(":") ?? fail command.Stop { status: command.USAGE, message: "-Y requires attribute:description" }
             r.descriptions.push(build.Description { name: value[0..colon].clone(), text: value[colon + 1..value.len()].clone() })
         }
         "attribute-type" => {
-            let colon: u64 = value.find(":") ?? fail Stop { status: USAGE, message: "-T$value option must be in the form -Tname:type" }
+            let colon: u64 = value.find(":") ?? fail command.Stop { status: command.USAGE, message: "-T$value option must be in the form -Tname:type" }
             r.types.push(build.TypeRule { name: value[0..colon].clone(), kind: parse_type(value[colon + 1..value.len()])? })
         }
         "single-precision" => r.single = true,
@@ -166,83 +166,83 @@ priv fn build.AttributeRules.set(mut r: build.AttributeRules, name: str, value: 
         "tile-stats-attributes-limit" => r.stats.attributes = parse_limit(value, "--$name")?,
         "tile-stats-values-limit" => r.stats.values = parse_limit(value, "--$name")?,
         "tile-stats-sample-values-limit" => r.stats.sampled = parse_limit(value, "--$name")?,
-        _ => fail unsupported("option --$name is"),
+        _ => fail command.unsupported("option --$name is"),
     }
 }
 
-priv fn parse_type(text: str) -> build.AttributeType fails { Stop } {
+priv fn parse_type(text: str) -> build.AttributeType fails { command.Stop } {
     match text {
         "string" => .Text,
         "float" => .Float,
         "int" => .Int,
         "bool" => .Bool,
-        _ => fail Stop { status: USAGE, message: "Attribute type ($text) must be int, float, string, or bool" },
+        _ => fail command.Stop { status: command.USAGE, message: "Attribute type ($text) must be int, float, string, or bool" },
     }
 }
 
 /// A limit, where any number below zero means that there is none.
-priv fn parse_limit(text: str, what: str) -> u64 fails { Stop } {
+priv fn parse_limit(text: str, what: str) -> u64 fails { command.Stop } {
     let limit: i64 = std.num.parse_i64(text) catch {
-        _ => fail Stop { status: USAGE, message: "$what must be a number (got $text)" }
+        _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
     }
     if limit < 0 { build.NO_LIMIT } else { limit.to_u64() }
 }
 
-priv fn parse_zoom(text: str, what: str) -> u8 fails { Stop } {
-    if text == "g" { fail unsupported("guessing a zoom level is") }
+priv fn parse_zoom(text: str, what: str) -> u8 fails { command.Stop } {
+    if text == "g" { fail command.unsupported("guessing a zoom level is") }
     let zoom: u64 = std.num.parse_u64(text) catch {
-        _ => fail Stop { status: USAGE, message: "$what must be a number (got $text)" }
+        _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
     }
     std.num.min(zoom, std.u8.MAX.to_u64()).to_u8()
 }
 
-priv fn parse_detail(text: str, what: str, name: str) -> u8 fails { Stop } { parse_up_to(text, what, name, 30)? }
+priv fn parse_detail(text: str, what: str, name: str) -> u8 fails { command.Stop } { parse_up_to(text, what, name, 30)? }
 
-priv fn parse_up_to(text: str, what: str, name: str, most: u64) -> u8 fails { Stop } {
+priv fn parse_up_to(text: str, what: str, name: str, most: u64) -> u8 fails { command.Stop } {
     let number: u64 = std.num.parse_u64(text) catch {
-        _ => fail Stop { status: USAGE, message: "$what must be a number (got $text)" }
+        _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
     }
-    if number > most { fail Stop { status: USAGE, message: "--$name can be at most $most" } }
+    if number > most { fail command.Stop { status: command.USAGE, message: "--$name can be at most $most" } }
     number.to_u8()
 }
 
-priv fn parse_base_zoom(text: str) -> u32 fails { Stop } {
-    if text.starts_with("g") || text.starts_with("f") { fail unsupported("guessing the base zoom is") }
+priv fn parse_base_zoom(text: str) -> u32 fails { command.Stop } {
+    if text.starts_with("g") || text.starts_with("f") { fail command.unsupported("guessing the base zoom is") }
     let zoom: i64 = std.num.parse_i64(text) catch {
-        _ => fail Stop { status: USAGE, message: "Basezoom must be a number (got $text)" }
+        _ => fail command.Stop { status: command.USAGE, message: "Basezoom must be a number (got $text)" }
     }
-    if zoom < 0 { fail unsupported("a base zoom below 0 is") }
+    if zoom < 0 { fail command.unsupported("a base zoom below 0 is") }
     std.num.min(zoom, std.u32.MAX.to_i64()).to_u32()
 }
 
-priv fn parse_drop_rate(text: str) -> f64 fails { Stop } {
-    if text.starts_with("g") || text.starts_with("f") { fail unsupported("guessing the drop rate is") }
+priv fn parse_drop_rate(text: str) -> f64 fails { command.Stop } {
+    if text.starts_with("g") || text.starts_with("f") { fail command.unsupported("guessing the drop rate is") }
     let rate: f64 = std.num.parse_f64(text) catch {
-        _ => fail Stop { status: USAGE, message: "Drop rate must be a number (got $text)" }
+        _ => fail command.Stop { status: command.USAGE, message: "Drop rate must be a number (got $text)" }
     }
-    if !(rate >= 0.0 && rate < std.f64.INFINITY) { fail unsupported("a drop rate of $text is") }
+    if !(rate >= 0.0 && rate < std.f64.INFINITY) { fail command.unsupported("a drop rate of $text is") }
     rate
 }
 
-priv fn parse_simplification(text: str, name: str) -> f64 fails { Stop } {
+priv fn parse_simplification(text: str, name: str) -> f64 fails { command.Stop } {
     let scale: f64 = std.num.parse_f64(text) catch {
-        _ => fail Stop { status: USAGE, message: "--$name must be a number (got $text)" }
+        _ => fail command.Stop { status: command.USAGE, message: "--$name must be a number (got $text)" }
     }
-    if !(scale > 0.0) { fail Stop { status: USAGE, message: "--$name must be > 0" } }
+    if !(scale > 0.0) { fail command.Stop { status: command.USAGE, message: "--$name must be > 0" } }
     scale
 }
 
-priv fn parse_projection(text: str) -> geo.Projection fails { Stop } {
+priv fn parse_projection(text: str) -> geo.Projection fails { command.Stop } {
     match text {
         "EPSG:4326" => .Degrees,
         "EPSG:3857" => .WebMeters,
-        _ => fail Stop { status: USAGE, message: "Unknown projection (-s): $text" },
+        _ => fail command.Stop { status: command.USAGE, message: "Unknown projection (-s): $text" },
     }
 }
 
-priv fn parse_tiny_size(text: str) -> u32 fails { Stop } {
+priv fn parse_tiny_size(text: str) -> u32 fails { command.Stop } {
     let size: u64 = std.num.parse_u64(text) catch {
-        _ => fail Stop { status: USAGE, message: "--tiny-polygon-size must be a number (got $text)" }
+        _ => fail command.Stop { status: command.USAGE, message: "--tiny-polygon-size must be a number (got $text)" }
     }
     std.num.min(size, std.u32.MAX.to_u64()).to_u32()
 }
@@ -266,9 +266,9 @@ pub fn Options.default_thinning(o: Options, highest: u8) -> bool {
 }
 
 /// Checks the options against each other, and stops at combinations that would give wrong tiles.
-fn Options.check(mut o: Options) fails { Stop } {
-    if o.output == "" { fail Stop { status: USAGE, message: "must specify -o out.mbtiles" } }
-    if o.output.ends_with(".pmtiles") { fail unsupported("PMTiles output is") }
+fn Options.check(mut o: Options) fails { command.Stop } {
+    if o.output == "" { fail command.Stop { status: command.USAGE, message: "must specify -o out.mbtiles" } }
+    if o.output.ends_with(".pmtiles") { fail command.unsupported("PMTiles output is") }
     if o.maxzoom > HIGHEST_ZOOM {
         o.notes.push("Highest supported zoom is -z$HIGHEST_ZOOM")
         o.maxzoom = HIGHEST_ZOOM
@@ -278,7 +278,7 @@ fn Options.check(mut o: Options) fails { Stop } {
     if fitting.below != o.detail.below { o.notes.push("Highest supported low detail with maxzoom ${o.maxzoom} is ${fitting.below}") }
     o.detail = fitting
     if o.minzoom > o.maxzoom {
-        fail Stop { status: USAGE, message: "Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}" }
+        fail command.Stop { status: command.USAGE, message: "Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}" }
     }
-    if o.inputs.len() == 0 { fail unsupported("reading from standard input is") }
+    if o.inputs.len() == 0 { fail command.unsupported("reading from standard input is") }
 }

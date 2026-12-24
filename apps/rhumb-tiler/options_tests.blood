@@ -1,13 +1,24 @@
 namespace rhumb_tiler
 
-fn options_of(args: [str]) -> Options fails { Stop } { parse_options(arguments(args))? }
+/// Arguments as the system passes them.
+fn arguments(args: [str]) -> Vec<std.bytes.Bytes> {
+    let out: Vec<std.bytes.Bytes> = []
+    for a in args {
+        let bytes = std.bytes.Bytes.new()
+        bytes.push_str(a)
+        out.push(bytes)
+    }
+    out
+}
 
-fn stop_of(args: [str]) -> Stop {
+fn options_of(args: [str]) -> Options fails { command.Stop } { parse_options(arguments(args))? }
+
+fn stop_of(args: [str]) -> command.Stop {
     try {
         let _ = options_of(args)?
-        Stop { status: 0, message: "" }
+        command.Stop { status: 0, message: "" }
     } catch {
-        Stop { status, message } => Stop { status, message }
+        command.Stop { status, message } => command.Stop { status, message }
     }
 }
 
@@ -121,7 +132,7 @@ test "an output name that is not UTF-8 stops before any file is touched" {
     let args: Vec<std.bytes.Bytes> = arguments(["-f", "in.json", "-oo"])
     args[2].push_byte(0xff)
     let message: str = ""
-    try { let _ = parse_options(args)? } catch { Stop { message: m, .. } => { message = m.clone() } }
+    try { let _ = parse_options(args)? } catch { command.Stop { message: m, .. } => { message = m.clone() } }
     assert message == "an output file name that is not valid UTF-8 is not supported yet"
 }
 

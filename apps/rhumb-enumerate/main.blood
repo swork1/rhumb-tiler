@@ -1,0 +1,49 @@
+/// The program: print the file name, zoom, column, and row of every tile, one to a line.
+namespace rhumb_enumerate
+
+/// How much text to gather before writing it out, in bytes.
+const BATCH: u64 = 65_536
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            run(std.os.args_bytes())?
+            0
+        } catch {
+            stop => command.report(stop)
+        }
+    }
+}
+
+fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    let words: Vec<command.Word> = command.read_words(args, [])?
+    if words.len() == 0 {
+        fail command.Stop { status: command.USAGE, message: "name the files to list: ${command.program_name()} file.mbtiles ..." }
+    }
+    for word in words {
+        if word is .File(path) { list(path)? }
+    }
+}
+
+/// Lists one file.
+fn list(file: std.path.OsPath) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    let path: str = file.to_str_lossy()
+    if !file.is_valid_utf8() { fail command.unsupported("$path: a file name that is not valid UTF-8 is") }
+    try {
+        let reader = mbtiles.Reader.open(path)?
+        defer mbtiles.Reader.close(move reader)
+        let text = std.bytes.Bytes.new()
+        for p in reader.places()? {
+            text.push_str("$path ${p.z} ${p.x} ${p.y}\n")
+            if text.len() >= BATCH {
+                std.sys.Stdio.write_out(text.view_of())?
+                text.clear()
+            }
+        }
+        std.sys.Stdio.write_out(text.view_of())?
+    } catch {
+        std.sys.IoError { kind, path: place } => fail command.Stop { status: command.CANNOT_WRITE, message: "$place: ${kind.message()}" }
+        mbtiles.Impossible { row } => fail command.Stop { status: command.IMPOSSIBLE_TILE, message: "$path: impossible tile $row" }
+        _ => fail command.Stop { status: command.BAD_DATABASE, message: "$path: could not read the tileset" }
+    }
+}

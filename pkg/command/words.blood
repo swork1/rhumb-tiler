@@ -1,0 +1,136 @@
+/// Splits the command line into files and options, with Tippecanoe's spellings. Arguments are bytes,
+/// because a file name does not have to be valid UTF-8.
+namespace command
+
+/// One option that a program has.
+pub struct Choice {
+    /// What follows the dash: one letter, or two for a setting in a group, such as "pk" for `-pk`.
+    /// Empty if the option has only a long name.
+    pub short: str,
+    /// The long name. Empty if the option is accepted and changes nothing.
+    pub name: str,
+    pub takes_value: bool,
+}
+
+pub enum Word {
+    File(std.path.OsPath),
+    /// An option by its long name. `value` is empty if it takes none.
+    Flag { name: str, value: std.bytes.Bytes },
+}
+
+/// Reads the arguments after the program name. Short flags can share a dash (`-qf`), and a value can
+/// follow directly (`-z0`), after a space, or, for a long flag, after an equals sign.
+pub fn read_words(args: [std.bytes.Bytes], choices: [Choice]) -> Vec<Word> fails { Stop } {
+    let words: Vec<Word> = []
+    let i: u64 = 0
+    let only_files: bool = false
+    while i < args.len() {
+        let arg: [u8] = args[i].view_of()
+        i += 1
+        if only_files || arg.len() < 2 || arg[0] != '-' {
+            words.push(.File(std.path.OsPath.from_bytes(arg)))
+        } else if arg[1] == '-' && arg.len() == 2 {
+            only_files = true
+        } else if arg[1] == '-' {
+            i += read_long(mut words, choices, arg, args[i..])?
+        } else {
+            i += read_short(mut words, choices, arg, args[i..])?
+        }
+    }
+    words
+}
+
+/// Reads `--name` or `--name=value`. Returns how many of the arguments in `rest` it used.
+priv fn read_long(mut words: Vec<Word>, choices: [Choice], arg: [u8], rest: [std.bytes.Bytes]) -> u64 fails { Stop } {
+    let equals: u64 = 2
+    while equals < arg.len() && arg[equals] != '=' { equals += 1 }
+    let shown: str = std.text.from_utf8_lossy(arg[0..equals])
+    let name: str = std.text.from_utf8_lossy(arg[2..equals])
+    let at: u64 = named(choices, name) ?? fail unsupported("option $shown is")
+    if !choices[at].takes_value {
+        if equals < arg.len() { fail Stop { status: USAGE, message: "option '$shown' doesn't allow an argument" } }
+        words.push(.Flag { name, value: std.bytes.Bytes.new() })
+        return 0
+    }
+    if equals < arg.len() {
+        words.push(.Flag { name, value: bytes_of(arg[equals + 1..arg.len()]) })
+        return 0
+    }
+    if rest.len() == 0 { fail Stop { status: USAGE, message: "option '$shown' requires an argument" } }
+    words.push(.Flag { name, value: rest[0].clone() })
+    1
+}
+
+/// Reads every flag in an argument such as `-qfz0`. Returns how many of the arguments in `rest` it used.
+priv fn read_short(mut words: Vec<Word>, choices: [Choice], arg: [u8], rest: [std.bytes.Bytes]) -> u64 fails { Stop } {
+    for at in 1..arg.len() {
+        let grouped: bool = is_group(choices, arg[at])
+        let choice: u64 = if grouped { 0 } else { lettered(choices, [arg[at]]) ?? fail unsupported("option -${letter_at(arg, at)} is") }
+        if !grouped && !choices[choice].takes_value {
+            words.push(.Flag { name: choices[choice].name.clone(), value: std.bytes.Bytes.new() })
+            continue
+        }
+        let used: u64 = if at + 1 < arg.len() { 0 } else { 1 }
+        if used > rest.len() {
+            fail Stop { status: USAGE, message: "option requires an argument -- '${letter_at(arg, at)}'" }
+        }
+        let value: std.bytes.Bytes = if used == 0 { bytes_of(arg[at + 1..arg.len()]) } else { rest[0].clone() }
+        if grouped {
+            read_group(mut words, choices, arg[at], value.view_of())?
+        } else {
+            words.push(.Flag { name: choices[choice].name.clone(), value })
+        }
+        return used
+    }
+    0
+}
+
+/// Reads the letters after one that starts a group, such as `-p`. Each one is an option of its own.
+priv fn read_group(mut words: Vec<Word>, choices: [Choice], group: u8, letters: [u8]) fails { Stop } {
+    for letter in letters {
+        let at: u64 = lettered(choices, [group, letter]) ?? {
+            let shown: Vec<u8> = [group]
+            for l in letters { shown.push(l) }
+            fail unsupported("option -${std.text.from_utf8_lossy(shown)} is")
+        }
+        if choices[at].name != "" { words.push(.Flag { name: choices[at].name.clone(), value: std.bytes.Bytes.new() }) }
+    }
+}
+
+priv fn is_group(choices: [Choice], letter: u8) -> bool {
+    for c in choices {
+        if c.short.len() == 2 && c.short.byte(0) == letter { return true }
+    }
+    false
+}
+
+/// The place in `choices` of the option with this long name.
+priv fn named(choices: [Choice], name: str) -> Option<u64> {
+    if name == "" { return .None }
+    for i in 0..choices.len() {
+        if choices[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+/// The place in `choices` of the option with these letters.
+priv fn lettered(choices: [Choice], letters: [u8]) -> Option<u64> {
+    for i in 0..choices.len() {
+        if std.text.from_utf8_lossy(letters) == choices[i].short { return .Some(i) }
+    }
+    .None
+}
+
+/// The whole letter that starts at `at`. One outside ASCII takes more than one byte.
+priv fn letter_at(arg: [u8], at: u64) -> str {
+    let text: str = std.text.from_utf8_lossy(arg[at..arg.len()])
+    let end: u64 = 1
+    while !std.text.is_char_boundary(text, end) { end += 1 }
+    text[0..end].clone()
+}
+
+priv fn bytes_of(view: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(view)
+    out
+}

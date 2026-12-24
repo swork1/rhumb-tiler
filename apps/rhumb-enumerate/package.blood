@@ -1,0 +1,10 @@
+/// `rhumb-enumerate`: lists the tiles in MBTiles files. It stands in for `tippecanoe-enumerate`.
+Package {
+    name: "rhumb-enumerate"
+    entry: "rhumb_enumerate.main"
+    caps: [.Clock, .Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
+    ]
+}

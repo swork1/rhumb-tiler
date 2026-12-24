@@ -1,0 +1,78 @@
+namespace mbtiles
+
+/// The places of every tile in a file, as `z/x/y`.
+fn places(path: str) -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+    let r = Reader.open(path)?
+    defer Reader.close(move r)
+    let out: Vec<str> = []
+    for p in r.places()? { out.push("${p.z}/${p.x}/${p.y}") }
+    out
+}
+
+test "tiles come by zoom, column, and row from the south" {
+    provide { std.sys.MemFs } {
+        let w = Writer.create("/t.mbtiles")?
+        defer Writer.close(move w)
+        let stored: Vec<Place> = [Place { z: 2, x: 3, y: 0 }, Place { z: 1, x: 1, y: 0 }, Place { z: 2, x: 0, y: 3 }, Place { z: 1, x: 1, y: 1 }, Place { z: 0, x: 0, y: 0 }]
+        for p in stored { w.add_tile(TileRow { z: p.z, x: p.x, y: p.y, data: [1] })? }
+        w.finish([])?
+        assert places("/t.mbtiles")? == ["0/0/0", "1/1/1", "1/1/0", "2/0/3", "2/3/0"]
+    }
+}
+
+test "a plain table of tiles is read too" {
+    provide { std.sys.MemFs } {
+        let db = bsqlite.Database.open_writer("/t.mbtiles", "")?
+        defer bsqlite.Database.close(move db)
+        let _ = db.exec("CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)")?
+        let _ = db.exec("INSERT INTO tiles VALUES (1, 1, 0, x'01'), (0, 0, 0, x'01')")?
+        assert places("/t.mbtiles")? == ["0/0/0", "1/1/1"]
+        let _ = db.exec("INSERT INTO tiles VALUES (1, 'a', 0, x'01')")?
+        assert impossible_row("/t.mbtiles")? == "1/-1/0"
+    }
+}
+
+test "a tileset can have no tiles" {
+    provide { std.sys.MemFs } {
+        let w = Writer.create("/t.mbtiles")?
+        defer Writer.close(move w)
+        w.finish([])?
+        assert places("/t.mbtiles")?.len() == 0
+    }
+}
+
+test "a file that is missing or not a tileset fails" {
+    provide { std.sys.MemFs } {
+        assert failure("/none.mbtiles") is .Some(_)
+        std.sys.Fs.write("/text.mbtiles", std.bytes.of_str("not a database"))?
+        assert failure("/text.mbtiles") is .Some(_)
+    }
+}
+
+/// The row that stops a file from being read.
+fn impossible_row(path: str) -> str needs { std.sys.Fs } fails { bsqlite.Error } {
+    try {
+        let _ = places(path)?
+        ""
+    } catch { Impossible { row } => row.clone(), _ => ? }
+}
+
+/// What opening a file fails with.
+fn failure(path: str) -> Option<bsqlite.Error> needs { std.sys.Fs } {
+    match (try Reader.open(path)) {
+        .Ok(r) => {
+            Reader.close(move r)
+            .None
+        }
+        .Err(e) => .Some(e),
+    }
+}
+
+test "tiles that cannot exist fail" {
+    assert (try place_of(31, 0, 0)) is .Ok(p) && p.y == 2147483647
+    assert (try place_of(32, 0, 0)) is .Err(_)
+    assert (try place_of(-1, 0, 0)) is .Err(_)
+    assert (try place_of(1, 2, 0)) is .Err(_)
+    assert (try place_of(1, 0, 2)) is .Err(_)
+    assert (try place_of(1, 0, -1)) is .Err(_)
+}

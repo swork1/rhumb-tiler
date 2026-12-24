@@ -12,28 +12,20 @@ pub fn main() -> u8 {
             run(std.os.args_bytes())?
             0
         } catch {
-            Stop { status, message } => {
-                std.sys.Stdio.eprintln("${program_name()}: $message")
-                status
-            }
+            stop => command.report(stop)
         }
     }
 }
 
-priv fn program_name() -> str needs { std.sys.Env } {
-    let .Some(name) = std.os.argv0_bytes() else { return "rhumb-tiler" }
-    std.text.from_utf8_lossy(name.view_of())
-}
-
-fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stop } {
+fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let o = parse_options(args)?
     for note in o.notes { std.sys.Stdio.eprintln(note) }
     let exists: bool = std.sys.Fs.exists(o.output) catch {
-        std.sys.IoError { kind, .. } => fail Stop { status: OUTPUT_FAILED, message: "${o.output}: ${kind.message()}" }
+        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "${o.output}: ${kind.message()}" }
     }
     if exists && !o.force {
-        fail Stop {
-            status: OUTPUT_EXISTS,
+        fail command.Stop {
+            status: command.OUTPUT_EXISTS,
             message: "Tileset \"${o.output}\" already exists. You can use --force if you want to delete the old tileset.",
         }
     }
@@ -44,12 +36,12 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     features.simplify(o.tolerance())
     let mode: build.TinyMode = if o.no_tiny_polygons { .Never } else if o.no_tiny_at_max { .NotAtMax } else { .Always }
     features.tiny_polygons(o.tiny_size, mode)
-    let words: Vec<str> = [program_name()]
+    let words: Vec<str> = [command.program_name()]
     for a in args { words.push(std.text.from_utf8_lossy(a.view_of())) }
     // The old tileset goes only once there is something to replace it with.
     if exists {
         std.sys.Fs.remove(o.output) catch {
-            std.sys.IoError { kind, path } => fail Stop { status: OUTPUT_FAILED, message: "$path: ${kind.message()}" }
+            std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
         }
     }
     write_tileset(o, mut features, range, words)?
@@ -63,7 +55,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
 }
 
 /// Reads every input, and stops if any feature would be drawn wrongly.
-priv fn read_features(o: Options) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+priv fn read_features(o: Options) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let features = build.Features.new(o.attributes.clone(), o.projection, o.maxzoom)
     features.draw_with(o.detail, o.buffer, o.maxzoom)
     if o.keep_nodes { features.keep_nodes() }
@@ -71,11 +63,11 @@ priv fn read_features(o: Options) -> build.Features needs { std.sys.Fs, std.sys.
         let file: std.path.OsPath = o.inputs[i]
         if o.layer == "" { read_file(o, file, layer_name(file, i), mut features)? } else { read_file(o, file, o.layer, mut features)? }
     }
-    if features.is_empty() { fail Stop { status: NO_FEATURES, message: "Did not read any valid geometries" } }
+    if features.is_empty() { fail command.Stop { status: command.NO_FEATURES, message: "Did not read any valid geometries" } }
     features
 }
 
-priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let path: str = file.to_str_lossy()
     try {
         let reader = geojson.read.Reader.open(file)?
@@ -92,22 +84,22 @@ priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: b
             std.sys.Stdio.eprintln("$path:${n.line}: left out: ${n.reason}. Others like it are not listed.")
         }
     } catch {
-        std.sys.IoError { kind, .. } => fail Stop { status: NO_FEATURES, message: "$path: ${kind.message()}" }
+        std.sys.IoError { kind, .. } => fail command.Stop { status: command.NO_FEATURES, message: "$path: ${kind.message()}" }
         geojson.Broken { line, problem } => fail broken(path, line, problem)
     }
 }
 
 /// Writes the tileset, and removes it again if anything goes wrong.
-priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs } fails { Stop } {
+priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs } fails { command.Stop } {
     try {
         write_tiles(o, mut features, range, words)?
     } catch {
-        Stop { status, message } => {
-            fail Stop { status, message: remove_partial(o.output, message) }
+        command.Stop { status, message } => {
+            fail command.Stop { status, message: remove_partial(o.output, message) }
         }
         _ => {
             let message: str = "${o.output}: could not write the tileset"
-            fail Stop { status: OUTPUT_FAILED, message: remove_partial(o.output, message) }
+            fail command.Stop { status: command.CANNOT_OPEN, message: remove_partial(o.output, message) }
         }
     }
 }
@@ -122,7 +114,7 @@ priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
     }
 }
 
-priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs } fails { Stop, bsqlite.Error } {
+priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs } fails { command.Stop, bsqlite.Error } {
     let writer = mbtiles.Writer.create(o.output)?
     defer mbtiles.Writer.close(move writer)
     let fullest: Option<geo.TileId> = .None
@@ -145,16 +137,16 @@ priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomR
 }
 
 /// Encodes and compresses one tile, and stops if it is over a limit.
-priv fn pack(o: Options, tile: build.Tile, features: build.Features) -> mbtiles.TileRow fails { Stop } {
+priv fn pack(o: Options, tile: build.Tile, features: build.Features) -> mbtiles.TileRow fails { command.Stop } {
     let id = tile.id
     let count: u64 = tile.len()
     if o.limit_features && count > FEATURE_LIMIT {
-        fail unsupported("tile ${id.z}/${id.x}/${id.y} has $count features, over the limit of $FEATURE_LIMIT. Use -pf to allow it. Thinning out features is")
+        fail command.unsupported("tile ${id.z}/${id.x}/${id.y} has $count features, over the limit of $FEATURE_LIMIT. Use -pf to allow it. Thinning out features is")
     }
     let raw = tile.encode(features)
     let data = std.compress.gzip.compress(raw.view_of())
     if o.limit_size && data.len() > SIZE_LIMIT {
-        fail unsupported("tile ${id.z}/${id.x}/${id.y} is ${data.len()} bytes, over the limit of $SIZE_LIMIT. Use -pk to allow it. Shrinking a tile is")
+        fail command.unsupported("tile ${id.z}/${id.x}/${id.y} is ${data.len()} bytes, over the limit of $SIZE_LIMIT. Use -pk to allow it. Shrinking a tile is")
     }
     mbtiles.TileRow { z: id.z, x: id.x, y: id.y, data: move data }
 }
