@@ -88,7 +88,7 @@ fn rings_of(steps: [mvt.Step]) -> Vec<Ring> {
         let next: mvt.Step = if s.action == .Close { rings[last].steps[0] } else { s }
         rings[last].steps.push(next)
     }
-    for i in 0..rings.len() { rings[i].outer = twice_area(rings[i].steps) >= 0.0 }
+    for r in mut rings { r.outer = twice_area(r.steps) >= 0.0 }
     rings
 }
 

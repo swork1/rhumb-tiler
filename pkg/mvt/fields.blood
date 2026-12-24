@@ -2,6 +2,7 @@
 namespace mvt
 
 /// A tile that breaks off or does not follow the format.
+@derive(Copy)
 pub struct Damaged {}
 
 /// Where some bytes of a tile are.
