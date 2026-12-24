@@ -30,7 +30,7 @@ pkg/geo    coordinates, tile math, and geometry types
 | An output format | `pkg/<format>/`, such as `pkg/mbtiles/` or `pkg/pmtiles/` |
 | A change to one geometry step | `pkg/clip/`, `pkg/repair/`, `pkg/simplify/`, or `pkg/drop/` |
 | Filter expressions | `pkg/filter/` |
-| Commands that change tiles (`-c`) | What they get and what comes of it is in `pkg/build/commands/`. `apps/rhumb-tiler/` starts the processes, through the service `build.Shell` |
+| Commands that change features before tiles are drawn (`-C`), or tiles after that (`-c`) | What they get and what comes of it is in `pkg/build/commands/`. `apps/rhumb-tiler/` starts the processes, through the service `build.Shell` |
 | Tile encoding or decoding | `pkg/mvt/` |
 | Zoom, tile size, or retry decisions | `pkg/build/` |
 | Projection, tile math, or cutting segments to boxes | `pkg/geo/` |

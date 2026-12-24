@@ -51,6 +51,9 @@ pub fn InWorld.of(projection: geo.Projection, tile: geo.TileId, extent: u32) -> 
     }
 }
 
+/// For places in world units.
+pub fn InWorld.whole(projection: geo.Projection) -> InWorld { InWorld { projection, left: 0.0, top: 0.0, unit: 1.0 } }
+
 impl Places for InWorld {
     fn push_place(p: InWorld, mut out: std.bytes.Bytes, s: mvt.Step) {
         let (east, north) = p.projection.position(p.left + p.unit * s.x.to_f64(), p.top + p.unit * s.y.to_f64())

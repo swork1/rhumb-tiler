@@ -71,7 +71,8 @@ pub struct Options {
     pub thinning: ThinningOptions,
     pub attributes: build.AttributeRules,
     pub filter: FilterSource,
-    /// The shell command that changes finished tiles.
+    /// The shell commands that change the features of tiles before they are drawn, and finished tiles.
+    pub prefilter: Option<str>,
     pub postfilter: Option<str>,
     pub projection: geo.Projection,
     /// What to tell the user before starting.
@@ -132,6 +133,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         thinning: ThinningOptions.new(),
         attributes: build.AttributeRules.new(),
         filter: .None,
+        prefilter: .None,
         postfilter: .None,
         projection: .Degrees,
         notes: [],
@@ -187,6 +189,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "attribution" => o.attribution = .Some(value.clone()),
         "feature-filter" => o.filter = .Written(value.clone()),
         "feature-filter-file" => o.filter = .File(value.clone()),
+        "prefilter" => o.prefilter = .Some(value.clone()),
         "postfilter" => o.postfilter = .Some(value.clone()),
         "projection" => o.projection = parse_projection(value)?,
         "force" => o.force = true,

@@ -142,6 +142,7 @@ fn Thinner.count_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, rank: u32, 
 /// what the parent draws touches it.
 fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
     t.nearby.clear()
+    if t.grid.only is .Some(_) { return }
     if z == 0 {
         if t.tiles.len() == 0 && zoom_0_looks_at(points, t.grid) { t.nearby.push(0) }
         return

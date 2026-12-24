@@ -54,7 +54,9 @@ pub struct Features {
     /// What all of the input is cut to, in world units.
     boxes: Vec<geo.Box>,
     commands: Commands,
-    /// The layers of what the command for finished tiles gave back.
+    /// If these are what a command gave back for one tile, whether each one is thinned out there.
+    dropped: Option<Vec<bool>>,
+    /// The layers of what commands gave back.
     returned: Vec<LayerBuild>,
     /// Scratch space.
     value: std.bytes.Bytes,
@@ -102,7 +104,8 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         polygon_points: 0,
         reach: Reach.new(),
         boxes: [],
-        commands: Commands { after: .None },
+        commands: Commands { before: .None, after: .None },
+        dropped: .None,
         returned: [],
         value: std.bytes.Bytes.new(),
         properties: std.bytes.Bytes.new(),
@@ -131,7 +134,11 @@ pub fn Features.share_by(mut fs: Features, share: geo.Share) { fs.grid.share = s
 /// positions, or outside the boxes that the input is cut to, is ignored.
 pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     let placed: Placed = fs.place(f.geometry)
-    if placed.is_empty() { return }
+    if !placed.is_empty() { fs.add_placed(f, layer, placed) }
+}
+
+/// The same for a feature that is `placed` already, with something left of it.
+fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, placed: Placed) {
     let at: u64 = fs.packed.len()
     let number: u32 = match f.settings.layer {
         .Some(name) => fs.layer_of(name),
@@ -325,7 +332,7 @@ fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
         // A line of one position goes nowhere, like one whose positions are all the same.
         if points == 1 { out.add_point(fs.grid.snap(p), fs.is_node(p)) }
     }
-    if fs.keeps_nodes { out.tidy() }
+    if fs.keeps_nodes && fs.grid.only is .None { out.tidy() }
 }
 
 /// Replaces `out` with the rings of the polygon that `head` starts, without closing points.

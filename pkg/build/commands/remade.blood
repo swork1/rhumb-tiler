@@ -1,0 +1,65 @@
+/// Drawing a tile from what a command gave back for it. Its features take the place of all others there. They
+/// go through the same steps from then on, but are not cut again.
+namespace build
+
+/// The features that the command gives back for `tile`, in the order that they come.
+fn Features.remade(mut fs: Features, tiles: ZoomTiles, tile: u64) -> Features needs { Shell } fails { BadCommand } {
+    let id: geo.TileId = tile_id(tiles.z, tile)
+    let returned: Returned = features_from(fs.commands.before ?? "", id, tiles.given_to_command(tile, mut fs))?
+    let made: Features = fs.empty_for(id)
+    // They are packed in input order, because tiles can draw them in that.
+    let order: Vec<u64> = [i for i in 0..returned.features.len()]
+    order.sort_by_key(|i| returned.marks[i].sequence)
+    let kept: Vec<(u64, Item)> = []
+    for i in order {
+        let f: geojson.InputFeature = returned.features[i]
+        let placed: Placed = placed_again(f.geometry, fs.projection, fs.grid)
+        if placed.is_empty() { continue }
+        made.add_placed(geojson.InputFeature { settings: geojson.Settings { layer: f.settings.layer, ..geojson.Settings.none() }, ..f.clone() }, NO_LAYER, placed)
+        kept.push((i, Item { key: returned.marks[i].index, at: made.items[made.items.len() - 1].at }))
+    }
+    kept.sort_by_key(|k| k.0)
+    made.items = [k.1 for k in kept]
+    let marks: Vec<Marks> = [returned.marks[k.0] for k in kept]
+    made.dropped = .Some([m.dropped for m in marks])
+    made.name_layers()
+    if fs.shrink.is_smallest() { made.measures = [m.extent for m in marks] } else if fs.shrink.is_densest() { made.measures = made.world_gaps() }
+    if fs.arrangement.by_size() { made.sizes = [m.extent for m in marks] }
+    made.change_with(Commands { before: .None, after: fs.commands.after.clone() })
+    made
+}
+
+/// No features yet, but the same choices for how to draw `tile`. What the options do with input is done.
+priv fn Features.empty_for(fs: Features, tile: geo.TileId) -> Features {
+    let rules = AttributeRules { methods: fs.rules.methods.clone(), numeric: fs.rules.numeric.clone(), stats: fs.rules.stats, ..AttributeRules.new() }
+    let made = Features.new(move rules, fs.projection, 0)
+    made.detail = fs.detail
+    made.grid = geo.Grid { only: .Some(tile), ..fs.grid }
+    made.order = fs.order
+    made.arrangement = fs.arrangement.clone()
+    made.clustering = fs.clustering
+    made.multiplier = fs.multiplier
+    made.drop_rate = fs.drop_rate
+    made.shrink = fs.shrink
+    made.tolerance = fs.tolerance
+    made.keeps_nodes = fs.keeps_nodes
+    made.tiny_size = fs.tiny_size
+    made.tiny_mode = fs.tiny_mode
+    made
+}
+
+/// Places a feature that is cut already. As in Tippecanoe, rings start where they do before rounding.
+priv fn placed_again(g: geojson.Geometry, projection: geo.Projection, grid: geo.Grid) -> Placed {
+    let parts: Vec<Vec<geo.WorldPoint>> = [[projection.place(p.lon, p.lat) for p in part] for part in g.parts]
+    if g.kind != .Polygon { return Placed { parts: move parts, rings: [] } }
+    let rings: Vec<repair.Ring> = [repair.Ring { points: [grid.to_units(p) for p in repair.fixed(parts[i], g.outers[i])], outer: g.outers[i] } for i in 0..parts.len()]
+    Placed { parts: [], rings }
+}
+
+/// Counts what `made` has in the statistics, once for each of `times` that the tile was tried, as in Tippecanoe.
+fn Features.count_remade(mut fs: Features, made: Features, times: u64) {
+    let rules: AttributeRules = fs.rules.clone()
+    for l in made.layers { fs.returned[fs.returned_layer(l.name)].absorb(l, rules, times) }
+    // These count every try already.
+    for l in made.returned { fs.returned[fs.returned_layer(l.name)].absorb(l, rules, 1) }
+}

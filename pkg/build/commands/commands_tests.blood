@@ -9,10 +9,15 @@ layer Repeats: Shell {
 
 /// The layers of the only tile once a command gave back `text`, as `name:features`, then the layers that the
 /// metadata describes, as `name:attributes`.
-fn after_command(text: str) -> str fails { TooBig, BadCommand, mvt.Damaged } {
+fn after_command(text: str) -> str fails { TooBig, BadCommand, mvt.Damaged } { drawn_with(Commands { before: .None, after: .Some(text.clone()) })? }
+
+/// The same if the command runs before the tile is drawn.
+fn before_drawing(text: str) -> str fails { TooBig, BadCommand, mvt.Damaged } { drawn_with(Commands { before: .Some(text.clone()), after: .None })? }
+
+priv fn drawn_with(move commands: Commands) -> str fails { TooBig, BadCommand, mvt.Damaged } {
     let fs = row_of(3)
     fs.sort(.Geographic)
-    fs.change_with(Commands { after: .Some(text.clone()) })
+    fs.change_with(move commands)
     let tiles = place_features(mut fs, ONLY_0, 0)
     let fit = ZoomFit.new(FREE.clone(), ONLY_0, 0)
     let out: str = ""
@@ -46,4 +51,26 @@ test "output that cannot be read stops the program" {
         }
         assert stopped
     }
+}
+
+test "a command gets the features of a tile in geographic order, with their places in the input" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
+    for lon in [90.0f64, -90.0] { fs.add(pt(lon, 0.0), "t") }
+    fs.sort(.Geographic)
+    fs.change_with(Commands { before: .Some("any"), after: .None })
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    let tile = tiles.cuts.next() ?? fail NotFound {}
+    let given: str = std.text.from_utf8_lossy(tiles.given_to_command(tile, mut fs).view_of())
+    let marks: str = "\"tippecanoe\": { \"layer\": \"t\", \"dropped\": false"
+    let west: str = "{ \"type\": \"Feature\", $marks, \"sequence\": 1 }, \"properties\": { }, \"geometry\": { \"type\": \"Point\", \"coordinates\": [ -90.000000, 0.000000 ] } }\n"
+    let east: str = "{ \"type\": \"Feature\", $marks }, \"properties\": { }, \"geometry\": { \"type\": \"Point\", \"coordinates\": [ 90.000000, 0.000000 ] } }\n"
+    assert given == "$west$east"
+    assert tiles.cuts.next() is .None
+}
+
+test "features that a command marks as dropped go, but not the first of a layer or one without marks" {
+    let dropped: str = POINT.replace("\"b\"", "\"b\",\"dropped\":true")
+    let unmarked: str = "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}"
+    assert before_drawing("$dropped\n$dropped\n$POINT\n$unmarked\n$unmarked")? == "b:2 unknown:2 | b:1| unknown:0"
+    assert before_drawing("")? == ""
 }

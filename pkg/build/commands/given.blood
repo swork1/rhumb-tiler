@@ -1,0 +1,145 @@
+/// What each tile of a zoom gives the command that changes features before tiles are drawn. As in Tippecanoe,
+/// that is the part of each feature that the tile holds, neither simplified nor rounded to its grid, with how
+/// the tile would go on: whether the drop rate leaves the feature out, and what decides which others can go.
+namespace build
+
+/// The features of one zoom, cut to its tiles. Empty unless there is such a command.
+struct TileCuts {
+    /// Points, lines and polygons alike.
+    raw: RawShapes,
+    /// Where each feature comes in the input.
+    sequence: Vec<u32>,
+    /// How many of the shapes in `raw` are done.
+    done: u64,
+}
+
+fn TileCuts.none() -> TileCuts { TileCuts { raw: RawShapes.new(), sequence: [], done: 0 } }
+
+/// Goes past the next tile that holds anything, and returns it.
+fn TileCuts.next(mut c: TileCuts) -> Option<u64> {
+    let shapes: Vec<RawShape> = c.raw.list
+    if c.done == shapes.len() { return .None }
+    let tile: u64 = shapes[c.done].tile
+    while c.done < shapes.len() && shapes[c.done].tile == tile { c.done += 1 }
+    .Some(tile)
+}
+
+/// The tiles of zoom `z`, with nothing drawn yet.
+fn cut_features(features: Features, z: u8, detail: u8) -> ZoomTiles {
+    let share: geo.Share = features.grid.share
+    let lines = Lines.new(z, detail, .None, share, false)
+    let looks = Looks.new(true)
+    let filtered: Filtered = features.filter_at(z)
+    let raw = RawShapes.new()
+    let goes_on: bool = false
+    let thinner = Thinner.new(features.grid)
+    let points: Vec<geo.WorldPoint> = []
+    let spots: Vec<geo.Spot> = []
+    let placements: Vec<Placement> = []
+    for i in 0..features.items.len() {
+        let rank: u32 = i.to_u32()
+        let head: Head = features.head(features.items[i].at)
+        if z > head.zooms.max { continue }
+        let over: bool = z < head.zooms.min || filtered.leaves_out(i)
+        let reached: bool = false
+        match head.kind() {
+            .LineString => {
+                reached = lines.cut(features, head)
+                lines.note(mut looks, rank, features.grid)
+                if !over { lines.save(rank) }
+            }
+            .Polygon => {
+                for c in features.polygon_cuts(head, z, false) {
+                    if c.reached { reached = true }
+                    looks.add_cut(c, rank)
+                    if !over && c.reached { raw.add_cut(c, rank) }
+                }
+            }
+            .Point => {
+                features.read_points(head, mut points)
+                placements.clear()
+                features.grid.spots(points.view_of(), z, mut spots)
+                reached = spots.len() > 0
+                place_all(mut placements, spots, rank, 0, 0)
+                thinner.list_tiles(placements, 0)
+                thinner.note(mut looks, points, rank, z)
+                if !over { for tile in thinner.tiles { raw.add_points([s.at for s in spots if tile_key(s.tile) == tile], tile, rank) } }
+            }
+        }
+        if reached && z < head.zooms.max { goes_on = true }
+    }
+    looks.sort()
+    raw.append(lines.raw)
+    raw.sort()
+    let cuts = TileCuts { raw: move raw, sequence: features.input_order(), done: 0 }
+    ZoomTiles { z, detail, placements: [], lines: move lines, polygons: Polygons.new(z, detail, .None, false), looks: move looks, filtered: move filtered, cuts: move cuts, done: 0, fullest: .None, most: 0, thinned_out: 0, tiny_polygons: 0, goes_on }
+}
+
+/// For each feature in geographic order, where it comes in the input.
+priv fn Features.input_order(fs: Features) -> Vec<u32> {
+    let ranks: Vec<u32> = [i.to_u32() for i in 0..fs.items.len()]
+    ranks.sort_by_key(|r| fs.at(r))
+    let out: Vec<u32> = Vec.filled(ranks.len(), 0)
+    for i in 0..ranks.len() { out[ranks[i].to_u64()] = i.to_u32() }
+    out
+}
+
+/// The features of `tile` as GeoJSON, one to a line.
+fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let standings = Standings.new(features, t.z)
+    for rank in t.looks.ranks_in(tile) {
+        let item: Item = features.items[rank.to_u64()]
+        let head: Head = features.head(item.at)
+        if t.passes_over(rank, head) { continue }
+        // Even one that the tile has nothing of can be the first of its layer.
+        let dropped: bool = standings.next(head.layer.to_u64(), item.key, features.lowest_of(rank)) == .ThinnedOut
+        let parts: Vec<repair.Ring> = t.cuts.raw.find(tile, rank)
+        if parts.len() == 0 { continue }
+        if !dropped && features.lowest.len() > 0 { features.mark_shown(rank) }
+        geojson.push_start(mut out, head.id)
+        out.push_str(", \"tippecanoe\": { \"layer\": ")
+        mvt.push_quoted(mut out, std.bytes.of_str(features.layers[features.places[head.layer.to_u64()].to_u64()].name))
+        out.push_str(if dropped { ", \"dropped\": true" } else { ", \"dropped\": false" })
+        if features.uses_places() { push_number(mut out, "index", item.key) }
+        push_number(mut out, "sequence", t.cuts.sequence[rank.to_u64()].to_u64())
+        push_number(mut out, "extent", features.extent_of(rank))
+        out.push_str(" }, \"properties\": {")
+        features.push_properties(mut out, head, t.filtered.hidden_from(rank))
+        out.push_str(" }, \"geometry\": {")
+        geojson.push_geometry(mut out, mvt.geometry_code(head.kind()), steps_of(parts, head.kind()), geojson.InWorld.whole(features.projection))
+        out.push_str(" } }\n")
+    }
+    out
+}
+
+/// As in Tippecanoe, 0 is the same as nothing.
+priv fn push_number(mut out: std.bytes.Bytes, name: str, value: u64) { if value != 0 { out.push_str(", \"$name\": $value") } }
+
+/// The area of the feature at `rank`, if tiles need to know it.
+priv fn Features.extent_of(fs: Features, rank: u32) -> u64 {
+    if fs.shrink.is_smallest() { fs.measures[rank.to_u64()] } else if fs.sizes.len() > 0 { fs.sizes[rank.to_u64()] } else { 0 }
+}
+
+priv fn Features.push_properties(fs: Features, mut out: std.bytes.Bytes, head: Head, hidden: [Hidden]) {
+    let packed: [u8] = fs.packed.view_of()
+    let names: [str] = fs.layers[fs.places[head.layer.to_u64()].to_u64()].names.view_of()
+    let first: bool = true
+    let next: u64 = head.properties
+    while next < head.geometry {
+        let p: PackedProperty = fs.read_property(mut next)
+        if p.shows(hidden) { geojson.push_attribute(mut out, std.bytes.of_str(names[p.number]), mvt.stored_value(packed, p.value), packed, mut first) }
+    }
+}
+
+/// How to draw lines, rings or points.
+priv fn steps_of(parts: Vec<repair.Ring>, kind: mvt.GeometryType) -> Vec<mvt.Step> {
+    let out: Vec<mvt.Step> = []
+    for part in parts {
+        for i in 0..part.points.len() {
+            out.push(mvt.Step { action: if i == 0 || kind == .Point { .Move } else { .Line }, x: part.points[i].x, y: part.points[i].y })
+        }
+        if kind == .Polygon && part.points.len() > 0 { out.push(mvt.Step { action: .Close, x: 0, y: 0 }) }
+    }
+    out
+}

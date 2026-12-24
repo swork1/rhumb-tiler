@@ -12,7 +12,7 @@ priv struct ReturnedLayer {
 fn Features.finish(mut fs: Features, tile: Tile, detail: u8) -> std.bytes.Bytes needs { Shell } fails { BadCommand } {
     let .Some(command) = fs.commands.after else { return tile.encode(fs) }
     let layers: Vec<ReturnedLayer> = []
-    for f in features_from(command, tile.id, tile.text(fs, detail))? { fs.draw_returned(mut layers, f, tile.id, detail) }
+    for f in features_from(command, tile.id, tile.text(fs, detail))?.features { fs.draw_returned(mut layers, f, tile.id, detail) }
     layers.sort_by { (a: ReturnedLayer, b: ReturnedLayer) -> std.Ordering => compare_str(a.drawn.name, b.drawn.name) }
     let out = std.bytes.Bytes.new()
     for l in layers { mvt.push_layer(mut out, l.drawn, fs.returned[l.place].names.view_of()) }
@@ -72,7 +72,7 @@ priv fn Features.draw_returned(mut fs: Features, mut layers: Vec<ReturnedLayer>,
 }
 
 /// The place of the layer `name` in `returned`, which is new if the name is.
-priv fn Features.returned_layer(mut fs: Features, name: str) -> u64 {
+fn Features.returned_layer(mut fs: Features, name: str) -> u64 {
     for i in 0..fs.returned.len() { if fs.returned[i].name == name { return i } }
     let next: u64 = fs.returned.len()
     fs.returned.push(LayerBuild.new(name, next.to_u32()))
