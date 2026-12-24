@@ -1,0 +1,103 @@
+/// Changing finished tiles with a command.
+namespace build
+
+/// One layer of a tile that a command gave back.
+priv struct ReturnedLayer {
+    /// Its place in the `returned` of all features.
+    place: u64,
+    drawn: mvt.Layer,
+}
+
+/// Encodes a tile, once the command for finished tiles has changed it. There may be nothing in it then.
+fn Features.finish(mut fs: Features, tile: Tile, detail: u8) -> std.bytes.Bytes needs { Shell } fails { BadCommand } {
+    let .Some(command) = fs.commands.after else { return tile.encode(fs) }
+    let layers: Vec<ReturnedLayer> = []
+    for f in features_from(command, tile.id, tile.text(fs, detail))? { fs.draw_returned(mut layers, f, tile.id, detail) }
+    layers.sort_by { (a: ReturnedLayer, b: ReturnedLayer) -> std.Ordering => compare_str(a.drawn.name, b.drawn.name) }
+    let out = std.bytes.Bytes.new()
+    for l in layers { mvt.push_layer(mut out, l.drawn, fs.returned[l.place].names.view_of()) }
+    out
+}
+
+/// The features of a tile as GeoJSON, one to a line.
+priv fn Tile.text(t: Tile, fs: Features, detail: u8) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let places = geojson.InWorld.of(fs.projection, t.id, 1u32 << detail)
+    for l in t.layers {
+        let names: [str] = fs.layers[l.place].names.view_of()
+        let values: [u8] = l.drawn.property_values()
+        for f in 0..l.drawn.len() {
+            geojson.push_start(mut out, l.drawn.id_of(f))
+            out.push_str(", \"tippecanoe\": { \"layer\": ")
+            mvt.push_quoted(mut out, std.bytes.of_str(l.drawn.name))
+            out.push_str(", \"dropped\": false }, \"properties\": {")
+            let first: bool = true
+            for i in 0..l.drawn.property_count(f) {
+                let (key, at) = l.drawn.property(f, i)
+                geojson.push_attribute(mut out, std.bytes.of_str(names[key]), mvt.stored_value(values, at), values, mut first)
+            }
+            out.push_str(" }, \"geometry\": {")
+            geojson.push_geometry(mut out, mvt.geometry_code(l.drawn.kind_of(f)), l.drawn.steps_of(f), places)
+            out.push_str(" } }\n")
+        }
+    }
+    out
+}
+
+/// Draws a feature that the command gave back, unless nothing of it shows, and counts it in the statistics.
+priv fn Features.draw_returned(mut fs: Features, mut layers: Vec<ReturnedLayer>, f: geojson.InputFeature, tile: geo.TileId, detail: u8) {
+    let parts: Vec<Vec<geo.TilePoint>> = drawn_parts([[fs.projection.place(p.lon, p.lat) for p in part] for part in f.geometry.parts], f.geometry, tile, detail)
+    if parts.len() == 0 { return }
+    let place: u64 = fs.returned_layer(f.settings.layer ?? NO_LAYER)
+    let i: u64 = 0
+    while i < layers.len() && layers[i].place != place { i += 1 }
+    if i == layers.len() { layers.push(ReturnedLayer { place, drawn: mvt.Layer.new(fs.returned[place].name, 1u32 << detail) }) }
+    fs.returned[place].kinds.add(f.geometry.kind)
+    layers[i].drawn.start_feature(f.id, f.geometry.kind)
+    // The command has the last word on attributes.
+    let rules = AttributeRules { stats: fs.rules.stats, ..AttributeRules.new() }
+    let packed = std.bytes.Bytes.new()
+    for at in 0..f.properties.len() {
+        let .Some(value) = f.properties[at].value else { continue }
+        let number: u64 = fs.returned[place].number_of(f.properties[at].key, at, rules)
+        fs.returned[place].attributes[number].add(value)
+        packed.clear()
+        mvt.push_value(mut packed, value)
+        layers[i].drawn.add_property(number, packed.view_of())
+    }
+    for part in parts {
+        layers[i].drawn.start_part()
+        for p in part { layers[i].drawn.add_point(p) }
+    }
+}
+
+/// The place of the layer `name` in `returned`, which is new if the name is.
+priv fn Features.returned_layer(mut fs: Features, name: str) -> u64 {
+    for i in 0..fs.returned.len() { if fs.returned[i].name == name { return i } }
+    let next: u64 = fs.returned.len()
+    fs.returned.push(LayerBuild.new(name, next.to_u32()))
+    next
+}
+
+/// The parts of a geometry as `tile` draws them. They are cleaned up, but neither cut nor simplified.
+priv fn drawn_parts(parts: Vec<Vec<geo.WorldPoint>>, g: geojson.Geometry, tile: geo.TileId, detail: u8) -> Vec<Vec<geo.TilePoint>> {
+    match g.kind {
+        .Point => [[geo.local(p, tile, detail) for p in part] for part in parts if part.len() > 0],
+        .LineString => {
+            let drawn = clip.Drawn.new()
+            drawn.begin(tile, detail)
+            for part in parts { for i in 0..part.len() { drawn.add(part[i], i == 0) } }
+            drawn.finish()
+            [drawn.points_of(i).to_vec() for i in 0..drawn.len()]
+        }
+        .Polygon => {
+            let rings: Vec<Vec<geo.TilePoint>> = []
+            for i in 0..parts.len() {
+                let ring: Vec<geo.TilePoint> = [geo.local(p, tile, detail) for p in repair.fixed(parts[i], g.outers[i])]
+                if ring.len() > 1 { ring.truncate(ring.len() - 1) }
+                rings.push(ring)
+            }
+            repair.union_again(rings.view_of())
+        }
+    }
+}

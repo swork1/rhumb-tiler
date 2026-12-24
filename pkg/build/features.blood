@@ -53,6 +53,9 @@ pub struct Features {
     reach: Reach,
     /// What all of the input is cut to, in world units.
     boxes: Vec<geo.Box>,
+    commands: Commands,
+    /// The layers of what the command for finished tiles gave back.
+    returned: Vec<LayerBuild>,
     /// Scratch space.
     value: std.bytes.Bytes,
     properties: std.bytes.Bytes,
@@ -99,6 +102,8 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         polygon_points: 0,
         reach: Reach.new(),
         boxes: [],
+        commands: Commands { after: .None },
+        returned: [],
         value: std.bytes.Bytes.new(),
         properties: std.bytes.Bytes.new(),
         lines: clip.Pieces.new(),

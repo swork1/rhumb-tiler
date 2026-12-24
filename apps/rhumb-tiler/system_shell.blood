@@ -1,0 +1,44 @@
+/// Running the shell commands that change what goes into tiles.
+namespace rhumb_tiler
+
+/// Runs commands with `sh`, which gets the zoom, column and row of the tile as `$$1`, `$$2` and `$$3`.
+///
+/// Tippecanoe carries on when a command fails, and the tileset then lacks what the command did not give back. This
+/// program stops, so that a map never has missing data without anyone noticing.
+layer SystemShell: build.Shell needs { std.sys.Process, std.sys.Stdio } {
+    fn run(command: str, tile: geo.TileId, text: std.bytes.Bytes) -> std.bytes.Bytes fails { build.BadCommand } {
+        let output: std.sys.Output = output_of(command, tile, text) catch {
+            std.sys.IoError { kind, .. } => fail build.BadCommand { tile, command: command.clone(), problem: kind.message() }
+        }
+        if output.stderr != "" { std.sys.Stdio.eprintln(output.stderr.trim_end()) }
+        if problem_of(output) is .Some(problem) { fail build.BadCommand { tile, command: command.clone(), problem } }
+        std.bytes.Bytes.from_vec(std.bytes.of_str(output.stdout))
+    }
+}
+
+priv fn output_of(command: str, tile: geo.TileId, text: std.bytes.Bytes) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let args: Vec<str> = ["-c", command.clone(), "sh", "${tile.z}", "${tile.x}", "${tile.y}"]
+    let shell = std.sys.Command { args, ..std.sys.command("sh") }
+    let child = std.sys.spawn_io(shell, std.sys.SpawnOptions { own_group: false, ..std.sys.SpawnOptions.piped() })?
+    let unwritten: Option<std.sys.IoError> = .None
+    try { child.write_all(text.view_of())? } catch { std.sys.IoError { kind, path } => { unwritten = .Some(std.sys.IoError { kind, path }) } }
+    let output: std.sys.Output = child.close()?
+    // A command such as `head` does not have to read all of its input.
+    if unwritten is .Some(e) && e.kind != .BrokenPipe { fail e }
+    output
+}
+
+/// Why the output of a command cannot be trusted, if so. Commands such as `grep` end with 1 when they find
+/// nothing, which is fine as long as they do not say anything either.
+fn problem_of(output: std.sys.Output) -> Option<str> {
+    match output.status {
+        .Code { code } => if code == 0 || (code == 1 && output.stdout == "" && output.stderr == "") { .None } else { .Some("it failed with exit status $code") },
+        .Signal { number } => .Some("signal $number ended it"),
+        .Unknown => .Some("it did not end properly"),
+    }
+}
+
+/// Stops at a command that failed, or whose output cannot be read.
+fn bad_command(bad: build.BadCommand) -> command.Stop {
+    command.Stop { status: command.BAD_JSON, message: "the filter command \"${bad.command}\" did not work for tile ${bad.tile.z}/${bad.tile.x}/${bad.tile.y}: ${bad.problem}" }
+}

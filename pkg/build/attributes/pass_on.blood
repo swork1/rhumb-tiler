@@ -102,9 +102,9 @@ priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, g
     for total in totals {
         if total.packed_at() is .Some(at) {
             layer.add_property(total.number, packed[at.from..at.to])
-            // The statistics have the value unless its attribute is new. They have the whole text, but not what is
+            // The statistics have the value unless its attribute is new or they leave out the input. They have the whole text, but not what is
             // left of it here.
-            if fs.is_new(head, total.number) {
+            if fs.is_new(head, total.number) || fs.runs_commands() {
                 combined.push(Combined { number: total.number, written: as_written(value_in(packed, at)) })
             } else if fs.rules.longest_text != NO_LIMIT && mvt.stored_value(packed, at) is .Text(s) {
                 combined.push(Combined { number: total.number, written: as_written(.String(std.text.from_utf8_lossy(packed[s.from..s.to]))) })

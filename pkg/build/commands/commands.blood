@@ -1,0 +1,58 @@
+/// Shell commands that change what goes into tiles. Each one gets the features of a tile as GeoJSON, one to a
+/// line, and what it gives back takes their place.
+namespace build
+
+pub struct Commands {
+    /// Changes finished tiles.
+    pub after: Option<str>,
+}
+
+/// Runs the commands, which this package cannot do itself.
+pub service Shell {
+    /// Runs `command` for `tile` with `text` as its input, and returns its output.
+    fn run(command: str, tile: geo.TileId, text: std.bytes.Bytes) -> std.bytes.Bytes fails { BadCommand };
+}
+
+/// Why the output of a command cannot be used.
+pub struct BadCommand {
+    pub tile: geo.TileId,
+    pub command: str,
+    pub problem: str,
+}
+
+/// Sets the commands. Call this after `sort`. The metadata then describes what the commands give back, and
+/// not the input.
+pub fn Features.change_with(mut fs: Features, move commands: Commands) {
+    fs.commands = move commands
+    if !fs.runs_commands() { return }
+    let rules: AttributeRules = fs.rules.clone()
+    for l in mut fs.layers {
+        l.kinds = KindCounts.new()
+        for i in 0..l.attributes.len() { l.attributes[i] = AttrBuild.new(l.names[i], l.attributes[i].use, rules.stats.remembered()) }
+    }
+}
+
+fn Features.runs_commands(fs: Features) -> bool { fs.commands.after is .Some(_) }
+
+/// The layers that the metadata describes.
+fn Features.described_layers(fs: Features) -> Vec<LayerBuild> {
+    if !fs.runs_commands() { return fs.layers.clone() }
+    let out: Vec<LayerBuild> = [l.clone() for l in fs.returned if l.kinds.total() > 0]
+    for l in mut out {
+        // What tiles worked out counts too, even if the command left it out.
+        if fs.layer_numbers.contains(l.name) { for worked_out in fs.layers { if worked_out.name == l.name { l.absorb(worked_out, fs.rules) } } }
+    }
+    out.sort_by { (a: LayerBuild, b: LayerBuild) -> std.Ordering => compare_str(a.name, b.name) }
+    out
+}
+
+/// Adds the statistics of another layer.
+fn LayerBuild.absorb(mut l: LayerBuild, other: LayerBuild, rules: AttributeRules) {
+    l.kinds.add_all(other.kinds)
+    for a in other.attributes {
+        if !a.seen { continue }
+        let number: u64 = l.number_of(a.name, NO_PLACE, rules)
+        l.attributes[number].seen = true
+        l.attributes[number].absorb(a)
+    }
+}

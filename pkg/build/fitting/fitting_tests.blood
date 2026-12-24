@@ -6,19 +6,19 @@ const ONLY_0: ZoomRange = ZoomRange { min: 0, max: 0 }
 
 /// How many features the tiles of zoom 0 have in every round, with `|` between rounds, and what the zoom
 /// left out in the end.
-fn rounds(mut fs: Features, move limits: Limits) -> (str, Reduced) fails { TooBig } {
+fn rounds(mut fs: Features, move limits: Limits) -> (str, Reduced) fails { TooBig, BadCommand } {
     rounds_with(mut fs, .Coarser, move limits)?
 }
 
 /// The same, where tiles that are too big get smaller by `shrink`.
-fn rounds_with(mut fs: Features, shrink: Shrink, move limits: Limits) -> (str, Reduced) fails { TooBig } {
+fn rounds_with(mut fs: Features, shrink: Shrink, move limits: Limits) -> (str, Reduced) fails { TooBig, BadCommand } {
     fs.shrink_by(shrink)
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
     let fit = ZoomFit.new(move limits, ONLY_0, 0)
     let out: str = ""
     loop {
-        while fit.next(mut tiles, mut fs)? is .Some(tile) {
+        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) {
             let spoiled: str = if fit.is_spoiled() { "spoiled" } else { "" }
             out = "$out${features_in(tile)?}$spoiled"
         }
@@ -60,30 +60,32 @@ test "too many features stop the program unless some may be dropped" {
         let _ = rounds(mut row_of(40), Limits { features: .Some(39), ..FREE })?
     } catch {
         TooBig { size, limit, bytes, .. } => { stopped = size == 40 && limit == 39 && !bytes }
+        _ => ?
     }
     assert stopped
 }
 
 /// How many bytes a tile with `count` features still takes at `min_detail`, or 0 if it fits by then.
-fn smallest(count: u64, limit: u64, min_detail: u8) -> u64 {
+fn smallest(count: u64, limit: u64, min_detail: u8) -> u64 fails { BadCommand } {
     try {
         let _ = rounds(mut row_of(count), Limits { bytes: .Some(limit), min_detail, ..FREE })?
         0
     } catch {
         TooBig { size, .. } => size
+        _ => ?
     }
 }
 
 test "a tile that takes too many bytes gets a coarser grid, and stops at the least detail" {
-    let whole: u64 = smallest(200, 1, 12)
-    let coarse: u64 = smallest(200, 1, 9)
+    let whole: u64 = smallest(200, 1, 12)?
+    let coarse: u64 = smallest(200, 1, 9)?
     assert coarse > 1 && coarse < whole
     let (text, reduced) = rounds(mut row_of(200), Limits { bytes: .Some(coarse), min_detail: 7, ..FREE })?
     assert text == "200" && reduced.coarser == 3 && reduced.bytes == whole
 }
 
 test "a tile that takes too many bytes can drop features instead" {
-    let whole: u64 = smallest(200, 1, 12)
+    let whole: u64 = smallest(200, 1, 12)?
     let (text, reduced) = rounds_with(mut row_of(200), .DropInZoom, Limits { bytes: .Some(whole * 2 / 3), ..FREE })?
     assert reduced.dropped > 0 && reduced.dropped < 200 && reduced.coarser == 0
     assert text.ends_with("|${200 - reduced.dropped}")
@@ -148,7 +150,7 @@ test "a point stands for a larger area the further it is from the one before" {
 
 /// How many features the first round at zoom 0 leaves, and the second one if there is one, when a zoom is
 /// added in between. Then the highest zoom.
-fn rounds_with_added_zoom(shrink: Shrink) -> (str, u8) fails { TooBig } {
+fn rounds_with_added_zoom(shrink: Shrink) -> (str, u8) fails { TooBig, BadCommand } {
     let detail = geo.Detail { last: 12, below: 9 }
     let fs = row_of(40)
     fs.end_at(detail, 0)
@@ -158,7 +160,7 @@ fn rounds_with_added_zoom(shrink: Shrink) -> (str, u8) fails { TooBig } {
     let fit = ZoomFit.new(Limits { features: .Some(20), ..FREE }, ONLY_0, 0)
     let out: str = ""
     loop {
-        while fit.next(mut tiles, mut fs)? is .Some(tile) { out = "$out${features_in(tile)?} at ${tiles.detail}" }
+        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { out = "$out${features_in(tile)?} at ${tiles.detail}" }
         if fit.needs_zoom() { fit.add_zoom(mut tiles, mut fs, detail) }
         if !fit.again(mut tiles) { return (out, fit.range.max) }
         out = "$out|"
@@ -179,4 +181,9 @@ test "a point that comes once the tile is full cannot stand for others" {
     let tiles = place_features(mut fs, ONLY_0, 0)
     let tile: Tile = tiles.draw(fs, std.u64.MAX, Room { features: .Some(0), ..ANY_ROOM }, false)
     assert tile.len() == 1 && tile.tally.skipped == 3 && tile.gone == 2
+}
+
+/// Leaves tiles as they are.
+layer Unchanged: Shell {
+    fn run(_command: str, _tile: geo.TileId, text: std.bytes.Bytes) -> std.bytes.Bytes fails { BadCommand } { text.clone() }
 }

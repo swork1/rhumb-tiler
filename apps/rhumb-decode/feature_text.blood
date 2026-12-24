@@ -3,8 +3,7 @@ namespace rhumb_decode
 
 /// Writes the feature that was read last.
 fn Printer.push_feature(mut p: Printer, o: Options, tile: [u8], layer: mvt.StoredLayer, at: mbtiles.Place) fails { command.Stop } {
-    p.text.push_str("{ \"type\": \"Feature\"")
-    if p.feature.id is .Some(id) { p.text.push_str(", \"id\": $id") }
+    geojson.push_start(mut p.text, p.feature.id)
     if o.shape == .Lines {
         p.text.push_str(", \"tippecanoe\": { \"layer\": ")
         mvt.push_quoted(mut p.text, tile[layer.name.from..layer.name.to])
@@ -13,8 +12,21 @@ fn Printer.push_feature(mut p: Printer, o: Options, tile: [u8], layer: mvt.Store
     p.text.push_str(", \"properties\": {")
     p.push_attributes(o, tile, layer)?
     p.text.push_str(" }, \"geometry\": {")
-    p.push_geometry(o, Grid.of(o, layer.extent, at))?
+    if p.feature.kind == 3 {
+        if !geojson.ends_closed(p.feature.steps) { p.allow(o, "Ring does not end with closepath")? }
+        if geojson.starts_with_hole(p.feature.steps) { p.allow(o, "Polygon begins with an inner ring")? }
+    }
+    geojson.push_geometry(mut p.text, p.feature.kind, p.feature.steps, Grid.of(o, layer.extent, at))
     p.text.push_str(" } }")
+}
+
+/// Stops at a mistake in a polygon. With `--force` it is only noted, the first time.
+priv fn Printer.allow(mut p: Printer, o: Options, mistake: str) fails { command.Stop } {
+    if !o.force { fail command.Stop { status: command.IMPOSSIBLE, message: mistake.clone() } }
+    for n in p.notes {
+        if n == mistake { return }
+    }
+    p.notes.push(mistake.clone())
 }
 
 priv fn Printer.push_attributes(mut p: Printer, o: Options, tile: [u8], layer: mvt.StoredLayer) fails { command.Stop } {
@@ -27,69 +39,33 @@ priv fn Printer.push_attributes(mut p: Printer, o: Options, tile: [u8], layer: m
             fail command.Stop { status: command.IMPOSSIBLE, message: "Error: an attribute that is not in the layer's list" }
         }
         let name: [u8] = tile[layer.keys[key].from..layer.keys[key].to]
-        if !wanted(o.attributes, name) { continue }
-        p.text.push_str(if first { " " } else { ", " })
-        first = false
-        mvt.push_quoted(mut p.text, name)
-        p.text.push_str(": ")
-        match layer.values[value] {
-            .Null => p.text.push_str("null"),
-            .Text(text) => mvt.push_quoted(mut p.text, tile[text.from..text.to]),
-            .Int(n) => p.text.push_str("$n"),
-            .Uint(n) => p.text.push_u64(n),
-            .Number(n) => p.text.push_str(mvt.float_text(n)),
-            .Bool(b) => p.text.push_str(if b { "true" } else { "false" }),
-        }
+        if wanted(o.attributes, name) { geojson.push_attribute(mut p.text, name, layer.values[value], tile, mut first) }
     }
     if first { p.text.push_byte(' ') }
 }
 
 /// How the points of a layer become coordinates.
 @derive(Copy)
-struct Grid {
+priv struct Grid {
     coordinates: Coordinates,
-    projection: geo.Projection,
     extent: f64,
-    /// The north-west corner of the tile and the size of a tile unit, on the world grid.
-    left: f64,
-    top: f64,
-    unit: f64,
+    world: geojson.InWorld,
 }
 
-fn Grid.of(o: Options, extent: u32, at: mbtiles.Place) -> Grid {
-    let span: i64 = geo.TILE_SPAN >> at.z.to_i64()
-    Grid {
-        coordinates: o.coordinates,
-        projection: o.projection,
-        extent: extent.to_f64(),
-        left: (at.x.to_i64() * span).to_f64(),
-        top: (at.y.to_i64() * span).to_f64(),
-        unit: (span / extent.to_i64()).to_f64(),
-    }
+priv fn Grid.of(o: Options, extent: u32, at: mbtiles.Place) -> Grid {
+    let tile = geo.TileId { z: at.z, x: at.x, y: at.y }
+    Grid { coordinates: o.coordinates, extent: extent.to_f64(), world: geojson.InWorld.of(o.projection, tile, extent) }
 }
 
-/// Writes one point as a pair of coordinates.
-fn Grid.push_point(g: Grid, mut out: std.bytes.Bytes, s: mvt.Step) {
-    let x: f64 = s.x.to_f64()
-    let y: f64 = s.y.to_f64()
-    out.push_str("[ ")
-    match g.coordinates {
-        .Whole => {
-            out.push_str(mvt.float_text(x))
-            out.push_str(", ")
-            out.push_str(mvt.float_text(y))
+impl geojson.Places for Grid {
+    fn push_place(g: Grid, mut out: std.bytes.Bytes, s: mvt.Step) {
+        if g.coordinates == .World {
+            g.world.push_place(mut out, s)
+            return
         }
-        .Fraction => {
-            out.push_str(mvt.float_text(x / g.extent))
-            out.push_str(", ")
-            out.push_str(mvt.float_text(y / g.extent))
-        }
-        .World => {
-            let (east, north) = g.projection.position(g.left + g.unit * x, g.top + g.unit * y)
-            mvt.push_fixed(mut out, east)
-            out.push_str(", ")
-            mvt.push_fixed(mut out, north)
-        }
+        let unit: f64 = if g.coordinates == .Fraction { g.extent } else { 1.0 }
+        out.push_str(mvt.float_text(s.x.to_f64() / unit))
+        out.push_str(", ")
+        out.push_str(mvt.float_text(s.y.to_f64() / unit))
     }
-    out.push_str(" ]")
 }

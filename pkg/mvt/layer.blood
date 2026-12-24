@@ -158,7 +158,8 @@ priv fn push_feature(
     if !packed.is_empty() { push_bytes_field(mut out, 4, packed.view_of()) }
 }
 
-priv fn geometry_code(kind: GeometryType) -> u64 {
+/// The number of a kind of geometry in tiles.
+pub fn geometry_code(kind: GeometryType) -> u64 {
     match kind {
         .Point => 1,
         .LineString => 2,

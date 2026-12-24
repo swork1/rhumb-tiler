@@ -1,6 +1,9 @@
-/// `geojson`: reads GeoJSON input into features.
+/// `geojson`: reads GeoJSON input into features, and writes features as GeoJSON.
 Package {
     name: "geojson"
     caps: []
-    deps: [Dep { name: "mvt" }]
+    deps: [
+        Dep { name: "geo" },
+        Dep { name: "mvt" },
+    ]
 }

@@ -29,7 +29,7 @@ pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
 /// is the zoom, made from `features`.
-pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> fails { TooBig } {
+pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
     while tiles.done < tiles.placements.len() {
         if f.fit_next(mut tiles, mut features)? is .Some(packed) { return .Some(packed) }
     }
@@ -71,7 +71,7 @@ pub fn ZoomFit.again(mut f: ZoomFit, mut tiles: ZoomTiles) -> bool {
 }
 
 /// Goes on to the next tile, and tries it until it fits. Returns nothing if there is nothing in it.
-priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> fails { TooBig } {
+priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
     let start: u64 = tiles.done
     let after: u64 = f.after
     // The part of its features that a tile keeps, and how much coarser its grid is.
@@ -87,10 +87,14 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         if tile.len() == 0 { return .None }
         let tally: Tally = tile.tally.clone()
         let count: u64 = tally.estimate(tile.len() + tile.hollow)
-        let too_many: bool = tally.has_too_many(count)
-        let data: Vec<u8> = if too_many { [] } else { std.compress.gzip.compress(tile.encode(features).view_of()) }
+        let over: bool = tally.has_too_many(count)
+        let encoded: std.bytes.Bytes = if over && !features.runs_commands() { std.bytes.Bytes.new() } else { features.finish(tile, tiles.detail - lower)? }
+        // A command can leave nothing of the tile.
+        let nothing: bool = features.runs_commands() && encoded.is_empty()
+        let too_many: bool = over && !nothing
+        let data: Vec<u8> = if too_many || nothing { [] } else { std.compress.gzip.compress(encoded.view_of()) }
         let size: u64 = tally.estimate(data.len())
-        if too_many || tally.is_too_large(size) {
+        if !nothing && (too_many || tally.is_too_large(size)) {
             if features.shrink != .Coarser && tile.samples is .None {
                 choose = true
                 continue
@@ -121,7 +125,7 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         f.reduced.capped += tile.capped
         features.count_combined(tile)
         features.mark_taken(tile.taken)
-        return .Some(Packed { id: tile.id, data })
+        return if nothing { .None } else { .Some(Packed { id: tile.id, data }) }
     }
 }
 

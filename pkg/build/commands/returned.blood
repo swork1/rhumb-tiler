@@ -1,0 +1,33 @@
+/// Reading what a command gives back.
+namespace build
+
+/// A command's features. As in Tippecanoe, anything else in the output does not count.
+struct Returned { features: Vec<geojson.InputFeature> }
+
+impl geojson.Sink for Returned {
+    fn take_feature(mut r: Returned, node: std.json.DocNode, line: u64, mut notes: Vec<geojson.Note>) fails { geojson.Broken } {
+        r.features.take_feature(node, line, mut notes)?
+    }
+    fn take_geometry(mut _r: Returned, _node: std.json.DocNode, _line: u64, mut _notes: Vec<geojson.Note>) fails { geojson.Broken } {}
+}
+
+/// The layer of features that do not name one, as in Tippecanoe.
+const NO_LAYER: str = "unknown"
+
+/// Runs `command` for `tile` and reads its output. It stops at anything that it would otherwise have to leave out.
+fn features_from(command: str, tile: geo.TileId, text: std.bytes.Bytes) -> Vec<geojson.InputFeature> needs { Shell } fails { BadCommand } {
+    let output: std.bytes.Bytes = Shell.run(command, tile, text)?
+    let found = Returned { features: [] }
+    let stream = geojson.Stream.new()
+    try {
+        stream.feed(output.view_of(), mut found)?
+        stream.finish(mut found)?
+    } catch {
+        geojson.Broken { line, problem } => fail BadCommand { tile, command: command.clone(), problem: geojson.Broken { line, problem }.message("its output") }
+    }
+    if stream.notes.len() > 0 {
+        let note = stream.notes[0]
+        fail BadCommand { tile, command: command.clone(), problem: "its output:${note.line}: ${note.reason}" }
+    }
+    found.features
+}

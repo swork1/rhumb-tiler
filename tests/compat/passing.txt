@@ -81,10 +81,13 @@ tests/ne_110m_populated_places/out/--smallest-maximum-zoom-guess_3_-Bg.json
 tests/ne_110m_populated_places/out/--smallest-maximum-zoom-guess_3_-rp.json
 tests/ne_110m_populated_places/out/-r1_-z8_-J_tests%2ffeature-filter%2fplaces-filter.json
 tests/ne_110m_populated_places/out/-yNAME.json
+tests/ne_110m_populated_places/out/-yNAME_-z0_-c.%2ftests%2ffilter%2fnull.json
 tests/ne_110m_populated_places/out/-yNAME_-z4_--no-tile-stats.json
 tests/ne_110m_populated_places/out/-yNAME_-z5.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_--drop-smallest-as-needed.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_-B3.json
+tests/ne_110m_populated_places/out/-yNAME_-z5_-c.%2ftests%2ffilter%2frename.json
+tests/ne_110m_populated_places/out/-yNAME_-z5_-ccat.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_-r1.5.json
 tests/ne_110m_populated_places/out/-z0_--clip-bounding-box_-110,27,-92,52.json
 tests/ne_110m_populated_places/out/-z0_--order-by_LATITUDE.json
@@ -98,6 +101,7 @@ tests/ne_110m_populated_places/out/-z3_-b0_--accumulate-numeric-attributes_numnu
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3.json
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3_--limit-tile-feature-count-at-maximum-zoom_10.json
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3_--maximum-tile-features_10_--drop-densest-as-needed.json
+tests/ne_110m_populated_places/out/-z4_-yNAME_-c.%2ftests%2ffilter%2fremove.json
 tests/ne_110m_populated_places/out/-zg_-K20_-r1_-yNAME.json
 tests/ne_110m_populated_places/out/-zg_-K20_-r1_-yNAME_-kg.json
 tests/ne_110m_populated_places_nulls/out/-z1_--accumulate-attribute_POP2000%3amean_-yNAME_-yPOP2000.json
