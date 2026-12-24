@@ -1,0 +1,29 @@
+/// Writing numbers with six decimals, as C's `printf("%f")` does.
+namespace mvt
+
+/// Up to here, 128 times a number fits in a `u64`.
+const HALVES_END: f64 = 72057594037927936.0
+
+/// Appends `x` with six decimals. A number that is just as near to two of them gets the even one, where
+/// Blood's own formatter goes away from zero.
+///
+/// Such a number is a million times itself away from a whole number by exactly a half. As a million is an
+/// odd number times 64, that is so if 128 times the number is odd.
+pub fn push_fixed(mut out: std.bytes.Bytes, x: f64) {
+    let size: f64 = std.f64.abs(x)
+    let parts: u64 = if size < HALVES_END { (size * 128.0).to_u64() } else { 0 }
+    if parts % 2 == 0 || parts.to_f64() != size * 128.0 {
+        out.push_str(std.text.fmt_f64_fixed(x, 6))
+        return
+    }
+    if x < 0.0 { out.push_byte('-') }
+    out.push_u64(parts / 128)
+    out.push_byte('.')
+    let below: u64 = parts % 128 * 15625 / 2
+    let millionths: u64 = below + below % 2
+    let digit: u64 = 100_000
+    while digit > 0 {
+        out.push_byte('0' + (millionths / digit % 10).to_u8())
+        digit /= 10
+    }
+}

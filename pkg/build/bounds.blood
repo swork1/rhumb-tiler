@@ -140,6 +140,8 @@ priv fn merc_lat(n: f64) -> f64 {
     std.f64.atan(std.f64.sinh(std.f64.PI * (1.0 - 2.0 * n))) * (180.0 / std.f64.PI)
 }
 
+/// Six decimals as SQLite writes them, which is how Tippecanoe stores these rows: halves go up, and zero
+/// has no sign. Decoded coordinates come from C instead, for which there is `mvt.push_fixed`.
 priv fn push_fixed6(mut out: std.bytes.Bytes, x: f64) {
     let neg: bool = x < 0.0
     let mag: f64 = if neg { -x } else { x }

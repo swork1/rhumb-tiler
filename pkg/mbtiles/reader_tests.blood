@@ -27,8 +27,25 @@ test "a plain table of tiles is read too" {
         let _ = db.exec("CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)")?
         let _ = db.exec("INSERT INTO tiles VALUES (1, 1, 0, x'01'), (0, 0, 0, x'01')")?
         assert places("/t.mbtiles")? == ["0/0/0", "1/1/1"]
+        let r = Reader.open("/t.mbtiles")?
+        defer Reader.close(move r)
+        assert r.tile(Place { z: 1, x: 1, y: 1 })? is .Some(data) && data == [1]
         let _ = db.exec("INSERT INTO tiles VALUES (1, 'a', 0, x'01')")?
         assert impossible_row("/t.mbtiles")? == "1/-1/0"
+    }
+}
+
+test "tiles are found by their place" {
+    provide { std.sys.MemFs } {
+        write_two(true)?
+        let r = Reader.open("/t.mbtiles")?
+        defer Reader.close(move r)
+        assert r.tile(Place { z: 2, x: 3, y: 0 })? is .Some(data) && data == [1, 2, 3]
+        assert r.tile(Place { z: 0, x: 0, y: 0 })? is .Some(empty) && empty.len() == 0
+        assert r.tile(Place { z: 2, x: 3, y: 1 })? is .None
+        let rows: Vec<Entry> = r.metadata()?
+        assert rows.len() == 2 && rows[0].name == "format" && rows[0].value == ""
+        assert rows[1].name == "name" && rows[1].value == "a 'b' \u{e9}"
     }
 }
 

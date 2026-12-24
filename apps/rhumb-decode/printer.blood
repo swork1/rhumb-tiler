@@ -1,0 +1,127 @@
+/// Writing tiles as text, with the spaces and line breaks where Tippecanoe has them.
+namespace rhumb_decode
+
+/// What is written, and what decoding needs to remember on the way.
+pub struct Printer {
+    pub text: std.bytes.Bytes,
+    /// Whether a feature was written on a line of its own, so that the next one starts a new line.
+    pub on_line: bool,
+    feature: mvt.StoredFeature,
+    /// What is wrong with the first polygon of each kind that `--force` let through.
+    pub notes: Vec<str>,
+}
+
+pub fn Printer.new() -> Printer {
+    Printer { text: std.bytes.Bytes.new(), on_line: false, feature: mvt.StoredFeature.new(), notes: [] }
+}
+
+/// Writes text in quotes. The bytes stay as they are, except for quotes, backslashes, and control characters.
+fn push_quoted(mut out: std.bytes.Bytes, text: [u8]) {
+    out.push_byte('"')
+    let from: u64 = 0
+    for i in 0..text.len() {
+        let c: u8 = text[i]
+        if c >= ' ' && c != '"' && c != '\\' { continue }
+        out.push_bytes(text[from..i])
+        from = i + 1
+        if c >= ' ' {
+            out.push_byte('\\')
+            out.push_byte(c)
+        } else {
+            out.push_str("\\u00")
+            out.push_byte(if c < 16 { '0' } else { '1' })
+            out.push_byte("0123456789abcdef".byte((c % 16).to_u64()))
+        }
+    }
+    out.push_bytes(text[from..text.len()])
+    out.push_byte('"')
+}
+
+/// Reads the layers of a tile and writes them.
+pub fn Printer.push_tile(mut p: Printer, o: Options, at: mbtiles.Place, data: [u8]) fails { command.Stop } {
+    let name: str = "${at.z}/${at.x}/${at.y}"
+    let packed: bool = is_packed(data)
+    let unpacked: Vec<u8> = []
+    if packed {
+        unpacked = unpack(data) catch { _ => fail command.Stop { status: command.BAD_GZIP, message: "Couldn't unpack tile $name" } }
+    }
+    let tile: [u8] = if packed { unpacked.view_of() } else { data }
+    try {
+        let layers: Vec<mvt.StoredLayer> = mvt.read_layers(tile)?
+        if o.shape == .Stats { p.push_stats(tile, layers, at, data.len(), packed)? } else { p.push_layers(o, tile, layers, at, packed)? }
+    } catch {
+        mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile $name" }
+        command.Stop { status, message } => fail command.Stop { status, message: "$message in tile $name" }
+    }
+}
+
+/// Whether the data starts like gzip or zlib.
+priv fn is_packed(data: [u8]) -> bool {
+    data.len() > 2 && ((data[0] == 0x1f && data[1] == 0x8b) || (data[0] == 0x78 && data[1] == 0x9c))
+}
+
+priv fn unpack(data: [u8]) -> Vec<u8> fails { std.compress.gzip.Error, std.compress.deflate.Error } {
+    if data[0] == 0x1f { return std.compress.gzip.decompress(data, std.u64.MAX)? }
+    std.compress.deflate.inflate(data[2..data.len()], std.compress.deflate.Options { max_out: std.u64.MAX })?
+}
+
+/// Writes the features of a tile: in collections, or one to a line.
+priv fn Printer.push_layers(mut p: Printer, o: Options, tile: [u8], layers: [mvt.StoredLayer], at: mbtiles.Place, packed: bool) fails { command.Stop, mvt.Damaged } {
+    let nested: bool = o.shape == .Nested
+    if nested {
+        p.text.push_str("{ \"type\": \"FeatureCollection\", \"properties\": { \"zoom\": ${at.z}, \"x\": ${at.x}, \"y\": ${at.y}")
+        if !packed { p.text.push_str(", \"compressed\": false") }
+        p.text.push_str(" }")
+        if o.projection == .WebMeters {
+            p.text.push_str(", \"crs\": { \"type\": \"name\", \"properties\": { \"name\": \"urn:ogc:def:crs:EPSG::3857\" } }")
+        }
+        p.text.push_str(", \"features\": [\n")
+    }
+    let first: bool = true
+    for layer in layers {
+        if layer.extent == 0 { fail command.Stop { status: command.IMPOSSIBLE_TILE, message: "Impossible layer extent 0" } }
+        if !wanted(o.layers, tile[layer.name.from..layer.name.to]) { continue }
+        if nested {
+            if !first { p.text.push_str(",\n") }
+            p.text.push_str("{ \"type\": \"FeatureCollection\", \"properties\": { \"layer\": ")
+            push_quoted(mut p.text, tile[layer.name.from..layer.name.to])
+            p.text.push_str(", \"version\": ${layer.version}, \"extent\": ${layer.extent} }, \"features\": [\n")
+        }
+        first = false
+        for i in 0..layer.features.len() {
+            if nested && i > 0 { p.text.push_str(",\n") }
+            if !nested && p.on_line { p.text.push_byte('\n') }
+            p.feature.read(tile, layer.features[i])?
+            p.push_feature(o, tile, layer, at)?
+            if nested { p.text.push_byte('\n') } else { p.on_line = true }
+        }
+        if nested { p.text.push_str("] }\n") }
+    }
+    if nested { p.text.push_str("] }\n") }
+}
+
+/// Whether `name` is one of `names`, or there are none to choose from.
+fn wanted(names: [std.bytes.Bytes], name: [u8]) -> bool { names.len() == 0 || contains(names, name) }
+
+fn contains(names: [std.bytes.Bytes], name: [u8]) -> bool {
+    for n in names {
+        if n.view_of() == name { return true }
+    }
+    false
+}
+
+/// Writes how many features of each kind a tile has.
+priv fn Printer.push_stats(mut p: Printer, tile: [u8], layers: [mvt.StoredLayer], at: mbtiles.Place, size: u64, packed: bool) fails { mvt.Damaged } {
+    p.text.push_str("{ \"zoom\": ${at.z}, \"x\": ${at.x}, \"y\": ${at.y}, \"bytes\": $size, \"compressed\": $packed, \"layers\": {")
+    for i in 0..layers.len() {
+        let counts: [u64; 4] = [0, 0, 0, 0]
+        for message in layers[i].features {
+            p.feature.read(tile, message)?
+            if p.feature.kind < 4 { counts[p.feature.kind] += 1 }
+        }
+        p.text.push_str(if i > 0 { ", " } else { " " })
+        push_quoted(mut p.text, tile[layers[i].name.from..layers[i].name.to])
+        p.text.push_str(": { \"points\": ${counts[1]}, \"lines\": ${counts[2]}, \"polygons\": ${counts[3]}, \"extent\": ${layers[i].extent} }")
+    }
+    p.text.push_str(if layers.len() == 0 { "  } }\n" } else { " } }\n" })
+}

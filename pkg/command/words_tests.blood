@@ -55,6 +55,14 @@ test "a value can hold anything" {
     assert shown(["-fz", "-1", "--layer=a=b"])? == ["force=", "maximum-zoom=-1", "layer=a=b"]
 }
 
+test "a long name can be cut short" {
+    assert shown(["--lay=a", "--forc", "--na", "x"])? == ["layer=a", "force=", "name=x"]
+    assert stopped(["--number"]) == ""
+    assert stopped(["--n"]) == "option '--n' could mean more than one option"
+    assert stopped(["--qui=x"]) == "option '--quiet' doesn't allow an argument"
+    assert stopped(["--quieter"]) == "option --quieter is not supported yet"
+}
+
 test "after two dashes everything is a file" {
     assert shown(["-q", "--", "-f", "--", "--name=x"])? == ["quiet=", "-f", "--", "--name=x"]
 }

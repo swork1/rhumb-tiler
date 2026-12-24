@@ -40,24 +40,23 @@ pub fn read_words(args: [std.bytes.Bytes], choices: [Choice]) -> Vec<Word> fails
     words
 }
 
-/// Reads `--name` or `--name=value`. Returns how many of the arguments in `rest` it used.
+/// Reads `--name` or `--name=value`, where the name can be cut short. Returns how many of the arguments in `rest` it used.
 priv fn read_long(mut words: Vec<Word>, choices: [Choice], arg: [u8], rest: [std.bytes.Bytes]) -> u64 fails { Stop } {
     let equals: u64 = 2
     while equals < arg.len() && arg[equals] != '=' { equals += 1 }
-    let shown: str = std.text.from_utf8_lossy(arg[0..equals])
     let name: str = std.text.from_utf8_lossy(arg[2..equals])
-    let at: u64 = named(choices, name) ?? fail unsupported("option $shown is")
+    let at: u64 = named(choices, name)?
     if !choices[at].takes_value {
-        if equals < arg.len() { fail Stop { status: USAGE, message: "option '$shown' doesn't allow an argument" } }
-        words.push(.Flag { name, value: std.bytes.Bytes.new() })
+        if equals < arg.len() { fail Stop { status: USAGE, message: "option '--${choices[at].name}' doesn't allow an argument" } }
+        words.push(.Flag { name: choices[at].name.clone(), value: std.bytes.Bytes.new() })
         return 0
     }
     if equals < arg.len() {
-        words.push(.Flag { name, value: bytes_of(arg[equals + 1..arg.len()]) })
+        words.push(.Flag { name: choices[at].name.clone(), value: bytes_of(arg[equals + 1..arg.len()]) })
         return 0
     }
-    if rest.len() == 0 { fail Stop { status: USAGE, message: "option '$shown' requires an argument" } }
-    words.push(.Flag { name, value: rest[0].clone() })
+    if rest.len() == 0 { fail Stop { status: USAGE, message: "option '--${choices[at].name}' requires an argument" } }
+    words.push(.Flag { name: choices[at].name.clone(), value: rest[0].clone() })
     1
 }
 
@@ -104,13 +103,19 @@ priv fn is_group(choices: [Choice], letter: u8) -> bool {
     false
 }
 
-/// The place in `choices` of the option with this long name.
-priv fn named(choices: [Choice], name: str) -> Option<u64> {
-    if name == "" { return .None }
+/// The place in `choices` of the option with this long name, or with a long name that only it starts like this.
+priv fn named(choices: [Choice], name: str) -> u64 fails { Stop } {
+    let found: Option<u64> = .None
+    let several: bool = false
     for i in 0..choices.len() {
-        if choices[i].name == name { return .Some(i) }
+        if choices[i].name == "" { continue }
+        if choices[i].name == name { return i }
+        if name == "" || !choices[i].name.starts_with(name) { continue }
+        if found is .Some(_) { several = true }
+        found = .Some(i)
     }
-    .None
+    if several { fail Stop { status: USAGE, message: "option '--$name' could mean more than one option" } }
+    found ?? fail unsupported("option --$name is")
 }
 
 /// The place in `choices` of the option with these letters.

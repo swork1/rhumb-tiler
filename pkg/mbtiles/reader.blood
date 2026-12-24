@@ -1,4 +1,4 @@
-/// Reading MBTiles files over bsqlite, starting with the places of the tiles.
+/// Reading MBTiles files over bsqlite.
 namespace mbtiles
 
 /// Highest zoom whose tile numbers fit in 32 bits.
@@ -20,15 +20,22 @@ pub struct Impossible {
 /// An MBTiles file being read. `close` it on every path, or the compiler objects.
 pub linear struct Reader {
     db: bsqlite.Database,
+    /// Whether `tiles` is the usual view that joins `map` to `images`. bsqlite takes time for that which
+    /// grows with the square of the number of tiles, even to find one, so those tables are read instead.
+    joined: bool,
 }
 
 pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { bsqlite.Error } {
-    Reader { db: bsqlite.Database.open(path)? }
+    let r = Reader { db: bsqlite.Database.open(path)?, joined: false }
+    errdefer Reader.close(move r)
+    let view: Option<bsqlite.OwnedVal> = r.first("SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'tiles' AND sql = ?", [bsqlite.OwnedVal.text(CREATE_TILES_VIEW)])?
+    r.joined = view is .Some(_)
+    r
 }
 
 /// Every tile by zoom, then column, then from south to north, which is the order of the rows.
 pub fn Reader.places(mut r: Reader) -> Vec<Place> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
-    let source: str = r.tile_table()?
+    let source: str = if r.joined { "map" } else { "tiles" }
     // Sorted here, because bsqlite stops with an error when it has to sort a few hundred thousand rows.
     let places: Vec<Place> = []
     let rows = r.db.prepare("SELECT zoom_level, tile_column, tile_row FROM $source")?
@@ -40,15 +47,48 @@ pub fn Reader.places(mut r: Reader) -> Vec<Place> needs { std.sys.Fs } fails { b
     places
 }
 
-/// The table to list tiles from. Usually `tiles` is a view that joins `map` to `images`, and bsqlite
-/// takes time for that which grows with the square of the number of tiles. `map` alone has the same places.
-priv fn Reader.tile_table(mut r: Reader) -> str needs { std.sys.Fs } fails { bsqlite.Error } {
-    let found = r.db.query_params("SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'tiles' AND sql = ?", [bsqlite.OwnedVal.text(CREATE_TILES_VIEW)])?
-    if found.rows.len() > 0 { "map" } else { "tiles" }
+/// The data of a tile, or nothing if the file does not have it.
+pub fn Reader.tile(mut r: Reader, at: Place) -> Option<Vec<u8>> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let zoom = bsqlite.OwnedVal.Int(at.z.to_i64())
+    let place: Vec<bsqlite.OwnedVal> = [zoom.clone(), bsqlite.OwnedVal.Int(at.x.to_i64()), bsqlite.OwnedVal.Int(tms_row(at.z, at.y).to_i64())]
+    let data: Option<bsqlite.OwnedVal> = if r.joined {
+        // One query with another inside it takes bsqlite a hundred times as long.
+        let id = r.first("SELECT tile_id FROM map WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)? ?? return .None
+        r.first("SELECT tile_data FROM images WHERE zoom_level = ? AND tile_id = ?", [move zoom, move id])?
+    } else {
+        r.first("SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)?
+    }
+    match move data {
+        .Some(.Blob(bytes)) | .Some(.Text(bytes)) => .Some(move bytes),
+        .Some(_) => fail bsqlite.Error.Mismatch,
+        .None => .None,
+    }
+}
+
+/// The first column of the first row that a query finds.
+priv fn Reader.first(mut r: Reader, sql: str, values: [bsqlite.OwnedVal]) -> Option<bsqlite.OwnedVal> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let found = r.db.query_params(sql, values)?
+    if found.rows.len() == 0 { .None } else { .Some(found.rows[0].vals[0].clone()) }
+}
+
+/// The metadata rows by name.
+pub fn Reader.metadata(mut r: Reader) -> Vec<Entry> needs { std.sys.Fs } fails { bsqlite.Error, std.Malformed } {
+    let entries: Vec<Entry> = []
+    for row in r.db.query("SELECT CAST(name AS TEXT), CAST(value AS TEXT) FROM metadata ORDER BY name")?.rows {
+        entries.push(Entry { name: text_of(row.vals[0])?, value: text_of(row.vals[1])? })
+    }
+    entries
+}
+
+priv fn text_of(value: bsqlite.OwnedVal) -> str fails { bsqlite.Error, std.Malformed } {
+    match value {
+        .Text(bytes) => std.text.from_utf8_slice(bytes)?,
+        _ => fail bsqlite.Error.Mismatch,
+    }
 }
 
 pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
-    let Reader { db } = move r
+    let Reader { db, .. } = move r
     bsqlite.Database.close(move db)
 }
 
@@ -56,7 +96,7 @@ pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
 priv fn finish(move statement: bsqlite.Statement, mut db: bsqlite.Database) needs { std.sys.Fs } {
     match bsqlite.Statement.finish(move statement, mut db) {
         .Closed | .Failed(_) => {}
-        // Only the statement of another database comes back, and a reader has just one.
+        // Only the statement of another database comes back, and these all belong to `db`.
         .WrongOwner(same) => finish(move same, mut db),
     }
 }

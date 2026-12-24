@@ -1,4 +1,4 @@
-/// `mvt`: Mapbox Vector Tile encoding.
+/// `mvt`: Mapbox Vector Tile encoding and decoding.
 Package {
     name: "mvt"
     caps: []
