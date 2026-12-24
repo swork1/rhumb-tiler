@@ -189,3 +189,10 @@ test "invalid features are skipped and the rest kept" {
     assert is_string(fs[0].properties[0].value, "good")
 }
 
+
+test "polygon rings say which are outside rings" {
+    let one = parse_text("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[1,0],[1,1],[0,0]],[[0.2,0.2],[0.4,0.2],[0.4,0.4],[0.2,0.2]]]}}")?
+    assert one[0].geometry.outers == [true, false]
+    let two = parse_text("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"MultiPolygon\",\"coordinates\":[[[[0,0],[1,0],[1,1],[0,0]],[[0.2,0.2],[0.4,0.2],[0.4,0.4],[0.2,0.2]]],[[[2,0],[3,0],[3,1],[2,0]]]]}}")?
+    assert two[0].geometry.outers == [true, false, true]
+}

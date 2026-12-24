@@ -1,0 +1,59 @@
+/// The polygons of one zoom, cut and repaired for each tile they reach, and packed until each tile is
+/// put together.
+///
+/// Each one is packed as: how many rings it has in the tile, then for each the number of its points
+/// and the points, in tile units, each as the distance from the one before.
+namespace build
+
+struct Polygons {
+    packed: std.bytes.Bytes,
+}
+
+fn Polygons.new() -> Polygons { Polygons { packed: std.bytes.Bytes.new() } }
+
+/// Cuts the polygon that `head` starts to the tiles of zoom `z`. Adds a placement for each tile that
+/// draws something, if `draw` is true. Returns whether any tile holds a part of it, even if too small
+/// to draw.
+fn Polygons.place(mut p: Polygons, mut features: Features, head: Head, mut out: Vec<Placement>, rank: u32, layer: u32, z: u8, detail: u8, draw: bool) -> bool {
+    let cuts: Vec<repair.Cut> = features.polygon_cuts(head, rank, z, detail)
+    let reached: bool = false
+    for c in cuts {
+        if c.reached { reached = true }
+        if draw && c.rings.len() > 0 {
+            let at: u64 = p.pack(c.rings)
+            out.push(Placement { tile: (c.tile.x.to_u64() << 32) | c.tile.y.to_u64(), rank, layer, at })
+        }
+    }
+    reached
+}
+
+/// Packs the rings of one tile. Returns where they start.
+fn Polygons.pack(mut p: Polygons, rings: Vec<Vec<geo.TilePoint>>) -> u64 {
+    let at: u64 = p.packed.len()
+    let last = geo.TilePoint { x: 0, y: 0 }
+    mvt.push_varint(mut p.packed, rings.len())
+    for ring in rings {
+        mvt.push_varint(mut p.packed, ring.len())
+        for pt in ring {
+            mvt.push_varint(mut p.packed, mvt.zigzag((pt.x - last.x).to_i64()))
+            mvt.push_varint(mut p.packed, mvt.zigzag((pt.y - last.y).to_i64()))
+            last = pt
+        }
+    }
+    at
+}
+
+/// Adds the rings packed at `at` to the latest feature of `layer`.
+fn Polygons.read(p: Polygons, at: u64, mut layer: mvt.Layer) {
+    let packed: [u8] = p.packed.view_of()
+    let next: u64 = at
+    let pt = geo.TilePoint { x: 0, y: 0 }
+    for _ in 0..mvt.read_varint(packed, mut next) {
+        layer.start_part()
+        for _ in 0..mvt.read_varint(packed, mut next) {
+            pt.x += mvt.unzigzag(mvt.read_varint(packed, mut next)).to_i32()
+            pt.y += mvt.unzigzag(mvt.read_varint(packed, mut next)).to_i32()
+            layer.add_point(pt)
+        }
+    }
+}

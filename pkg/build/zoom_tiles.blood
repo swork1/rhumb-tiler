@@ -21,6 +21,7 @@ pub struct ZoomTiles {
     detail: u8,
     placements: Vec<Placement>,
     lines: Lines,
+    polygons: Polygons,
     done: u64,
     /// Of the tiles handed out, the one with the most points, counting buffer copies and ends of lines.
     /// Ties go to the smallest column, then row.
@@ -32,13 +33,13 @@ pub struct ZoomTiles {
     pub goes_on: bool,
 }
 
-/// Places points and lines in the tiles of zoom `z`, one of those in `range`. Polygons are skipped
-/// until they can be cut.
+/// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
     let detail: u8 = geo.detail_at(z, range.max)
     let placements: Vec<Placement> = []
     let points: Vec<geo.WorldPoint> = []
     let lines = Lines.new()
+    let polygons = Polygons.new()
     let thinner = Thinner.new(features.grid)
     let thins: bool = features.thins_at(z)
     let goes_on: bool = false
@@ -54,6 +55,14 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
                 lines.place(mut placements, rank.to_u32(), layer, z, detail, features.tolerance.at(z, range), features.keeps_nodes)
                 if thins && !features.starts_itself(rank.to_u32()) { lines.look(mut thinner, rank.to_u32(), layer) }
             }
+            continue
+        }
+        if head.kind() == .Polygon {
+            // Polygons are never thinned out either.
+            if z > head.zooms.max { continue }
+            let draw: bool = z >= head.zooms.min
+            let reached: bool = polygons.place(mut features, head, mut placements, rank.to_u32(), layer, z, detail, draw)
+            if reached && z < head.zooms.max { goes_on = true }
             continue
         }
         features.read_points(head, mut points)
@@ -83,7 +92,7 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
         }
     }
     arrange(mut placements, mut features, mut thinner, z)
-    ZoomTiles { z, detail, placements: move placements, lines: move lines, done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, goes_on }
+    ZoomTiles { z, detail, placements: move placements, lines: move lines, polygons: move polygons, done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, goes_on }
 }
 
 /// Sorts what one zoom draws, and leaves out what is thinned out after all.
@@ -158,7 +167,13 @@ priv fn ZoomTiles.next_layer(mut t: ZoomTiles, features: Features) -> TileLayer 
             kind = features.start_in(mut layer, features.items[rank].at)
             if kind == .Point { layer.start_part() }
         }
-        if kind == .Point { layer.add_point(unpack_point(p.at)) } else { t.lines.read(p.at, mut layer) }
+        if kind == .Point {
+            layer.add_point(unpack_point(p.at))
+        } else if kind == .LineString {
+            t.lines.read(p.at, mut layer)
+        } else {
+            t.polygons.read(p.at, mut layer)
+        }
         t.done += 1
     }
     TileLayer { place, drawn: move layer }

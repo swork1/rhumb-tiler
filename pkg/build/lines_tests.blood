@@ -6,7 +6,7 @@ fn line(id: u64, positions: [(f64, f64)]) -> geojson.InputFeature {
     for (lon, lat) in positions { points.push(geojson.LonLat { lon, lat }) }
     let f = pt(0.0, 0.0)
     f.id = .Some(id)
-    f.geometry = geojson.Geometry { kind: .LineString, parts: [points] }
+    f.geometry = geojson.Geometry { kind: .LineString, parts: [points], outers: [] }
     f
 }
 

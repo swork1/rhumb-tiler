@@ -12,7 +12,7 @@ A vector tile builder. It will turn GeoJSON and CSV into vector tiles, saved as 
   </tr>
 </table>
 
-> **Status: pre-alpha.** So far it tiles points, thinning them out at low zooms, and lines, simplifying them, into MBTiles. It stops with a message at anything it cannot do yet.
+> **Status: pre-alpha.** So far it tiles points, thinning them out at low zooms, lines, simplifying them, and polygons when `-ps -pt` keeps them unsimplified, into MBTiles. It stops with a message at anything it cannot do yet.
 
 ## Goals
 

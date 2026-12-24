@@ -82,7 +82,9 @@ priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: b
             let piece: Vec<geojson.InputFeature> = []
             more = reader.next(mut piece)?
             for f in piece {
-                if f.geometry.kind == .Polygon { fail unsupported("$path: polygons are") }
+                if f.geometry.kind == .Polygon {
+                    if o.polygon_limits() is .Some(what) { fail unsupported("$path: $what") }
+                }
                 features.add(f, layer)
             }
         }

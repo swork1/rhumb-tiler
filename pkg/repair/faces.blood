@@ -1,0 +1,297 @@
+/// The faces of the graph of edges, which of them are filled, and the rings around the filled part.
+namespace repair
+
+const UNKNOWN: u64 = 0xffffffffffffffff
+
+/// Builds the graph of `a`, fills its faces by winding, and returns the rings around what is filled:
+/// every ring is directed with the filled part on its cross-positive side.
+pub fn filled_rings(a: Arrangement, ring_edges: [Directed]) -> Vec<Vec<geo.WorldPoint>> {
+    let vertices: u64 = a.points.len()
+    let edges: u64 = a.edges.len()
+    if edges == 0 { return [] }
+    let half: u64 = edges * 2
+    let origin: Vec<u64> = Vec.with_capacity(half)
+    let target: Vec<u64> = Vec.with_capacity(half)
+    let delta: Vec<i32> = Vec.with_capacity(half)
+    let outgoing: Vec<Vec<u64>> = nested(vertices)
+    for i in 0..edges {
+        let e: Edge = a.edges[i]
+        let h: u64 = i * 2
+        origin.push(e.u)
+        target.push(e.v)
+        delta.push(e.delta)
+        origin.push(e.v)
+        target.push(e.u)
+        delta.push(-e.delta)
+        outgoing[e.u].push(h)
+        outgoing[e.v].push(h + 1)
+    }
+    let slot: Vec<u64> = Vec.filled(half, 0)
+    let sorted: Vec<Vec<u64>> = Vec.with_capacity(vertices)
+    let points: [geo.WorldPoint] = a.points.view_of()
+    for v in 0..vertices {
+        let list: Vec<u64> = outgoing[v].clone()
+        list.sort_by { (h1: u64, h2: u64) -> std.Ordering => angle_cmp(points, origin, target, h1, h2) }
+        for i in 0..list.len() { slot[list[i]] = i }
+        sorted.push(list)
+    }
+    // The next half-edge around the face on the cross-positive side.
+    let next: Vec<u64> = Vec.with_capacity(half)
+    for h in 0..half {
+        let v: u64 = target[h]
+        let list: Vec<u64> = sorted[v]
+        let at: u64 = (slot[h ^ 1] + list.len() - 1) % list.len()
+        next.push(list[at])
+    }
+    let face: Vec<u64> = Vec.filled(half, UNKNOWN)
+    let face_area: Vec<f64> = []
+    let face_vertex: Vec<u64> = []
+    for start in 0..half {
+        if face[start] != UNKNOWN { continue }
+        let fid: u64 = face_area.len()
+        let cur: u64 = start
+        let area: f64 = 0.0
+        for _ in 0..half {
+            if face[cur] != UNKNOWN { break }
+            face[cur] = fid
+            let p: geo.WorldPoint = a.points[origin[cur]]
+            let q: geo.WorldPoint = a.points[target[cur]]
+            area += p.x.to_f64() * q.y.to_f64() - q.x.to_f64() * p.y.to_f64()
+            cur = next[cur]
+            if cur == start { break }
+        }
+        face_area.push(area)
+        face_vertex.push(origin[start])
+    }
+    let faces: u64 = face_area.len()
+    // Which connected part of the graph each face is next to.
+    let parent: Vec<u64> = Vec.with_capacity(vertices)
+    for v in 0..vertices { parent.push(v) }
+    for i in 0..edges {
+        let e: Edge = a.edges[i]
+        union(mut parent, e.u, e.v)
+    }
+    // The outer face of each part touches the leftmost point of the part on its west side.
+    let winding: Vec<i32> = Vec.filled(faces, 0)
+    let known: Vec<bool> = Vec.filled(faces, false)
+    let queue: Vec<u64> = []
+    let best_x: Vec<i64> = Vec.filled(vertices, std.i64.MAX)
+    let best_v: Vec<u64> = Vec.filled(vertices, UNKNOWN)
+    for v in 0..vertices {
+        let root: u64 = find(mut parent, v)
+        let p: geo.WorldPoint = a.points[v]
+        if best_v[root] == UNKNOWN || p.x < best_x[root] || (p.x == best_x[root] && p.y < a.points[best_v[root]].y) {
+            best_x[root] = p.x
+            best_v[root] = v
+        }
+    }
+    let done: Vec<bool> = Vec.filled(vertices, false)
+    for v in 0..vertices {
+        let root: u64 = find(mut parent, v)
+        if done[root] || best_v[root] == UNKNOWN { continue }
+        done[root] = true
+        let at: u64 = best_v[root]
+        let outer: u64 = outer_face_at(a.points.view_of(), origin, target, face, outgoing, at)
+        let f: u64 = if outer != UNKNOWN { outer } else {
+            let best: u64 = 0
+            for g in 0..faces {
+                if face_part_of(mut parent, face_vertex, g) == root && face_area[g] < face_area[best] { best = g }
+            }
+            best
+        }
+        let h: u64 = half_edge_of(a, origin, target, face, f)
+        let w: i32 = winding_at(a, origin[h], target[h])
+        winding[f] = w
+        known[f] = true
+        queue.push(f)
+    }
+    // Relations between faces across each edge: winding[face[h]] = winding[face[h^1]] + delta[h].
+    let adj: Vec<Vec<(u64, i32)>> = pairs(faces)
+    for h in 0..half {
+        let f: u64 = face[h]
+        let g: u64 = face[h ^ 1]
+        adj[f].push((g, -delta[h]))
+        adj[g].push((f, delta[h]))
+    }
+    let head: u64 = 0
+    while head < queue.len() {
+        let f: u64 = queue[head]
+        head += 1
+        for (g, diff) in adj[f] {
+            if known[g] { continue }
+            winding[g] = winding[f] + diff
+            known[g] = true
+            queue.push(g)
+        }
+    }
+    // A half-edge is on the boundary when its cross-positive face is filled and the other is not.
+    let kept: Vec<bool> = Vec.with_capacity(half)
+    for h in 0..half {
+        let left: i32 = winding[face[h]]
+        let right: i32 = winding[face[h ^ 1]]
+        kept.push(left > 0 && right <= 0)
+    }
+    trace_rings(a.points.view_of(), origin, target, sorted, slot, kept)
+}
+
+fn face_part_of(mut parent: Vec<u64>, face_vertex: Vec<u64>, f: u64) -> u64 { find(mut parent, face_vertex[f]) }
+
+/// The outer face around the leftmost point `at`: the one on the west side of the edge that is most
+/// upward there, or most downward if none goes up. All edges there go east or straight up or down.
+fn outer_face_at(points: [geo.WorldPoint], origin: Vec<u64>, target: Vec<u64>, face: Vec<u64>, outgoing: Vec<Vec<u64>>, at: u64) -> u64 {
+    let v: geo.WorldPoint = points[at]
+    let up: u64 = UNKNOWN
+    let down: u64 = UNKNOWN
+    for h in outgoing[at] {
+        let w: geo.WorldPoint = points[target[h]]
+        let dx: i64 = w.x - v.x
+        let dy: i64 = w.y - v.y
+        if dy < 0 {
+            if up == UNKNOWN { up = h } else {
+                let u: geo.WorldPoint = points[target[up]]
+                if direction_turn(u.x - v.x, u.y - v.y, dx, dy) < 0 { up = h }
+            }
+        } else if down == UNKNOWN {
+            down = h
+        } else {
+            let d: geo.WorldPoint = points[target[down]]
+            if direction_turn(d.x - v.x, d.y - v.y, dx, dy) > 0 { down = h }
+        }
+    }
+    if up != UNKNOWN { return face[up ^ 1] }
+    if down != UNKNOWN { return face[down] }
+    UNKNOWN
+}
+
+fn half_edge_of(a: Arrangement, origin: Vec<u64>, target: Vec<u64>, face: Vec<u64>, f: u64) -> u64 {
+    for h in 0..face.len() { if face[h] == f { return h } }
+    0
+}
+
+/// Orders two half-edges that start at the same point by direction, counterclockwise from the positive
+/// x axis, as the coordinates are drawn with y growing down.
+fn angle_cmp(points: [geo.WorldPoint], origin: Vec<u64>, target: Vec<u64>, h1: u64, h2: u64) -> std.Ordering {
+    let o: geo.WorldPoint = points[origin[h1]]
+    let p: geo.WorldPoint = points[target[h1]]
+    let q: geo.WorldPoint = points[target[h2]]
+    let ax: i64 = p.x - o.x
+    let ay: i64 = p.y - o.y
+    let bx: i64 = q.x - o.x
+    let by: i64 = q.y - o.y
+    let ha: u8 = if ay > 0 || (ay == 0 && ax > 0) { 0 } else { 1 }
+    let hb: u8 = if by > 0 || (by == 0 && bx > 0) { 0 } else { 1 }
+    if ha != hb { return if ha < hb { .Less } else { .Greater } }
+    let c: i32 = direction_turn(ax, ay, bx, by)
+    if c > 0 { return .Less }
+    if c < 0 { return .Greater }
+    let da: i64 = ax.abs() + ay.abs()
+    let db: i64 = bx.abs() + by.abs()
+    da.cmp(db).then(target[h1].cmp(target[h2]))
+}
+
+fn find(mut parent: Vec<u64>, v: u64) -> u64 {
+    let x: u64 = v
+    while parent[x] != x {
+        parent[x] = parent[parent[x]]
+        x = parent[x]
+    }
+    x
+}
+
+fn union(mut parent: Vec<u64>, a: u64, b: u64) {
+    let ra: u64 = find(mut parent, a)
+    let rb: u64 = find(mut parent, b)
+    if ra != rb { parent[std.num.max(ra, rb)] = std.num.min(ra, rb) }
+}
+
+/// The winding number at a point just on the cross-positive side of the half-edge `h`, as the graph's
+/// edges and their rises give it.
+fn winding_at(a: Arrangement, from: u64, to: u64) -> i32 {
+    let p: geo.WorldPoint = a.points[from]
+    let q: geo.WorldPoint = a.points[to]
+    let dx: f64 = (q.x - p.x).to_f64()
+    let dy: f64 = (q.y - p.y).to_f64()
+    let length: f64 = std.f64.sqrt(dx * dx + dy * dy)
+    if length == 0.0 { return 0 }
+    let eps: f64 = std.num.min(1.0, length * 0.001)
+    let px: f64 = (p.x.to_f64() + q.x.to_f64()) * 0.5 - dy / length * eps
+    let py: f64 = (p.y.to_f64() + q.y.to_f64()) * 0.5 + dx / length * eps
+    let w: i32 = 0
+    for e in a.edges {
+        let u: geo.WorldPoint = a.points[e.u]
+        let v: geo.WorldPoint = a.points[e.v]
+        let ax: f64 = u.x.to_f64()
+        let ay: f64 = u.y.to_f64()
+        let bx: f64 = v.x.to_f64()
+        let by: f64 = v.y.to_f64()
+        let rise: i32 = e.delta
+        let cross: f64 = (bx - ax) * (py - ay) - (by - ay) * (px - ax)
+        if rise > 0 {
+            if ay <= py {
+                if by > py && cross > 0.0 { w += rise }
+            } else if by <= py && cross < 0.0 {
+                w -= rise
+            }
+        } else {
+            // The same edge the other way round has a positive rise on its cross-positive side.
+            if by <= py {
+                if ay > py && cross < 0.0 { w -= rise }
+            } else if ay <= py && cross > 0.0 {
+                w += rise
+            }
+        }
+    }
+    w
+}
+
+/// Follows the kept half-edges around each ring, turning clockwise around each point to stay with the
+/// filled part on the cross-positive side.
+fn trace_rings(
+    points: [geo.WorldPoint],
+    origin: Vec<u64>,
+    target: Vec<u64>,
+    outgoing: Vec<Vec<u64>>,
+    slot: Vec<u64>,
+    kept: Vec<bool>,
+) -> Vec<Vec<geo.WorldPoint>> {
+    let half: u64 = origin.len()
+    let used: Vec<bool> = Vec.filled(half, false)
+    let rings: Vec<Vec<geo.WorldPoint>> = []
+    for start in 0..half {
+        if !kept[start] || used[start] { continue }
+        let ring: Vec<geo.WorldPoint> = []
+        let cur: u64 = start
+        for _ in 0..half {
+            if used[cur] { break }
+            used[cur] = true
+            ring.push(points[origin[cur]])
+            let v: u64 = target[cur]
+            let list: Vec<u64> = outgoing[v].clone()
+            let len: u64 = list.len()
+            let at: u64 = (slot[cur ^ 1] + 1) % len
+            let next: u64 = cur ^ 1
+            for _ in 0..len {
+                let cand: u64 = list[at]
+                if kept[cand] { next = cand; break }
+                at = (at + 1) % len
+            }
+            cur = next
+            if cur == start { break }
+        }
+        if ring.len() >= 3 { rings.push(ring) }
+    }
+    rings
+}
+
+/// `count` empty lists, each its own.
+fn nested(count: u64) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    for _ in 0..count { out.push([]) }
+    out
+}
+
+fn pairs(count: u64) -> Vec<Vec<(u64, i32)>> {
+    let out: Vec<Vec<(u64, i32)>> = []
+    for _ in 0..count { out.push([]) }
+    out
+}

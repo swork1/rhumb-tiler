@@ -103,18 +103,26 @@ priv fn parse_geometry(node: std.json.DocNode, line: u64, mut notes: Vec<Note>) 
     }
     let into = Reading { line, unusable: false }
     let geometry = match kind {
-        "Point" => Geometry { kind: .Point, parts: [[into.position(coords)?]] },
-        "MultiPoint" => Geometry { kind: .Point, parts: [into.positions(coords, mut notes)?] },
-        "LineString" => Geometry { kind: .LineString, parts: [into.positions(coords, mut notes)?] },
-        "MultiLineString" => Geometry { kind: .LineString, parts: into.lines(coords, mut notes)? },
-        "Polygon" => Geometry { kind: .Polygon, parts: open_rings(into.lines(coords, mut notes)?) },
+        "Point" => Geometry { kind: .Point, parts: [[into.position(coords)?]], outers: [] },
+        "MultiPoint" => Geometry { kind: .Point, parts: [into.positions(coords, mut notes)?], outers: [] },
+        "LineString" => Geometry { kind: .LineString, parts: [into.positions(coords, mut notes)?], outers: [] },
+        "MultiLineString" => Geometry { kind: .LineString, parts: into.lines(coords, mut notes)?, outers: [] },
+        "Polygon" => {
+            let parts: Vec<Vec<LonLat>> = open_rings(into.lines(coords, mut notes)?)
+            Geometry { kind: .Polygon, outers: outer_flags(parts.len()), parts }
+        }
         "MultiPolygon" => {
             let parts: Vec<Vec<LonLat>> = []
+            let outers: Vec<bool> = []
             let it = coords.elems()
             while it.next(coords) is .Some(p) {
-                for ring in open_rings(into.lines(p, mut notes)?) { parts.push(ring.clone()) }
+                let rings: Vec<Vec<LonLat>> = open_rings(into.lines(p, mut notes)?)
+                for i in 0..rings.len() {
+                    outers.push(i == 0)
+                    parts.push(rings[i].clone())
+                }
             }
-            Geometry { kind: .Polygon, parts }
+            Geometry { kind: .Polygon, parts, outers }
         }
         _ => {
             add_note(mut notes, line, "unknown geometry type")
@@ -176,6 +184,13 @@ priv fn Reading.lines(mut r: Reading, node: std.json.DocNode, mut notes: Vec<Not
     let it = node.elems()
     while it.next(node) is .Some(l) { lines.push(r.positions(l, mut notes)?) }
     lines
+}
+
+/// Whether each of `count` rings is the outside of a polygon: the first is, the rest are holes.
+priv fn outer_flags(count: u64) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for i in 0..count { out.push(i == 0) }
+    out
 }
 
 /// Opens each ring by dropping the repeated closing point, as the encoder expects.

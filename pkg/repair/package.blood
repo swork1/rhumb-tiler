@@ -1,0 +1,6 @@
+/// `repair`: cuts polygons to tiles and makes them valid.
+Package {
+    name: "repair"
+    caps: []
+    deps: [Dep { name: "geo" }]
+}

@@ -4,7 +4,7 @@
 /// Every zoom counts features, and is due to keep one each time its interval goes by. It takes the
 /// first feature after that which the zoom above keeps too. On top of that, no layer of a tile loses
 /// its first feature, which `place_features` sees to. A feature that sets its own lowest zoom is counted
-/// too, but stays from that zoom up. Lines are neither counted nor thinned out.
+/// too, but stays from that zoom up. Lines and polygons are neither counted nor thinned out.
 namespace build
 
 @derive(Copy)
@@ -19,7 +19,7 @@ pub struct Thinning {
 const SHOWN: u8 = 0x80
 /// Set on the lowest zoom of a feature that sets one itself.
 const OWN: u8 = 0x40
-/// Set on the lowest zoom of a line.
+/// Set on the lowest zoom of a line or polygon, which are not thinned out.
 const LINE: u8 = 0x20
 const ZOOM: u8 = 0x1f
 
@@ -31,13 +31,13 @@ pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
     let counter = Counter.new(thinning, range)
     if counter.intervals.len() == 0 { return }
     fs.lowest.reserve(fs.items.len())
-    if !fs.has_zooms && fs.line_points == 0 {
+    if !fs.has_zooms && fs.line_points == 0 && fs.polygon_points == 0 {
         for _ in 0..fs.items.len() { fs.lowest.push(counter.next()) }
         return
     }
     for item in fs.items {
         let head: Head = fs.head(item.at)
-        let lowest: u8 = if head.kind() == .LineString { LINE } else { counter.next() }
+        let lowest: u8 = if head.kind() == .LineString || head.kind() == .Polygon { LINE } else { counter.next() }
         if head.flags & HAS_MIN != 0 { lowest = std.num.min(lowest & ZOOM, head.zooms.min) | (lowest & LINE) | OWN }
         fs.lowest.push(lowest)
     }

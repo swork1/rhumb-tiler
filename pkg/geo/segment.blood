@@ -1,37 +1,43 @@
-/// Cutting one straight segment to a box, in whole numbers.
-namespace clip
+/// Cutting straight segments to boxes, in whole numbers.
+namespace geo
 
 @derive(Copy)
-struct Segment {
-    from: geo.WorldPoint,
-    to: geo.WorldPoint,
+pub struct Segment {
+    pub from: WorldPoint,
+    pub to: WorldPoint,
 }
 
 /// A box, edges included.
 @derive(Copy)
-struct Box {
-    min: geo.WorldPoint,
-    max: geo.WorldPoint,
+pub struct Box {
+    pub min: WorldPoint,
+    pub max: WorldPoint,
 }
 
 /// The box of a tile, without its buffer.
-fn Box.from_tile(t: geo.TileId) -> Box {
-    let span: i64 = geo.TILE_SPAN >> t.z.to_i64()
-    let min = geo.WorldPoint { x: t.x.to_i64() * span, y: t.y.to_i64() * span }
-    Box { min, max: geo.WorldPoint { x: min.x + span, y: min.y + span } }
+pub fn Box.from_tile(t: TileId) -> Box {
+    let span: i64 = TILE_SPAN >> t.z.to_i64()
+    let min = WorldPoint { x: t.x.to_i64() * span, y: t.y.to_i64() * span }
+    Box { min, max: WorldPoint { x: min.x + span, y: min.y + span } }
+}
+
+/// Makes the box hold `at`.
+pub fn Box.add(mut b: Box, at: WorldPoint) {
+    b.min = WorldPoint { x: std.num.min(b.min.x, at.x), y: std.num.min(b.min.y, at.y) }
+    b.max = WorldPoint { x: std.num.max(b.max.x, at.x), y: std.num.max(b.max.y, at.y) }
 }
 
 /// Whether all of `other` is inside, without touching an edge.
-fn Box.holds(b: Box, other: Box) -> bool {
+pub fn Box.holds(b: Box, other: Box) -> bool {
     other.min.x > b.min.x && other.min.y > b.min.y && other.max.x < b.max.x && other.max.y < b.max.y
 }
 
 /// The part of `s` inside `box`, if any. An end outside moves to the edge it is past, top or bottom
 /// first, and again if it is then past a side. This is the Cohen-Sutherland method. Each move rounds
 /// toward the start of what is left of the segment, so the order shows in the result.
-fn Segment.cut(s: Segment, box: Box) -> Option<Segment> {
-    let from: geo.WorldPoint = s.from
-    let to: geo.WorldPoint = s.to
+pub fn Segment.cut(s: Segment, box: Box) -> Option<Segment> {
+    let from: WorldPoint = s.from
+    let to: WorldPoint = s.to
     while true {
         let a: Side = box.side_of(from)
         let b: Side = box.side_of(to)
@@ -56,7 +62,7 @@ priv struct Side {
 
 priv fn Side.is_outside(s: Side) -> bool { s.x != 0 || s.y != 0 }
 
-priv fn Box.side_of(b: Box, p: geo.WorldPoint) -> Side {
+priv fn Box.side_of(b: Box, p: WorldPoint) -> Side {
     Side { x: side(p.x, b.min.x, b.max.x), y: side(p.y, b.min.y, b.max.y) }
 }
 
@@ -65,13 +71,13 @@ priv fn side(v: i64, min: i64, max: i64) -> i64 {
 }
 
 /// Where the line through two points meets the edge that `side` is past.
-priv fn meet(from: geo.WorldPoint, to: geo.WorldPoint, side: Side, box: Box) -> geo.WorldPoint {
+priv fn meet(from: WorldPoint, to: WorldPoint, side: Side, box: Box) -> WorldPoint {
     if side.y != 0 {
         let y: i64 = if side.y > 0 { box.max.y } else { box.min.y }
-        return geo.WorldPoint { x: from.x + scale(to.x - from.x, y - from.y, to.y - from.y), y }
+        return WorldPoint { x: from.x + scale(to.x - from.x, y - from.y, to.y - from.y), y }
     }
     let x: i64 = if side.x > 0 { box.max.x } else { box.min.x }
-    geo.WorldPoint { x, y: from.y + scale(to.y - from.y, x - from.x, to.x - from.x) }
+    WorldPoint { x, y: from.y + scale(to.y - from.y, x - from.x, to.x - from.x) }
 }
 
 /// `length * part / whole` without the fraction. `part` is no longer than `whole`, which is not 0.

@@ -1,0 +1,82 @@
+/// Cuts the rings of a polygon to one tile and fills them as a winding number says: a point is inside
+/// where the rings wind around it more to the right than to the left. Outside rings wind one way and
+/// holes the other, so holes are cut out and overlapping polygons merge.
+namespace repair
+
+/// What tile `tile` draws of the polygon made of `rings`, as rings in tile units. Empty if it draws
+/// nothing. `detail` is how many units across the tile is.
+pub fn cut(rings: [Ring], tile: geo.TileId, detail: u8) -> Vec<Vec<geo.TilePoint>> {
+    let box: geo.Box = tile_box(tile)
+    let local: Vec<Ring> = []
+    for ring in rings {
+        let clipped_ring: Vec<geo.WorldPoint> = clipped(ring.points.view_of(), ring.outer, box)
+        if clipped_ring.len() < 3 { continue }
+        let points: Vec<geo.WorldPoint> = Vec.with_capacity(clipped_ring.len())
+        for p in clipped_ring {
+            let at: geo.TilePoint = geo.local(p, tile, detail)
+            points.push(geo.WorldPoint { x: at.x.to_i64(), y: at.y.to_i64() })
+        }
+        local.push(Ring { points, outer: ring.outer })
+    }
+    fill_local(local)
+}
+
+/// Cleans whole rings at the finest grid of the highest zoom, before they are cut to tiles, so that
+/// a self-crossing ring is resolved once for the polygon as a whole. `unit` is one grid step in
+/// world units, and the points are snapped to it. Returns rings in world units, each saying whether
+/// it is an outside ring.
+pub fn clean(rings: [Ring], unit: i64) -> Vec<Ring> {
+    let grid: Vec<Ring> = Vec.with_capacity(rings.len())
+    for ring in rings {
+        let points: Vec<geo.WorldPoint> = Vec.with_capacity(ring.points.len())
+        for p in ring.points { points.push(geo.WorldPoint { x: p.x / unit, y: p.y / unit }) }
+        grid.push(Ring { points, outer: ring.outer })
+    }
+    let out: Vec<Ring> = []
+    for ring in filled_scaled(grid) {
+        let rounded: Vec<geo.WorldPoint> = Vec.with_capacity(ring.len())
+        for p in ring {
+            let g: geo.WorldPoint = geo.WorldPoint { x: round_scaled(p.x), y: round_scaled(p.y) }
+            if rounded.len() == 0 || rounded[rounded.len() - 1] != g { rounded.push(g) }
+        }
+        while rounded.len() > 1 && rounded[0] == rounded[rounded.len() - 1] { rounded.pop() ?? break }
+        if rounded.len() < 3 { continue }
+        let sign: i32 = area_sign(rounded.view_of())
+        if sign == 0 { continue }
+        let points: Vec<geo.WorldPoint> = Vec.with_capacity(rounded.len())
+        for p in rounded { points.push(geo.WorldPoint { x: p.x * unit, y: p.y * unit }) }
+        out.push(Ring { points, outer: sign > 0 })
+    }
+    out
+}
+
+/// How much finer than a tile unit points are kept while the rings are cut and filled, so that edges
+/// that meet at a fraction of a unit do not merge before they are rounded.
+const SCALE: i64 = 1 << 28;
+
+/// Fills rings that are already in tile units, as whole numbers.
+pub fn fill_local(rings: Vec<Ring>) -> Vec<Vec<geo.TilePoint>> {
+    finish(filled_scaled(rings))
+}
+
+/// Fills rings given as whole units, as rings of points `SCALE` times finer.
+fn filled_scaled(rings: Vec<Ring>) -> Vec<Vec<geo.WorldPoint>> {
+    let edges: Vec<Directed> = []
+    for ring in rings {
+        let points: Vec<geo.WorldPoint> = normalized(ring.points.view_of(), ring.outer)
+        if points.len() < 3 { continue }
+        for i in 0..points.len() {
+            let a: geo.WorldPoint = points[i]
+            let b: geo.WorldPoint = points[(i + 1) % points.len()]
+            if a != b {
+                edges.push(Directed {
+                    a: geo.WorldPoint { x: a.x * SCALE, y: a.y * SCALE },
+                    b: geo.WorldPoint { x: b.x * SCALE, y: b.y * SCALE },
+                })
+            }
+        }
+    }
+    if edges.len() == 0 { return [] }
+    let arrangement: Arrangement = arrange(edges)
+    filled_rings(arrangement, edges.view_of())
+}

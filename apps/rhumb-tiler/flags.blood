@@ -100,6 +100,8 @@ priv fn read_group(mut words: Vec<Word>, letter: u8, value: str) fails { Stop } 
             ('p', 's') => "no-line-simplification",
             ('p', 'S') => "simplify-only-low-zooms",
             ('p', 'n') => "no-simplification-of-shared-nodes",
+            ('p', 't') => "no-tiny-polygon-reduction",
+            ('p', 'T') => "no-tiny-polygon-reduction-at-maximum-zoom",
             ('p', 'N') => "single-precision",
             _ => fail unsupported("option -${if letter == 'a' { "a" } else { "p" }}$value is"),
         }
@@ -137,12 +139,12 @@ priv fn long_name(letter: u8) -> Option<str> {
 priv fn takes_value(name: str) -> Option<bool> {
     match name {
         "output" | "maximum-zoom" | "minimum-zoom" | "base-zoom" | "drop-rate" => .Some(true),
-        "simplification" | "simplification-at-maximum-zoom" => .Some(true),
+        "simplification" | "simplification-at-maximum-zoom" | "tiny-polygon-size" => .Some(true),
         "layer" | "name" | "description" | "attribution" | "projection" => .Some(true),
         "include" | "exclude" | "attribute-description" | "attribute-type" | "use-attribute-for-id" | "maximum-string-attribute-length" => .Some(true),
         "tile-stats-attributes-limit" | "tile-stats-values-limit" | "tile-stats-sample-values-limit" => .Some(true),
         "force" | "quiet" | "read-parallel" | "preserve-input-order" => .Some(false),
-        "no-feature-limit" | "no-tile-size-limit" | "no-line-simplification" | "simplify-only-low-zooms" | "no-simplification-of-shared-nodes" | "no-tile-stats" | "exclude-all" | "single-precision" | "convert-stringified-ids-to-numbers" => .Some(false),
+        "no-feature-limit" | "no-tile-size-limit" | "no-line-simplification" | "simplify-only-low-zooms" | "no-simplification-of-shared-nodes" | "no-tiny-polygon-reduction" | "no-tiny-polygon-reduction-at-maximum-zoom" | "no-tile-stats" | "exclude-all" | "single-precision" | "convert-stringified-ids-to-numbers" => .Some(false),
         _ => .None,
     }
 }

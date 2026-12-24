@@ -1,9 +1,9 @@
-namespace clip
+namespace geo
 
-fn at(x: i64, y: i64) -> geo.WorldPoint { geo.WorldPoint { x, y } }
+fn at(x: i64, y: i64) -> WorldPoint { WorldPoint { x, y } }
 
 /// What is left between the two points in the box from 0,0 to 100,100, as text.
-fn cut_text(from: geo.WorldPoint, to: geo.WorldPoint) -> str {
+fn cut_text(from: WorldPoint, to: WorldPoint) -> str {
     let s = Segment { from, to }
     match s.cut(Box { min: at(0, 0), max: at(100, 100) }) {
         .Some(c) => "${c.from.x},${c.from.y} ${c.to.x},${c.to.y}",
@@ -42,7 +42,7 @@ test "top and bottom come before the sides" {
 }
 
 test "a line around the world does not overflow" {
-    let world: i64 = geo.TILE_SPAN
+    let world: i64 = TILE_SPAN
     let s = Segment { from: at(-world, 0), to: at(world * 3, world * 4) }
     let c = s.cut(Box { min: at(0, 0), max: at(world, world * 4) }) ?? fail NotFound {}
     assert c.from == at(0, world) && c.to == at(world, world * 2)

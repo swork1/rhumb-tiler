@@ -33,6 +33,10 @@ pub struct Features {
     has_zooms: bool,
     /// How many points the lines have together.
     line_points: u64,
+    /// How many points the polygons have together.
+    polygon_points: u64,
+    /// Polygon rings cleaned at the finest grid, by feature rank, for the zooms still to come.
+    cleaned: Vec<Option<Vec<repair.Ring>>>,
     reach: Reach,
     /// Scratch space.
     value: std.bytes.Bytes,
@@ -65,6 +69,8 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         latest: 0,
         has_zooms: false,
         line_points: 0,
+        polygon_points: 0,
+        cleaned: [],
         reach: Reach.new(),
         value: std.bytes.Bytes.new(),
         properties: std.bytes.Bytes.new(),
@@ -87,12 +93,13 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     let id: Option<u64> = fs.pack_properties(f.properties, number.to_u64())
     if id is .None { id = f.id }
     if id is .None && fs.rules.text_ids { id = f.text_id }
-    let one: bool = f.geometry.parts.len() == 1 && positions == 1
+    let one: bool = f.geometry.kind != .Polygon && f.geometry.parts.len() == 1 && positions == 1
     if f.settings.minzoom is .Some(_) || f.settings.maxzoom is .Some(_) { fs.has_zooms = true }
     if f.geometry.kind == .LineString { fs.line_points += positions }
+    if f.geometry.kind == .Polygon { fs.polygon_points += positions }
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
-    let box_key: u64 = fs.pack_geometry(f.geometry.parts, one)
+    let box_key: u64 = fs.pack_geometry(f.geometry.kind, f.geometry.parts, f.geometry.outers, one)
     let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else { box_key }
     fs.items.push(Item { key, at })
 }
@@ -157,15 +164,22 @@ priv fn Features.pack_value(mut fs: Features, value: mvt.Value) {
 }
 
 /// Packs positions, of which there is at least one. Returns where the box around them
-/// comes in geographic order.
-priv fn Features.pack_geometry(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>, one: bool) -> u64 {
+/// comes in geographic order. Each ring of a polygon also gets a byte: 1 if it is an outer ring.
+priv fn Features.pack_geometry(mut fs: Features, kind: mvt.GeometryType, parts: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, one: bool) -> u64 {
     if !one { mvt.push_varint(mut fs.packed, parts.len()) }
     let any: bool = false
+    let first_any: bool = false
     let last = geo.WorldPoint { x: 0, y: 0 }
     let min = last
     let max = last
-    for part in parts {
-        if !one { mvt.push_varint(mut fs.packed, part.len()) }
+    let first_min = last
+    let first_max = last
+    for i in 0..parts.len() {
+        let part: Vec<geojson.LonLat> = parts[i]
+        if !one {
+            if kind == .Polygon { fs.packed.push_byte(if outers[i] { 1 } else { 0 }) }
+            mvt.push_varint(mut fs.packed, part.len())
+        }
         for p in part {
             let at: geo.WorldPoint = fs.projection.place(p.lon, p.lat)
             fs.reach.add(at)
@@ -179,8 +193,19 @@ priv fn Features.pack_geometry(mut fs: Features, parts: Vec<Vec<geojson.LonLat>>
             }
             min = geo.WorldPoint { x: std.num.min(min.x, at.x), y: std.num.min(min.y, at.y) }
             max = geo.WorldPoint { x: std.num.max(max.x, at.x), y: std.num.max(max.y, at.y) }
+            if i == 0 {
+                if !first_any {
+                    first_min = at
+                    first_max = at
+                    first_any = true
+                }
+                first_min = geo.WorldPoint { x: std.num.min(first_min.x, at.x), y: std.num.min(first_min.y, at.y) }
+                first_max = geo.WorldPoint { x: std.num.max(first_max.x, at.x), y: std.num.max(first_max.y, at.y) }
+            }
         }
     }
+    // A polygon sorts by its first ring, as Tippecanoe does; points and lines by all their positions.
+    if kind == .Polygon && first_any { return geo.order_key(first_min, first_max) }
     geo.order_key(min, max)
 }
 
@@ -224,6 +249,46 @@ fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
         if points == 1 { out.add_point(geo.snap(p, fs.grid), fs.is_node(p)) }
     }
     if fs.keeps_nodes { out.tidy() }
+}
+
+/// Replaces `out` with the rings of the polygon that `head` starts, rounded for `grid`.
+fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
+    out.clear()
+    let packed: [u8] = fs.packed.view_of()
+    let next: u64 = head.geometry
+    let parts: u64 = mvt.read_varint(packed, mut next)
+    let p = geo.WorldPoint { x: 0, y: 0 }
+    for _ in 0..parts {
+        let outer: bool = packed[next] != 0
+        next += 1
+        let count: u64 = mvt.read_varint(packed, mut next)
+        let points: Vec<geo.WorldPoint> = Vec.with_capacity(count)
+        for _ in 0..count {
+            p.x += mvt.unzigzag(mvt.read_varint(packed, mut next))
+            p.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
+            points.push(geo.snap(p, fs.grid))
+        }
+        out.push(repair.Ring { points, outer })
+    }
+}
+
+/// Cleans the rings of the polygon that `head` starts once at the finest grid, then cuts them to the
+/// tiles of zoom `z`.
+fn Features.polygon_cuts(mut fs: Features, head: Head, rank: u32, z: u8, detail: u8) -> Vec<repair.Cut> {
+    while fs.cleaned.len() <= rank.to_u64() { fs.cleaned.push(.None) }
+    if fs.cleaned[rank.to_u64()] is .None {
+        let raw: Vec<repair.Ring> = []
+        fs.read_polygons(head, mut raw)
+        fs.cleaned[rank.to_u64()] = .Some(repair.clean(raw.view_of(), geo.finest_unit(fs.grid)))
+    }
+    let grid: u8 = fs.grid
+    let cuts: Vec<repair.Cut> = match fs.cleaned[rank.to_u64()] {
+        .Some(rings) => repair.cut_to_zoom(rings.view_of(), z, grid, detail),
+        .None => [],
+    }
+    // Its highest zoom is the last one that needs them.
+    if z == head.zooms.max { fs.cleaned[rank.to_u64()] = .None }
+    cuts
 }
 
 /// Replaces `out` with all positions of the feature that `head` starts, or with none if it is not
