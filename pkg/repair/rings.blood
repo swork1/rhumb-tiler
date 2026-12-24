@@ -8,23 +8,11 @@ pub struct Ring {
     pub outer: bool,
 }
 
-/// The box that a tile draws, buffer included.
-pub fn tile_box(tile: geo.TileId) -> geo.Box {
-    let span: i64 = geo.TILE_SPAN >> tile.z.to_i64()
-    let reach: i64 = geo.buffer_reach(tile.z)
-    let min = geo.WorldPoint { x: tile.x.to_i64() * span - reach, y: tile.y.to_i64() * span - reach }
-    geo.Box { min, max: geo.WorldPoint { x: min.x + span + 2 * reach, y: min.y + span + 2 * reach } }
-}
-
 /// The ring without repeated points in a row, turned the way its role needs: an outer ring winds
 /// clockwise on the screen, a hole the other way. A ring that winds neither way is turned as an outer
 /// ring that does not.
 pub fn normalized(points: [geo.WorldPoint], outer: bool) -> Vec<geo.WorldPoint> {
-    let out: Vec<geo.WorldPoint> = []
-    for p in points {
-        if out.len() == 0 || out[out.len() - 1] != p { out.push(p) }
-    }
-    if out.len() > 1 && out[0] == out[out.len() - 1] { out.truncate(out.len() - 1) }
+    let out: Vec<geo.WorldPoint> = without_repeats(points)
     if out.len() < 2 { return out }
     let sign: i32 = area_sign(out.view_of())
     let wrong: bool = if outer { sign <= 0 } else { sign >= 0 }
@@ -32,65 +20,89 @@ pub fn normalized(points: [geo.WorldPoint], outer: bool) -> Vec<geo.WorldPoint> 
     out
 }
 
-/// The part of `points` inside `box`, as a ring, or nothing. Edges that leave and come back along the
-/// box edge may leave a ring that runs along that edge more than once; the winding inside the box is
-/// still right. Each side cuts the ring the way a line is cut to the box, top and bottom first.
-pub fn clipped(points: [geo.WorldPoint], outer: bool, box: geo.Box) -> Vec<geo.WorldPoint> {
-    // Cut the ring the way it is written, as a line is cut, then turn it the way its role needs.
-    let ring: Vec<geo.WorldPoint> = []
-    for p in points { if ring.len() == 0 || ring[ring.len() - 1] != p { ring.push(p) } }
-    if ring.len() > 1 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
-    if ring.len() < 3 { return [] }
-    let far: i64 = 1 << 44
-    let sides: [geo.Box; 4] = [
-        geo.Box { min: geo.WorldPoint { x: -far, y: box.min.y }, max: geo.WorldPoint { x: far, y: far } },
-        geo.Box { min: geo.WorldPoint { x: -far, y: -far }, max: geo.WorldPoint { x: far, y: box.max.y } },
-        geo.Box { min: geo.WorldPoint { x: box.min.x, y: -far }, max: geo.WorldPoint { x: far, y: far } },
-        geo.Box { min: geo.WorldPoint { x: -far, y: -far }, max: geo.WorldPoint { x: box.max.x, y: far } },
-    ]
-    let current: Vec<geo.WorldPoint> = ring
-    for side in sides {
-        if current.len() == 0 { break }
-        current = clip_side(current.view_of(), side)
-    }
-    if current.len() < 3 { return [] }
-    let sign: i32 = area_sign(current.view_of())
-    let wrong: bool = if outer { sign <= 0 } else { sign >= 0 }
-    if wrong { current.reverse() }
-    current
-}
-
-fn in_box(box: geo.Box, p: geo.WorldPoint) -> bool {
-    p.x >= box.min.x && p.x <= box.max.x && p.y >= box.min.y && p.y <= box.max.y
-}
-
-/// Sutherland-Hodgman clipping against one side of the box, which reaches far enough past the box on
-/// the other sides to hold any point.
-fn clip_side(points: [geo.WorldPoint], side: geo.Box) -> Vec<geo.WorldPoint> {
+/// The ring without repeated points in a row or a repeated closing point, in the order given.
+pub fn without_repeats(points: [geo.WorldPoint]) -> Vec<geo.WorldPoint> {
     let out: Vec<geo.WorldPoint> = []
-    let n: u64 = points.len()
-    let prev: geo.WorldPoint = points[n - 1]
-    let prev_in: bool = in_box(side, prev)
-    for i in 0..n {
-        let cur: geo.WorldPoint = points[i]
-        let cur_in: bool = in_box(side, cur)
-        if cur_in {
-            if !prev_in {
-                if geo.Segment.cut(geo.Segment { from: prev, to: cur }, side) is .Some(c) { push_distinct(mut out, c.from) }
-            }
-            push_distinct(mut out, cur)
-        } else if prev_in {
-            if geo.Segment.cut(geo.Segment { from: prev, to: cur }, side) is .Some(c) { push_distinct(mut out, c.to) }
-        }
-        prev = cur
-        prev_in = cur_in
+    for p in points {
+        if out.len() == 0 || out[out.len() - 1] != p { out.push(p) }
     }
     if out.len() > 1 && out[0] == out[out.len() - 1] { out.truncate(out.len() - 1) }
     out
 }
 
-fn push_distinct(mut out: Vec<geo.WorldPoint>, p: geo.WorldPoint) {
-    if out.len() == 0 || out[out.len() - 1] != p { out.push(p) }
+/// The part of `points` inside the box of `tile`, buffer included, as a ring, or nothing. It cuts
+/// the ring the way Tippecanoe does: Sutherland-Hodgman against the top, right, bottom and left
+/// sides in turn, with the points in tile-local world units and crossings kept as fractions until
+/// each point left is rounded to a whole world unit.
+pub fn clipped(points: [geo.WorldPoint], outer: bool, tile: geo.TileId) -> Vec<geo.WorldPoint> {
+    let ring: Vec<geo.WorldPoint> = []
+    for p in points { if ring.len() == 0 || ring[ring.len() - 1] != p { ring.push(p) } }
+    if ring.len() > 1 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
+    if ring.len() < 3 { return [] }
+    let span: i64 = geo.TILE_SPAN >> tile.z.to_i64()
+    let reach: i64 = geo.buffer_reach(tile.z)
+    let ox: i64 = tile.x.to_i64() * span
+    let oy: i64 = tile.y.to_i64() * span
+    let minx: f64 = (0 - reach).to_f64()
+    let miny: f64 = minx
+    let maxx: f64 = (span + reach).to_f64()
+    let maxy: f64 = maxx
+    let current: Vec<Point> = Vec.with_capacity(ring.len())
+    for p in ring { current.push(Point { x: (p.x - ox).to_f64(), y: (p.y - oy).to_f64() }) }
+    let out = current
+    for edge in 0..4 {
+        if out.len() == 0 { break }
+        let next: Vec<Point> = Vec.with_capacity(out.len() + 4)
+        let prev: Point = out[out.len() - 1]
+        let prev_in: bool = inside(prev, edge, minx, miny, maxx, maxy)
+        for cur in out {
+            let cur_in: bool = inside(cur, edge, minx, miny, maxx, maxy)
+            if cur_in {
+                if !prev_in { next.push(intersect(prev, cur, edge, minx, miny, maxx, maxy)) }
+                next.push(cur)
+            } else if prev_in {
+                next.push(intersect(prev, cur, edge, minx, miny, maxx, maxy))
+            }
+            prev = cur
+            prev_in = cur_in
+        }
+        out = next
+    }
+    let result: Vec<geo.WorldPoint> = []
+    for p in out {
+        let q: geo.WorldPoint = geo.WorldPoint { x: round_near(p.x) + ox, y: round_near(p.y) + oy }
+        if result.len() == 0 || result[result.len() - 1] != q { result.push(q) }
+    }
+    while result.len() > 1 && result[0] == result[result.len() - 1] { result.pop() ?? break }
+    if result.len() < 3 { return [] }
+    result
+}
+
+/// A point while a ring is being cut, as a fraction of a world unit.
+@derive(Copy)
+struct Point {
+    x: f64,
+    y: f64,
+}
+
+/// Whether `p` is strictly inside `edge`: 0 top, 1 right, 2 bottom, 3 left.
+fn inside(p: Point, edge: u64, minx: f64, miny: f64, maxx: f64, maxy: f64) -> bool {
+    match edge {
+        0 => p.y > miny,
+        1 => p.x < maxx,
+        2 => p.y < maxy,
+        _ => p.x > minx,
+    }
+}
+
+/// Where the segment from `a` to `b` crosses `edge`.
+fn intersect(a: Point, b: Point, edge: u64, minx: f64, miny: f64, maxx: f64, maxy: f64) -> Point {
+    match edge {
+        0 => Point { x: a.x + (b.x - a.x) * (miny - a.y) / (b.y - a.y), y: miny },
+        1 => Point { x: maxx, y: a.y + (b.y - a.y) * (maxx - a.x) / (b.x - a.x) },
+        2 => Point { x: a.x + (b.x - a.x) * (maxy - a.y) / (b.y - a.y), y: maxy },
+        _ => Point { x: minx, y: a.y + (b.y - a.y) * (minx - a.x) / (b.x - a.x) },
+    }
 }
 
 /// Nearest whole number, exact halves away from zero.

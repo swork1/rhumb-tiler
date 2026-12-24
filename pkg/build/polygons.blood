@@ -14,8 +14,8 @@ fn Polygons.new() -> Polygons { Polygons { packed: std.bytes.Bytes.new() } }
 /// Cuts the polygon that `head` starts to the tiles of zoom `z`. Adds a placement for each tile that
 /// draws something, if `draw` is true. Returns whether any tile holds a part of it, even if too small
 /// to draw.
-fn Polygons.place(mut p: Polygons, mut features: Features, head: Head, mut out: Vec<Placement>, rank: u32, layer: u32, z: u8, detail: u8, draw: bool) -> bool {
-    let cuts: Vec<repair.Cut> = features.polygon_cuts(head, rank, z, detail)
+fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<Placement>, rank: u32, layer: u32, z: u8, detail: u8, draw: bool) -> bool {
+    let cuts: Vec<repair.Cut> = features.polygon_cuts(head, z, detail)
     let reached: bool = false
     for c in cuts {
         if c.reached { reached = true }

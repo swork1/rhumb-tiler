@@ -35,8 +35,6 @@ pub struct Features {
     line_points: u64,
     /// How many points the polygons have together.
     polygon_points: u64,
-    /// Polygon rings cleaned at the finest grid, by feature rank, for the zooms still to come.
-    cleaned: Vec<Option<Vec<repair.Ring>>>,
     reach: Reach,
     /// Scratch space.
     value: std.bytes.Bytes,
@@ -70,7 +68,6 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         has_zooms: false,
         line_points: 0,
         polygon_points: 0,
-        cleaned: [],
         reach: Reach.new(),
         value: std.bytes.Bytes.new(),
         properties: std.bytes.Bytes.new(),
@@ -254,27 +251,15 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
             p.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
             points.push(geo.snap(p, fs.grid))
         }
-        out.push(repair.Ring { points, outer })
+        out.push(repair.Ring { points: repair.normalized(points.view_of(), outer), outer })
     }
 }
 
-/// Cleans the rings of the polygon that `head` starts once at the finest grid, then cuts them to the
-/// tiles of zoom `z`.
-fn Features.polygon_cuts(mut fs: Features, head: Head, rank: u32, z: u8, detail: u8) -> Vec<repair.Cut> {
-    while fs.cleaned.len() <= rank.to_u64() { fs.cleaned.push(.None) }
-    if fs.cleaned[rank.to_u64()] is .None {
-        let raw: Vec<repair.Ring> = []
-        fs.read_polygons(head, mut raw)
-        fs.cleaned[rank.to_u64()] = .Some(repair.clean(raw.view_of(), geo.finest_unit(fs.grid)))
-    }
-    let grid: u8 = fs.grid
-    let cuts: Vec<repair.Cut> = match fs.cleaned[rank.to_u64()] {
-        .Some(rings) => repair.cut_to_zoom(rings.view_of(), z, grid, detail),
-        .None => [],
-    }
-    // Its highest zoom is the last one that needs them.
-    if z == head.zooms.max { fs.cleaned[rank.to_u64()] = .None }
-    cuts
+/// Cuts the rings of the polygon that `head` starts to the tiles of zoom `z`.
+fn Features.polygon_cuts(fs: Features, head: Head, z: u8, detail: u8) -> Vec<repair.Cut> {
+    let raw: Vec<repair.Ring> = []
+    fs.read_polygons(head, mut raw)
+    repair.cut_to_zoom(raw.view_of(), z, fs.grid, detail)
 }
 
 /// Replaces `out` with all positions of the feature that `head` starts, or with none if it is not
