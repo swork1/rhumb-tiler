@@ -36,7 +36,7 @@ test "points that have to stay do so after a cut, but new ones do not" {
     p.start_line()
     for x in [half - 5, half + half / 2, half + half / 2 + 9] { p.add_point(geo.WorldPoint { x, y: 9 }, true) }
     let spare = Pieces.new()
-    p.cut_to_tiles(mut spare, 1, 20)
+    p.cut_to_tiles(mut spare, 1, geo.Grid.standard(20))
     assert p.tile_count() == 2
     for i in 0..2 {
         let (x, _) = p.tile_at(i)

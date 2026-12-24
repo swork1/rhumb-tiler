@@ -7,12 +7,6 @@ pub const TILE_SPAN: i64 = 1 << 32
 /// Highest zoom level Tippecanoe accepts.
 pub const MAX_ZOOM: u8 = 24
 
-/// Detail at the maximum zoom and below, where a tile is `2^detail` units across.
-pub const FULL_DETAIL: u8 = 12
-
-/// Tile extent (units per side) at the default detail of 12.
-pub const EXTENT: i32 = 4096
-
 /// A tile by zoom, column, and row. Rows count from the north.
 @derive(Copy, Eq)
 pub struct TileId {
@@ -31,9 +25,29 @@ pub fn is_valid(t: TileId) -> bool {
     t.z <= MAX_ZOOM && t.x < tiles_across(t.z) && t.y < tiles_across(t.z)
 }
 
-/// Detail at zoom `z` in a tileset that ends at `maxzoom`, where a tile is `2^detail` units across.
-/// It is 12 unless that is finer than the world grid. Zooms below `maxzoom` share one detail.
-pub fn detail_at(z: u8, maxzoom: u8) -> u8 {
-    let finest: u8 = if z == maxzoom { maxzoom } else { maxzoom - 1 }
-    std.num.min(FULL_DETAIL, 32 - finest)
+/// How finely tiles are drawn. One is `2^detail` units across.
+@derive(Copy, Eq)
+pub struct Detail {
+    /// At the highest zoom.
+    pub last: u8,
+    /// At the zooms below it.
+    pub below: u8,
 }
+
+/// The detail of every zoom unless asked for another.
+pub const USUAL_DETAIL: u8 = 12
+
+/// The usual detail, or as much of it as fits.
+pub fn Detail.standard(maxzoom: u8) -> Detail { Detail { last: USUAL_DETAIL, below: USUAL_DETAIL }.fit(maxzoom) }
+
+/// The detail without what is finer than the world grid in a tileset that ends at `maxzoom`. All zooms
+/// below that share what fits the last of them.
+pub fn Detail.fit(d: Detail, maxzoom: u8) -> Detail {
+    Detail { last: std.num.min(d.last, 32 - maxzoom), below: std.num.min(d.below, 33 - maxzoom) }
+}
+
+/// The detail at zoom `z`.
+pub fn Detail.at(d: Detail, z: u8, maxzoom: u8) -> u8 { if z == maxzoom { d.last } else { d.below } }
+
+/// The grid that holds every position a tile at `maxzoom` can have.
+pub fn Detail.grid(d: Detail, maxzoom: u8, buffer: u8) -> Grid { Grid { shift: 32 - maxzoom - d.last, buffer } }

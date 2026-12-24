@@ -1,0 +1,51 @@
+/// What a tileset cuts its features to: the finest positions there are, and the tiles with the buffer
+/// around each one.
+namespace geo
+
+@derive(Copy)
+pub struct Grid {
+    /// Positions are whole multiples of `2^shift` world units.
+    pub shift: u8,
+    /// How far tiles reach past their edges, in 256ths of their width.
+    pub buffer: u8,
+}
+
+/// The buffer of a tile unless asked for another.
+pub const BUFFER: u8 = 5
+
+/// The grid of a tileset that ends at `maxzoom`, with the usual detail and buffer.
+pub fn Grid.standard(maxzoom: u8) -> Grid { Detail.standard(maxzoom).grid(maxzoom, BUFFER) }
+
+/// The distance between two positions next to each other, in world units.
+pub fn Grid.unit(g: Grid) -> i64 { 1 << g.shift.to_i64() }
+
+/// Rounds `p` to the grid. Tippecanoe does this before it makes any tile, so lower zooms round an
+/// already rounded position.
+pub fn Grid.snap(g: Grid, p: WorldPoint) -> WorldPoint {
+    WorldPoint { x: round_local(p.x, g.shift) * g.unit(), y: round_local(p.y, g.shift) * g.unit() }
+}
+
+/// Width of the buffer at zoom `z` in world units. It is a whole number at every zoom.
+pub fn Grid.reach(g: Grid, z: u8) -> i64 { (TILE_SPAN >> z.to_i64()) * g.buffer.to_i64() / 256 }
+
+/// Columns and rows of tiles, ends included. Empty if an end comes before its start.
+@derive(Copy)
+pub struct TileBox {
+    pub west: i64,
+    pub east: i64,
+    pub north: i64,
+    pub south: i64,
+}
+
+/// The tiles whose buffered boxes touch the box from `min` to `max`.
+pub fn Grid.tiles_near(g: Grid, min: WorldPoint, max: WorldPoint, z: u8) -> TileBox {
+    let span: i64 = TILE_SPAN >> z.to_i64()
+    let last: i64 = (1 << z.to_i64()) - 1
+    let reach: i64 = g.reach(z)
+    TileBox {
+        west: std.num.max(floor_div(min.x - reach - 1, span), 0),
+        east: std.num.min(floor_div(max.x + reach, span), last),
+        north: std.num.max(floor_div(min.y - reach - 1, span), 0),
+        south: std.num.min(floor_div(max.y + reach, span), last),
+    }
+}

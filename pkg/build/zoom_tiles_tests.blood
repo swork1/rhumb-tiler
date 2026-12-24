@@ -281,3 +281,18 @@ test "lower zooms round positions already rounded to the maximum zoom" {
     assert alone.len() == 2 && alone[1].x == -80
     assert below.len() == 1 && below[0].x == 4016
 }
+
+test "detail and buffer decide where a point is and which tiles have it" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 1)
+    fs.draw_with(geo.Detail { last: 8, below: 4 }, 0, 1)
+    // A little east of longitude 0, which the usual buffer would reach.
+    fs.add(pt(0.8, 10.0), "t")
+    fs.sort(.Geographic)
+    for (z, extent, x) in [(0u8, 16u32, 8i32), (1, 256, 1)] {
+        let placed = place_features(mut fs, ZoomRange { min: 0, max: 1 }, z)
+        let tiles: Vec<Tile> = []
+        while placed.next(fs) is .Some(tile) { tiles.push(tile) }
+        assert tiles.len() == 1 && tiles[0].layers[0].drawn.extent == extent
+        assert point_at(tiles, 0, 0).x == x
+    }
+}

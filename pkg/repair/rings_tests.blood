@@ -3,11 +3,13 @@ namespace repair
 /// Tile 0/0/0 with its buffer reaches this far past its sides.
 const FAR: i64 = geo.TILE_SPAN + geo.TILE_SPAN / 2
 
+const REACH: i64 = geo.TILE_SPAN / 32
+
 fn at(x: i64, y: i64) -> geo.WorldPoint { geo.WorldPoint { x, y } }
 
 fn cut(points: [geo.WorldPoint], tile: geo.TileId) -> Vec<geo.WorldPoint> {
     let crossings: Vec<geo.WorldPoint> = []
-    clipped(points, tile, false, mut crossings)
+    clipped(points, tile, REACH, false, mut crossings)
 }
 
 test "a ring inside the tile stays as it is, without its closing point" {
@@ -16,7 +18,7 @@ test "a ring inside the tile stays as it is, without its closing point" {
 }
 
 test "a cut ring still starts where it did if that is inside" {
-    let edge: i64 = geo.TILE_SPAN + geo.buffer_reach(0)
+    let edge: i64 = geo.TILE_SPAN + REACH
     let whole = geo.TileId { z: 0, x: 0, y: 0 }
     // The way back to the start crosses the edge, and that crossing comes last.
     assert cut([at(100, 100), at(FAR, 100), at(FAR, 200), at(100, 200)], whole) == [at(100, 100), at(edge, 100), at(edge, 200), at(100, 200)]
@@ -31,9 +33,9 @@ test "nothing is left of a ring beside the tile" {
 test "a ring can get a point where it crosses a side of the tile proper" {
     let whole = geo.TileId { z: 0, x: 0, y: 0 }
     let side: i64 = geo.TILE_SPAN
-    let edge: i64 = side + geo.buffer_reach(0)
+    let edge: i64 = side + REACH
     let crossings: Vec<geo.WorldPoint> = []
-    let ring = clipped([at(100, 100), at(FAR, 100), at(FAR, 200), at(100, 200)], whole, true, mut crossings)
+    let ring = clipped([at(100, 100), at(FAR, 100), at(FAR, 200), at(100, 200)], whole, REACH, true, mut crossings)
     assert ring == [at(100, 100), at(side, 100), at(edge, 100), at(edge, 200), at(side, 200), at(100, 200)]
     assert crossings == [at(side, 100), at(side, 200)]
 }

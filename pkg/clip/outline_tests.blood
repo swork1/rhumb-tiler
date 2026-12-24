@@ -4,7 +4,7 @@ namespace clip
 fn outline_text(line: [(i64, i64)], z: u8) -> str {
     let p = whole([line])
     let spare = Pieces.new()
-    p.cut_to_tiles(mut spare, z, z)
+    p.cut_to_tiles(mut spare, z, geo.Grid.standard(z))
     let drawn = Drawn.new()
     p.draw(0, z, 12, mut drawn)
     let out = Outline.new()
