@@ -118,7 +118,7 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
     let box_key: u64 = fs.pack_geometry(f.geometry.kind, f.geometry.parts, f.geometry.outers, one)
-    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else if f.geometry.kind == .Polygon { polygon_key(f.geometry.parts, f.geometry.outers, fs.projection, fs.grid, fs.shrink == .DropDensest) } else { box_key }
+    let key: u64 = if f.geometry.kind == .LineString { fs.line_key(f.geometry.parts) } else if f.geometry.kind == .Polygon { polygon_key(f.geometry.parts, f.geometry.outers, fs.projection, fs.grid, fs.shrink.is_densest()) } else { box_key }
     fs.items.push(Item { key, at })
 }
 
@@ -329,7 +329,6 @@ fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64) -> mvt.Geometr
     head.kind()
 }
 
-/// Whether there are no features.
 /// Whether tiny polygons are reduced to squares at a zoom.
 @derive(Copy, Eq)
 pub enum TinyMode {
@@ -344,6 +343,7 @@ pub fn Features.tiny_polygons(mut fs: Features, size: u32, mode: TinyMode) {
     fs.tiny_mode = mode
 }
 
+/// Whether there are no features.
 pub fn Features.is_empty(fs: Features) -> bool { fs.items.len() == 0 }
 
 pub fn Features.len(fs: Features) -> u64 { fs.items.len() }

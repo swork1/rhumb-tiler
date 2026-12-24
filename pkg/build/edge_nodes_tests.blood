@@ -45,10 +45,14 @@ test "so does a line that runs along the edge" {
 test "places are nodes only in their own tile" {
     let nodes = EdgeNodes.new()
     let place = geo.WorldPoint { x: geo.TILE_SPAN / 2, y: 7 }
-    nodes.add(EAST, [geo.WorldPoint { x: geo.TILE_SPAN / 2, y: 90 }, place])
+    nodes.add(EAST, 3, [geo.WorldPoint { x: geo.TILE_SPAN / 2, y: 90 }, place])
+    nodes.add(EAST, 5, [place])
     nodes.sort()
     assert nodes.has(EAST, place)
     assert !nodes.has(geo.TileId { z: 1, x: 0, y: 0 }, place)
+    // A node is still there while any polygon has it.
+    assert nodes.without(tile_key(EAST), [3]).has(EAST, place)
+    assert !nodes.without(tile_key(EAST), [3, 5]).has(EAST, place)
     assert beside_edge(EAST, place)
     assert !beside_edge(EAST, geo.WorldPoint { x: place.x + 1, y: 7 })
 }

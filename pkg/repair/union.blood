@@ -12,17 +12,37 @@ const MANY: u64 = 100000
 /// The union of `rings`, each an outside or a hole by the way it goes around, without closing points.
 /// Each outside comes before its holes.
 pub fn union(rings: [Vec<geo.TilePoint>]) -> Vec<Vec<geo.TilePoint>> {
-    if middle(rings) is .Some(m) {
-        let halves: Vec<Vec<geo.TilePoint>> = union(rings[..m])
-        halves.append_move(union(rings[m..]))
-        return union_of(halves.view_of())
+    let given: Vec<Vec<At>> = [[At { x: p.x.to_i64(), y: p.y.to_i64() } for p in ring] for ring in rings]
+    // Rounding a crossing to finer units moves the edges less. But if one is not at a whole tile unit,
+    // rounding that again could make edges cross, so then all is done in tile units.
+    [[geo.TilePoint { x: at.x.to_i32(), y: at.y.to_i32() } for at in ring] for ring in union_in(given.view_of(), FINER)]
+}
+
+/// The same for rings in world units, which are fine enough as they are.
+pub fn union_of_world(rings: [Ring]) -> Vec<Ring> {
+    let given: Vec<Vec<At>> = [[At { x: p.x, y: p.y } for p in ring.points] for ring in rings]
+    let out: Vec<Ring> = []
+    for ring in union_in(given.view_of(), 1) {
+        let points: Vec<geo.WorldPoint> = [geo.WorldPoint { x: at.x, y: at.y } for at in ring]
+        let outer: bool = area_of(points.view_of()) > 0.0
+        out.push(Ring { points, outer })
     }
-    union_of(rings)
+    out
+}
+
+/// The union, swept in units `scale` times finer if the result allows it.
+priv fn union_in(rings: [Vec<At>], scale: i64) -> Vec<Vec<At>> {
+    if middle(rings) is .Some(m) {
+        let halves: Vec<Vec<At>> = union_in(rings[..m], scale)
+        halves.append_move(union_in(rings[m..], scale))
+        return union_whole(halves.view_of(), scale)
+    }
+    union_whole(rings, scale)
 }
 
 /// Where to split a polygon of many points: at the first outside ring in its second half. `None` if it
 /// has few points or no such ring.
-priv fn middle(rings: [Vec<geo.TilePoint>]) -> Option<u64> {
+priv fn middle(rings: [Vec<At>]) -> Option<u64> {
     let points: u64 = 0
     for ring in rings { points += ring.len() + 1 }
     if points < MANY { return .None }
@@ -34,48 +54,46 @@ priv fn middle(rings: [Vec<geo.TilePoint>]) -> Option<u64> {
     .None
 }
 
-priv fn goes_around_outside(ring: [geo.TilePoint]) -> bool {
-    let doubled: i64 = 0
+priv fn goes_around_outside(ring: [At]) -> bool {
+    let doubled: f64 = 0.0
     for i in 0..ring.len() {
-        let a: geo.TilePoint = ring[i]
-        let b: geo.TilePoint = ring[(i + 1) % ring.len()]
-        doubled += a.x.to_i64() * b.y.to_i64() - a.y.to_i64() * b.x.to_i64()
+        let a: At = ring[i]
+        let b: At = ring[(i + 1) % ring.len()]
+        doubled += (a.x - ring[0].x).to_f64() * (b.y - ring[0].y).to_f64() - (a.y - ring[0].y).to_f64() * (b.x - ring[0].x).to_f64()
     }
-    doubled > 0
+    doubled > 0.0
 }
 
-priv fn union_of(rings: [Vec<geo.TilePoint>]) -> Vec<Vec<geo.TilePoint>> {
-    let proper: Vec<Vec<geo.TilePoint>> = [without_repeats(ring.view_of()) for ring in rings]
+priv fn union_whole(rings: [Vec<At>], scale: i64) -> Vec<Vec<At>> {
+    let proper: Vec<Vec<At>> = [without_repeats(ring.view_of()) for ring in rings]
     proper.retain { ring => ring.len() >= 3 }
-    // Rounding a crossing to finer units moves the edges less. But if one is not at a whole tile unit,
-    // rounding that again could make edges cross, so then all is done in tile units.
-    union_at(proper.view_of(), FINER) ?? (union_at(proper.view_of(), 1) ?? [])
+    if scale == 1 { return union_at(proper.view_of(), 1) ?? [] }
+    union_at(proper.view_of(), scale) ?? (union_at(proper.view_of(), 1) ?? [])
 }
 
 /// A ring without the points that are at the same place as the one before.
-priv fn without_repeats(ring: [geo.TilePoint]) -> Vec<geo.TilePoint> {
-    let out: Vec<geo.TilePoint> = ring.to_vec()
+priv fn without_repeats(ring: [At]) -> Vec<At> {
+    let out: Vec<At> = ring.to_vec()
     out.dedup()
     while out.len() > 1 && out[0] == out[out.len() - 1] { out.truncate(out.len() - 1) }
     out
 }
 
-/// The union in units `scale` times finer than those of the tile, or `None` if one of its points is not
-/// at a whole tile unit.
-priv fn union_at(rings: [Vec<geo.TilePoint>], scale: i64) -> Option<Vec<Vec<geo.TilePoint>>> {
+/// The union in units `scale` times finer, or `None` if one of its points is not at a whole unit.
+priv fn union_at(rings: [Vec<At>], scale: i64) -> Option<Vec<Vec<At>>> {
     let outline = Outline.new()
-    for ring in rings { outline.add([At { x: p.x.to_i64() * scale, y: p.y.to_i64() * scale } for p in ring].view_of()) }
+    for ring in rings { outline.add([At { x: p.x * scale, y: p.y * scale } for p in ring].view_of()) }
     let loops: Loops = swept(move outline)
     loops.settle()
-    let out: Vec<Vec<geo.TilePoint>> = []
+    let out: Vec<Vec<At>> = []
     for l in loops.in_order() {
-        let ring: Vec<geo.TilePoint> = []
+        let ring: Vec<At> = []
         let first: u64 = loops.loops[l].first
         let k: u64 = first
         while true {
             let at: At = loops.at(k)
             if at.x % scale != 0 || at.y % scale != 0 { return .None }
-            ring.push(geo.TilePoint { x: (at.x / scale).to_i32(), y: (at.y / scale).to_i32() })
+            ring.push(At { x: at.x / scale, y: at.y / scale })
             k = loops.prev(k)
             if k == first { break }
         }

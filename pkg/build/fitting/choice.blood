@@ -1,0 +1,175 @@
+/// What a tile that is too big does with each of its features. It goes through them in geographic order,
+/// as Tippecanoe does: one stays, or it is dropped or merged into the latest one that stayed in the same
+/// layer with the same kind of geometry. The first of each kind always stays.
+///
+/// Tiny polygons are reduced again on the way, because those that go no longer add to the squares that
+/// stand for many of them.
+namespace build
+
+/// What the tile draws after that.
+struct Choice {
+    /// In the order to draw them. What is merged has the rank of the feature that it is merged into.
+    placements: Vec<Placement>,
+    /// How many features are dropped or merged.
+    gone: u64,
+    /// How many tiny polygons there still are.
+    tiny: u64,
+}
+
+/// Which feature draws the placements of the one at `rank`: itself, or the one it is merged into.
+@derive(Copy)
+priv struct Fate {
+    rank: u32,
+    into: u32,
+}
+
+/// Lines that stay, with the ranks of those that are merged into them.
+priv struct MergedLines {
+    rank: u32,
+    layer: u32,
+    others: Vec<u32>,
+}
+
+/// A tile on the way to its choice.
+priv struct Chooser {
+    tile: u64,
+    shrink: Shrink,
+    /// The score that features go up to.
+    after: u64,
+    /// For each layer and kind of geometry, the latest feature that stayed and can take in others.
+    latest: Vec<Option<u32>>,
+    /// The area merged since the latest feature that stayed.
+    merged_area: f64,
+    fates: Vec<Fate>,
+    /// What may have to be drawn again.
+    parts: Vec<Part>,
+    lines: Vec<MergedLines>,
+    tiny: Tiny,
+    /// The ranks of the features that go, in order.
+    gone: Vec<u32>,
+}
+
+/// Lets features go up to the score `after`. `placements` are all that the tile would draw. What it draws
+/// in another way is packed after the rest.
+fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, after: u64, features: Features) -> Choice {
+    let c = Chooser {
+        tile: placements[0].tile,
+        shrink: features.shrink,
+        after,
+        latest: Vec.filled(features.layers.len() * 3, .None),
+        merged_area: 0.0,
+        fates: [],
+        parts: [],
+        lines: [],
+        tiny: NO_TINY,
+        gone: [],
+    }
+    for candidate in t.candidates(placements.view_of(), features) {
+        if c.latest[candidate.group] is .Some(into) && c.shrink.takes(candidate.score, c.merged_area, after) {
+            c.let_go(candidate, into, t.polygons, features)
+        } else if candidate.kind == .Polygon {
+            c.keep_polygon(candidate, t.polygons, features)
+        } else {
+            c.keep(candidate)
+        }
+    }
+    let drawn: Vec<(Placement, u32)> = []
+    c.redraw_polygons(mut t.polygons, features, mut drawn)
+    c.redraw_lines(mut t.lines, t.polygons.edges, features, mut drawn)
+    c.fates.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.rank.cmp(b.rank) }
+    for p in placements {
+        if c.drawn_by(p.rank) is .Some(into) { drawn.push((Placement { rank: into, ..p }, p.rank)) }
+    }
+    drawn.sort_by { (a: (Placement, u32), b: (Placement, u32)) -> std.Ordering => compare_drawn(a, b, features) }
+    Choice { placements: [d.0 for d in drawn], gone: c.gone.len(), tiny: c.tiny.count }
+}
+
+/// By layer, then in the order to draw, then a feature before those that are merged into it.
+priv fn compare_drawn(a: (Placement, u32), b: (Placement, u32), features: Features) -> std.Ordering {
+    let by_feature: std.Ordering = if features.order == .Input {
+        features.at(a.0.rank).cmp(features.at(b.0.rank))
+    } else {
+        a.0.rank.cmp(b.0.rank)
+    }
+    a.0.layer.cmp(b.0.layer).then(by_feature).then(a.1.cmp(b.1))
+}
+
+/// Keeps points or lines.
+priv fn Chooser.keep(mut c: Chooser, candidate: Candidate) {
+    if candidate.kind == .Point { c.merged_area = 0.0 }
+    if !candidate.drawn { return }
+    if candidate.kind == .LineString && c.shrink.merges() {
+        c.lines.push(MergedLines { rank: candidate.rank, layer: candidate.layer, others: [] })
+    } else {
+        c.fates.push(Fate { rank: candidate.rank, into: candidate.rank })
+    }
+    c.note_kept(candidate)
+}
+
+priv fn Chooser.keep_polygon(mut c: Chooser, candidate: Candidate, polygons: Polygons, features: Features) {
+    let part: Part = polygons.raw_part(c.tile, candidate, features)
+    if polygons.reduces { part.reduce(features.tiny_size, polygons.z, polygons.detail, mut c.tiny) }
+    if part.rings.len() == 0 || too_small(part.rings.view_of(), polygons.z, polygons.detail) { return }
+    c.parts.push(part)
+    c.note_kept(candidate)
+}
+
+priv fn Chooser.note_kept(mut c: Chooser, candidate: Candidate) {
+    // Small features are only merged into other small ones.
+    if c.shrink != .MergeSmallest || c.shrink.takes(candidate.score, 0.0, c.after) { c.latest[candidate.group] = .Some(candidate.rank) }
+    c.merged_area = 0.0
+}
+
+/// Drops a feature, or merges it into the one at `into`.
+priv fn Chooser.let_go(mut c: Chooser, candidate: Candidate, into: u32, polygons: Polygons, features: Features) {
+    c.gone.push(candidate.rank)
+    if c.shrink == .MergeSmallest { c.merged_area += candidate.score.to_f64() }
+    if !c.shrink.merges() { return }
+    if candidate.kind == .Polygon {
+        let part: Part = polygons.raw_part(c.tile, candidate, features)
+        let i: u64 = c.parts.view_of().partition_point(|p: Part| -> bool { p.rank < into })
+        c.parts[i].merged = true
+        if !too_small(part.rings.view_of(), polygons.z, polygons.detail) { c.parts[i].rings.append_move(part.rings) }
+    } else if candidate.kind == .Point {
+        c.fates.push(Fate { rank: candidate.rank, into })
+    } else {
+        let i: u64 = c.lines.view_of().partition_point(|l: MergedLines| -> bool { l.rank < into })
+        c.lines[i].others.push(candidate.rank)
+    }
+}
+
+/// Draws the polygons that others are merged into, tiny ones, and those that shared a node with one that
+/// goes. The rest can stay as they were.
+priv fn Chooser.redraw_polygons(mut c: Chooser, mut polygons: Polygons, features: Features, mut out: Vec<(Placement, u32)>) {
+    // Where polygons that go crossed the edges of the tile, there are no nodes any more.
+    let left: EdgeNodes = polygons.edges.without(c.tile, c.gone)
+    std.mem.swap(mut polygons.edges, mut left)
+    for part in c.parts {
+        if !part.reduced && !part.merged && !(part.waits && part.loses_node(left, polygons.edges)) {
+            c.fates.push(Fate { rank: part.rank, into: part.rank })
+        } else if polygons.drawn(part, features) is .Some(p) {
+            out.push((p, part.rank))
+        }
+    }
+    std.mem.swap(mut polygons.edges, mut left)
+}
+
+/// Draws the lines that others are merged into.
+priv fn Chooser.redraw_lines(mut c: Chooser, mut lines: Lines, edges: EdgeNodes, features: Features, mut out: Vec<(Placement, u32)>) {
+    if c.lines.len() == 0 { return }
+    let left: EdgeNodes = edges.without(c.tile, c.gone)
+    for merged in c.lines {
+        if merged.others.len() == 0 {
+            c.fates.push(Fate { rank: merged.rank, into: merged.rank })
+            continue
+        }
+        let at: u64 = lines.merge(tile_id(lines.z, c.tile), merged.rank, merged.others, left, features)
+        out.push((Placement { tile: c.tile, rank: merged.rank, layer: merged.layer, at }, merged.rank))
+    }
+}
+
+/// The feature that draws the placements of the one at `rank`, if any does.
+priv fn Chooser.drawn_by(c: Chooser, rank: u32) -> Option<u32> {
+    let i: u64 = c.fates.view_of().partition_point(|f: Fate| -> bool { f.rank < rank })
+    if i < c.fates.len() && c.fates[i].rank == rank { .Some(c.fates[i].into) } else { .None }
+}

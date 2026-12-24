@@ -59,12 +59,15 @@ test "tiles have usual limits, which can be changed or lifted" {
     assert stop_of(["--maximum-tile-features=-1", "-o", "o.mbtiles", "in.json"]).status == 101
 }
 
-test "features are only dropped when asked to" {
+test "features are only dropped or merged when asked to" {
     assert options_of(["-ad", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropInZoom
     assert options_of(["--drop-fraction-as-needed", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropInZoom
     assert options_of(["-pd", "-ad", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropInTile
     assert options_of(["-pd", "-an", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropSmallest
     assert options_of(["-an", "-as", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropDensest
+    assert options_of(["-an", "-aS", "-o", "o.mbtiles", "in.json"])?.shrink() == .MergeDensest
+    assert options_of(["-ad", "--coalesce-smallest-as-needed", "-o", "o.mbtiles", "in.json"])?.shrink() == .MergeSmallest
+    assert options_of(["-aD", "-o", "o.mbtiles", "in.json"])?.shrink() == .MergeInZoom
     assert options_of(["-o", "o.mbtiles", "in.json"])?.shrink() == .Coarser
 }
 
@@ -168,7 +171,9 @@ test "what would give wrong tiles stops instead" {
     assert stop_of(["-rf500", "-o", "o.mbtiles", "in.json"]).message == "guessing the drop rate is not supported yet"
     assert stop_of(["-B-1", "-o", "o.mbtiles", "in.json"]).status == 1
     assert stop_of(["-r-2", "-o", "o.mbtiles", "in.json"]).status == 1
-    assert stop_of(["-z0", "--coalesce", "-o", "o.mbtiles", "in.json"]).message == "option --coalesce is not supported yet"
+    assert stop_of(["-z0", "--reorder", "-o", "o.mbtiles", "in.json"]).message == "option --reorder is not supported yet"
+    // An option of its own in Tippecanoe, and not short for one of ours.
+    assert stop_of(["-z0", "--coalesce", "-o", "o.mbtiles", "in.json"]).status == 101
     assert stop_of(["-z0", "-pD", "-o", "o.mbtiles", "in.json"]).message == "option -pD is not supported yet"
     assert stop_of(["-z0", "-o", "o.pmtiles", "in.json"]).status == 1
     assert stop_of(["-z0", "-o", "o.mbtiles"]).status == 1

@@ -9,20 +9,34 @@ priv struct EdgeNode {
     tile: u64,
     x: i64,
     y: i64,
+    /// The polygon that crosses there.
+    rank: u32,
 }
 
 fn EdgeNodes.new() -> EdgeNodes { EdgeNodes { nodes: [] } }
 
-/// Adds places in world units. Call `sort` after the last ones.
-fn EdgeNodes.add(mut e: EdgeNodes, tile: geo.TileId, places: [geo.WorldPoint]) {
-    for p in places { e.nodes.push(EdgeNode { tile: tile_key(tile), x: p.x, y: p.y }) }
+/// Adds places, in world units, where the polygon at `rank` crosses the edges of `tile`. Call `sort` after the last ones.
+fn EdgeNodes.add(mut e: EdgeNodes, tile: geo.TileId, rank: u32, places: [geo.WorldPoint]) {
+    for p in places { e.nodes.push(EdgeNode { tile: tile_key(tile), x: p.x, y: p.y, rank }) }
 }
 
 fn EdgeNodes.sort(mut e: EdgeNodes) { e.nodes.sort() }
 
 fn EdgeNodes.has(e: EdgeNodes, tile: geo.TileId, at: geo.WorldPoint) -> bool {
-    let _ = e.nodes.binary_search(EdgeNode { tile: tile_key(tile), x: at.x, y: at.y }) catch { NotFound => return false }
-    true
+    let first = EdgeNode { tile: tile_key(tile), x: at.x, y: at.y, rank: 0 }
+    let i: u64 = e.nodes.view_of().partition_point(|n: EdgeNode| -> bool { n < first })
+    i < e.nodes.len() && EdgeNode { rank: 0, ..e.nodes[i] } == first
+}
+
+/// Those in `tile` that some polygon still has when the ones at the ranks in `gone` are left out.
+fn EdgeNodes.without(e: EdgeNodes, tile: u64, gone: Vec<u32>) -> EdgeNodes {
+    let out = EdgeNodes.new()
+    let i: u64 = e.nodes.view_of().partition_point(|n: EdgeNode| -> bool { n.tile < tile })
+    while i < e.nodes.len() && e.nodes[i].tile == tile {
+        if !has_rank(gone, e.nodes[i].rank) { out.nodes.push(e.nodes[i]) }
+        i += 1
+    }
+    out
 }
 
 /// Whether `at`, in world units, is in line with a side of `tile`. No other point can be an edge node.

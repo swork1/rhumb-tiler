@@ -19,6 +19,9 @@ pub fn Pieces.outline(p: Pieces, l: u64, tile: geo.TileId, mut out: Outline) {
     out.trace(p.points.view_of()[line.from..line.to], .Some(p.kept.view_of()[line.from..line.to]), tile)
 }
 
+/// Replaces `out` with `line`, which is in `tile`.
+pub fn line_outline(line: [geo.WorldPoint], tile: geo.TileId, mut out: Outline) { out.trace(line, .None, tile) }
+
 /// Replaces `out` with `line`, whose points in `kept` have to stay, and with another such point wherever
 /// it enters or leaves the tile, not counting the buffer. Both tiles at an edge then draw the line
 /// through the same place, whatever is left out on either side.

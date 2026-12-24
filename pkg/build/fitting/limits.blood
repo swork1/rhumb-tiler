@@ -15,6 +15,10 @@ pub enum Shrink {
     DropDensest,
     /// Leave out the smallest features, in every tile of the zoom.
     DropSmallest,
+    /// The same three ways for a whole zoom, but merge the features into others instead.
+    MergeInZoom,
+    MergeDensest,
+    MergeSmallest,
 }
 
 /// Whether a tile with this many features and layers drops some. Dropping in order needs more than one
@@ -22,16 +26,24 @@ pub enum Shrink {
 fn Shrink.drops(s: Shrink, features: u64, layers: u64) -> bool {
     match s {
         .Coarser => false,
-        .DropInZoom | .DropInTile => features > layers,
-        .DropDensest | .DropSmallest => true,
+        .DropInZoom | .DropInTile | .MergeInZoom => features > layers,
+        _ => true,
     }
 }
+
+/// Whether the features closest to the one before them go first.
+fn Shrink.is_densest(s: Shrink) -> bool { s == .DropDensest || s == .MergeDensest }
+
+/// Whether the smallest features go first.
+fn Shrink.is_smallest(s: Shrink) -> bool { s == .DropSmallest || s == .MergeSmallest }
+
+fn Shrink.merges(s: Shrink) -> bool { s == .MergeInZoom || s == .MergeDensest || s == .MergeSmallest }
 
 /// How far to aim below the limit, on bytes or on the number of features, as in Tippecanoe.
 fn Shrink.margin(s: Shrink, bytes: bool) -> f64 {
     match s {
-        .DropDensest => 0.8,
-        .DropSmallest => 0.75,
+        .DropDensest | .MergeDensest => 0.8,
+        .DropSmallest | .MergeSmallest => 0.75,
         _ => if bytes { 0.75 } else { 0.95 },
     }
 }
@@ -65,8 +77,10 @@ pub struct TooBig {
 pub struct Reduced {
     /// Features dropped, once for each tile that dropped them.
     pub dropped: u64,
-    /// How many of those the zoom counted as tiny polygons.
-    pub tiny: u64,
+    /// Features merged into others, counted in the same way.
+    pub merged: u64,
+    /// How many more tiny polygons there were than the zoom counted, or fewer if this is negative.
+    pub tiny: i64,
     /// Features past the most that a layer may have, counted in the same way.
     pub capped: u64,
     /// How many times a tile was drawn again on a coarser grid.
@@ -77,4 +91,4 @@ pub struct Reduced {
     pub features: u64,
 }
 
-fn Reduced.none() -> Reduced { Reduced { dropped: 0, tiny: 0, capped: 0, coarser: 0, bytes: 0, features: 0 } }
+fn Reduced.none() -> Reduced { Reduced { dropped: 0, merged: 0, tiny: 0, capped: 0, coarser: 0, bytes: 0, features: 0 } }

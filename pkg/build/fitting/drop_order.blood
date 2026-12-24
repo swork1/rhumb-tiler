@@ -1,25 +1,6 @@
 /// Which features go first when a tile has too many. Each has a score, and those with the lowest go.
 namespace build
 
-/// What to leave out of a tile.
-struct Keep {
-    /// The ranks of the features that go, in order.
-    dropped: Vec<u32>,
-    /// The most features in one layer.
-    cap: u64,
-}
-
-fn Keep.all() -> Keep { Keep { dropped: [], cap: std.u64.MAX } }
-
-fn Keep.drops(k: Keep, rank: u32) -> bool { has_rank(k.dropped, rank) }
-
-/// Whether `ranks`, which are in order, have this one.
-fn has_rank(ranks: Vec<u32>, rank: u32) -> bool {
-    if ranks.len() == 0 { return false }
-    let i: u64 = ranks.view_of().partition_point(|r: u32| -> bool { r < rank })
-    i < ranks.len() && ranks[i] == rank
-}
-
 /// The five highest bits hold the zoom.
 const ZOOM_SHIFT: u64 = 59
 
@@ -38,39 +19,13 @@ fn Features.drop_order(fs: Features, rank: u32) -> u64 {
     std.u64.MAX - ((zoom << ZOOM_SHIFT) | spread)
 }
 
-/// A number for each kind of geometry, below 3.
-fn kind_slot(kind: mvt.GeometryType) -> u64 {
-    match kind {
-        .Point => 0,
-        .LineString => 1,
-        .Polygon => 2,
-    }
-}
-
-/// A feature that a tile could drop.
-@derive(Copy)
-struct Candidate {
-    rank: u32,
-    score: u64,
-    /// A number for its layer and kind of geometry.
-    group: u64,
-    /// Whether the tile draws any of it.
-    drawn: bool,
-}
-
-/// The ranks of the candidates to drop: those that score below `limit`, or `limit` itself if it is
-/// `included`. The first of each kind that a layer draws always stays, as in Tippecanoe.
-fn to_drop(candidates: Vec<Candidate>, limit: u64, included: bool, layers: u64) -> Vec<u32> {
-    let has: Vec<bool> = Vec.filled(layers * 3, false)
-    let out: Vec<u32> = []
-    for c in candidates {
-        if has[c.group] && (c.score < limit || (included && c.score == limit)) {
-            out.push(c.rank)
-        } else if c.drawn {
-            has[c.group] = true
-        }
-    }
-    out
+/// Whether a feature with this score goes when features go up to `after`. Those at `after` itself stay
+/// if the densest go. `merged_area` counts with the size of a feature. Areas are compared as
+/// Tippecanoe does, which rounds large ones.
+fn Shrink.takes(s: Shrink, score: u64, merged_area: f64, after: u64) -> bool {
+    if s.is_densest() { return score < after }
+    if s.is_smallest() { return score.to_f64() + merged_area <= after.to_f64() }
+    score <= after
 }
 
 /// The score to drop features up to so that about `share` of them stay. It is above `after`, where the
