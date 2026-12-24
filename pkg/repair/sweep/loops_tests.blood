@@ -1,0 +1,41 @@
+namespace repair
+
+/// `n` loops of one knot each, all beside each other.
+fn beside(n: u64) -> Loops {
+    let o = Loops.new()
+    for i in 0..n {
+        let l: u64 = o.add_loop()
+        o.start(l, At { x: i.to_i64(), y: 0 })
+        o.put_last(l, NONE)
+    }
+    o
+}
+
+test "a loop that leaves makes a gap, and the next to come takes it" {
+    let o: Loops = beside(4)
+    o.move_into(1, 0)
+    assert o.outer == [0, NONE, 2, 3] && o.loops[0].inner == [1]
+    o.move_into(1, NONE)
+    assert o.outer == [0, 1, 2, 3] && o.loops[0].inner == [NONE]
+}
+
+test "what was inside a loop goes to its heir" {
+    let o: Loops = beside(3)
+    o.move_into(1, 0)
+    assert o.depth(1) == 1
+    o.replace(0, NONE)
+    assert o.is_gone(0) && o.depth(1) == 0
+    assert o.outer == [NONE, 1, 2]
+}
+
+test "knots join one end of a loop, but not twice at one place" {
+    let o: Loops = beside(1)
+    o.add(0, .Back, At { x: 4, y: 0 })
+    o.add(0, .Back, At { x: 4, y: 0 })
+    o.add(0, .Front, At { x: 0, y: 4 })
+    let size: Size = o.size(0)
+    assert size.knots == 3 && size.area == -8.0
+    assert o.at(o.loops[0].first) == At { x: 0, y: 4 }
+    o.reverse(o.loops[0].first)
+    assert o.remeasure(0).area == 8.0
+}

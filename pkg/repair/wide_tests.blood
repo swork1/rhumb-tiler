@@ -1,0 +1,17 @@
+namespace repair
+
+test "wide products and sums are exact" {
+    let big: i64 = 1 << 62
+    assert Wide.mul(big, big).sub(Wide.mul(big, big - 1)) == Wide.mul(big, 1)
+    assert Wide.mul(big, -4).add(Wide.mul(big, 4)) == Wide.zero()
+    assert Wide.mul(-3, 5).sign() == -1 && Wide.mul(-3, -5).sign() == 1 && Wide.mul(0, 5).sign() == 0
+}
+
+test "the area of a ring has the right sign even where 64 bits are too few" {
+    let far: i64 = 1 << 40
+    let ring: Vec<geo.WorldPoint> = [geo.WorldPoint { x: far, y: far }, geo.WorldPoint { x: far + 1, y: far }, geo.WorldPoint { x: far + 1, y: far + 1 }]
+    assert area_sign(ring.view_of()) == 1
+    ring.reverse()
+    assert area_sign(ring.view_of()) == -1
+    assert area_sign([ring[0], ring[1], ring[0]]) == 0
+}

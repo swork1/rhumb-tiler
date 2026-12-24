@@ -1,0 +1,89 @@
+/// Sorting out loops that touch. Once rounded, a loop may pass through the same place twice, run back
+/// along its own edge, or share places and edges with others. Afterwards none does more than touch
+/// another at single points, and each is inside the right one.
+namespace repair
+
+fn Loops.settle(mut o: Loops) {
+    let meetings: Vec<Vec<u64>> = o.meetings()
+    o.turn_right_way()
+    for meeting in meetings { o.remove_shared_edges(meeting.view_of()) }
+    o.split_all(.Loose)
+    o.rebuild_tree()
+    let changed: bool = true
+    while changed {
+        o.join_touching(meetings)
+        changed = o.split_all(.InTree)
+    }
+}
+
+/// The knots at each place that has more than one, from south to north and then west to east. Those in
+/// deeper loops come first.
+priv fn Loops.meetings(o: Loops) -> Vec<Vec<u64>> {
+    let order: Vec<u64> = Vec.from_fn(o.knots.len()) { k => k }
+    let knots: [Knot] = o.knots.view_of()
+    let depths: Vec<u64> = Vec.from_fn(o.loops.len()) { l => o.depth(l) }
+    order.sort_by { (a: u64, b: u64) -> std.Ordering => south_first(knots[a].at, knots[b].at).then(depths[knots[b].owner].cmp(depths[knots[a].owner])) }
+    runs_at_one_place(knots, order.view_of())
+}
+
+fn south_first(a: At, b: At) -> std.Ordering { b.y.cmp(a.y).then(a.x.cmp(b.x)) }
+
+/// Splits sorted knots into those that share a place. Leaves out the ones that are alone.
+fn runs_at_one_place(knots: [Knot], order: [u64]) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    let start: u64 = 0
+    for i in 1..order.len() + 1 {
+        if i < order.len() && knots[order[i]].at == knots[order[start]].at { continue }
+        if i - start > 1 { out.push(order[start..i].to_vec()) }
+        start = i
+    }
+    out
+}
+
+/// Drops loops that are too short, and turns the others so that holes go the other way around.
+priv fn Loops.turn_right_way(mut o: Loops) {
+    for l in 0..o.loops.len() {
+        if o.is_gone(l) { continue }
+        let size: Size = o.remeasure(l)
+        if size.knots < 3 {
+            o.erase(l)
+        } else if (o.depth(l) % 2 == 1) != o.is_hole(l) {
+            o.reverse(o.loops[l].first)
+            o.remeasure(l)
+        }
+    }
+}
+
+/// Works out from scratch which loop is inside which. No loop can be inside a smaller one.
+priv fn Loops.rebuild_tree(mut o: Loops) {
+    let order: Vec<u64> = o.present()
+    let areas: Vec<f64> = o.areas()
+    order.sort_by { (a: u64, b: u64) -> std.Ordering => compared(areas[b], areas[a]) }
+    for i in 0..order.len() {
+        let l: u64 = order[i]
+        if o.size(l).knots < 3 || o.is_flat(l) {
+            o.erase(l)
+            continue
+        }
+        o.loops[l].settled = true
+        let parent: u64 = NONE
+        for back in 0..i {
+            let other: u64 = order[i - 1 - back]
+            if !o.is_gone(other) && o.is_hole(other) != o.is_hole(l) && o.holds(other, l) {
+                parent = other
+                break
+            }
+        }
+        o.move_into(l, parent)
+    }
+}
+
+/// The loops that are not gone, in the order they were made.
+fn Loops.present(o: Loops) -> Vec<u64> { [l for l in 0..o.loops.len() if !o.is_gone(l)] }
+
+/// How much each loop covers, holes included. Those that are gone cover nothing.
+fn Loops.areas(mut o: Loops) -> Vec<f64> {
+    let out: Vec<f64> = Vec.with_capacity(o.loops.len())
+    for l in 0..o.loops.len() { out.push(if o.is_gone(l) { 0.0 } else { std.f64.abs(o.size(l).area) }) }
+    out
+}

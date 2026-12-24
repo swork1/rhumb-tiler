@@ -1,0 +1,205 @@
+/// How the climbs of a sweep draw loops: two start one at a low point, each adds points to its side,
+/// and two close one, or join two, at a high point.
+namespace repair
+
+fn Sweep.draws(s: Sweep, climb: u64) -> bool { s.front.climbs[climb].draws != NONE }
+
+/// Starts a loop at `at`, drawn by two climbs that part there.
+fn Sweep.open_loop(mut s: Sweep, a: u64, b: u64, at: At) {
+    let a_edge: Edge = s.front.edge(a)
+    let b_edge: Edge = s.front.edge(b)
+    let (front, back) = if b_edge.is_flat() || a_edge.lean > b_edge.lean { (a, b) } else { (b, a) }
+    let l: u64 = s.loops.add_loop()
+    s.loops.start(l, at)
+    s.souths.push(at)
+    s.loops.put_last(l, s.loop_around(front))
+    s.set_pen(front, l, .Front, at)
+    s.set_pen(back, l, .Back, at)
+}
+
+priv fn Sweep.set_pen(mut s: Sweep, climb: u64, l: u64, side: Side, at: At) {
+    s.front.climbs[climb].draws = l
+    s.front.climbs[climb].side = side
+    s.front.climbs[climb].last = at
+}
+
+/// The loop around the place of `climb`, or `NONE`: going west, the first one that is met only once.
+priv fn Sweep.loop_around(s: Sweep, climb: u64) -> u64 {
+    let at: u64 = s.front.active.find_index { x => x == climb } ?? return NONE
+    let found: u64 = NONE
+    while at > 0 {
+        at -= 1
+        let other: u64 = s.front.active[at]
+        if other == NONE { continue }
+        let l: u64 = s.front.climbs[other].draws
+        if l == NONE { continue }
+        if found == NONE { found = l } else if found == l { found = NONE }
+    }
+    found
+}
+
+/// Draws the way of a climb to `to`, if it draws anything.
+fn Sweep.draw_to(mut s: Sweep, climb: u64, to: At) {
+    if !s.draws(climb) { return }
+    s.draw_pixels(climb, to)
+    s.add_point(s.front.climbs[climb].draws, s.front.climbs[climb].side, to)
+}
+
+priv fn Sweep.add_point(mut s: Sweep, l: u64, side: Side, at: At) {
+    s.loops.add(l, side, at)
+    s.souths[l] = further_south(s.souths[l], at)
+}
+
+/// Adds a point for each pixel that the edge of a climb passes through on its way to `to`, except the
+/// one it ends in.
+priv fn Sweep.draw_pixels(mut s: Sweep, climb: u64, to: At) {
+    let from: At = s.front.climbs[climb].last
+    if from == to { return }
+    s.front.climbs[climb].last = to
+    let edge: Edge = s.front.edge(climb)
+    let l: u64 = s.front.climbs[climb].draws
+    let side: Side = s.front.climbs[climb].side
+    for r in s.pixels.first_row(from.y)..s.pixels.rows.len() {
+        let row: Row = s.pixels.rows[r]
+        if row.y < to.y { break }
+        let (first, end) = s.pixels.near(edge, row)
+        if first == end { continue }
+        let (west, east) = edge.span_at(row.y)
+        west = std.num.max(west, std.num.min(from.x, to.x))
+        east = std.num.min(east, std.num.max(from.x, to.x))
+        for n in 0..end - first {
+            let at: At = s.pixels.places[if from.x > to.x { end - 1 - n } else { first + n }]
+            if at.x >= west && at.x <= east && at != to { s.add_point(l, side, at) }
+        }
+    }
+}
+
+/// Ends the drawing of two climbs that come together at `at`. If they draw different loops, those
+/// become one.
+fn Sweep.close_loop(mut s: Sweep, a: u64, b: u64, at: At) {
+    s.draw_pixels(b, at)
+    s.draw_to(a, at)
+    let a_loop: u64 = s.front.climbs[a].draws
+    let b_loop: u64 = s.front.climbs[b].draws
+    if a_loop < b_loop { s.join_loops(a, b) } else if b_loop < a_loop { s.join_loops(b, a) }
+    s.front.climbs[a].draws = NONE
+    s.front.climbs[b].draws = NONE
+}
+
+/// Joins the loops that two climbs draw where they come together. The outer one stays, or else the one
+/// that starts further south.
+priv fn Sweep.join_loops(mut s: Sweep, a: u64, b: u64) {
+    let a_loop: u64 = s.front.climbs[a].draws
+    let b_loop: u64 = s.front.climbs[b].draws
+    let keep_a: bool = !s.loops.is_within(a_loop, b_loop) && (s.loops.is_within(b_loop, a_loop) || s.starts_lower(a_loop, b_loop))
+    let (keep, gone) = if keep_a { (a, b) } else { (b, a) }
+    let l: u64 = s.front.climbs[keep].draws
+    let old: u64 = s.front.climbs[gone].draws
+    let side: Side = s.front.climbs[keep].side
+    let same_kind: bool = s.loops.depth(l) % 2 == s.loops.depth(old) % 2
+    let heir: u64 = if same_kind { l } else { s.loops.loops[l].parent }
+    s.loops.splice(l, side, old, s.front.climbs[gone].side)
+    s.souths[l] = further_south(s.souths[l], s.souths[old])
+    s.loops.replace(old, heir)
+    for climb in s.front.active {
+        if climb == NONE || climb == gone || s.front.climbs[climb].draws != old { continue }
+        s.front.climbs[climb].draws = l
+        s.front.climbs[climb].side = side
+        break
+    }
+}
+
+/// Whether loop `l` is somewhere inside loop `other`.
+priv fn Loops.is_within(o: Loops, l: u64, other: u64) -> bool {
+    let parent: u64 = o.loops[l].parent
+    while parent != NONE {
+        if parent == other { return true }
+        parent = o.loops[parent].parent
+    }
+    false
+}
+
+/// Adds the knots of loop `old` to one side of loop `l`, turned around if both were drawn on the same.
+/// Leaves their owner as it was.
+priv fn Loops.splice(mut o: Loops, l: u64, side: Side, old: u64, old_side: Side) {
+    let first: u64 = o.loops[l].first
+    let last: u64 = o.prev(first)
+    let old_first: u64 = o.loops[old].first
+    let old_last: u64 = o.prev(old_first)
+    if side == old_side {
+        o.reverse(old_first)
+        let swap: u64 = old_first
+        old_first = old_last
+        old_last = swap
+    }
+    o.link(last, old_first)
+    o.link(old_last, first)
+    if side == .Front { o.loops[l].first = old_first }
+}
+
+// Which of two loops starts further south.
+
+/// The more southern of two places, or the more western if both are as far south.
+priv fn further_south(a: At, b: At) -> At { if south_first(a, b) == .Greater { b } else { a } }
+
+/// Whether loop `a` starts further south than `b`, or as far south and further west. If both start at
+/// one place, it is the one that opens wider there.
+priv fn Sweep.starts_lower(s: Sweep, a: u64, b: u64) -> bool {
+    if s.souths[a] != s.souths[b] { return further_south(s.souths[a], s.souths[b]) == s.souths[a] }
+    let p: u64 = s.loops.find_lowest(s.loops.loops[a].first)
+    let q: u64 = s.loops.find_lowest(s.loops.loops[b].first)
+    if s.loops.next(p) == p { return false }
+    if s.loops.next(q) == q { return true }
+    s.loops.opens_wider(p, q)
+}
+
+/// The southernmost knot of a circle, and the westernmost of those.
+priv fn Loops.find_lowest(o: Loops, first: u64) -> u64 {
+    let best: u64 = first
+    let same: u64 = NONE
+    let k: u64 = o.next(first)
+    while k != best {
+        let at: At = o.at(k)
+        let best_at: At = o.at(best)
+        if at.y > best_at.y || (at.y == best_at.y && at.x < best_at.x) {
+            best = k
+            same = NONE
+        } else if at == best_at && o.next(k) != best && o.prev(k) != best {
+            same = k
+        }
+        k = o.next(k)
+    }
+    if same == NONE { return best }
+    // The loop comes there more than once, so take the knot where it opens widest.
+    let end: u64 = k
+    while same != end {
+        if !o.opens_wider(end, same) { best = same }
+        same = o.next(same)
+        while o.at(same) != o.at(best) { same = o.next(same) }
+    }
+    best
+}
+
+/// Whether the edges at knot `a` lie flatter than those at `b`, which is at the same place.
+priv fn Loops.opens_wider(o: Loops, a: u64, b: u64) -> bool {
+    let a_before: f64 = o.flatness(a, .Front)
+    let a_after: f64 = o.flatness(a, .Back)
+    let b_before: f64 = o.flatness(b, .Front)
+    let b_after: f64 = o.flatness(b, .Back)
+    let same: bool = nearly(std.f64.max(a_before, a_after), std.f64.max(b_before, b_after)) && nearly(std.f64.min(a_before, a_after), std.f64.min(b_before, b_after))
+    if same { return o.measure(a).area > 0.0 }
+    let widest: f64 = std.f64.max(b_before, b_after)
+    !clearly_below(a_before, widest) || !clearly_below(a_after, widest)
+}
+
+/// How flat the edge before or after knot `k` lies, up to infinity.
+priv fn Loops.flatness(o: Loops, k: u64, side: Side) -> f64 {
+    let at: At = o.at(k)
+    let other: u64 = k
+    while true {
+        other = if side == .Front { o.prev(other) } else { o.next(other) }
+        if other == k || o.at(other) != at { break }
+    }
+    let to: At = o.at(other)
+    if to.y == at.y { std.f64.INFINITY } else { std.f64.abs((to.x - at.x).to_f64() / (to.y - at.y).to_f64()) }
+}

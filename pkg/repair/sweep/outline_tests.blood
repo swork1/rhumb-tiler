@@ -1,0 +1,22 @@
+namespace repair
+
+fn corners(ring: [(i64, i64)]) -> Vec<At> { corners_of([At { x, y } for (x, y) in ring].view_of()) }
+
+test "only the points where a ring turns are corners" {
+    assert corners([(0, 0), (4, 0), (8, 0), (8, 8), (8, 8), (0, 8)]) == [At { x: 0, y: 0 }, At { x: 8, y: 0 }, At { x: 8, y: 8 }, At { x: 0, y: 8 }]
+}
+
+test "a spike is no corner, wherever the ring starts" {
+    let square: Vec<At> = [At { x: 0, y: 0 }, At { x: 8, y: 0 }, At { x: 8, y: 8 }, At { x: 0, y: 8 }]
+    assert corners([(0, 0), (8, 0), (8, 8), (8, 12), (8, 8), (0, 8)]) == square
+    assert corners([(0, 0), (4, 0), (4, 0), (0, 0)]) == []
+}
+
+test "a ring has two climbs for each low point" {
+    let o = Outline.new()
+    // Two low points at the bottom, with a notch between them.
+    o.add([At { x: 0, y: 0 }, At { x: 8, y: 0 }, At { x: 8, y: 8 }, At { x: 4, y: 4 }, At { x: 0, y: 8 }])
+    assert o.lows.len() == 2 && o.climbs.len() == 4
+    for low in o.lows { assert low.y == 8 && !low.flat }
+    for i in 0..o.climbs.len() { assert o.climbs[o.climbs[i].mate].mate == i }
+}

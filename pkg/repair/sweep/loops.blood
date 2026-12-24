@@ -1,0 +1,241 @@
+/// The loops that a sweep draws, and which of them is inside which. A loop is a circle of linked knots,
+/// so that two loops can be joined, or one split, by changing a few links.
+namespace repair
+
+/// One point of a loop. One that was taken out has no owner and no links.
+@derive(Copy)
+struct Knot {
+    at: At,
+    next: u64,
+    prev: u64,
+    /// The loop it is in.
+    owner: u64,
+}
+
+struct Loop {
+    /// The knot it starts with, or `NONE` once the loop is gone.
+    first: u64,
+    /// The loop around it, or `NONE`.
+    parent: u64,
+    /// The loops right inside it. One that left is `NONE`, which is a gap that another can fill.
+    inner: Vec<u64>,
+    /// What it measured last. This does not follow changes to the loop by itself.
+    size: Option<Size>,
+    /// Whether it no longer touches itself.
+    settled: bool,
+}
+
+/// What a loop measures. The area is above 0 for an outside and not for a hole.
+@derive(Copy)
+struct Size {
+    area: f64,
+    knots: u64,
+    min: At,
+    max: At,
+}
+
+struct Loops {
+    knots: Vec<Knot>,
+    loops: Vec<Loop>,
+    /// The loops with none around them, kept like `Loop.inner`.
+    outer: Vec<u64>,
+}
+
+fn Loops.new() -> Loops { Loops { knots: [], loops: [], outer: [] } }
+
+// Knots.
+
+/// A new loop with nothing in it.
+fn Loops.add_loop(mut o: Loops) -> u64 {
+    o.loops.push(Loop { first: NONE, parent: NONE, inner: [], size: .None, settled: false })
+    o.loops.len() - 1
+}
+
+/// Starts loop `l` with a knot at `at`.
+fn Loops.start(mut o: Loops, l: u64, at: At) {
+    let k: u64 = o.knots.len()
+    o.knots.push(Knot { at, next: k, prev: k, owner: l })
+    o.loops[l].first = k
+}
+
+/// Adds a knot to one end of loop `l`, unless that end is at the same place already.
+fn Loops.add(mut o: Loops, l: u64, side: Side, at: At) {
+    let first: u64 = o.loops[l].first
+    let last: u64 = o.knots[first].prev
+    if o.knots[if side == .Front { first } else { last }].at == at { return }
+    let k: u64 = o.knots.len()
+    o.knots.push(Knot { at, next: first, prev: last, owner: l })
+    o.knots[last].next = k
+    o.knots[first].prev = k
+    if side == .Front { o.loops[l].first = k }
+}
+
+@inline
+fn Loops.at(o: Loops, k: u64) -> At { o.knots[k].at }
+
+@inline
+fn Loops.next(o: Loops, k: u64) -> u64 { o.knots[k].next }
+
+@inline
+fn Loops.prev(o: Loops, k: u64) -> u64 { o.knots[k].prev }
+
+@inline
+fn Loops.owner(o: Loops, k: u64) -> u64 { o.knots[k].owner }
+
+fn Loops.link(mut o: Loops, a: u64, b: u64) {
+    o.knots[a].next = b
+    o.knots[b].prev = a
+}
+
+/// Takes a knot out of its loop, and leaves a gap there. Returns the one after it, or `NONE` if that is
+/// out already.
+fn Loops.cut_out(mut o: Loops, k: u64) -> u64 {
+    let prev: u64 = o.prev(k)
+    if prev != NONE { o.knots[prev].next = NONE }
+    o.knots[k].prev = NONE
+    o.knots[k].owner = NONE
+    o.next(k)
+}
+
+/// Turns the circle of knots that `first` is in the other way around.
+fn Loops.reverse(mut o: Loops, first: u64) {
+    let k: u64 = first
+    while true {
+        let next: u64 = o.next(k)
+        o.knots[k].next = o.prev(k)
+        o.knots[k].prev = next
+        k = next
+        if k == first { break }
+    }
+}
+
+/// Makes loop `l` start at knot `first`, and own the whole circle that is in.
+fn Loops.own(mut o: Loops, l: u64, first: u64) {
+    o.loops[l].first = first
+    let k: u64 = first
+    while true {
+        o.knots[k].owner = l
+        k = o.next(k)
+        if k == first { break }
+    }
+}
+
+// Sizes.
+
+/// Measures the circle of knots that `first` is in.
+fn Loops.measure(o: Loops, first: u64) -> Size {
+    let min: At = o.at(first)
+    let max: At = min
+    let doubled: f64 = 0.0
+    let knots: u64 = 0
+    let before: At = o.at(o.prev(first))
+    let k: u64 = first
+    while true {
+        let at: At = o.at(k)
+        min = At { x: std.num.min(min.x, at.x), y: std.num.min(min.y, at.y) }
+        max = At { x: std.num.max(max.x, at.x), y: std.num.max(max.y, at.y) }
+        doubled += (before.x + at.x).to_f64() * (before.y - at.y).to_f64()
+        knots += 1
+        before = at
+        k = o.next(k)
+        if k == first { break }
+    }
+    Size { area: doubled * 0.5, knots, min, max }
+}
+
+/// The size of a loop that is not gone, measured now if it has not been before.
+fn Loops.size(mut o: Loops, l: u64) -> Size {
+    if o.loops[l].size is .Some(size) { return size }
+    o.remeasure(l)
+}
+
+fn Loops.remeasure(mut o: Loops, l: u64) -> Size {
+    let size: Size = o.measure(o.loops[l].first)
+    o.loops[l].size = .Some(size)
+    size
+}
+
+/// Whether the loop is a hole. One that is gone is not.
+fn Loops.is_hole(mut o: Loops, l: u64) -> bool { !o.is_gone(l) && !(o.size(l).area > 0.0) }
+
+fn Loops.is_gone(o: Loops, l: u64) -> bool { o.loops[l].first == NONE }
+
+/// Whether the loop covers nothing.
+fn Loops.is_flat(mut o: Loops, l: u64) -> bool { !o.is_gone(l) && nearly(o.size(l).area, 0.0) }
+
+// Which loop is inside which. `NONE` as a parent means none around it.
+
+/// How many loops are around loop `l`.
+fn Loops.depth(o: Loops, l: u64) -> u64 {
+    let depth: u64 = 0
+    let parent: u64 = o.loops[l].parent
+    while parent != NONE {
+        depth += 1
+        parent = o.loops[parent].parent
+    }
+    depth
+}
+
+/// The loops right inside `parent`, gaps included.
+fn Loops.inside(o: Loops, parent: u64) -> [u64] {
+    if parent == NONE { o.outer.view_of() } else { o.loops[parent].inner.view_of() }
+}
+
+/// Puts a new loop inside `parent`, after all those there.
+fn Loops.put_last(mut o: Loops, l: u64, parent: u64) {
+    if parent == NONE { o.outer.push(l) } else { o.loops[parent].inner.push(l) }
+    o.loops[l].parent = parent
+}
+
+/// Puts a loop that has no place yet inside `parent`, in the first gap if there is one.
+fn Loops.put(mut o: Loops, l: u64, parent: u64) {
+    if parent == NONE { fill_gap(mut o.outer, l) } else { fill_gap(mut o.loops[parent].inner, l) }
+    o.loops[l].parent = parent
+}
+
+/// Moves a loop from where it is to inside `parent`.
+fn Loops.move_into(mut o: Loops, l: u64, parent: u64) {
+    o.take_out(l)
+    o.put(l, parent)
+}
+
+priv fn Loops.take_out(mut o: Loops, l: u64) {
+    let parent: u64 = o.loops[l].parent
+    if parent == NONE { leave_gap(mut o.outer, l) } else { leave_gap(mut o.loops[parent].inner, l) }
+}
+
+priv fn fill_gap(mut loops: Vec<u64>, l: u64) {
+    for i in 0..loops.len() {
+        if loops[i] == NONE {
+            loops[i] = l
+            return
+        }
+    }
+    loops.push(l)
+}
+
+priv fn leave_gap(mut loops: Vec<u64>, l: u64) {
+    if loops.find_index({ x => x == l }) is .Some(i) { loops[i] = NONE }
+}
+
+/// Drops loop `l`, whose knots now belong to another. What was inside it goes inside `heir`.
+fn Loops.replace(mut o: Loops, l: u64, heir: u64) {
+    let inner: Vec<u64> = std.mem.take(mut o.loops[l].inner)
+    for child in inner { if child != NONE { o.put(child, heir) } }
+    o.drop(l)
+}
+
+/// Drops loop `l`. Its knots, if any are left, belong to another loop.
+fn Loops.drop(mut o: Loops, l: u64) {
+    o.loops[l].inner.clear()
+    o.take_out(l)
+    o.loops[l].first = NONE
+    o.loops[l].size = .None
+}
+
+/// Drops loop `l` together with its knots.
+fn Loops.erase(mut o: Loops, l: u64) {
+    let k: u64 = o.loops[l].first
+    while k != NONE { k = o.cut_out(k) }
+    o.drop(l)
+}

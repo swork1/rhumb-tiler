@@ -1,0 +1,207 @@
+/// Joining loops that touch at more than one point. A hole that touches its outside twice, or holes
+/// that touch each other in a circle, cut the inside in two, so there the loops are taken apart and
+/// joined the other way.
+namespace repair
+
+/// Two knots of different loops at the same place, `other` being the one that is not in the loop that
+/// keeps the link.
+@derive(Copy)
+priv struct Link {
+    own: u64,
+    other: u64,
+}
+
+/// One link of a chain of loops, and the loop it starts from.
+@derive(Copy)
+priv struct Step {
+    from: u64,
+    link: Link,
+}
+
+/// The links between loops found so far, for each loop from the oldest to the newest.
+priv struct Links { of: Vec<Vec<Link>> }
+
+priv fn Links.add(mut links: Links, l: u64, link: Link) { links.of[l].push(link) }
+
+/// The links of loop `l`, the newest first.
+priv fn Links.newest(links: Links, l: u64) -> Vec<Link> {
+    let out: Vec<Link> = links.of[l].clone()
+    out.reverse()
+    out
+}
+
+/// Joins the loops that meet at each of `meetings` where they form a circle.
+fn Loops.join_touching(mut o: Loops, meetings: Vec<Vec<u64>>) {
+    let links = Links { of: Vec.from_fn(o.loops.len()) { _ => [] } }
+    for meeting in meetings {
+        for i in 0..meeting.len() {
+            for j in i + 1..meeting.len() {
+                if o.owner(meeting[i]) != NONE && o.owner(meeting[j]) != NONE { o.connect(meeting[i], meeting[j], mut links) }
+            }
+        }
+    }
+}
+
+/// Links the loops of knots `a` and `b`, or joins them if they are linked already.
+priv fn Loops.connect(mut o: Loops, a: u64, b: u64, mut links: Links) {
+    let a_loop: u64 = o.owner(a)
+    let b_loop: u64 = o.owner(b)
+    if a_loop == b_loop || (!o.is_hole(a_loop) && !o.is_hole(b_loop)) { return }
+    // Start from the outside, if one of them is.
+    let start: Link = if !o.is_hole(a_loop) || o.is_hole(b_loop) { Link { own: a, other: b } } else { Link { own: b, other: a } }
+    let origin: u64 = o.owner(start.own)
+    let other: u64 = o.owner(start.other)
+    let parent: u64 = if o.is_hole(origin) { o.loops[origin].parent } else { origin }
+    if parent != o.loops[other].parent { return }
+
+    let search = Search { parent, origin, start: start.other, visited: [other] }
+    let linked: bool = false
+    let chain: Vec<Step> = []
+    for link in links.newest(other) {
+        if o.owner(link.own) == NONE || o.owner(link.other) != origin { continue }
+        linked = true
+        if o.at(start.own) != o.at(link.other) {
+            chain.push(Step { from: other, link })
+            break
+        }
+    }
+    if chain.len() == 0 && o.find_chain(other, start.other, mut search, mut links, mut chain) { chain.reverse() }
+    if chain.len() > 0 {
+        o.join_chain(start, move chain, parent, mut links)
+        return
+    }
+    let back = Link { own: start.other, other: start.own }
+    if !linked {
+        links.add(origin, start)
+        links.add(other, back)
+    } else if !o.is_linked(origin, other, links) {
+        links.add(origin, start)
+    }
+}
+
+priv fn Loops.is_linked(o: Loops, l: u64, other: u64, links: Links) -> bool {
+    for link in links.newest(l) { if o.owner(link.other) == other { return true } }
+    false
+}
+
+/// A search for a chain of links that leads back to loop `origin`, over loops inside `parent`.
+priv struct Search {
+    parent: u64,
+    origin: u64,
+    /// The knot it started from. A chain that comes back to the same place is no circle.
+    start: u64,
+    visited: Vec<u64>,
+}
+
+/// Looks for a chain from loop `l`, entered at knot `entry`. Adds its links to `chain` from the last to
+/// the first, and returns whether there is one.
+priv fn Loops.find_chain(mut o: Loops, l: u64, entry: u64, mut search: Search, mut links: Links, mut chain: Vec<Step>) -> bool {
+    let is_first: bool = l == o.owner(search.start)
+    for link in links.newest(l) {
+        let next: u64 = o.owner(link.other)
+        if next == NONE || next == l || (!is_first && search.visited.contains(next)) || o.at(entry) == o.at(link.other) { continue }
+        if (next != search.parent && o.loops[next].parent != search.parent) || o.is_flat(next) { continue }
+        if o.find_way_back(next, link.other, search, mut links) is .Some(last) {
+            chain.push(Step { from: next, link: last })
+            chain.push(Step { from: l, link })
+            return true
+        }
+        search.visited.push(next)
+        if o.find_chain(next, link.other, mut search, mut links, mut chain) {
+            chain.push(Step { from: l, link })
+            return true
+        }
+    }
+    false
+}
+
+/// A link from loop `l`, entered at knot `entry`, straight to the origin of the search. Forgets the links
+/// it comes by that no longer matter.
+priv fn Loops.find_way_back(mut o: Loops, l: u64, entry: u64, search: Search, mut links: Links) -> Option<Link> {
+    let i: u64 = links.of[l].len()
+    while i > 0 {
+        i -= 1
+        let link: Link = links.of[l][i]
+        let other: u64 = o.owner(link.other)
+        if other == NONE || o.owner(link.own) != l || (!o.is_hole(l) && !o.is_hole(other)) {
+            links.of[l].try_remove(i)
+            continue
+        }
+        let at: At = o.at(link.other)
+        if other == search.origin && at != o.at(entry) && at != o.at(search.start) { return .Some(link) }
+    }
+    .None
+}
+
+/// Joins the loops of a chain that starts and ends at the loop of `start.own`: all become part of that
+/// one, and what the circle cuts off becomes a new loop.
+priv fn Loops.join_chain(mut o: Loops, start: Link, move chain: Vec<Step>, parent: u64, mut links: Links) {
+    let from_here: Link = start
+    let origin: u64 = o.owner(start.own)
+    let around: u64 = parent
+    if o.is_hole(origin) {
+        for i in 0..chain.len() {
+            let from: u64 = chain[i].from
+            if o.is_hole(from) { continue }
+            // The outside is in the chain, so start from there instead.
+            let link: Link = chain[i].link
+            chain[i] = Step { from: origin, link: start }
+            from_here = link
+            origin = from
+            around = from
+            break
+        }
+    }
+    let hole: bool = o.is_hole(origin)
+    o.swap_ways(from_here)
+    for step in chain { o.swap_ways(step.link) }
+
+    let new: u64 = o.add_loop()
+    links.of.push([])
+    let keep_own: bool = hole && o.measure(from_here.own).area < 0.0
+    o.own(origin, if keep_own { from_here.own } else { from_here.other })
+    o.own(new, if keep_own { from_here.other } else { from_here.own })
+    o.loops[origin].settled = false
+    o.remeasure(origin)
+    o.remeasure(new)
+
+    let heir: u64 = if hole { origin } else { o.loops[origin].parent }
+    for step in chain { o.replace(step.from, heir) }
+    o.put(new, heir)
+    o.adopt(new, if hole { around } else { origin }, [])
+    o.move_links(origin, chain, mut links)
+}
+
+/// Lets the ways through two knots at the same place go on along each other.
+priv fn Loops.swap_ways(mut o: Loops, link: Link) {
+    let after_own: u64 = o.next(link.own)
+    let after_other: u64 = o.next(link.other)
+    o.link(link.own, after_other)
+    o.link(link.other, after_own)
+}
+
+/// Files the links of the loops in `chain` under the loops that their knots are in now, and forgets
+/// those that no longer matter.
+priv fn Loops.move_links(mut o: Loops, origin: u64, chain: Vec<Step>, mut links: Links) {
+    let moved: Vec<Link> = []
+    for step in chain {
+        for link in links.newest(step.from) { if o.still_links(link) { moved.push(link) } }
+        links.of[step.from].clear()
+    }
+    let kept: Vec<Link> = []
+    for link in links.newest(origin) {
+        if !o.still_links(link) { continue }
+        if o.owner(link.own) == origin { kept.push(link) } else { moved.push(link) }
+    }
+    links.of[origin].clear()
+    kept.reverse()
+    for link in kept { links.add(origin, link) }
+    for link in moved { links.add(o.owner(link.own), link) }
+}
+
+/// Whether a link is between two different loops, of which at least one is a hole.
+priv fn Loops.still_links(mut o: Loops, link: Link) -> bool {
+    let own: u64 = o.owner(link.own)
+    let other: u64 = o.owner(link.other)
+    own != NONE && other != NONE && own != other && (o.is_hole(own) || o.is_hole(other))
+}

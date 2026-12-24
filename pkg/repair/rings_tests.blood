@@ -1,0 +1,24 @@
+namespace repair
+
+/// Tile 0/0/0 with its buffer reaches this far past its sides.
+const FAR: i64 = geo.TILE_SPAN + geo.TILE_SPAN / 2
+
+fn at(x: i64, y: i64) -> geo.WorldPoint { geo.WorldPoint { x, y } }
+
+test "a ring inside the tile stays as it is, without its closing point" {
+    let whole = geo.TileId { z: 0, x: 0, y: 0 }
+    assert clipped([at(10, 10), at(20, 10), at(20, 20), at(10, 10)], whole) == [at(10, 10), at(20, 10), at(20, 20)]
+}
+
+test "a cut ring still starts where it did if that is inside" {
+    let edge: i64 = geo.TILE_SPAN + geo.buffer_reach(0)
+    let whole = geo.TileId { z: 0, x: 0, y: 0 }
+    // The way back to the start crosses the edge, and that crossing comes last.
+    assert clipped([at(100, 100), at(FAR, 100), at(FAR, 200), at(100, 200)], whole) == [at(100, 100), at(edge, 100), at(edge, 200), at(100, 200)]
+    let back: Vec<geo.WorldPoint> = clipped([at(100, 100), at(100, 50), at(FAR, 50), at(FAR, 100)], whole)
+    assert back == [at(100, 100), at(100, 50), at(edge, 50), at(edge, 100)]
+}
+
+test "nothing is left of a ring beside the tile" {
+    assert clipped([at(FAR, 0), at(FAR + 9, 0), at(FAR + 9, 9)], geo.TileId { z: 0, x: 0, y: 0 }) == []
+}

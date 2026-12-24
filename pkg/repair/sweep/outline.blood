@@ -1,0 +1,236 @@
+/// The rings of a polygon taken apart into climbs, for a sweep from the south up. A climb is a run of
+/// edges that goes from a low point of a ring to the next high point without coming down.
+namespace repair
+
+/// A place in the units of the sweep. As in a tile, y grows to the south.
+@derive(Copy, Eq)
+struct At {
+    x: i64,
+    y: i64,
+}
+
+/// Stands for no entry where an index is kept.
+const NONE: u64 = 18446744073709551615
+
+/// One edge of a climb, from its south end to its north end.
+@derive(Copy)
+struct Edge {
+    from: At,
+    to: At,
+    /// How much x changes for each unit of y, or infinity for a flat edge.
+    lean: f64,
+}
+
+fn Edge.new(from: At, to: At) -> Edge {
+    let lean: f64 = if from.y == to.y { std.f64.INFINITY } else { (to.x - from.x).to_f64() / (to.y - from.y).to_f64() }
+    Edge { from, to, lean }
+}
+
+fn Edge.is_flat(e: Edge) -> bool { e.from.y == e.to.y }
+
+fn Edge.x_at(e: Edge, y: i64) -> f64 {
+    if y == e.to.y { e.to.x.to_f64() } else { e.from.x.to_f64() + e.lean * (y - e.from.y).to_f64() }
+}
+
+/// Which end of a loop a climb adds points to.
+@derive(Copy, Eq)
+enum Side { Front, Back }
+
+struct Climb {
+    /// The edge the sweep is at, where that ends, and the edge after the last.
+    edge: u64,
+    top: i64,
+    end: u64,
+    first: u64,
+    /// The climb that ends at the same high point.
+    mate: u64,
+    /// 1 if the ring goes up here, -1 if it comes down.
+    turn: i32,
+    /// How often the rings wind around the area on the inner side of the climb.
+    winding: i32,
+    /// Where the climb is at the line of the sweep, and its place among those the line meets.
+    x: f64,
+    place: u64,
+    /// The loop it draws, or `NONE`, with the side it draws on and the last place it drew to.
+    draws: u64,
+    side: Side,
+    last: At,
+}
+
+/// A low point, where two climbs start: `left`, and the one after it on the right.
+@derive(Copy)
+struct Low {
+    y: i64,
+    left: u64,
+    /// Whether the right one starts with a flat edge.
+    flat: bool,
+}
+
+struct Outline {
+    edges: Vec<Edge>,
+    climbs: Vec<Climb>,
+    lows: Vec<Low>,
+}
+
+fn Outline.new() -> Outline { Outline { edges: [], climbs: [], lows: [] } }
+
+/// Adds the climbs of one ring, given without its closing point.
+fn Outline.add(mut o: Outline, ring: [At]) {
+    let corners: Vec<At> = corners_of(ring)
+    let n: u64 = corners.len()
+    if n == 0 { return }
+    let start: u64 = after_high_point(corners.view_of())
+    let first_down: u64 = NONE
+    let last_up: u64 = NONE
+    let done: u64 = 0
+    while done < n {
+        let top: u64 = start + done
+        while way(corners.view_of(), start + done) != .Up { done += 1 }
+        let low: u64 = start + done
+        while done < n && way(corners.view_of(), start + done) != .Down { done += 1 }
+        let (down, up) = o.add_low(corners.view_of(), top, low, start + done)
+        if last_up == NONE { first_down = down } else { o.pair(last_up, down) }
+        last_up = up
+    }
+    o.pair(last_up, first_down)
+}
+
+/// Adds the climbs on both sides of a low point: back from corner `low` to `top`, and on to `next_top`.
+/// Corners count on past the end of the ring. Returns the one the ring comes down and the one it goes up.
+fn Outline.add_low(mut o: Outline, corners: [At], top: u64, low: u64, next_top: u64) -> (u64, u64) {
+    let n: u64 = corners.len()
+    let at: At = corners[low % n]
+    let before: At = corners[(low - 1) % n]
+    let after: At = corners[(low + 1) % n]
+    let flat: bool = before.y == at.y
+    let down_is_left: bool = if flat { before.x < at.x } else { Edge.new(at, before).lean >= Edge.new(at, after).lean }
+    // A flat edge at the bottom goes with the climb on the right.
+    let split: u64 = if flat && down_is_left { low - 1 } else { low }
+    let left: u64 = o.climbs.len()
+    o.lows.push(Low { y: at.y, left, flat })
+    if down_is_left {
+        o.add_down(corners, top, split)
+        o.add_up(corners, split, next_top)
+        (left, left + 1)
+    } else {
+        o.add_up(corners, split, next_top)
+        o.add_down(corners, top, split)
+        (left + 1, left)
+    }
+}
+
+fn Outline.add_down(mut o: Outline, corners: [At], top: u64, low: u64) {
+    let first: u64 = o.edges.len()
+    for back in 0..low - top {
+        let i: u64 = low - back
+        o.edges.push(Edge.new(corners[i % corners.len()], corners[(i - 1) % corners.len()]))
+    }
+    o.add_climb(first, -1)
+}
+
+fn Outline.add_up(mut o: Outline, corners: [At], low: u64, top: u64) {
+    let first: u64 = o.edges.len()
+    for i in low..top { o.edges.push(Edge.new(corners[i % corners.len()], corners[(i + 1) % corners.len()])) }
+    o.add_climb(first, 1)
+}
+
+fn Outline.add_climb(mut o: Outline, first: u64, turn: i32) {
+    let at: At = o.edges[first].from
+    o.climbs.push(Climb { edge: first, top: at.y, end: o.edges.len(), first, mate: NONE, turn, winding: 0, x: 0.0, place: 0, draws: NONE, side: .Front, last: at })
+}
+
+fn Outline.pair(mut o: Outline, a: u64, b: u64) {
+    o.climbs[a].mate = b
+    o.climbs[b].mate = a
+}
+
+@derive(Copy, Eq)
+priv enum Way { Up, Flat, Down }
+
+/// Which way the ring goes from corner `i`.
+priv fn way(corners: [At], i: u64) -> Way {
+    let from: i64 = corners[i % corners.len()].y
+    let to: i64 = corners[(i + 1) % corners.len()].y
+    if to < from { .Up } else if to > from { .Down } else { .Flat }
+}
+
+/// The first corner where the ring starts to come down after going up.
+priv fn after_high_point(corners: [At]) -> u64 {
+    let rising: bool = way(corners, corners.len() - 1) == .Up
+    for i in 0..corners.len() {
+        match way(corners, i) {
+            .Up => { rising = true }
+            .Down => { if rising { return i } }
+            .Flat => {}
+        }
+    }
+    // The only high point is flat and ends where the ring starts.
+    0
+}
+
+/// The points of a ring where it really turns: none in line with its neighbours, and no spikes. Empty if
+/// that leaves nothing of the ring.
+priv fn corners_of(ring: [At]) -> Vec<At> {
+    if ring.len() < 3 { return [] }
+    let out: Vec<At> = []
+    let end: u64 = ring.len()
+    let i: u64 = 1
+    let before: At = ring[end - 1]
+    let here: At = ring[0]
+    let after: At = ring[1]
+    while true {
+        if after != here && in_line(before, here, after) {
+            // Without `here`, the corner before it may not be one either.
+            here = before
+            out.try_pop()
+            if out.len() > 0 {
+                before = out[out.len() - 1]
+                continue
+            }
+            // Nothing is left before it, so go back from the end of the ring.
+            while end > i && ring[end - 1] == here { end -= 1 }
+            if end <= i { return [] }
+            before = ring[end - 1]
+            continue
+        }
+        if after != here {
+            out.push(here)
+            before = here
+            here = after
+        }
+        if i >= end { break }
+        i += 1
+        if i == end && out.len() == 0 { break }
+        after = if i == end { out[0] } else { ring[i] }
+    }
+    without_false_start(move out)
+}
+
+/// Leaves out the first corner as long as it is in line with its neighbours.
+priv fn without_false_start(move corners: Vec<At>) -> Vec<At> {
+    while corners.len() >= 3 {
+        let last: At = corners[corners.len() - 1]
+        let here: At = corners[0]
+        let after: At = corners[1]
+        if !in_line(last, here, after) { return corners }
+        if after == last {
+            corners.drop_front(1)
+            corners.truncate(corners.len() - 1)
+        } else if here.y != after.y && is_between(here, after, last) {
+            corners.drop_front(1)
+        } else {
+            corners[0] = last
+            corners.truncate(corners.len() - 1)
+        }
+    }
+    []
+}
+
+/// Whether the way from `a` to `b` is as steep as the one from `b` to `c`, onward or back.
+@overflow(wrap)
+priv fn in_line(a: At, b: At, c: At) -> bool { (a.y - b.y) * (b.x - c.x) == (a.x - b.x) * (b.y - c.y) }
+
+/// Whether `b` is between `a` and `c`, for three places in line.
+priv fn is_between(a: At, b: At, c: At) -> bool {
+    if a.x != c.x { (b.x > a.x) == (b.x < c.x) } else { (b.y > a.y) == (b.y < c.y) }
+}

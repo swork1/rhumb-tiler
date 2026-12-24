@@ -1,0 +1,101 @@
+/// Makes the rings of a polygon valid: overlapping parts merge, holes are cut out, and no ring crosses
+/// or runs along itself or another. The result is that of Wagyu, down to the point each ring starts
+/// with and the order of the rings, because Tippecanoe uses that.
+namespace repair
+
+/// How much finer than a tile unit the rings are swept at first.
+const FINER: i64 = 16
+
+/// With this many points or more, the halves of a polygon are made valid before the whole.
+const MANY: u64 = 100000
+
+/// The union of `rings`, each an outside or a hole by the way it goes around, without closing points.
+/// Each outside comes before its holes.
+pub fn union(rings: [Vec<geo.TilePoint>]) -> Vec<Vec<geo.TilePoint>> {
+    if middle(rings) is .Some(m) {
+        let halves: Vec<Vec<geo.TilePoint>> = union(rings[..m])
+        halves.append_move(union(rings[m..]))
+        return union_of(halves.view_of())
+    }
+    union_of(rings)
+}
+
+/// Where to split a polygon of many points: at the first outside ring in its second half. `None` if it
+/// has few points or no such ring.
+priv fn middle(rings: [Vec<geo.TilePoint>]) -> Option<u64> {
+    let points: u64 = 0
+    for ring in rings { points += ring.len() + 1 }
+    if points < MANY { return .None }
+    let before: u64 = 0
+    for i in 0..rings.len() {
+        if before >= points / 2 && goes_around_outside(rings[i].view_of()) { return .Some(i) }
+        before += rings[i].len() + 1
+    }
+    .None
+}
+
+priv fn goes_around_outside(ring: [geo.TilePoint]) -> bool {
+    let doubled: i64 = 0
+    for i in 0..ring.len() {
+        let a: geo.TilePoint = ring[i]
+        let b: geo.TilePoint = ring[(i + 1) % ring.len()]
+        doubled += a.x.to_i64() * b.y.to_i64() - a.y.to_i64() * b.x.to_i64()
+    }
+    doubled > 0
+}
+
+priv fn union_of(rings: [Vec<geo.TilePoint>]) -> Vec<Vec<geo.TilePoint>> {
+    let proper: Vec<Vec<geo.TilePoint>> = [without_repeats(ring.view_of()) for ring in rings]
+    proper.retain { ring => ring.len() >= 3 }
+    // Rounding a crossing to finer units moves the edges less. But if one is not at a whole tile unit,
+    // rounding that again could make edges cross, so then all is done in tile units.
+    union_at(proper.view_of(), FINER) ?? (union_at(proper.view_of(), 1) ?? [])
+}
+
+/// A ring without the points that are at the same place as the one before.
+priv fn without_repeats(ring: [geo.TilePoint]) -> Vec<geo.TilePoint> {
+    let out: Vec<geo.TilePoint> = ring.to_vec()
+    out.dedup()
+    while out.len() > 1 && out[0] == out[out.len() - 1] { out.truncate(out.len() - 1) }
+    out
+}
+
+/// The union in units `scale` times finer than those of the tile, or `None` if one of its points is not
+/// at a whole tile unit.
+priv fn union_at(rings: [Vec<geo.TilePoint>], scale: i64) -> Option<Vec<Vec<geo.TilePoint>>> {
+    let outline = Outline.new()
+    for ring in rings { outline.add([At { x: p.x.to_i64() * scale, y: p.y.to_i64() * scale } for p in ring].view_of()) }
+    let loops: Loops = swept(move outline)
+    loops.settle()
+    let out: Vec<Vec<geo.TilePoint>> = []
+    for l in loops.in_order() {
+        let ring: Vec<geo.TilePoint> = []
+        let first: u64 = loops.loops[l].first
+        let k: u64 = first
+        while true {
+            let at: At = loops.at(k)
+            if at.x % scale != 0 || at.y % scale != 0 { return .None }
+            ring.push(geo.TilePoint { x: (at.x / scale).to_i32(), y: (at.y / scale).to_i32() })
+            k = loops.prev(k)
+            if k == first { break }
+        }
+        out.push(move ring)
+    }
+    .Some(out)
+}
+
+/// The loops that are drawn: each outside, then its holes, then whatever is inside those.
+priv fn Loops.in_order(o: Loops) -> Vec<u64> {
+    let out: Vec<u64> = []
+    o.add_in_order(NONE, mut out)
+    out
+}
+
+priv fn Loops.add_in_order(o: Loops, parent: u64, mut out: Vec<u64>) {
+    for outside in o.inside(parent) {
+        if outside == NONE { continue }
+        out.push(outside)
+        for hole in o.loops[outside].inner { if hole != NONE { out.push(hole) } }
+        for hole in o.loops[outside].inner { if hole != NONE { o.add_in_order(hole, mut out) } }
+    }
+}

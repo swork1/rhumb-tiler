@@ -52,21 +52,14 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
         }
         if rings.len() == 0 { continue }
         if too_small(rings.view_of(), z, detail) { continue }
-        if tolerance is .Some(t) && still {
-            let unit: i64 = 1 << (32 - z - detail).to_i64()
-            rings = simplified_rings(rings.view_of(), tile, t * unit.to_f64(), features)
+        let unit: f64 = (1i64 << (32 - z - detail).to_i64()).to_f64()
+        let area: f64 = repair.area(rings.view_of()) / (unit * unit)
+        if tolerance is .Some(t) && still { rings = simplified_rings(rings.view_of(), tile, t * unit, features) }
+        let rounded: Vec<Vec<geo.TilePoint>> = [[geo.local_point(at, z, detail) for at in ring.points] for ring in rings]
+        let drawn: Vec<Vec<geo.TilePoint>> = repair.union(rounded.view_of())
+        if drawn.len() == 0 {
+            if repair.stand_in(rounded.view_of(), area) is .Some(ring) { drawn.push(ring) } else { continue }
         }
-        let tile_rings: Vec<repair.Ring> = []
-        for ring in rings {
-            let points: Vec<geo.WorldPoint> = Vec.with_capacity(ring.points.len())
-            for at in ring.points {
-                let place: geo.TilePoint = geo.local_point(at, z, detail)
-                points.push(geo.WorldPoint { x: place.x.to_i64(), y: place.y.to_i64() })
-            }
-            tile_rings.push(repair.Ring { points, outer: ring.outer })
-        }
-        let drawn: Vec<Vec<geo.TilePoint>> = repair.fill_local(tile_rings)
-        if drawn.len() == 0 { continue }
         let at: u64 = p.pack(drawn)
         out.push(Placement { tile: (tile.x.to_u64() << 32) | tile.y.to_u64(), rank, layer, at })
     }

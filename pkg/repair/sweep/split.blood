@@ -1,0 +1,125 @@
+/// Splitting loops that pass through the same place more than once.
+namespace repair
+
+/// Whether the loops have their places in the tree yet, so that new ones need one too.
+@derive(Copy, Eq)
+enum Stage { Loose, InTree }
+
+/// Splits every loop that may touch itself. Returns whether there was any to look at.
+fn Loops.split_all(mut o: Loops, stage: Stage) -> bool {
+    let order: Vec<u64> = o.present()
+    let areas: Vec<f64> = o.areas()
+    order.sort_by { (a: u64, b: u64) -> std.Ordering => compared(areas[a], areas[b]) }
+    let any: bool = false
+    for l in order {
+        if o.loops[l].settled || o.is_gone(l) { continue }
+        let made: Vec<u64> = o.split_everywhere(l)
+        if stage == .InTree { o.place_new(l, move made) }
+        o.loops[l].settled = true
+        any = true
+    }
+    any
+}
+
+/// Splits loop `l` at each place that it passes more than once. Returns the new loops.
+priv fn Loops.split_everywhere(mut o: Loops, l: u64) -> Vec<u64> {
+    let first: u64 = o.loops[l].first
+    let order: Vec<u64> = [first]
+    let k: u64 = o.next(first)
+    while k != first {
+        order.push(k)
+        k = o.next(k)
+    }
+    let knots: [Knot] = o.knots.view_of()
+    order.sort_by { (a: u64, b: u64) -> std.Ordering => south_first(knots[a].at, knots[b].at) }
+    let meetings: Vec<Vec<u64>> = runs_at_one_place(knots, order.view_of())
+    let made: Vec<u64> = []
+    for meeting in meetings {
+        for i in 0..meeting.len() {
+            for j in i + 1..meeting.len() {
+                if o.owner(meeting[i]) == o.owner(meeting[j]) { made.push(o.split(meeting[i], meeting[j])) }
+            }
+        }
+    }
+    made
+}
+
+/// Splits a loop in two at knots `a` and `b`, which are at the same place. Returns the new loop, which
+/// is the smaller one.
+fn Loops.split(mut o: Loops, a: u64, b: u64) -> u64 {
+    let l: u64 = o.owner(a)
+    let before_a: u64 = o.prev(a)
+    let before_b: u64 = o.prev(b)
+    o.link(before_b, a)
+    o.link(before_a, b)
+    let a_size: Size = o.measure(a)
+    let b_size: Size = o.measure(b)
+    let new: u64 = o.add_loop()
+    if std.f64.abs(a_size.area) > std.f64.abs(b_size.area) {
+        o.loops[l].first = a
+        o.loops[l].size = .Some(a_size)
+        o.own(new, b)
+        o.loops[new].size = .Some(b_size)
+    } else {
+        o.loops[l].first = b
+        o.loops[l].size = .Some(b_size)
+        o.own(new, a)
+        o.loops[new].size = .Some(a_size)
+    }
+    new
+}
+
+/// Gives the loops split off loop `l` their places in the tree, and moves those that now belong inside
+/// them.
+priv fn Loops.place_new(mut o: Loops, l: u64, move made: Vec<u64>) {
+    let new: Vec<u64> = []
+    for m in made { if !o.is_flat(m) { new.push(m) } }
+    let areas: Vec<f64> = o.areas()
+    new.sort_by { (a: u64, b: u64) -> std.Ordering => compared(areas[b], areas[a]) }
+    let parent: u64 = o.loops[l].parent
+    for i in 0..new.len() {
+        let m: u64 = new[i]
+        // One that goes around the same way as `l` is next to it, and any other is inside it.
+        let beside: bool = (o.size(m).area > 0.0) == (o.size(l).area > 0.0)
+        let found: bool = new.len() > 1 && o.find_place(m, l, new.view_of()[0..i], beside)
+        if !found { o.put(m, if beside { parent } else { l }) }
+        o.adopt(m, if beside { l } else { parent }, new)
+    }
+}
+
+/// Puts loop `m` inside the smallest loop around it, among those in and around `l` and the loops
+/// `placed` before. Returns false if there is none.
+priv fn Loops.find_place(mut o: Loops, m: u64, l: u64, placed: [u64], beside: bool) -> bool {
+    let near: Vec<u64> = [p for p in placed if o.loops[p].parent == o.loops[l].parent]
+    near.push(l)
+    for other in near {
+        if !beside {
+            if o.put_within(m, other) { return true }
+            continue
+        }
+        let inner: Vec<u64> = o.loops[other].inner.clone()
+        for child in inner { if child != NONE && o.put_within(m, child) { return true } }
+    }
+    false
+}
+
+/// Puts loop `m` inside `other` or a loop deeper in it that goes around the same way, if one holds it.
+priv fn Loops.put_within(mut o: Loops, m: u64, other: u64) -> bool {
+    let inner: Vec<u64> = o.loops[other].inner.clone()
+    for child in inner {
+        if child == NONE { continue }
+        let deeper: Vec<u64> = o.loops[child].inner.clone()
+        for d in deeper { if d != NONE && o.put_within(m, d) { return true } }
+    }
+    if !o.holds(other, m) { return false }
+    o.move_into(m, other)
+    true
+}
+
+/// Moves the loops inside `from` that loop `m` holds into it, except those in `leave`.
+fn Loops.adopt(mut o: Loops, m: u64, from: u64, leave: Vec<u64>) {
+    let inner: Vec<u64> = o.inside(from).to_vec()
+    for child in inner {
+        if child != NONE && !leave.contains(child) && o.holds(m, child) { o.move_into(child, m) }
+    }
+}
