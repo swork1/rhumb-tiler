@@ -40,7 +40,7 @@ Read only what the task needs.
 
 ## Rules
 
-- Work from Tippecanoe's documentation, command-line behavior, and test output. Do not copy or translate its source; choose the method that suits Blood.
+- Work from Tippecanoe's documentation, command-line behavior, test output, and source code. Do not copy or translate its source; choose the method that suits Blood.
 - If code closely follows someone else's code or algorithm, credit it in `THIRD-PARTY-NOTICES.md` in the same pull request.
 - Correct output comes before speed: a benchmark counts only when the compatibility tests pass for the same options.
 - Measure before optimizing with `bench/compare.py --size medium`, and keep only changes that measure faster. `--save` your baseline first.

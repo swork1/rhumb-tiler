@@ -8,6 +8,11 @@ pub fn order_key(min: WorldPoint, max: WorldPoint) -> u64 {
     (spread(middle(min.x, max.x)) << 1) | spread(middle(min.y, max.y))
 }
 
+/// Sort key for one position, wrapped onto the world without rounding it down.
+pub fn point_key(p: WorldPoint) -> u64 {
+    (spread((p.x & (TILE_SPAN - 1)).to_u64()) << 1) | spread((p.y & (TILE_SPAN - 1)).to_u64())
+}
+
 /// Halfway from `a` to `b`, wrapped onto the world. Tippecanoe halves before it adds, so the
 /// lowest bit does not count: points one unit apart can tie and keep their input order.
 priv fn middle(a: i64, b: i64) -> u64 {

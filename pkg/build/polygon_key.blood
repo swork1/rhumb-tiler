@@ -1,0 +1,86 @@
+/// Where a polygon sorts among the other features. Tippecanoe takes the point of the polygon's
+/// rings whose place in the flattened list is the sum of all positions' coordinates modulo the
+/// number of positions. Before that, each ring is closed, given at least four points, turned the
+/// way its role needs, and rotated to start at a point far from the rest: furthest from the
+/// rounded average of its points, then furthest from that one.
+namespace build
+
+/// The sort key of a polygon made of `parts`, whose rings say in `outers` whether they are outside
+/// rings. Positions are projected and rounded to the grid of the highest zoom first.
+pub fn polygon_key(parts: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, projection: geo.Projection, grid: u8) -> u64 {
+    let unit: i64 = geo.finest_unit(grid)
+    let all: Vec<geo.WorldPoint> = []
+    for i in 0..parts.len() {
+        let outer: bool = if i < outers.len() { outers[i] } else { false }
+        let ring: Vec<geo.WorldPoint> = scaled_ring(parts[i], projection, grid, unit)
+        let fixed: Vec<geo.WorldPoint> = fixed_ring(ring, outer)
+        for p in fixed { all.push(p) }
+    }
+    if all.len() == 0 { return 0 }
+    let sum: u64 = 0
+    for p in all {
+        let v: i64 = p.x + p.y
+        sum = if v < 0 { sum.wrapping_sub((0 - v).to_u64()) } else { sum.wrapping_add(v.to_u64()) }
+    }
+    let at: geo.WorldPoint = all[sum % all.len()]
+    geo.point_key(geo.WorldPoint { x: at.x * unit, y: at.y * unit })
+}
+
+/// The points of one ring, rounded to the finest grid of `grid` and divided by `unit`.
+fn scaled_ring(part: Vec<geojson.LonLat>, projection: geo.Projection, grid: u8, unit: i64) -> Vec<geo.WorldPoint> {
+    let out: Vec<geo.WorldPoint> = Vec.with_capacity(part.len())
+    for p in part {
+        let world: geo.WorldPoint = geo.snap(projection.place(p.lon, p.lat), grid)
+        out.push(geo.WorldPoint { x: world.x / unit, y: world.y / unit })
+    }
+    out
+}
+
+/// The ring closed, padded to four points, wound the way `outer` needs, and rotated to start at
+/// its far point.
+fn fixed_ring(ring: Vec<geo.WorldPoint>, outer: bool) -> Vec<geo.WorldPoint> {
+    let r: Vec<geo.WorldPoint> = Vec.with_capacity(ring.len() + 4)
+    for p in ring { r.push(p) }
+    if r.len() == 0 { return r }
+    if r[0] != r[r.len() - 1] { r.push(r[0]) }
+    while r.len() < 4 { r.push(r[0]) }
+    let sign: i32 = repair.area_sign(r.view_of())
+    if (sign > 0) != outer { r.reverse() }
+    let count: u64 = r.len() - 1
+    let sx: i64 = 0
+    let sy: i64 = 0
+    for i in 0..count {
+        sx += r[i].x
+        sy += r[i].y
+    }
+    let middle: geo.WorldPoint = geo.WorldPoint { x: sx / count.to_i64(), y: sy / count.to_i64() }
+    let first: u64 = furthest(r.view_of(), count, middle)
+    let second: u64 = furthest(r.view_of(), count, r[first])
+    let out: Vec<geo.WorldPoint> = Vec.with_capacity(r.len())
+    for a in 0..r.len() {
+        out.push(r[(a + second) % count])
+    }
+    out
+}
+
+/// The point of the first `count` points that is furthest from `from`, measured in steps of 16
+/// with the division rounded toward zero. Ties go to the point that sorts first from the bottom.
+fn furthest(ring: [geo.WorldPoint], count: u64, from: geo.WorldPoint) -> u64 {
+    let best: u64 = 0
+    let best_d2: i64 = 0
+    for a in 0..count {
+        let xd: i64 = (ring[a].x - from.x) / 16
+        let yd: i64 = (ring[a].y - from.y) / 16
+        let d2: i64 = xd * xd + yd * yd
+        if d2 > best_d2 || (d2 == best_d2 && earlier(ring[a], ring[best])) {
+            best = a
+            best_d2 = d2
+        }
+    }
+    best
+}
+
+/// Whether `a` comes before `b` when sorted from the bottom up, then west to east.
+fn earlier(a: geo.WorldPoint, b: geo.WorldPoint) -> bool {
+    a.y < b.y || (a.y == b.y && a.x < b.x)
+}
