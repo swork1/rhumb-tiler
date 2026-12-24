@@ -17,6 +17,8 @@ struct LayerBuild {
     count_numbers: Vec<u64>,
     /// For each attribute in the input, the numbers of its new names in the order of `NUMERIC`, if it gets any.
     numeric_numbers: Vec<Vec<u64>>,
+    /// The numbers of `GROUP_NAMES`, if there are groups.
+    group_numbers: Vec<u64>,
 }
 
 fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
@@ -30,6 +32,7 @@ fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
         attributes: [],
         count_numbers: [],
         numeric_numbers: [],
+        group_numbers: [],
     }
 }
 

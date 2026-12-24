@@ -218,3 +218,9 @@ test "clustering has a distance and a last zoom, which can be the one below the 
     assert stop_of(["-K256", "-o", "o.mbtiles", "in.json"]).message == "--cluster-distance can be at most 255"
     assert options_of(["-aC", "-aS", "-o", "o.mbtiles", "in.json"])?.shrink() == .ClusterDensest
 }
+
+test "a multiplier is at least 1, and changes what the metadata says about thinning" {
+    let o = options_of(["--retain-points-multiplier=3", "--preserve-multiplier-density-threshold", "64", "-o", "o.mbtiles", "in.json"])?
+    assert o.multiplier.times == 3 && o.multiplier.density == 64 && !o.default_thinning(o.maxzoom)
+    assert stop_of(["--retain-points-multiplier=0", "-o", "o.mbtiles", "in.json"]).message == "--retain-points-multiplier must be at least 1"
+}

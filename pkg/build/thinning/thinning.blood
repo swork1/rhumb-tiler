@@ -27,6 +27,7 @@ const ZOOM: u8 = 0x1f
 /// every feature. Zooms below `range` count too, as they decide which features tiles drop first.
 pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
     fs.lowest = []
+    fs.drop_rate = thinning.rate
     if thinning.rate <= 1.0 { return }
     let counter = Counter.new(thinning, range.max)
     if counter.intervals.len() == 0 { return }

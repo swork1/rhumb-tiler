@@ -15,6 +15,8 @@ struct Member {
 priv struct Arranged {
     at: u64,
     others: Vec<u64>,
+    /// Whether it leads a group of features that stay together.
+    leads: bool,
 }
 
 /// The features of `drawn` as the options arrange them, and no more than `cap`. `members` says where each
@@ -38,16 +40,24 @@ fn ZoomTiles.arrange(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, featu
         if how.merges && last > 0 && std.bytes.cmp(same[kept[last - 1].at].view_of(), same[i].view_of()) == .Equal {
             kept[last - 1].others.push(i)
         } else {
-            kept.push(Arranged { at: i, others: [] })
+            kept.push(Arranged { at: i, others: [], leads: !features.has_groups() || leads_group(tile.taken, members[i].rank) })
         }
     }
-    if features.order == .Input { kept.sort_by_key(|k| features.at(members[k.at].rank)) }
+    if features.order == .Input {
+        let groups: Vec<Vec<Arranged>> = in_groups(kept)
+        groups.sort_by_key(|g| features.at(members[g[0].at].rank))
+        kept = features.out_of_groups(groups, members)
+    }
     if how.by.len() > 0 {
         let values: Vec<Vec<SortValue>> = t.sort_values(drawn, members, features, tile.id, place)
-        kept.sort_by { (a: Arranged, b: Arranged) -> std.Ordering =>
-            compare_values(values[a.at], values[b.at], how.by).then(features.compare_places(members[a.at].rank, members[b.at].rank))
+        let groups: Vec<Vec<Arranged>> = in_groups(kept)
+        groups.sort_by { (a: Vec<Arranged>, b: Vec<Arranged>) -> std.Ordering =>
+            compare_values(values[a[0].at], values[b[0].at], how.by).then(features.compare_places(members[a[0].at].rank, members[b[0].at].rank))
         }
+        kept = features.out_of_groups(groups, members)
     }
+    // As in Tippecanoe, the mark on a group goes last once groups are sorted.
+    let mark: Option<u64> = if features.has_groups() && (features.order == .Input || how.by.len() > 0) { .Some(features.layers[place].group_numbers[0]) } else { .None }
     let out = mvt.Layer.new(drawn.name, drawn.extent)
     for k in kept {
         let parts: Vec<Vec<geo.TilePoint>> = parts_of(drawn, k.at)
@@ -62,11 +72,34 @@ fn ZoomTiles.arrange(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, featu
             tile.capped += 1
             continue
         }
-        out.start_copy(drawn, k.at)
+        out.start_copy(drawn, k.at, mark)
         for part in parts {
             out.start_part()
             for p in part { out.add_point(p) }
         }
+    }
+    out
+}
+
+/// The features of a layer by the group that they stay in, which each start with the one that leads it. The
+/// first group has none if its tile draws nothing of that one.
+priv fn in_groups(kept: Vec<Arranged>) -> Vec<Vec<Arranged>> {
+    let groups: Vec<Vec<Arranged>> = []
+    for k in kept {
+        if k.leads || groups.len() == 0 { groups.push([]) }
+        groups[groups.len() - 1].push(k.clone())
+    }
+    groups
+}
+
+/// Lists the features of `groups` again. In each group, after the first, those that would be dropped last come first.
+priv fn Features.out_of_groups(fs: Features, groups: Vec<Vec<Arranged>>, members: Vec<Member>) -> Vec<Arranged> {
+    let out: Vec<Arranged> = []
+    for g in groups {
+        out.push(g[0].clone())
+        let rest: Vec<Arranged> = g[1..g.len()].to_vec()
+        rest.sort_by { (a: Arranged, b: Arranged) -> std.Ordering => fs.drop_order(members[b.at].rank).cmp(fs.drop_order(members[a.at].rank)) }
+        out.append_move(rest)
     }
     out
 }

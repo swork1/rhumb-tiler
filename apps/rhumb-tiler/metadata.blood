@@ -29,7 +29,7 @@ pub fn metadata_rows(o: Options, summary: build.Summary, zooms: [Option<LeftOut>
     ]
     if o.attribution is .Some(text) { rows.push(row("attribution", text)) }
     if strategies(zooms) is .Some(text) { rows.push(row("strategies", text)) }
-    if !o.default_thinning(summary.maxzoom) { rows.push(row("tippecanoe_decisions", decisions(o.thinning.settled(o.maxzoom)))) }
+    if !o.default_thinning(summary.maxzoom) { rows.push(row("tippecanoe_decisions", decisions(o.thinning.settled(o.maxzoom), o.multiplier.times))) }
     rows
 }
 
@@ -58,9 +58,9 @@ fn strategies(zooms: [Option<LeftOut>]) -> Option<str> {
     if any { .Some("[${std.text.join(texts, ",")}]") } else { .None }
 }
 
-/// How low zooms were thinned out. The multiplier is for an option that does not exist yet.
-fn decisions(t: build.Thinning) -> str {
-    "{\"basezoom\":${t.base},\"droprate\":${mvt.float_text(t.rate)},\"retain_points_multiplier\":1}"
+/// How low zooms were thinned out.
+fn decisions(t: build.Thinning, multiplier: u64) -> str {
+    "{\"basezoom\":${t.base},\"droprate\":${mvt.float_text(t.rate)},\"retain_points_multiplier\":$multiplier}"
 }
 
 priv fn row(name: str, value: str) -> mbtiles.Entry {

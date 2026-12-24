@@ -1,0 +1,52 @@
+/// Keeping more points than the drop rate allows, so that a program can thin them out later. Each feature
+/// that a tile would keep anyway leads a group, and the ones after it that a higher zoom would keep can join.
+/// The attributes say where each group starts.
+namespace build
+
+@derive(Copy)
+pub struct Multiplier {
+    /// The most features in a group, counting the one that leads it. 1 adds none.
+    pub times: u64,
+    /// Points also stay if there is no other within one part in so many of a tile's width. 0 adds none.
+    pub density: u64,
+}
+
+/// Adds nothing.
+pub fn Multiplier.new() -> Multiplier { Multiplier { times: 1, density: 0 } }
+
+/// Sets how many more points tiles keep. Call this before `sort`.
+pub fn Features.multiply_by(mut fs: Features, multiplier: Multiplier) { fs.multiplier = multiplier }
+
+/// Whether tiles keep any points beyond the drop rate.
+fn Features.multiplies(fs: Features) -> bool { fs.multiplier.is_any() }
+
+fn Multiplier.is_any(m: Multiplier) -> bool { m.times > 1 || m.density > 0 }
+
+/// Whether tiles draw features in groups, and mark them.
+fn Features.has_groups(fs: Features) -> bool { fs.multiplier.times > 1 }
+
+/// The steps in geographic order past which a point is far from the one before at zoom `z`.
+fn Multiplier.gap_at(m: Multiplier, z: u8) -> Option<u64> {
+    if m.density == 0 { return .None }
+    let across: u64 = (geo.TILE_SPAN >> z.to_i64()).to_u64() / m.density
+    // At zoom 0 with a density of 1, this comes to 0, as in Tippecanoe.
+    .Some(across.wrapping_mul(across))
+}
+
+/// The attribute of a feature that leads a group, and the one with its place in input order in the layer.
+const GROUP_NAMES: [str; 2] = ["tippecanoe:retain_points_multiplier_first", "tippecanoe:retain_points_multiplier_sequence"]
+
+/// Gives every layer numbers for those names, if there are groups.
+fn Features.name_groups(mut fs: Features) {
+    if !fs.has_groups() { return }
+    let rules: AttributeRules = fs.rules.clone()
+    for l in mut fs.layers { for name in GROUP_NAMES { l.group_numbers.push(l.number_of(name, NO_PLACE, rules)) } }
+}
+
+/// Adds the attribute `number` to the latest feature in `layer`.
+fn add_mark(mut layer: mvt.Layer, number: u64, value: mvt.Value, mut combined: Vec<Combined>) {
+    let packed = std.bytes.Bytes.new()
+    mvt.push_value(mut packed, value)
+    layer.add_property(number, packed.view_of())
+    combined.push(Combined { number, written: as_written(value) })
+}

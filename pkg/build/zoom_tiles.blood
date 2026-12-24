@@ -54,7 +54,8 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     let polygons = Polygons.new(z, detail, tolerance, reduces)
     let thinner = Thinner.new(features.grid)
     let filtered: Filtered = features.filter_at(z)
-    let thins: bool = features.thins_at(z)
+    // If more points stay than the drop rate allows, each tile chooses them later.
+    let thins: bool = !features.multiplies() && features.thins_at(z)
     // Polygons come first, because lines need to know where those cross the edges of tiles.
     let goes_on: bool = place_polygons(mut polygons, features, mut placements, mut looks, filtered)
     let in_polygons: u64 = placements.len()
@@ -109,7 +110,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     }
     // Sorting by tile leaves the features of each in this order.
     if in_polygons > 0 { placements.sort_by_key(|p| p.rank) }
-    arrange(mut placements, mut features, mut thinner, z)
+    arrange(mut placements, mut features, mut thinner, thins, z)
     looks.sort()
     lines.finish()
     let tiny_count: u64 = polygons.tiny_polygons
@@ -131,15 +132,15 @@ priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<
     goes_on
 }
 
-/// Sorts what one zoom draws, and leaves out what is thinned out after all.
-priv fn arrange(mut placements: Vec<Placement>, mut features: Features, mut thinner: Thinner, z: u8) {
+/// Sorts what one zoom draws, and leaves out what is thinned out after all if the zoom `thins`.
+priv fn arrange(mut placements: Vec<Placement>, mut features: Features, mut thinner: Thinner, thins: bool, z: u8) {
     // Comparing only tiles is faster, which shows with millions of points.
     if features.layers.len() == 1 {
         placements.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.tile.cmp(b.tile) }
     } else {
         placements.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.group().compare(b.group()) }
     }
-    if features.thins_at(z) { thinner.finish(mut placements, mut features, z) }
+    if thins { thinner.finish(mut placements, mut features, z) }
     if features.order == .Input {
         placements.sort_by { (a: Placement, b: Placement) -> std.Ordering =>
             a.group().compare(b.group()).then(features.at(a.rank).cmp(features.at(b.rank)))
@@ -201,7 +202,7 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, room: Room, 
     let tile = Tile.empty(tile_id(t.z, t.placements[start].tile))
     t.done = start + t.placements_from(start).len()
     let tile_number: u64 = t.placements[start].tile
-    if after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && !room.may_overflow(t.looks.count_in(tile_number)) {
+    if after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && !features.multiplies() && !room.may_overflow(t.looks.count_in(tile_number)) {
         tile.passed = t.passed_on(t.placements_from(start), [], [], features)
         t.draw_all(mut tile, t.placements_from(start), features, room.cap)
         tile.tally.room = room
@@ -213,11 +214,13 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, room: Room, 
     tile.passed = t.passed_on(t.placements_from(start), choice.gone, choice.absent, features)
     tile.hollow = choice.hollow
     tile.clusters = choice.clusters.clone()
+    tile.taken = choice.taken.clone()
     t.draw_all(mut tile, choice.placements.view_of(), features, room.cap)
     t.note_unseen(mut tile, choice.placements, features)
     t.polygons.packed.truncate(packed.0)
     t.lines.packed.truncate(packed.1)
-    tile.gone = choice.gone.len() - choice.clustered
+    tile.gone = choice.gone.len() - choice.clustered - choice.thinned_out + choice.joined
+    tile.thinned_out = choice.thinned_out
     tile.clustered = choice.clustered
     tile.tiny = choice.tiny
     tile.tally = choice.tally.clone()
@@ -268,7 +271,7 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
     let kind: mvt.GeometryType = .Point
     let capped: bool = false
     let combined: Vec<Combined> = []
-    let arranges: bool = features.arrangement.is_any()
+    let arranges: bool = features.arranges()
     let members: Vec<Member> = []
     while next < placements.len() && placements[next].layer == first.layer {
         let p: Placement = placements[next]
@@ -280,14 +283,8 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
                 tile.capped += 1
                 t.combine_unseen(tile, p.rank, place, features, mut combined)
             } else {
-                let givers: [Fate] = passed_to(tile.passed, p.rank)
                 let late: u64 = 0
-                kind = if givers.len() == 0 {
-                    features.start_in(mut layer, features.items[rank].at, t.filtered.hidden_from(p.rank))
-                } else {
-                    features.start_combined(mut layer, p.rank, givers, t.filtered, mut combined, mut late)
-                }
-                if cluster_at(tile.clusters, p.rank) is .Some(c) { late += add_counts(mut layer, features.layers[place].count_numbers, c.others + 1, mut combined) }
+                kind = t.start(mut layer, tile, p.rank, place, features, mut combined, mut late)
                 if kind == .Point { layer.start_part() }
                 if arranges { members.push(Member { rank: p.rank, late }) }
             }

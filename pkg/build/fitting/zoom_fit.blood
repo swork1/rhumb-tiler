@@ -62,6 +62,7 @@ pub fn ZoomFit.again(mut f: ZoomFit, mut tiles: ZoomTiles) -> bool {
     f.reduced.dropped = 0
     f.reduced.merged = 0
     f.reduced.clustered = 0
+    f.reduced.thinned_out = 0
     f.reduced.tiny = 0
     f.reduced.capped = 0
     f.reduced.coarser = 0
@@ -100,6 +101,8 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
                 TooBig { id: tile.id, size, limit: f.limits.bytes ?? 0, bytes: true }
             }
             f.note_too_big(too_big)
+            // As in Tippecanoe, the statistics have the values of this try too.
+            features.count_combined(tile)
             if features.shrinks_at(f.z) && features.shrink.drops(tile.len() + tile.hollow, tile.seen_layers) {
                 share = std.num.min(share * tally.stretched(too_big.limit).to_f64() / too_big.size.to_f64() * features.shrink.margin(!too_many), 0.8)
                 after = f.go_further(tile, features, share, after) ?? fail too_big
@@ -113,9 +116,11 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         tiles.note_steps(tile)
         if features.shrink.merges() || features.shrink == .ClusterDensest { f.reduced.merged += tile.gone } else { f.reduced.dropped += tile.gone }
         f.reduced.clustered += tile.clustered
+        f.reduced.thinned_out += tile.thinned_out
         f.reduced.tiny += tile.tiny.to_i64() - tiles.polygons.tiny_in(tile_key(tile.id)).count.to_i64()
         f.reduced.capped += tile.capped
         features.count_combined(tile)
+        features.mark_taken(tile.taken)
         return .Some(Packed { id: tile.id, data })
     }
 }
