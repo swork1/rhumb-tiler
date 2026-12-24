@@ -33,7 +33,7 @@ pkg/geo    coordinates, tile math, and geometry types
 | Tile encoding or decoding | `pkg/mvt/` |
 | Zoom, tile size, or retry decisions | `pkg/build/` |
 | Projection, tile math, or cutting segments to boxes | `pkg/geo/` |
-| A test from Tippecanoe's suite | Nothing: `scripts/compat.sh` runs them all |
+| A test from Tippecanoe's suite | Nothing: `scripts/compat.sh` runs them all. One that cannot match because of our compression goes in `tests/compat/blood-compression.txt` |
 | A speed test | The table in `bench/compare.py`. New kinds of made-up data go in `bench/data/` |
 | A repository check | `scripts/guardrails.sh`, with a case in `scripts/guardrails_test.sh` |
 

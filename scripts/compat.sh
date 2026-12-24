@@ -2,7 +2,7 @@
 # Runs Tippecanoe's own tests against our programs and compares the output.
 #
 # Usage: scripts/compat.sh [--update | --report | --upstream] [TEXT...]
-#   (nothing)   every test listed in tests/compat/passing.txt must still pass
+#   (nothing)   every test listed in tests/compat/ must still pass
 #   --update    run all tests and add the new passes to that list
 #   --report    run all tests, but fail only if a listed one does. On GitHub, the run page shows the counts
 #   --upstream  run all tests with Tippecanoe's own programs, to check this script itself
@@ -11,12 +11,16 @@
 # A test counts as passed only if our programs did the work. Tippecanoe's decoder stays in charge of
 # reading tiles back, except in the tests about decoding, so a bug in our decoder cannot hide one in our tiler.
 #
+# The tests in tests/compat/blood-compression.txt differ from Tippecanoe on purpose. They run like the others,
+# but scripts/compat_close.py compares their output, and allows only the differences we chose.
+#
 # Logs of failed tests stay in .cache/compat/logs. Tippecanoe's unit tests are left out: they
 # test its internal functions, which our programs do not have.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 list=tests/compat/passing.txt
+chosen=tests/compat/blood-compression.txt
 root=$PWD/.cache/compat
 
 # Our app folder, then the Tippecanoe program it stands in for. Apps that do not exist yet are skipped.
@@ -39,6 +43,8 @@ if git cat-file -e "origin/main:$list" 2>/dev/null; then
   gone=$(comm -23 <(git show "origin/main:$list" | listed /dev/stdin) <(listed "$list"))
   if [ -n "$gone" ]; then printf 'compat: these tests may not leave %s:\n%s\n' "$list" "$gone"; exit 1; fi
 fi
+both=$(comm -12 <(listed "$list") <(listed "$chosen"))
+if [ -n "$both" ]; then printf 'compat: these tests match exactly, so take them out of %s:\n%s\n' "$chosen" "$both"; exit 1; fi
 if [ "$mode" = listed ] && [ -z "$(listed "$list")" ]; then echo "compat: no tests are listed yet"; exit 0; fi
 
 # --- Set up a scratch copy with our programs swapped in ----------------------
@@ -70,36 +76,49 @@ echo $label >>"\$COMPAT_USED"
 exec -a "\$0" "$program" "\$@"
 WRAPPER
 done
+
+# Stands in for `cmp` in the tests that differ on purpose, and notes when the outputs are not the same.
+mkdir -p "$root/close"
+cat >"$root/close/cmp" <<WRAPPER
+#!/bin/bash
+if /usr/bin/env PATH="$PATH" cmp -s "\$@"; then exit 0; fi
+echo close >>"\$COMPAT_USED"
+exec python3 "$PWD/scripts/compat_close.py" "\$@"
+WRAPPER
+chmod +x "$root/close/cmp"
+
 if [ "$mode" != upstream ] && [ -z "$ours_found" ]; then echo "compat: there are no programs to test yet"; exit 1; fi
 
 # --- Run ---------------------------------------------------------------------
 all=$(cd "$root/base" && { sed -n 's/^test://p' Makefile | tr ' ' '\n' | grep -- '-test$'; ls tests/*/out/*.json; } | sort)
 case $mode in
-  listed) names=$(listed "$list") ;;
+  listed) names=$(cat "$list" "$chosen" | listed /dev/stdin) ;;
   *) names=$all ;;
 esac
 if [ $# -gt 0 ]; then names=$(grep -F "$(printf '%s\n' "$@")" <<<"$names") || { echo "compat: no test matches"; exit 2; }; fi
 
 run_one() {
-  local name=$1 id dir target used referee=yes result=fail
+  local name=$1 id dir target used referee=yes path=$PATH result=fail
   id=$(tr -c 'A-Za-z0-9\n' '_' <<<"$name" | cut -c1-120)_$(cksum <<<"$name" | cut -d' ' -f1)
   used=$root/results/$id.used dir=$root/base target=$name.check
   # The -test targets write to shared paths, so each one gets its own copy.
   if [[ $name == *-test ]]; then dir=$root/$name target=$name; cp -r "$root/base" "$dir"; fi
   if [[ $name == *decode*-test || $name == pbf-test ]]; then referee=""; fi
+  if [ "$mode" != upstream ] && grep -qxF -- "$name" "$chosen"; then path=$root/close:$PATH; fi
   : >"$used"
-  if COMPAT_USED=$used COMPAT_REFEREE=$referee make -C "$dir" $keep "$target" >"$root/logs/$id.log" 2>&1; then
+  if PATH=$path COMPAT_USED=$used COMPAT_REFEREE=$referee make -C "$dir" $keep "$target" >"$root/logs/$id.log" 2>&1; then
     result=pass
   fi
   if [ "$mode" != upstream ]; then
     if ! grep -q ours "$used" || { [ $result = pass ] && grep -q theirs "$used"; }; then result=mixed; fi
+    if [ $result = pass ] && grep -q close "$used"; then result=close; fi
   fi
   echo "$result $name" >"$root/results/$id.txt"
   if [ $result != fail ]; then rm -f "$root/logs/$id.log"; fi
   if [[ $name == *-test ]]; then rm -rf "$dir"; fi
 }
 export -f run_one
-export root keep mode
+export root keep mode chosen
 # With 32 threads, Tippecanoe 2.79.0 starts some polygon rings at a different corner than its own expected files.
 export TIPPECANOE_MAX_THREADS=4
 tr '\n' '\0' <<<"$names" | xargs -0 -P "$(nproc)" -I{} bash -c 'if [ -n "$1" ]; then run_one "$1"; fi' _ {}
@@ -111,12 +130,14 @@ count() { grep -c . <<<"$1" || true; }
 passed=$(only pass)
 failed=$(only fail)
 mixed=$(only mixed)
-echo "compat: $(count "$passed") passed, $(count "$failed") failed, $(count "$mixed") still need Tippecanoe's programs"
+close=$(only close)
+echo "compat: $(count "$passed") passed, $(count "$close") differ only as chosen, $(count "$failed") failed, $(count "$mixed") still need Tippecanoe's programs"
 
 # The counts as Markdown, with the names of tests that need attention.
 summarize() {
   printf '## Compatibility with Tippecanoe\n\n| Tests | Count |\n| --- | ---: |\n'
-  printf '| Passed | %s |\n| Failed | %s |\n' "$(count "$passed")" "$(count "$failed")"
+  printf '| Passed | %s |\n| Differ only as chosen | %s |\n' "$(count "$passed")" "$(count "$close")"
+  printf '| Failed | %s |\n' "$(count "$failed")"
   printf "| Still need Tippecanoe's own programs | %s |\n" "$(count "$mixed")"
   printf '| **Total** | **%s** |\n\n' "$(count "$results")"
   printf 'Listed tests that no longer pass: %s\n\n' "$(count "$broken")"
@@ -134,7 +155,7 @@ name_some() {
 }
 
 # Anything on the list has to pass, whatever else was asked for.
-broken=$(comm -23 <(comm -12 <(listed "$list") <(sort <<<"$names")) <(echo "$passed"))
+broken=$(comm -23 <(comm -12 <(cat "$list" "$chosen" | listed /dev/stdin) <(sort <<<"$names")) <(printf '%s\n%s\n' "$passed" "$close" | sort))
 if [ "$mode" = update ]; then
   before=$(listed "$list")
   { grep '^#' "$list"; printf '%s\n%s\n' "$before" "$passed" | grep . | sort -u; } >"$root/list" || true
