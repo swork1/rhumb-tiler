@@ -1,0 +1,19 @@
+/// What a stream gives its features to.
+namespace geojson
+
+/// Takes what a stream finds, one object at a time. `line` is where the object starts, and anything
+/// left out goes into `notes`.
+pub trait Sink {
+    fn take_feature(mut sink: Self, node: std.json.DocNode, line: u64, mut notes: Vec<Note>) fails { Broken };
+    /// Takes a geometry that is not part of a feature.
+    fn take_geometry(mut sink: Self, node: std.json.DocNode, line: u64, mut notes: Vec<Note>) fails { Broken };
+}
+
+impl Sink for Vec<InputFeature> {
+    fn take_feature(mut sink: Vec<InputFeature>, node: std.json.DocNode, line: u64, mut notes: Vec<Note>) fails { Broken } {
+        parse_feature(node, line, mut notes, mut sink)?
+    }
+    fn take_geometry(mut sink: Vec<InputFeature>, node: std.json.DocNode, line: u64, mut notes: Vec<Note>) fails { Broken } {
+        parse_bare_geometry(node, line, mut notes, mut sink)?
+    }
+}

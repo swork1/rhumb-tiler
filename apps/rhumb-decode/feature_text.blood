@@ -7,7 +7,7 @@ fn Printer.push_feature(mut p: Printer, o: Options, tile: [u8], layer: mvt.Store
     if p.feature.id is .Some(id) { p.text.push_str(", \"id\": $id") }
     if o.shape == .Lines {
         p.text.push_str(", \"tippecanoe\": { \"layer\": ")
-        push_quoted(mut p.text, tile[layer.name.from..layer.name.to])
+        mvt.push_quoted(mut p.text, tile[layer.name.from..layer.name.to])
         p.text.push_str(", \"minzoom\": ${at.z}, \"maxzoom\": ${at.z} }")
     }
     p.text.push_str(", \"properties\": {")
@@ -24,17 +24,17 @@ priv fn Printer.push_attributes(mut p: Printer, o: Options, tile: [u8], layer: m
         let key: u64 = p.feature.tags[i * 2].to_u64()
         let value: u64 = p.feature.tags[i * 2 + 1].to_u64()
         if key >= layer.keys.len() || value >= layer.values.len() {
-            fail command.Stop { status: command.IMPOSSIBLE_TILE, message: "Error: an attribute that is not in the layer's list" }
+            fail command.Stop { status: command.IMPOSSIBLE, message: "Error: an attribute that is not in the layer's list" }
         }
         let name: [u8] = tile[layer.keys[key].from..layer.keys[key].to]
         if !wanted(o.attributes, name) { continue }
         p.text.push_str(if first { " " } else { ", " })
         first = false
-        push_quoted(mut p.text, name)
+        mvt.push_quoted(mut p.text, name)
         p.text.push_str(": ")
         match layer.values[value] {
             .Null => p.text.push_str("null"),
-            .Text(text) => push_quoted(mut p.text, tile[text.from..text.to]),
+            .Text(text) => mvt.push_quoted(mut p.text, tile[text.from..text.to]),
             .Int(n) => p.text.push_str("$n"),
             .Uint(n) => p.text.push_u64(n),
             .Number(n) => p.text.push_str(mvt.float_text(n)),

@@ -1,0 +1,6 @@
+/// `csv.read`: the file-reading boundary for CSV files.
+Package {
+    name: "csv.read"
+    caps: [.Fs]
+    deps: [Dep { name: "csv" }]
+}

@@ -1,0 +1,15 @@
+/// `rhumb-json`: sorts out GeoJSON features and joins CSV columns to them. It stands in for
+/// `tippecanoe-json-tool`.
+Package {
+    name: "rhumb-json"
+    entry: "rhumb_json.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "csv", caps: [] },
+        Dep { name: "csv.read", caps: [.Fs] },
+        Dep { name: "geojson", caps: [] },
+        Dep { name: "geojson.read", caps: [.Fs] },
+        Dep { name: "mvt", caps: [] },
+    ]
+}

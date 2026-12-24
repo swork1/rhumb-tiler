@@ -1,0 +1,10 @@
+namespace mvt
+
+test "only quotes, backslashes, and control characters are escaped" {
+    let out = std.bytes.Bytes.new()
+    push_quoted(mut out, std.bytes.of_str("a\"b\\c\n\u{1f}/é😀"))
+    push_quoted(mut out, [])
+    push_quoted(mut out, [0xff, 'x'])
+    assert out.view_range(0, out.len() - 4) == std.bytes.of_str("\"a\\\"b\\\\c\\u000a\\u001f/é😀\"\"\"").view_of()
+    assert out.view_range(out.len() - 4, out.len()) == [34, 0xff, 'x', 34]
+}

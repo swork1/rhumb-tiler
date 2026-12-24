@@ -1,0 +1,29 @@
+/// What can be wrong with a CSV file, and on which line.
+namespace csv
+
+@derive(Copy, Eq)
+pub enum Problem {
+    /// Bytes that are not valid UTF-8.
+    Encoding,
+    /// A quote that is still open at the end of the line.
+    OpenQuote,
+    /// A line that is too long to be one row.
+    TooLong,
+}
+
+/// Why reading stopped.
+@derive(Copy)
+pub struct Broken {
+    pub line: u64,
+    pub problem: Problem,
+}
+
+/// What to tell the user about the file `path`.
+pub fn Broken.message(b: Broken, path: str) -> str {
+    let what: str = match b.problem {
+        .Encoding => "not valid UTF-8",
+        .OpenQuote => "a quote is still open at the end of the line",
+        .TooLong => "the line is too long",
+    }
+    "$path:${b.line}: $what"
+}

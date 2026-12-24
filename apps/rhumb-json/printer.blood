@@ -1,0 +1,94 @@
+/// Writing the features out: one to a line, with a key to sort by, or in one collection.
+namespace rhumb_json
+
+/// How much text to gather before writing it out, in bytes.
+const BATCH: u64 = 65_536
+
+pub struct Printer {
+    text: std.bytes.Bytes,
+    extract: Option<str>,
+    wrap: bool,
+    /// The first object of a collection, until there is a second one. One on its own is not wrapped.
+    held: Option<Found>,
+    /// Whether the collection has features in it, once it has begun.
+    features: Option<bool>,
+    warned: bool,
+}
+
+pub fn Printer.new(extract: Option<str>, wrap: bool) -> Printer {
+    Printer { text: std.bytes.Bytes.new(), extract: extract.clone(), wrap, held: .None, features: .None, warned: false }
+}
+
+pub fn Printer.print(mut p: Printer, f: Found) needs { std.sys.Stdio } fails { command.Stop } {
+    if p.wrap { return p.collect(f)? }
+    if p.extract is .Some(name) {
+        if f.sort_key is .None && !p.warned {
+            p.warned = true
+            std.sys.Stdio.eprintln("Warning: extract key \"$name\" not found in JSON")
+        }
+        p.text.push_str("{\"")
+        p.text.push_str(sort_key(f.sort_key.clone() ?? "null"))
+        p.text.push_str("\":")
+        p.text.push_bytes(f.text.view_of())
+        p.text.push_str("}\n")
+    } else {
+        p.text.push_bytes(f.text.view_of())
+        p.text.push_byte('\n')
+    }
+    if p.text.len() >= BATCH { p.flush()? }
+}
+
+/// Adds an object to the collection.
+priv fn Printer.collect(mut p: Printer, f: Found) needs { std.sys.Stdio } fails { command.Stop } {
+    if p.features is .None {
+        let .Some(first) = p.held.take() else {
+            p.held = .Some(f.clone())
+            return
+        }
+        p.text.push_str(if first.feature { "{\"type\":\"FeatureCollection\",\"features\":[\n" } else { "{\"type\":\"GeometryCollection\",\"geometries\":[\n" })
+        p.text.push_bytes(first.text.view_of())
+        p.features = .Some(first.feature)
+    }
+    if p.features != .Some(f.feature) {
+        fail command.Stop { status: command.IMPOSSIBLE, message: "Error: mix of bare geometries and features" }
+    }
+    p.text.push_str("\n,\n")
+    p.text.push_bytes(f.text.view_of())
+    if p.text.len() >= BATCH { p.flush()? }
+}
+
+/// Call this after the last object.
+pub fn Printer.finish(mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
+    if p.held is .Some(only) {
+        p.text.push_bytes(only.text.view_of())
+        p.text.push_byte('\n')
+    }
+    if p.features is .Some(_) { p.text.push_str("\n]}\n") }
+    p.flush()?
+}
+
+priv fn Printer.flush(mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
+    std.sys.Stdio.write_out(p.text.view_of()) catch {
+        std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_WRITE, message: "$path: ${kind.message()}" }
+    }
+    p.text.clear()
+}
+
+/// A key written so that sorting the lines as bytes puts them in the order of their characters. Characters
+/// before the surrogates become `\u` and their number. That is a decimal number, as in Tippecanoe, so it
+/// is only good for sorting.
+priv fn sort_key(key: str) -> str {
+    let out = std.text.Builder.new()
+    for c in key.chars() {
+        if c >= 0xd800 {
+            out.push_char(c)
+            continue
+        }
+        let number: u32 = c
+        let digits: str = "$number"
+        out.push_str("\\u")
+        for _ in digits.len()..4 { out.push_str("0") }
+        out.push_str(digits)
+    }
+    out.finish()
+}

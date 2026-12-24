@@ -114,7 +114,7 @@ priv fn place_of(zoom: str, column: str, row: str) -> mbtiles.Place fails { comm
     let x: u64 = parse_number(column, "Column")?
     let y: u64 = parse_number(row, "Row")?
     if z > 31 || x >> z != 0 || y >> z != 0 {
-        fail command.Stop { status: command.IMPOSSIBLE_TILE, message: "Impossible tile $z/$x/$y" }
+        fail command.Stop { status: command.IMPOSSIBLE, message: "Impossible tile $z/$x/$y" }
     }
     mbtiles.Place { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() }
 }

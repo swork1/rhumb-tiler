@@ -44,7 +44,7 @@ fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio } fails { c
     } catch {
         command.Stop { status, message } => fail command.Stop { status, message: message.clone() }
         std.sys.IoError { kind, path: place } => fail command.Stop { status: if place == "<stdout>" { command.CANNOT_WRITE } else { command.CANNOT_OPEN }, message: "$place: ${kind.message()}" }
-        mbtiles.Impossible { row } => fail command.Stop { status: command.IMPOSSIBLE_TILE, message: "$path: impossible tile $row" }
+        mbtiles.Impossible { row } => fail command.Stop { status: command.IMPOSSIBLE, message: "$path: impossible tile $row" }
         _ => fail command.Stop { status: command.BAD_DATABASE, message: "$path: could not read the tileset" }
     }
 }
@@ -115,9 +115,9 @@ fn push_metadata(mut out: std.bytes.Bytes, rows: [mbtiles.Entry], hidden: [std.b
         if contains(hidden, std.bytes.of_str(row.name)) { continue }
         if !first { out.push_str(",\n") }
         first = false
-        push_quoted(mut out, std.bytes.of_str(row.name))
+        mvt.push_quoted(mut out, std.bytes.of_str(row.name))
         out.push_str(": ")
-        push_quoted(mut out, std.bytes.of_str(row.value))
+        mvt.push_quoted(mut out, std.bytes.of_str(row.value))
     }
     out.push_str("\n}, \"features\": [\n")
 }

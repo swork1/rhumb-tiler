@@ -1,0 +1,90 @@
+/// The CSV file to join. Its rows and the features must be in the same order, so only one row at a time
+/// has to be in memory.
+namespace rhumb_json
+
+/// `close` it on every path, or the compiler objects.
+pub linear struct Table {
+    reader: csv.read.Reader,
+    path: str,
+    /// The column names. The first one is the attribute that the rows go by.
+    names: Vec<str>,
+    /// The row to compare with. Empty once there are no more.
+    row: Vec<csv.Field>,
+    /// The key of the last feature.
+    last: str,
+    skip_empty: bool,
+    warned: bool,
+}
+
+pub fn Table.open(file: std.path.OsPath, skip_empty: bool) -> Table needs { std.sys.Fs } fails { command.Stop } {
+    let path: str = file.to_str_lossy()
+    let reader = csv.read.Reader.open(file) catch {
+        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+    }
+    let t = Table { reader: move reader, path, names: [], row: [], last: "", skip_empty, warned: false }
+    errdefer Table.close(move t)
+    t.advance()?
+    if t.row.len() == 0 { fail command.Stop { status: command.BAD_CSV, message: "${t.path}: no column names" } }
+    for f in t.row { t.names.push(f.text.clone()) }
+    t.advance()?
+    t
+}
+
+/// The attribute that the rows go by.
+pub fn Table.key_name(t: Table) -> str { t.names[0].clone() }
+
+/// Adds the columns of the row for this feature, if there is one. `extract` is the attribute to extract,
+/// which can be one of the columns.
+pub fn Table.join(mut t: Table, mut f: Found, extract: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    if !f.feature { return }
+    let key: str = f.join_key.clone() ?? {
+        if !t.warned { std.sys.Stdio.eprintln("Warning: couldn't find CSV key \"${t.names[0]}\" in JSON") }
+        t.warned = true
+        return
+    }
+    if key < t.last {
+        fail command.Stop { status: command.IMPOSSIBLE, message: "GeoJSON file is out of sort: \"$key\" follows \"${t.last}\"" }
+    }
+    t.last = key
+    while t.row.len() > 0 && t.row[0].text < t.last {
+        let before: str = t.row[0].text.clone()
+        t.advance()?
+        if t.row.len() > 0 && t.row[0].text < before {
+            fail command.Stop { status: command.BAD_CSV, message: "${t.path}: CSV file is out of sort: \"${t.row[0].text}\" follows \"$before\"" }
+        }
+    }
+    if t.row.len() == 0 || t.row[0].text != t.last { return }
+    let list = std.bytes.Bytes.new()
+    for i in 1..t.row.len() {
+        let field: csv.Field = t.row[i]
+        if field.text == "" && !field.quoted && t.skip_empty { continue }
+        if list.len() > 0 { list.push_byte(',') }
+        mvt.push_quoted(mut list, std.bytes.of_str(t.names[i]))
+        list.push_byte(':')
+        push_value(mut list, field.text)
+        if f.sort_key is .None && extract is .Some(name) && name == t.names[i] { f.sort_key = .Some(field.text.clone()) }
+    }
+    f.add_attributes(list.view_of())
+}
+
+/// Goes to the next row.
+priv fn Table.advance(mut t: Table) needs { std.sys.Fs } fails { command.Stop } {
+    let next = t.reader.next() catch {
+        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "${t.path}: ${kind.message()}" }
+        csv.Broken { line, problem } => fail command.Stop { status: command.BAD_CSV, message: csv.Broken { line, problem }.message(t.path) }
+    }
+    t.row = next ?? []
+    if t.names.len() > 0 && t.row.len() > t.names.len() {
+        fail command.Stop { status: command.BAD_CSV, message: "${t.path}:${t.reader.line}: more fields than column names" }
+    }
+}
+
+/// Writes a field as JSON: a number if it is written like one, and text otherwise.
+priv fn push_value(mut out: std.bytes.Bytes, text: str) {
+    if geojson.number_in(text) is .Some(number) { out.push_str(number) } else { mvt.push_quoted(mut out, std.bytes.of_str(text)) }
+}
+
+pub fn Table.close(move t: Table) needs { std.sys.Fs } {
+    let Table { reader, .. } = move t
+    csv.read.Reader.close(move reader)
+}

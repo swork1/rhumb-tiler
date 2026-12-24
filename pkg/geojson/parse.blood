@@ -3,24 +3,9 @@ namespace geojson
 
 /// Adds the feature for a Feature object that starts on `line`.
 fn parse_feature(node: std.json.DocNode, line: u64, mut notes: Vec<Note>, mut out: Vec<InputFeature>) fails { Broken } {
-    let props = match node.get("properties") {
-        .Some(p) => p,
-        .None => {
-            add_note(mut notes, line, "feature without properties")
-            return
-        }
-    }
-    if !props.is_object() && !props.is_null() {
-        add_note(mut notes, line, "feature without properties")
-        return
-    }
-    let geometry = match node.get("geometry") {
-        .Some(g) => g,
-        .None => {
-            add_note(mut notes, line, "feature without a geometry")
-            return
-        }
-    }
+    if !is_whole(node, line, mut notes) { return }
+    let props = node.get("properties") ?? return
+    let geometry = node.get("geometry") ?? return
     let first: u64 = out.len()
     let properties: Vec<Property> = if props.is_object() { parse_properties(props) } else { [] }
     if type_of(geometry) == "GeometryCollection" {
@@ -36,6 +21,20 @@ fn parse_feature(node: std.json.DocNode, line: u64, mut notes: Vec<Note>, mut ou
     if node.get("tippecanoe") is .Some(settings) {
         for i in first..out.len() { out[i].settings = parse_settings(settings, line)? }
     }
+}
+
+/// Whether a Feature object has what every feature needs. If not, it is left out with a note.
+pub fn is_whole(node: std.json.DocNode, line: u64, mut notes: Vec<Note>) -> bool {
+    let props = node.get("properties")
+    if !(props is .Some(p) && (p.is_object() || p.is_null())) {
+        add_note(mut notes, line, "feature without properties")
+        return false
+    }
+    if node.get("geometry") is .None {
+        add_note(mut notes, line, "feature without a geometry")
+        return false
+    }
+    true
 }
 
 /// Adds a feature without properties for a geometry that is not in a Feature.
@@ -86,6 +85,9 @@ priv fn add_geometry(
     out.push(InputFeature { id, text_id, geometry, properties: properties.clone(), settings: Settings.none() })
 }
 
+/// Tippecanoe leaves these out too.
+pub const BARE_COLLECTION: str = "GeometryCollection that is not a feature's own geometry"
+
 priv fn parse_geometry(node: std.json.DocNode, line: u64, mut notes: Vec<Note>) -> Option<Geometry> fails { Broken } {
     let kind: str = type_of(node)
     if kind == "" {
@@ -93,7 +95,7 @@ priv fn parse_geometry(node: std.json.DocNode, line: u64, mut notes: Vec<Note>) 
         return .None
     }
     if kind == "GeometryCollection" {
-        add_note(mut notes, line, "GeometryCollection that is not a feature's own geometry")
+        add_note(mut notes, line, BARE_COLLECTION)
         return .None
     }
     let coords = node.get("coordinates") ?? node

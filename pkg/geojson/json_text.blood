@@ -5,19 +5,20 @@ namespace geojson
 /// The text of a JSON value.
 fn json_text(node: std.json.DocNode) -> str {
     let out = std.bytes.Bytes.new()
-    push_json(node, mut out)
+    push_json(mut out, node)
     out.into_str() ?? ""
 }
 
-priv fn push_json(node: std.json.DocNode, mut out: std.bytes.Bytes) {
+/// Appends the text of a JSON value.
+pub fn push_json(mut out: std.bytes.Bytes, node: std.json.DocNode) {
     if node.is_object() {
         let it = node.fields()
         let before: str = "{"
         while it.next(node) is .Some(f) {
             out.push_str(before)
-            push_quoted(f.key_str(), mut out)
+            mvt.push_quoted(mut out, std.bytes.of_str(f.key_str()))
             out.push_str(":")
-            push_json(f.value, mut out)
+            push_json(mut out, f.value)
             before = ","
         }
         out.push_str(if before == "{" { "{}" } else { "}" })
@@ -26,17 +27,29 @@ priv fn push_json(node: std.json.DocNode, mut out: std.bytes.Bytes) {
         let before: str = "["
         while it.next(node) is .Some(item) {
             out.push_str(before)
-            push_json(item, mut out)
+            push_json(mut out, item)
             before = ","
         }
         out.push_str(if before == "[" { "[]" } else { "]" })
     } else if node.as_str() is .Some(text) {
-        push_quoted(text, mut out)
+        mvt.push_quoted(mut out, std.bytes.of_str(text))
     } else if node.is_number() {
         out.push_str(number_text(node))
     } else {
         out.push_bytes(node.raw_bytes())
     }
+}
+
+/// The text of a string as it is, and of any other value as JSON.
+pub fn plain_text(node: std.json.DocNode) -> str { node.as_str() ?? json_text(node) }
+
+/// The JSON text for a number that is written in `text`, or nothing if that is not how JSON writes one.
+pub fn number_in(text: str) -> Option<str> {
+    // This rules out spaces, which can go around a value.
+    if text == "" || text.byte(0) > '9' || text.byte(0) < '-' || text.byte(text.len() - 1) > '9' || text.byte(text.len() - 1) < '0' { return .None }
+    let doc = std.json.Doc.parse_bytes(std.bytes.of_str(text)) catch { std.json.Bad { .. } => return .None }
+    if !doc.root().is_number() || !double_of(doc.root()).is_finite() { return .None }
+    .Some(number_text(doc.root()))
 }
 
 /// Plain digits stay exact.
@@ -45,22 +58,3 @@ priv fn number_text(node: std.json.DocNode) -> str {
     if node.as_i64() is .Some(i) { return "$i" }
     mvt.float_text(double_of(node))
 }
-
-priv fn push_quoted(text: str, mut out: std.bytes.Bytes) {
-    out.push_byte('"')
-    for c in std.bytes.of_str(text) {
-        if c == '"' || c == '\\' {
-            out.push_byte('\\')
-            out.push_byte(c)
-        } else if c < ' ' {
-            out.push_str("\\u00")
-            out.push_byte(if c < 16 { '0' } else { '1' })
-            out.push_byte(hex_digit(c % 16))
-        } else {
-            out.push_byte(c)
-        }
-    }
-    out.push_byte('"')
-}
-
-priv fn hex_digit(d: u8) -> u8 { if d < 10 { '0' + d } else { 'a' + d - 10 } }

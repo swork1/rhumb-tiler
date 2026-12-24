@@ -15,28 +15,6 @@ pub fn Printer.new() -> Printer {
     Printer { text: std.bytes.Bytes.new(), on_line: false, feature: mvt.StoredFeature.new(), notes: [] }
 }
 
-/// Writes text in quotes. The bytes stay as they are, except for quotes, backslashes, and control characters.
-fn push_quoted(mut out: std.bytes.Bytes, text: [u8]) {
-    out.push_byte('"')
-    let from: u64 = 0
-    for i in 0..text.len() {
-        let c: u8 = text[i]
-        if c >= ' ' && c != '"' && c != '\\' { continue }
-        out.push_bytes(text[from..i])
-        from = i + 1
-        if c >= ' ' {
-            out.push_byte('\\')
-            out.push_byte(c)
-        } else {
-            out.push_str("\\u00")
-            out.push_byte(if c < 16 { '0' } else { '1' })
-            out.push_byte("0123456789abcdef".byte((c % 16).to_u64()))
-        }
-    }
-    out.push_bytes(text[from..text.len()])
-    out.push_byte('"')
-}
-
 /// Reads the layers of a tile and writes them.
 pub fn Printer.push_tile(mut p: Printer, o: Options, at: mbtiles.Place, data: [u8]) fails { command.Stop } {
     let name: str = "${at.z}/${at.x}/${at.y}"
@@ -79,12 +57,12 @@ priv fn Printer.push_layers(mut p: Printer, o: Options, tile: [u8], layers: [mvt
     }
     let first: bool = true
     for layer in layers {
-        if layer.extent == 0 { fail command.Stop { status: command.IMPOSSIBLE_TILE, message: "Impossible layer extent 0" } }
+        if layer.extent == 0 { fail command.Stop { status: command.IMPOSSIBLE, message: "Impossible layer extent 0" } }
         if !wanted(o.layers, tile[layer.name.from..layer.name.to]) { continue }
         if nested {
             if !first { p.text.push_str(",\n") }
             p.text.push_str("{ \"type\": \"FeatureCollection\", \"properties\": { \"layer\": ")
-            push_quoted(mut p.text, tile[layer.name.from..layer.name.to])
+            mvt.push_quoted(mut p.text, tile[layer.name.from..layer.name.to])
             p.text.push_str(", \"version\": ${layer.version}, \"extent\": ${layer.extent} }, \"features\": [\n")
         }
         first = false
@@ -120,7 +98,7 @@ priv fn Printer.push_stats(mut p: Printer, tile: [u8], layers: [mvt.StoredLayer]
             if p.feature.kind < 4 { counts[p.feature.kind] += 1 }
         }
         p.text.push_str(if i > 0 { ", " } else { " " })
-        push_quoted(mut p.text, tile[layers[i].name.from..layers[i].name.to])
+        mvt.push_quoted(mut p.text, tile[layers[i].name.from..layers[i].name.to])
         p.text.push_str(": { \"points\": ${counts[1]}, \"lines\": ${counts[2]}, \"polygons\": ${counts[3]}, \"extent\": ${layers[i].extent} }")
     }
     p.text.push_str(if layers.len() == 0 { "  } }\n" } else { " } }\n" })
