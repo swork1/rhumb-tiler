@@ -142,7 +142,7 @@ test "a feature with null properties is kept" {
 test "what is left out is noted once for each reason" {
     let none: str = "{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}"
     assert read("${point(1)}\n$none\n$none") == "1 (2: null geometry)"
-    let bare: str = "{\"type\":\"Feature\",\"geometry\":null}"
+    let bare: str = "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}}"
     assert read("$none\n$bare") == "(1: null geometry) (2: feature without properties)"
     assert read(geometry("Circle", "[1,1]")) == "(1: unknown geometry type)"
     assert read(geometry("Point", "null")) == "(1: geometry without coordinates)"

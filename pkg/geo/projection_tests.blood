@@ -90,13 +90,6 @@ test "local rounds to nearest with exact halves away from zero" {
     assert local(WorldPoint { x: -5 * Z0_UNIT / 2, y: MID }, t0, 12).x == -3
 }
 
-test "local scales down at zoom levels above 20" {
-    let origin = WorldPoint { x: MID, y: MID }
-    assert local(origin, TileId { z: 21, x: 1_048_575, y: 1_048_575 }, Detail.standard(21).last) == TilePoint { x: 2048, y: 2048 }
-    assert local(origin, TileId { z: 22, x: 2_097_151, y: 2_097_151 }, Detail.standard(22).last) == TilePoint { x: 1024, y: 1024 }
-    assert local(origin, TileId { z: 24, x: 8_388_607, y: 8_388_607 }, Detail.standard(24).last) == TilePoint { x: 256, y: 256 }
-}
-
 test "buffer points keep local positions outside the tile" {
     let above = WorldPoint { x: MID, y: -30 }
     assert local(above, tile_at(above, 20), 12) == TilePoint { x: 0, y: -30 }

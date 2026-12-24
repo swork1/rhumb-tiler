@@ -52,10 +52,8 @@ pub struct Options {
     pub no_tiny_at_max: bool,
     /// The size in tile units below which a polygon counts as tiny.
     pub tiny_size: u32,
-    /// The lowest zoom that keeps every feature. Without it, that is the highest zoom.
-    pub base_zoom: Option<u32>,
-    /// Each zoom below the base zoom keeps about one in this many of the features in the zoom above.
-    pub drop_rate: f64,
+    /// Which features low zooms leave out.
+    pub thinning: ThinningOptions,
     pub attributes: build.AttributeRules,
     pub projection: geo.Projection,
     /// What to tell the user before starting.
@@ -63,8 +61,6 @@ pub struct Options {
 }
 
 const HIGHEST_ZOOM: u8 = 24
-
-const DEFAULT_DROP_RATE: f64 = 2.5
 
 /// Reads the arguments after the program name.
 pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } {
@@ -105,8 +101,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         no_tiny_polygons: false,
         no_tiny_at_max: false,
         tiny_size: 2,
-        base_zoom: .None,
-        drop_rate: DEFAULT_DROP_RATE,
+        thinning: ThinningOptions.new(),
         attributes: build.AttributeRules.new(),
         projection: .Degrees,
         notes: [],
@@ -138,8 +133,9 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
             o.guess_from = .Some(least)
         }
         "minimum-zoom" => o.minzoom = parse_zoom(value, "Minzoom")?,
-        "base-zoom" => o.base_zoom = .Some(parse_base_zoom(value)?),
-        "drop-rate" => o.drop_rate = parse_drop_rate(value)?,
+        "base-zoom" => o.thinning.set_base(value)?,
+        "drop-rate" => o.thinning.set_rate(value)?,
+        "limit-base-zoom-to-maximum-zoom" => o.thinning.past_highest = false,
         "full-detail" => {
             let detail: u8 = parse_detail(value, "Full detail", name)?
             // Tippecanoe takes 0 to mean the usual detail.
@@ -265,24 +261,6 @@ priv fn parse_up_to(text: str, what: str, name: str, most: u64) -> u8 fails { co
     number.to_u8()
 }
 
-priv fn parse_base_zoom(text: str) -> u32 fails { command.Stop } {
-    if text.starts_with("g") || text.starts_with("f") { fail command.unsupported("guessing the base zoom is") }
-    let zoom: i64 = std.num.parse_i64(text) catch {
-        _ => fail command.Stop { status: command.USAGE, message: "Basezoom must be a number (got $text)" }
-    }
-    if zoom < 0 { fail command.unsupported("a base zoom below 0 is") }
-    std.num.min(zoom, std.u32.MAX.to_i64()).to_u32()
-}
-
-priv fn parse_drop_rate(text: str) -> f64 fails { command.Stop } {
-    if text == "p" || text.starts_with("g") || text.starts_with("f") { fail command.unsupported("guessing the drop rate is") }
-    let rate: f64 = std.num.parse_f64(text) catch {
-        _ => fail command.Stop { status: command.USAGE, message: "Drop rate must be a number (got $text)" }
-    }
-    if !(rate >= 0.0 && rate < std.f64.INFINITY) { fail command.unsupported("a drop rate of $text is") }
-    rate
-}
-
 priv fn parse_simplification(text: str, name: str) -> f64 fails { command.Stop } {
     let scale: f64 = std.num.parse_f64(text) catch {
         _ => fail command.Stop { status: command.USAGE, message: "--$name must be a number (got $text)" }
@@ -304,11 +282,6 @@ priv fn parse_tiny_size(text: str) -> u32 fails { command.Stop } {
         _ => fail command.Stop { status: command.USAGE, message: "--tiny-polygon-size must be a number (got $text)" }
     }
     std.num.min(size, std.u32.MAX.to_u64()).to_u32()
-}
-
-/// How the options thin out features at low zooms.
-pub fn Options.thinning(o: Options) -> build.Thinning {
-    build.Thinning { base: o.base_zoom ?? o.maxzoom.to_u32(), rate: o.drop_rate }
 }
 
 /// How the options simplify lines.
@@ -353,13 +326,17 @@ pub fn Options.limits(o: Options) -> build.Limits {
 
 /// Whether tiles up to `highest` are thinned out as they are without `-B` or `-r`.
 pub fn Options.default_thinning(o: Options, highest: u8) -> bool {
-    o.thinning().base == highest.to_u32() && o.drop_rate == DEFAULT_DROP_RATE
+    let t: build.Thinning = o.thinning.settled(o.maxzoom)
+    t.base == highest.to_u32() && t.rate == DEFAULT_DROP_RATE
 }
 
 /// Checks the options against each other, and stops at combinations that would give wrong tiles.
 fn Options.check(mut o: Options) fails { command.Stop } {
     if o.output == "" { fail command.Stop { status: command.USAGE, message: "must specify -o out.mbtiles" } }
     if o.output.ends_with(".pmtiles") { fail command.unsupported("PMTiles output is") }
+    if o.guess_from is .None && o.thinning.rate is .FromSpacing {
+        fail command.Stop { status: command.USAGE, message: "Can't use -rp without either -zg or --smallest-maximum-zoom-guess" }
+    }
     if o.maxzoom > HIGHEST_ZOOM {
         o.notes.push("Highest supported zoom is -z$HIGHEST_ZOOM")
         o.maxzoom = HIGHEST_ZOOM

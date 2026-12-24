@@ -1,0 +1,34 @@
+namespace rhumb_tiler
+
+/// What is left to guess with these options, up to zoom 5.
+fn goal_of(args: [str]) -> Option<build.ThinningGoal> fails { command.Stop } {
+    let all: Vec<str> = ["-z5", "-o", "o.mbtiles", "in.json"]
+    for a in args { all.push(a.clone()) }
+    options_of(all)?.thinning.goal(5)
+}
+
+fn message_of(option: str) -> str { stop_of([option.clone(), "-o", "o.mbtiles", "in.json"]).message }
+
+test "only what options leave open is guessed" {
+    assert goal_of([])? is .None && goal_of(["-B3", "-r2"])? is .None
+    assert goal_of(["-Bg"])? is .Some(base) && base.base is .None && base.rate == .Some(2.5) && base.room == 50000
+    assert goal_of(["-rg", "-pb"])? is .Some(rate) && rate.base == .Some(5) && rate.rate is .None && !rate.past_highest
+}
+
+test "the base zoom and the drop rate share one marker width, and the last one counts" {
+    assert goal_of(["-Bg10"])? is .Some(wide) && wide.room == 500
+    assert goal_of(["-rf2000", "-Bg"])? is .Some(kept) && kept.room == 2000
+    assert goal_of(["-Bf20", "--drop-rate=f300"])? is .Some(last) && last.room == 300 && last.base is .None
+}
+
+test "a marker width is over zero, and leaves room for a feature" {
+    assert message_of("-Bg0") == "Must specify value >0 with -Bg"
+    assert message_of("-rf-1") == "Must specify value >0 with -rf"
+    assert message_of("-rf") == "Marker width must be a number (got )"
+    assert message_of("-Bg300") == "-Bg300 leaves no room for any feature"
+}
+
+test "a rate from the spacing needs the highest zoom to be guessed too" {
+    assert message_of("-rp") == "Can't use -rp without either -zg or --smallest-maximum-zoom-guess"
+    assert options_of(["-rp", "-zg", "-o", "o.mbtiles", "in.json"])?.thinning.rate is .FromSpacing
+}

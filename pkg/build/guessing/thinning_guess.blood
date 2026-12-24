@@ -1,0 +1,92 @@
+/// Guessing how to thin out features, from how many of them the fullest tile of each zoom has.
+///
+/// The rules and their numbers are those of Tippecanoe, so that both keep the same features.
+namespace build
+
+/// What is known about thinning before the features are.
+@derive(Copy)
+pub struct ThinningGoal {
+    /// The lowest zoom that keeps every feature, unless that is to be guessed.
+    pub base: Option<u32>,
+    /// The drop rate, unless that is to be guessed.
+    pub rate: Option<f64>,
+    /// Tiles should have fewer features than this.
+    pub room: u64,
+    /// Whether a guessed base zoom may be above the highest zoom of the tileset. Even that zoom is thinned
+    /// out then.
+    pub past_highest: bool,
+}
+
+/// Works out what `goal` leaves open. The features have to be sorted.
+pub fn Features.guess_thinning(fs: Features, goal: ThinningGoal, maxzoom: u8) -> Thinning {
+    let fullest: Vec<u64> = fs.fullest_counts()
+    if goal.base is .Some(base) { return Thinning { base, rate: goal.rate ?? rate_up_to(base, fullest, goal.room) } }
+    let base: u32 = roomy_zoom(fullest, goal.room)
+    if base <= maxzoom.to_u32() || !goal.past_highest {
+        base = std.num.min(base, maxzoom.to_u32())
+        return Thinning { base, rate: goal.rate ?? rate_up_to(base, fullest, goal.room) }
+    }
+    let rate: f64 = goal.rate ?? rate_between(fullest, maxzoom)
+    Thinning { base: base_for(rate, fullest, goal.room, maxzoom), rate }
+}
+
+/// How many features the fullest tile of each zoom has, buffers aside.
+fn Features.fullest_counts(fs: Features) -> Vec<u64> {
+    let fullest: Vec<u64> = Vec.filled(geo.MAX_ZOOM.to_u64() + 1, 0)
+    // The first feature of the tile that each zoom is in. Features of a tile are next to each other.
+    let first: Vec<u64> = Vec.filled(fullest.len(), 0)
+    let count: u64 = fs.items.len()
+    fullest[0] = count
+    for i in 1..=count {
+        let z: u64 = geo.MAX_ZOOM.to_u64()
+        while z > 0 && (i == count || (fs.items[i - 1].key ^ fs.items[i].key) >> (64 - 2 * z) != 0) {
+            fullest[z] = std.num.max(fullest[z], i - first[z])
+            first[z] = i
+            z -= 1
+        }
+    }
+    fullest
+}
+
+/// The lowest zoom where every tile has room for its features, or the highest there is.
+priv fn roomy_zoom(fullest: [u64], room: u64) -> u32 {
+    for z in 0..fullest.len() { if fullest[z] < room { return z.to_u32() } }
+    geo.MAX_ZOOM.to_u32()
+}
+
+/// The lowest rate that makes room in every tile below zoom `base`.
+priv fn rate_up_to(base: u32, fullest: [u64], room: u64) -> f64 {
+    let rate: f64 = 1.0
+    let z: u64 = std.num.min(base.to_u64(), fullest.len())
+    while z > 0 {
+        z -= 1
+        let zooms: f64 = (base.to_u64() - z).to_f64()
+        let count: f64 = fullest[z].to_f64()
+        if count / std.f64.exp(std.f64.ln(rate) * zooms) >= room.to_f64() {
+            rate = round_rate(std.f64.exp(std.f64.ln(count / room.to_f64()) / zooms))
+        }
+    }
+    rate
+}
+
+/// The rate at which zoom 0 would have as many features as the fullest tile of zoom `maxzoom`.
+priv fn rate_between(fullest: [u64], maxzoom: u8) -> f64 {
+    if maxzoom == 0 { return 2.5 }
+    let times: f64 = fullest[0].to_f64() / fullest[maxzoom.to_u64()].to_f64()
+    round_rate(std.f64.exp(std.f64.ln(times) / maxzoom.to_f64()))
+}
+
+/// The base zoom from which this rate makes room in every tile up to zoom `maxzoom`.
+priv fn base_for(rate: f64, fullest: [u64], room: u64, maxzoom: u8) -> u32 {
+    let base: f64 = 0.0
+    // Such a rate thins out nothing, whatever the base zoom is.
+    if rate <= 1.0 { return 0 }
+    for z in 0..=maxzoom.to_u64() {
+        let zooms: f64 = natural_log(fullest[z].to_f64() / room.to_f64()) / natural_log(rate)
+        base = std.num.max(base, std.f64.ceil(zooms + z.to_f64()))
+    }
+    base.to_u32()
+}
+
+/// Rates have five decimals.
+fn round_rate(rate: f64) -> f64 { std.f64.round(rate * 100000.0) / 100000.0 }

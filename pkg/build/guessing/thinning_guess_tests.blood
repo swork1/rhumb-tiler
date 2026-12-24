@@ -1,0 +1,46 @@
+namespace build
+
+/// Eight points in a tile of zoom 1, four of them close together in the south, and one point far away.
+fn cluster() -> Features {
+    let points: Vec<geojson.InputFeature> = [pt(-170.0, -80.0)]
+    for i in 0..4 {
+        points.push(pt(1.0 + i.to_f64() * 0.000001, 1.0))
+        points.push(pt(20.0 + i.to_f64() * 15.0, 70.0))
+    }
+    packed(points)
+}
+
+test "the fullest tile of each zoom is counted, buffers aside" {
+    assert cluster().fullest_counts()[0..7] == [9, 8, 4, 4, 4, 4, 4]
+    assert packed([pt(1.0, 1.0)]).fullest_counts()[24] == 1
+    assert packed([pt(1.0, 1.0), pt(1.0, 1.0)]).fullest_counts()[24] == 2
+}
+
+fn guess(base: Option<u32>, rate: Option<f64>, room: u64, maxzoom: u8) -> (u32, f64) {
+    let t: Thinning = cluster().guess_thinning(ThinningGoal { base, rate, room, past_highest: true }, maxzoom)
+    (t.base, t.rate)
+}
+
+test "the base zoom is the lowest with room in every tile" {
+    assert guess(.None, .Some(2.5), 10, 5) == (0, 2.5)
+    assert guess(.None, .Some(2.5), 9, 5) == (1, 2.5)
+    assert guess(.None, .Some(2.5), 5, 5) == (2, 2.5)
+}
+
+test "the rate is the lowest that makes room below the base zoom" {
+    assert guess(.Some(3), .None, 20, 5) == (3, 1.0)
+    // Zoom 1 has twice what it has room for, and two zooms to get there. Zoom 0 has room then.
+    assert guess(.Some(3), .None, 4, 5) == (3, 1.41421)
+    assert guess(.None, .None, 5, 5) == (2, 1.6)
+}
+
+test "without room at the highest zoom, the base zoom goes past it" {
+    // From four features to two is one more zoom.
+    assert guess(.None, .Some(2.0), 2, 5) == (6, 2.0)
+    // The rate goes from nine features to four in two zooms. Zoom 1 needs over three more for eight to two.
+    assert guess(.None, .None, 2, 2) == (5, 1.5)
+    assert guess(.None, .None, 2, 0) == (2, 2.5)
+    assert guess(.None, .Some(1.0), 2, 5) == (0, 1.0)
+    let kept: Thinning = cluster().guess_thinning(ThinningGoal { base: .None, rate: .None, room: 5, past_highest: false }, 1)
+    assert kept.base == 1 && kept.rate == 1.8
+}

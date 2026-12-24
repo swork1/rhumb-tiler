@@ -113,7 +113,8 @@ The code is written anew.
 Where tiles drop the densest features, `pkg/build/middle.blood` finds the middle of a polygon as
 Tippecanoe does, which follows the center of mass in Turf.
 
-`pkg/build/guessing/` uses Tippecanoe's formulas, and the numbers in them, to choose the highest zoom.
+`pkg/build/guessing/` uses Tippecanoe's formulas, and the numbers in them, to choose the highest zoom,
+the base zoom, and the drop rate.
 
 ### Tippecanoe
 

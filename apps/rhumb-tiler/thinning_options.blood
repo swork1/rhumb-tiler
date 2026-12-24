@@ -1,0 +1,104 @@
+/// The options that say which features low zooms leave out: `-B`, `-r`, and `-pb`.
+namespace rhumb_tiler
+
+/// The lowest zoom that keeps every feature.
+@derive(Copy)
+enum Base {
+    Highest,
+    At(u32),
+    Guess,
+}
+
+/// Each zoom below the base zoom keeps about one in this many of the features in the zoom above.
+@derive(Copy)
+enum Rate {
+    By(f64),
+    Guess,
+    /// To be guessed from how evenly features are spread, along with the highest zoom.
+    FromSpacing,
+}
+
+@derive(Copy)
+pub struct ThinningOptions {
+    pub base: Base,
+    pub rate: Rate,
+    /// How wide a marker on the map is, for the guesses. Tiles should have room for a marker for each
+    /// feature.
+    pub marker_width: f64,
+    /// Whether a guessed base zoom may be above the highest zoom.
+    pub past_highest: bool,
+}
+
+const DEFAULT_DROP_RATE: f64 = 2.5
+
+/// The most features with a marker width of 1.
+const MOST_MARKERS: f64 = 50000.0
+
+pub fn ThinningOptions.new() -> ThinningOptions {
+    ThinningOptions { base: .Highest, rate: .By(DEFAULT_DROP_RATE), marker_width: 1.0, past_highest: true }
+}
+
+/// How features are thinned out up to `maxzoom`, as far as nothing is left to guess.
+pub fn ThinningOptions.settled(t: ThinningOptions, maxzoom: u8) -> build.Thinning {
+    build.Thinning {
+        base: if t.base is .At(zoom) { zoom } else { maxzoom.to_u32() },
+        rate: if t.rate is .By(rate) { rate } else { DEFAULT_DROP_RATE },
+    }
+}
+
+/// What to guess from the features, or nothing if the options say it all.
+pub fn ThinningOptions.goal(t: ThinningOptions, maxzoom: u8) -> Option<build.ThinningGoal> {
+    let settled: build.Thinning = t.settled(maxzoom)
+    let base: Option<u32> = if t.base is .Guess { .None } else { .Some(settled.base) }
+    let rate: Option<f64> = if t.rate is .By(_) { .Some(settled.rate) } else { .None }
+    if base is .Some(_) && rate is .Some(_) { return .None }
+    .Some(build.ThinningGoal { base, rate, room: t.room(), past_highest: t.past_highest })
+}
+
+/// Tiles should have fewer features than this.
+priv fn ThinningOptions.room(t: ThinningOptions) -> u64 { (MOST_MARKERS / (t.marker_width * t.marker_width)).to_u64() }
+
+/// Applies `-B`.
+fn ThinningOptions.set_base(mut t: ThinningOptions, text: str) fails { command.Stop } {
+    if text.starts_with("g") || text.starts_with("f") {
+        t.set_markers(text, "B")?
+        t.base = .Guess
+        return
+    }
+    let zoom: i64 = std.num.parse_i64(text) catch {
+        _ => fail command.Stop { status: command.USAGE, message: "Basezoom must be a number (got $text)" }
+    }
+    if zoom < 0 { fail command.unsupported("a base zoom below 0 is") }
+    t.base = .At(std.num.min(zoom, std.u32.MAX.to_i64()).to_u32())
+}
+
+/// Applies `-r`.
+fn ThinningOptions.set_rate(mut t: ThinningOptions, text: str) fails { command.Stop } {
+    if text == "p" {
+        t.rate = .FromSpacing
+        return
+    }
+    if text.starts_with("g") || text.starts_with("f") {
+        t.set_markers(text, "r")?
+        t.rate = .Guess
+        return
+    }
+    let rate: f64 = std.num.parse_f64(text) catch {
+        _ => fail command.Stop { status: command.USAGE, message: "Drop rate must be a number (got $text)" }
+    }
+    if !(rate >= 0.0 && rate < std.f64.INFINITY) { fail command.unsupported("a drop rate of $text is") }
+    t.rate = .By(rate)
+}
+
+/// Reads a marker width after `g`, or a number of features after `f`. `-B` and `-r` share it, and `g`
+/// alone leaves it as it is.
+priv fn ThinningOptions.set_markers(mut t: ThinningOptions, text: str, letter: str) fails { command.Stop } {
+    if text == "g" { return }
+    let kind: str = text[0..1]
+    let number: f64 = std.num.parse_f64(text[1..text.len()]) catch {
+        _ => fail command.Stop { status: command.USAGE, message: "Marker width must be a number (got ${text[1..text.len()]})" }
+    }
+    if !(number > 0.0) { fail command.Stop { status: command.USAGE, message: "Must specify value >0 with -$letter$kind" } }
+    t.marker_width = if kind == "g" { number } else { std.f64.sqrt(MOST_MARKERS / number) }
+    if t.room() == 0 { fail command.Stop { status: command.USAGE, message: "-$letter$text leaves no room for any feature" } }
+}

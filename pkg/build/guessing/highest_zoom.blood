@@ -10,6 +10,9 @@ const DEGREES_IN_FOOT: f64 = 0.00000274
 /// The most tiles that polygons may fill, all zooms together.
 const MOST_TILES: f64 = 2097152.0
 
+/// The highest drop rate to choose.
+const MOST_RATE: f64 = 1000000000.0
+
 /// The logarithms of steps in geographic order, seen one by one.
 @derive(Copy)
 struct Steps {
@@ -19,19 +22,48 @@ struct Steps {
     spread: f64,
 }
 
-/// The highest zoom worth drawing with this detail, or nothing if all positions are in one place. The
-/// features have to be sorted. Call `end_at` with the zoom that the tileset gets.
-pub fn Features.guess_highest_zoom(fs: Features, detail: geo.Detail) -> Option<u8> {
+@derive(Copy)
+pub struct HighestZoom {
+    pub zoom: u8,
+    /// The drop rate that goes with it, if that was asked for and there is more than one feature.
+    pub rate: Option<f64>,
+}
+
+/// The highest zoom worth drawing with this detail, or nothing if all positions are in one place. With
+/// `with_rate` it comes with a drop rate, and is higher if many features share a place. The features have
+/// to be sorted. Call `end_at` with the zoom that the tileset gets.
+pub fn Features.guess_highest_zoom(fs: Features, detail: geo.Detail, with_rate: bool) -> Option<HighestZoom> {
     let apart: Steps = fs.steps_between()
     let within: Steps = fs.steps_within()
     if apart.count == 0 && within.count == 0 { return .None }
     let zoom: f64 = 0.0
+    let rate: Option<f64> = .None
     // Features that are closer than usual still have to be two tile units apart, and positions within a
     // feature eight.
-    if apart.count > 0 { zoom = zoom_for(feet(apart.mean - 1.5 * apart.deviation()) / 2.0, detail) }
+    if apart.count > 0 {
+        zoom = std.num.max(0.0, zoom_for(feet(apart.mean - 1.5 * apart.deviation()) / 2.0, detail))
+        if with_rate {
+            let spaced: f64 = rate_for(apart.deviation())
+            zoom += zooms_for_copies((fs.items.len() - 1) / apart.count, spaced)
+            rate = .Some(spaced)
+        }
+    }
     if within.count > 0 { zoom = std.num.max(zoom, zoom_for(feet(within.mean) / 8.0, detail)) }
     let finest: f64 = std.num.min(32 - detail.last, 33 - detail.below).to_f64()
-    .Some(fs.fewer_tiles(std.num.clamp(zoom, 0.0, finest).to_u8()))
+    .Some(HighestZoom { zoom: fs.fewer_tiles(std.num.clamp(zoom, 0.0, finest).to_u8()), rate })
+}
+
+/// The drop rate for steps with this deviation. The more evenly features are spread, the higher it is.
+fn rate_for(deviation: f64) -> f64 {
+    // Without any deviation there would be no end to it. This leaves one feature in each tile, too.
+    if deviation == 0.0 { return MOST_RATE }
+    std.num.min(MOST_RATE, round_rate(std.f64.exp(1.582 - 0.7681 * std.f64.ln(deviation))))
+}
+
+/// How many more zooms it takes to thin out features when each place has this many.
+priv fn zooms_for_copies(copies: u64, rate: f64) -> f64 {
+    if copies < 2 || rate == 0.0 || rate == 1.0 { return 0.0 }
+    std.f64.round(std.f64.ln(copies.to_f64()) / std.f64.ln(rate))
 }
 
 /// Sets the last zoom, once it is known. Positions stay as exact as they were when features were added.

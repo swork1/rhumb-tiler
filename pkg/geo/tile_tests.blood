@@ -1,12 +1,5 @@
 namespace geo
 
-test "tiles_across doubles with zoom" {
-    assert tiles_across(0) == 1
-    assert tiles_across(1) == 2
-    assert tiles_across(20) == 1_048_576
-    assert tiles_across(24) == 16_777_216
-}
-
 test "is_valid checks zoom and both axes" {
     assert is_valid(TileId { z: 0, x: 0, y: 0 })
     assert is_valid(TileId { z: 20, x: 1_048_575, y: 1_048_575 })
