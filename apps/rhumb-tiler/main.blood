@@ -1,11 +1,6 @@
 /// The program: read features, write their tiles one at a time, then the metadata.
 namespace rhumb_tiler
 
-const FEATURE_LIMIT: u64 = 200_000
-
-/// Largest compressed tile, in bytes.
-const SIZE_LIMIT: u64 = 500_000
-
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         try {
@@ -90,7 +85,7 @@ priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: b
 }
 
 /// Writes the tileset, and removes it again if anything goes wrong.
-priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs } fails { command.Stop } {
+priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     try {
         write_tiles(o, mut features, range, words)?
     } catch {
@@ -114,18 +109,17 @@ priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
     }
 }
 
-priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs } fails { command.Stop, bsqlite.Error } {
+priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error } {
     let writer = mbtiles.Writer.create(o.output)?
     defer mbtiles.Writer.close(move writer)
     let fullest: Option<geo.TileId> = .None
     let shown: build.ZoomRange = range
-    let thinned_out: Vec<u64> = Vec.filled(range.max.to_u64() + 1, 0)
-    let tiny: Vec<u64> = Vec.filled(range.max.to_u64() + 1, 0)
+    let zooms: Vec<Option<LeftOut>> = Vec.filled(range.max.to_u64() + 1, .None)
     for z in range.min..=range.max {
         let tiles = build.place_features(mut features, range, z)
-        thinned_out[z.to_u64()] = tiles.thinned_out
-        tiny[z.to_u64()] = tiles.tiny_polygons
-        while tiles.next(features) is .Some(tile) { writer.add_tile(pack(o, tile, features)?)? }
+        let fit = build.ZoomFit.new(o.limits(), range, z)
+        write_zoom(mut writer, mut fit, mut tiles, mut features, o.limits().shrink)?
+        zooms[z.to_u64()] = .Some(LeftOut { thinned_out: tiles.thinned_out, tiny_polygons: tiles.tiny_polygons, reduced: fit.reduced })
         if z == range.max { fullest = tiles.fullest }
         if !tiles.goes_on {
             // Points past the poles reach only the low zooms, and features can set their own highest zoom.
@@ -133,20 +127,39 @@ priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomR
             break
         }
     }
-    writer.finish(metadata_rows(o, build.summarize(features, fullest, shown), thinned_out, tiny, words))?
+    writer.finish(metadata_rows(o, build.summarize(features, fullest, shown), zooms, words))?
+    tell_reduced(zooms)
 }
 
-/// Encodes and compresses one tile, and stops if it is over a limit.
-priv fn pack(o: Options, tile: build.Tile, features: build.Features) -> mbtiles.TileRow fails { command.Stop } {
-    let id = tile.id
-    let count: u64 = tile.len()
-    if o.limit_features && count > FEATURE_LIMIT {
-        fail command.unsupported("tile ${id.z}/${id.x}/${id.y} has $count features, over the limit of $FEATURE_LIMIT. Use -pf to allow it. Thinning out features is")
+/// Writes one zoom. If a later tile needs more features dropped, the zoom starts over.
+priv fn write_zoom(mut writer: mbtiles.Writer, mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut features: build.Features, shrink: build.Shrink) needs { std.sys.Fs } fails { command.Stop, bsqlite.Error } {
+    let before: u64 = writer.count
+    loop {
+        loop {
+            let next = fit.next(mut tiles, mut features) catch { big => fail too_big(big, shrink) }
+            let .Some(tile) = next else { break }
+            if fit.is_spoiled() { continue }
+            writer.add_tile(mbtiles.TileRow { z: tile.id.z, x: tile.id.x, y: tile.id.y, data: tile.data })?
+        }
+        if !fit.again(mut tiles) { return }
+        writer.keep_first(before)?
     }
-    let raw = tile.encode(features)
-    let data = std.compress.gzip.compress(raw.view_of())
-    if o.limit_size && data.len() > SIZE_LIMIT {
-        fail command.unsupported("tile ${id.z}/${id.x}/${id.y} is ${data.len()} bytes, over the limit of $SIZE_LIMIT. Use -pk to allow it. Shrinking a tile is")
+}
+
+priv fn too_big(big: build.TooBig, shrink: build.Shrink) -> command.Stop {
+    let (unit, option) = if big.bytes { ("bytes", "-pk") } else { ("features", "-pf") }
+    let advice: str = if shrink == .Coarser { "Drop features with --drop-fraction-as-needed, or allow it" } else { "Allow it" }
+    command.Stop {
+        status: command.TOO_BIG,
+        message: "could not make tile ${big.id.z}/${big.id.x}/${big.id.y} small enough: it has ${big.size} $unit, and the limit is ${big.limit}. $advice with $option.",
     }
-    mbtiles.TileRow { z: id.z, x: id.x, y: id.y, data: move data }
+}
+
+/// Tells the user about features that tiles left out to stay within the limits.
+priv fn tell_reduced(zooms: [Option<LeftOut>]) needs { std.sys.Stdio } {
+    for z in 0..zooms.len() {
+        let .Some(zoom) = zooms[z] else { continue }
+        let count: u64 = zoom.reduced.dropped + zoom.reduced.capped
+        if count > 0 { std.sys.Stdio.eprintln("Zoom $z: left features out $count times, counting each tile, to stay within the limits.") }
+    }
 }

@@ -1,0 +1,56 @@
+/// How big a tile may be, and what to do about one that is bigger.
+namespace build
+
+/// How to make a tile smaller.
+@derive(Copy, Eq)
+pub enum Shrink {
+    /// Draw it on a coarser grid.
+    Coarser,
+    /// Leave out some of its features. The other tiles of the zoom leave out as large a part of theirs, so
+    /// that tiles match at their edges.
+    DropInZoom,
+    /// Leave out some of its features, whatever the other tiles do.
+    DropInTile,
+}
+
+pub struct Limits {
+    /// The most bytes a compressed tile may take.
+    pub bytes: Option<u64>,
+    /// The most features a tile may have.
+    pub features: Option<u64>,
+    pub shrink: Shrink,
+    /// The least detail to draw a tile with that takes too many bytes.
+    pub min_detail: u8,
+    /// Each layer of a tile stops after this many features, and at the highest zoom after `last_cap` if
+    /// that is set.
+    pub cap: Option<u64>,
+    pub last_cap: Option<u64>,
+}
+
+/// Why a tile cannot be made small enough.
+@derive(Copy)
+pub struct TooBig {
+    pub id: geo.TileId,
+    /// What it takes, and the most it may take.
+    pub size: u64,
+    pub limit: u64,
+    /// Whether these are bytes, and not features.
+    pub bytes: bool,
+}
+
+/// What one zoom left out to keep to the limits.
+@derive(Copy)
+pub struct Reduced {
+    /// Features dropped, once for each tile that dropped them.
+    pub dropped: u64,
+    /// Features past the most that a layer may have, counted in the same way.
+    pub capped: u64,
+    /// How many times a tile was drawn again on a coarser grid.
+    pub coarser: u64,
+    /// The size of the largest tile that was over the limit, in bytes and in features, before it got
+    /// smaller. 0 if there was none.
+    pub bytes: u64,
+    pub features: u64,
+}
+
+fn Reduced.none() -> Reduced { Reduced { dropped: 0, capped: 0, coarser: 0, bytes: 0, features: 0 } }

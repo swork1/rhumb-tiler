@@ -38,6 +38,11 @@ pub struct ZoomTiles {
 /// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
     let detail: u8 = features.detail.at(z, range.max)
+    place_with_detail(mut features, range, z, detail)
+}
+
+/// The same on a grid of 2 to the power of `detail` units.
+fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8) -> ZoomTiles {
     let placements: Vec<Placement> = []
     let points: Vec<geo.WorldPoint> = []
     let tolerance: Option<f64> = features.tolerance.at(z, range)
@@ -163,34 +168,80 @@ priv fn tile_id(z: u8, tile: u64) -> geo.TileId {
 /// `features` as to `place_features`.
 pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
     if t.done == t.placements.len() { return .None }
-    let tile: u64 = t.placements[t.done].tile
-    let layers: Vec<TileLayer> = []
-    while t.done < t.placements.len() && t.placements[t.done].tile == tile { layers.push(t.next_layer(features)) }
-    let id: geo.TileId = tile_id(t.z, tile)
-    let steps: u64 = 0
-    for l in layers { steps += l.drawn.step_count() }
-    if steps > t.most {
-        t.most = steps
-        t.fullest = .Some(id)
-    }
-    .Some(Tile { id, layers })
+    let tile: Tile = t.draw(features, KEEP_ALL)
+    t.note_steps(tile)
+    .Some(tile)
 }
 
-/// The next layer of a tile that is not finished.
-priv fn ZoomTiles.next_layer(mut t: ZoomTiles, features: Features) -> TileLayer {
+/// Draws the tile that comes next, and goes past it. There has to be one.
+fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, keep: Keep) -> Tile {
+    let at: u64 = t.placements[t.done].tile
+    let tile = Tile { id: tile_id(t.z, at), layers: [], dropped: 0, capped: 0 }
+    while t.done < t.placements.len() && t.placements[t.done].tile == at { t.draw_layer(mut tile, features, keep) }
+    tile
+}
+
+/// Goes to a tile, so that it comes next. Returns false if nothing is drawn there.
+fn ZoomTiles.go_to(mut t: ZoomTiles, id: geo.TileId) -> bool {
+    let tile: u64 = tile_key(id)
+    t.done = t.placements.view_of().partition_point(|p: Placement| -> bool { p.tile < tile })
+    t.done < t.placements.len() && t.placements[t.done].tile == tile
+}
+
+/// Keeps `fullest` up to date. Call it with each tile once it is finished.
+fn ZoomTiles.note_steps(mut t: ZoomTiles, tile: Tile) {
+    let steps: u64 = 0
+    for l in tile.layers { steps += l.drawn.step_count() }
+    if steps > t.most {
+        t.most = steps
+        t.fullest = .Some(tile.id)
+    }
+}
+
+/// The drop orders of the features that can be dropped from the tile whose placements start at `start`.
+/// Those that are there because a tile always keeps its first feature cannot.
+fn ZoomTiles.drop_orders(t: ZoomTiles, start: u64, features: Features) -> Vec<u64> {
+    let orders: Vec<u64> = []
+    let i: u64 = start
+    while i < t.placements.len() && t.placements[i].tile == t.placements[start].tile {
+        let rank: u32 = t.placements[i].rank
+        if (i == start || rank != t.placements[i - 1].rank) && !features.is_thinned(rank, t.z) { orders.push(features.drop_order(rank)) }
+        i += 1
+    }
+    orders
+}
+
+/// Draws the next layer of a tile that is not finished.
+priv fn ZoomTiles.draw_layer(mut t: ZoomTiles, mut tile: Tile, features: Features, keep: Keep) {
     let first: Placement = t.placements[t.done]
     let place: u64 = first.layer.to_u64()
     let layer = mvt.Layer.new(features.layers[place].name, 1u32 << t.detail)
     // Never a rank, so the first placement starts a feature.
     let rank: u64 = features.items.len()
     let kind: mvt.GeometryType = .Point
+    // The kinds of geometry it has so far. The first feature of each kind always stays, as in Tippecanoe.
+    let has: [bool; 3] = [false, false, false]
+    let left_out: bool = false
     while t.done < t.placements.len() {
         let p: Placement = t.placements[t.done]
         if p.tile != first.tile || p.layer != first.layer { break }
         if p.rank.to_u64() != rank {
             rank = p.rank.to_u64()
-            kind = features.start_in(mut layer, features.items[rank].at)
-            if kind == .Point { layer.start_part() }
+            let slot: u64 = kind_slot(features.head(features.items[rank].at).kind())
+            let dropped: bool = keep.after > 0 && has[slot] && !features.is_thinned(p.rank, t.z) && features.drop_order(p.rank) <= keep.after
+            let capped: bool = !dropped && layer.len() >= keep.cap
+            left_out = dropped || capped
+            if dropped { tile.dropped += 1 }
+            if capped { tile.capped += 1 }
+            if !left_out {
+                has[slot] = true
+                kind = features.start_in(mut layer, features.items[rank].at)
+                if kind == .Point { layer.start_part() }
+            }
+        }
+        if left_out {
+            t.done += 1
+            continue
         }
         if kind == .Point {
             layer.add_point(unpack_point(p.at))
@@ -201,5 +252,13 @@ priv fn ZoomTiles.next_layer(mut t: ZoomTiles, features: Features) -> TileLayer 
         }
         t.done += 1
     }
-    TileLayer { place, drawn: move layer }
+    tile.layers.push(TileLayer { place, drawn: move layer })
+}
+
+priv fn kind_slot(kind: mvt.GeometryType) -> u64 {
+    match kind {
+        .Point => 0,
+        .LineString => 1,
+        .Polygon => 2,
+    }
 }

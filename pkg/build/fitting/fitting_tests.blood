@@ -1,0 +1,109 @@
+namespace build
+
+const FREE: Limits = Limits { bytes: .None, features: .None, shrink: .Coarser, min_detail: 7, cap: .None, last_cap: .None }
+
+const ONLY_0: ZoomRange = ZoomRange { min: 0, max: 0 }
+
+/// How many features the tiles of zoom 0 have in every round, with `|` between rounds, and what the zoom
+/// left out in the end.
+fn rounds(mut fs: Features, move limits: Limits) -> (str, Reduced) fails { TooBig } {
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    let fit = ZoomFit.new(move limits, ONLY_0, 0)
+    let out: str = ""
+    loop {
+        while fit.next(mut tiles, mut fs)? is .Some(tile) {
+            let spoiled: str = if fit.is_spoiled() { "spoiled" } else { "" }
+            out = "$out${features_in(tile)?}$spoiled"
+        }
+        if !fit.again(mut tiles) { return (out, fit.reduced) }
+        out = "$out|"
+    }
+}
+
+/// How many features a finished tile has.
+fn features_in(tile: Packed) -> u64 fails { TooBig } {
+    let unreadable = TooBig { id: tile.id, size: 0, limit: 0, bytes: false }
+    let raw: Vec<u8> = std.compress.gzip.decompress(tile.data, std.u64.MAX) catch { _ => fail unreadable }
+    let count: u64 = 0
+    for l in (mvt.read_layers(raw) catch { _ => fail unreadable }) { count += l.features.len() }
+    count
+}
+
+test "a tile within the limits is left alone" {
+    let (text, reduced) = rounds(mut row_of(40), Limits { features: .Some(40), bytes: .Some(100_000), ..FREE })?
+    assert text == "40"
+    assert reduced.dropped == 0 && reduced.features == 0 && reduced.bytes == 0
+}
+
+test "a tile with too many features drops some, and then the zoom is done again" {
+    let (text, reduced) = rounds(mut row_of(40), Limits { features: .Some(20), shrink: .DropInZoom, ..FREE })?
+    // Of 40, it aims for 20 less a twentieth. The first feature of a tile stays in any case.
+    assert text == "20spoiled|20"
+    assert reduced.dropped == 20 && reduced.features == 40
+}
+
+test "dropping in one tile does not concern the rest of the zoom" {
+    let (text, reduced) = rounds(mut row_of(40), Limits { features: .Some(20), shrink: .DropInTile, ..FREE })?
+    assert text == "20" && reduced.dropped == 20
+}
+
+test "too many features stop the program unless some may be dropped" {
+    let stopped: bool = false
+    try {
+        let _ = rounds(mut row_of(40), Limits { features: .Some(39), ..FREE })?
+    } catch {
+        TooBig { size, limit, bytes, .. } => { stopped = size == 40 && limit == 39 && !bytes }
+    }
+    assert stopped
+}
+
+/// How many bytes a tile with `count` features still takes at `min_detail`, or 0 if it fits by then.
+fn smallest(count: u64, limit: u64, min_detail: u8) -> u64 {
+    try {
+        let _ = rounds(mut row_of(count), Limits { bytes: .Some(limit), min_detail, ..FREE })?
+        0
+    } catch {
+        TooBig { size, .. } => size
+    }
+}
+
+test "a tile that takes too many bytes gets a coarser grid, and stops at the least detail" {
+    let whole: u64 = smallest(200, 1, 12)
+    let coarse: u64 = smallest(200, 1, 9)
+    assert coarse > 1 && coarse < whole
+    let (text, reduced) = rounds(mut row_of(200), Limits { bytes: .Some(coarse), min_detail: 7, ..FREE })?
+    assert text == "200" && reduced.coarser == 3 && reduced.bytes == whole
+}
+
+test "a tile that takes too many bytes can drop features instead" {
+    let whole: u64 = smallest(200, 1, 12)
+    let (text, reduced) = rounds(mut row_of(200), Limits { bytes: .Some(whole * 2 / 3), shrink: .DropInZoom, ..FREE })?
+    assert reduced.dropped > 0 && reduced.dropped < 200 && reduced.coarser == 0
+    assert text.ends_with("|${200 - reduced.dropped}")
+}
+
+test "each layer stops at its cap, which can be another one at the highest zoom" {
+    let (text, reduced) = rounds(mut row_of(40), Limits { cap: .Some(3), ..FREE })?
+    assert text == "3" && reduced.capped == 37
+    let (last, _) = rounds(mut row_of(40), Limits { cap: .Some(3), last_cap: .Some(5), ..FREE })?
+    assert last == "5"
+}
+
+test "features to drop are the first in order, past those dropped before" {
+    assert drop_up_to([50, 10, 40, 20, 30], 0.5, 0) == .Some(30)
+    assert drop_up_to([50, 10, 40, 20, 30], 0.5, 30) == .Some(40)
+    assert drop_up_to([50, 10], 0.5, 50) == .None
+    assert drop_up_to([], 0.5, 0) == .None
+}
+
+test "features that lower zooms keep go last, even below the lowest zoom of the tileset" {
+    let fs = row_of(12)
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 2, rate: 3.0 }, ZoomRange { min: 2, max: 2 })
+    // Nothing is thinned out at zoom 2, but zoom 1 would keep every third one.
+    assert !fs.thins_at(2)
+    for low in [3u32, 6, 9] {
+        for high in [0u32, 1, 2, 4, 5, 7, 8, 10, 11] { assert fs.drop_order(low) > fs.drop_order(high) }
+    }
+}

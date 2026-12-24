@@ -16,8 +16,19 @@ pub struct Options {
     pub buffer: u8,
     pub force: bool,
     pub order: build.DrawOrder,
+    /// How big a tile may be. The first two say whether it may be bigger.
     pub limit_features: bool,
     pub limit_size: bool,
+    pub most_features: u64,
+    pub most_bytes: u64,
+    /// The most features in each layer of a tile, and at the highest zoom.
+    pub layer_cap: Option<u64>,
+    pub last_layer_cap: Option<u64>,
+    /// The least detail for tiles that are too big.
+    pub min_detail: u8,
+    /// Whether to drop features from a zoom, or just from one tile, to make tiles smaller.
+    pub drop_in_zoom: bool,
+    pub drop_in_tile: bool,
     /// Whether to leave out points that a line hardly needs, and whether to do so at the highest zoom.
     pub simplify: bool,
     pub simplify_last: bool,
@@ -63,6 +74,13 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         order: .Geographic,
         limit_features: true,
         limit_size: true,
+        most_features: 200_000,
+        most_bytes: 500_000,
+        layer_cap: .None,
+        last_layer_cap: .None,
+        min_detail: 7,
+        drop_in_zoom: false,
+        drop_in_tile: false,
         simplify: true,
         simplify_last: true,
         simplification: 1.0,
@@ -107,10 +125,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
             o.detail.last = if detail == 0 { geo.USUAL_DETAIL } else { detail }
         }
         "low-detail" => o.detail.below = parse_detail(value, "Low detail", name)?,
-        // It only matters for tiles that are too big, and those stop the program.
-        "minimum-detail" => {
-            let _ = parse_detail(value, "Min detail", name)?
-        }
+        "minimum-detail" => o.min_detail = parse_detail(value, "Min detail", name)?,
         "buffer" => o.buffer = parse_up_to(value, "Buffer", name, 127)?,
         "layer" => o.layer = value.clone(),
         "name" => o.name = .Some(value.clone()),
@@ -123,6 +138,12 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         // Tippecanoe has stopped splitting polygons, and takes this option without doing anything.
         "no-polygon-splitting" => {}
         "preserve-input-order" => o.order = .Input,
+        "maximum-tile-bytes" => o.most_bytes = parse_count(value, "Max tile size")?,
+        "maximum-tile-features" => o.most_features = parse_count(value, "Max tile features")?,
+        "limit-tile-feature-count" => o.layer_cap = parse_cap(value, "Limit tile feature count")?,
+        "limit-tile-feature-count-at-maximum-zoom" => o.last_layer_cap = parse_cap(value, "Limit tile feature count at maxzoom")?,
+        "drop-fraction-as-needed" => o.drop_in_zoom = true,
+        "force-feature-limit" => o.drop_in_tile = true,
         "no-feature-limit" => o.limit_features = false,
         "no-tile-size-limit" => o.limit_size = false,
         "no-line-simplification" => o.simplify = false,
@@ -186,6 +207,18 @@ priv fn parse_limit(text: str, what: str) -> u64 fails { command.Stop } {
         _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
     }
     if limit < 0 { build.NO_LIMIT } else { limit.to_u64() }
+}
+
+priv fn parse_count(text: str, what: str) -> u64 fails { command.Stop } {
+    std.num.parse_u64(text) catch {
+        _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
+    }
+}
+
+/// Tippecanoe takes 0 to mean no cap.
+priv fn parse_cap(text: str, what: str) -> Option<u64> fails { command.Stop } {
+    let cap: u64 = parse_count(text, what)?
+    if cap == 0 { .None } else { .Some(cap) }
 }
 
 priv fn parse_zoom(text: str, what: str) -> u8 fails { command.Stop } {
@@ -260,6 +293,18 @@ pub fn Options.tolerance(o: Options) -> build.Tolerance {
     }
 }
 
+/// How big tiles may be, and what the options say to do about bigger ones.
+pub fn Options.limits(o: Options) -> build.Limits {
+    build.Limits {
+        bytes: if o.limit_size { .Some(o.most_bytes) } else { .None },
+        features: if o.limit_features { .Some(o.most_features) } else { .None },
+        shrink: if o.drop_in_tile { .DropInTile } else if o.drop_in_zoom { .DropInZoom } else { .Coarser },
+        min_detail: o.min_detail,
+        cap: o.layer_cap,
+        last_cap: o.last_layer_cap,
+    }
+}
+
 /// Whether tiles up to `highest` are thinned out as they are without `-B` or `-r`.
 pub fn Options.default_thinning(o: Options, highest: u8) -> bool {
     o.thinning().base == highest.to_u32() && o.drop_rate == DEFAULT_DROP_RATE
@@ -277,6 +322,11 @@ fn Options.check(mut o: Options) fails { command.Stop } {
     if fitting.last != o.detail.last { o.notes.push("Highest supported detail with maxzoom ${o.maxzoom} is ${fitting.last}") }
     if fitting.below != o.detail.below { o.notes.push("Highest supported low detail with maxzoom ${o.maxzoom} is ${fitting.below}") }
     o.detail = fitting
+    let least: u8 = std.num.min(fitting.last, fitting.below)
+    if o.min_detail > least {
+        o.notes.push("Reducing minimum detail to match the detail of $least")
+        o.min_detail = least
+    }
     if o.minzoom > o.maxzoom {
         fail command.Stop { status: command.USAGE, message: "Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}" }
     }

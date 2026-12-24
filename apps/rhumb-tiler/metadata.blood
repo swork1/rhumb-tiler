@@ -1,9 +1,17 @@
 /// The rows of the MBTiles `metadata` table.
 namespace rhumb_tiler
 
-/// Rows for one tileset. `thinned_out` counts the features thinned out of the tiles of each zoom from
-/// 0 up. `words` is the command line, program name first.
-pub fn metadata_rows(o: Options, summary: build.Summary, thinned_out: Vec<u64>, tiny: Vec<u64>, words: [str]) -> Vec<mbtiles.Entry> {
+/// What one zoom left out or drew with less in it.
+@derive(Copy)
+pub struct LeftOut {
+    pub thinned_out: u64,
+    pub tiny_polygons: u64,
+    pub reduced: build.Reduced,
+}
+
+/// Rows for one tileset. `zooms` says what each zoom from 0 up left out. `words` is the command line,
+/// program name first.
+pub fn metadata_rows(o: Options, summary: build.Summary, zooms: [Option<LeftOut>], words: [str]) -> Vec<mbtiles.Entry> {
     let name: str = o.name ?? o.output
     let rows: Vec<mbtiles.Entry> = [
         row("name", name),
@@ -21,30 +29,33 @@ pub fn metadata_rows(o: Options, summary: build.Summary, thinned_out: Vec<u64>, 
         row("generator_options", command_line(words)),
     ]
     if o.attribution is .Some(text) { rows.push(row("attribution", text)) }
-    if strategies(thinned_out, tiny) is .Some(text) { rows.push(row("strategies", text)) }
+    if strategies(zooms) is .Some(text) { rows.push(row("strategies", text)) }
     if !o.default_thinning(summary.maxzoom) { rows.push(row("tippecanoe_decisions", decisions(o.thinning()))) }
     rows
 }
 
-/// What was left out of each zoom, or nothing if no zoom left anything out.
-fn strategies(thinned_out: Vec<u64>, tiny: Vec<u64>) -> Option<str> {
+/// What was left out of each zoom, with Tippecanoe's names, or nothing if no zoom left anything out.
+fn strategies(zooms: [Option<LeftOut>]) -> Option<str> {
     let any: bool = false
-    let zooms: Vec<str> = []
-    for i in 0..thinned_out.len() {
-        let count: u64 = thinned_out[i]
-        let small: u64 = if i < tiny.len() { tiny[i] } else { 0 }
-        if count > 0 || small > 0 { any = true }
-        zooms.push(if count > 0 && small > 0 {
-            "{\"dropped_by_rate\":$count,\"tiny_polygons\":$small}"
-        } else if count > 0 {
-            "{\"dropped_by_rate\":$count}"
-        } else if small > 0 {
-            "{\"tiny_polygons\":$small}"
-        } else {
-            "{}"
-        })
+    let texts: Vec<str> = []
+    for zoom in zooms {
+        let counts: Vec<str> = []
+        if zoom is .Some(z) {
+            for (name, count) in [
+                ("dropped_by_rate", z.thinned_out),
+                ("dropped_as_needed", z.reduced.dropped),
+                ("detail_reduced", z.reduced.coarser),
+                ("tiny_polygons", z.tiny_polygons),
+                ("tile_size_desired", z.reduced.bytes),
+                ("feature_count_desired", z.reduced.features),
+            ] {
+                if count > 0 { counts.push("\"$name\":$count") }
+            }
+        }
+        if counts.len() > 0 { any = true }
+        texts.push("{${std.text.join(counts, ",")}}")
     }
-    if any { .Some("[${std.text.join(zooms, ",")}]") } else { .None }
+    if any { .Some("[${std.text.join(texts, ",")}]") } else { .None }
 }
 
 /// How low zooms were thinned out. The multiplier is for an option that does not exist yet.

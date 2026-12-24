@@ -21,6 +21,7 @@ tests/longattr/out/-z0.json
 tests/longattr/out/-z0_--maximum-string-attribute-length_20.json
 tests/longjson/out/-z0.json
 tests/longlayer/out/-z0.json
+tests/loop/out/-z0_-O200_--drop-fraction-as-needed.json
 tests/minzoom/out/-z6.json
 tests/multilayer/out/-ltogether_-z3.json
 tests/multilayer/out/-nseparate_-z3.json
@@ -44,6 +45,8 @@ tests/ne_110m_populated_places/out/-yNAME_-z5_-B3.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_-r1.5.json
 tests/ne_110m_populated_places/out/-z0_--tile-stats-attributes-limit_5_--tile-stats-sample-values-limit_200_--tile-stats-values-limit_20.json
 tests/ne_110m_populated_places/out/-z0_-r1_-yNAME_-ySOV0NAME_-yELEVATION_-YNAME%3aCity_-YSOV0NAME%3aCountry.json
+tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3.json
+tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3_--limit-tile-feature-count-at-maximum-zoom_10.json
 tests/nested/out/-z0_--preserve-input-order.json
 tests/nonascii/out/-z0.json
 tests/nullisland/out/-b0_-z4.json

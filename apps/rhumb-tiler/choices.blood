@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_tiler
 
-const CHOICES: [command.Choice; 43] = [
+const CHOICES: [command.Choice; 49] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "z", name: "maximum-zoom", takes_value: true },
     command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
@@ -13,6 +13,10 @@ const CHOICES: [command.Choice; 43] = [
     command.Choice { short: "d", name: "full-detail", takes_value: true },
     command.Choice { short: "D", name: "low-detail", takes_value: true },
     command.Choice { short: "m", name: "minimum-detail", takes_value: true },
+    command.Choice { short: "M", name: "maximum-tile-bytes", takes_value: true },
+    command.Choice { short: "O", name: "maximum-tile-features", takes_value: true },
+    command.Choice { short: "", name: "limit-tile-feature-count", takes_value: true },
+    command.Choice { short: "", name: "limit-tile-feature-count-at-maximum-zoom", takes_value: true },
     command.Choice { short: "b", name: "buffer", takes_value: true },
     command.Choice { short: "l", name: "layer", takes_value: true },
     command.Choice { short: "n", name: "name", takes_value: true },
@@ -34,6 +38,8 @@ const CHOICES: [command.Choice; 43] = [
     command.Choice { short: "pi", name: "preserve-input-order", takes_value: false },
     command.Choice { short: "pf", name: "no-feature-limit", takes_value: false },
     command.Choice { short: "pk", name: "no-tile-size-limit", takes_value: false },
+    command.Choice { short: "ad", name: "drop-fraction-as-needed", takes_value: false },
+    command.Choice { short: "pd", name: "force-feature-limit", takes_value: false },
     command.Choice { short: "ps", name: "no-line-simplification", takes_value: false },
     command.Choice { short: "pS", name: "simplify-only-low-zooms", takes_value: false },
     command.Choice { short: "pn", name: "no-simplification-of-shared-nodes", takes_value: false },

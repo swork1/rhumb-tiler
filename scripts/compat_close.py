@@ -1,41 +1,121 @@
 #!/usr/bin/env python3
-"""Compares two outputs that may differ only in the compressed sizes of tiles.
+"""Compares two outputs that may differ only because we compress tiles with Blood's gzip, not zlib.
 
 scripts/compat.sh uses this in place of `cmp` for the tests in tests/compat/blood-compression.txt.
 
+Compressed sizes may be a little off. Where a test limits the size of tiles (-M), every tile has to be within
+the limit, and the tiles, layers, and metadata have to be the same. A tile may keep a few features more or
+fewer, but then the smaller set has to be a part of the larger one.
+
 Usage: scripts/compat_close.py ACTUAL EXPECTED
 """
+import collections
+import json
+import os
 import re
+import sqlite3
 import sys
 
-# How far a compressed size may be from Tippecanoe's: a tenth, or a few bytes for a tiny tile.
+# How far a size or a count may be from Tippecanoe's: a tenth, or a few for a small one.
 SHARE = 0.10
-BYTES = 32
+FEW_BYTES = 32
+FEW_FEATURES = 5
+# How many times more or fewer a zoom may have drawn a tile again on a coarser grid.
+FEW_TIMES = 2
 
 SIZE = re.compile(r'("bytes": )(\d+)')
+MAY_DIFFER = {
+    "tile_size_desired": FEW_BYTES,
+    "dropped_as_needed": FEW_FEATURES,
+    "detail_reduced": FEW_TIMES,
+}
 
 
-def differences(actual, expected):
-    """What is wrong with `actual`, as a list of messages."""
-    if SIZE.sub(r"\1_", actual) != SIZE.sub(r"\1_", expected):
-        for number, (ours, theirs) in enumerate(zip(actual.splitlines(), expected.splitlines()), 1):
-            if SIZE.sub(r"\1_", ours) != SIZE.sub(r"\1_", theirs):
-                return [f"line {number} differs in more than compressed sizes:\n  {ours[:300]}\n  {theirs[:300]}"]
+def is_close(ours, theirs, few):
+    return abs(ours - theirs) <= max(few, SHARE * theirs)
+
+
+def text_differences(actual, expected):
+    """What differs besides the compressed sizes of tiles."""
+    ours, theirs = (SIZE.sub(r"\1_", text).splitlines() for text in (actual, expected))
+    if len(ours) != len(theirs):
         return ["one output has more lines than the other"]
-    pairs = zip(SIZE.findall(actual), SIZE.findall(expected))
-    sizes = [(int(ours), int(theirs)) for (_, ours), (_, theirs) in pairs]
-    return [
-        f"a tile takes {ours} bytes, too far from {theirs}"
-        for ours, theirs in sizes
-        if abs(ours - theirs) > max(BYTES, SHARE * theirs)
-    ]
+    for number, (a, b) in enumerate(zip(ours, theirs), 1):
+        if a != b:
+            return [f"line {number} differs in more than compressed sizes:\n  {a[:300]}\n  {b[:300]}"]
+    sizes = [(int(a), int(b)) for (_, a), (_, b) in zip(SIZE.findall(actual), SIZE.findall(expected))]
+    return [f"a tile takes {a} bytes, too far from {b}" for a, b in sizes if not is_close(a, b, FEW_BYTES)]
+
+
+def metadata_differences(ours, theirs):
+    ours, theirs = dict(ours), dict(theirs)
+    zooms, their_zooms = (json.loads(rows.pop("strategies", "[]")) for rows in (ours, theirs))
+    problems = [f"metadata row {name} differs" for name in sorted(ours.keys() | theirs.keys()) if ours.get(name) != theirs.get(name)]
+    if len(zooms) != len(their_zooms):
+        problems.append("strategies list another number of zooms")
+    for zoom, (a, b) in enumerate(zip(zooms, their_zooms)):
+        for name in sorted(a.keys() | b.keys()):
+            x, y = a.get(name, 0), b.get(name, 0)
+            if x != y and not (name in MAY_DIFFER and is_close(x, y, MAY_DIFFER[name])):
+                problems.append(f"zoom {zoom}: {name} is {x}, not {y}")
+    return problems
+
+
+def tiles_of(output):
+    """The layers of every tile, by zoom, column, and row."""
+    key = lambda tile: tuple(tile["properties"][name] for name in ("zoom", "x", "y"))
+    return {key(tile): {layer["properties"]["layer"]: layer for layer in tile["features"]} for tile in output["features"]}
+
+
+def layer_differences(ours, theirs):
+    extents = [layer["properties"]["extent"] for layer in (ours, theirs)]
+    a, b = ours["features"], theirs["features"]
+    if not is_close(len(a), len(b), FEW_FEATURES):
+        return [f"{len(a)} features, too far from {len(b)}"]
+    if max(extents) > 2 * min(extents):
+        return [f"extent {extents[0]} is too far from {extents[1]}"]
+    # On another grid, only the coordinates may be different.
+    whole = extents[0] == extents[1]
+    count = lambda features: collections.Counter(
+        json.dumps(f if whole else {**f, "geometry": f["geometry"]["type"]}, sort_keys=True) for f in features
+    )
+    fewer, more = sorted((count(a), count(b)), key=lambda c: c.total())
+    return [f"{(fewer - more).total()} features are not in the larger set"] if fewer - more else []
+
+
+def tile_differences(ours, theirs):
+    problems = [f"tile {key} is on one side only" for key in sorted(ours.keys() ^ theirs.keys())]
+    for key in sorted(ours.keys() & theirs.keys()):
+        a, b = ours[key], theirs[key]
+        if a.keys() != b.keys():
+            problems.append(f"tile {key} has other layers")
+            continue
+        problems += [f"tile {key}, layer {name}: {p}" for name in a for p in layer_differences(a[name], b[name])]
+    return problems
+
+
+def limit_problems(tileset, limit):
+    """The tiles in the file `tileset` that take more than `limit` bytes."""
+    if not os.path.exists(tileset):
+        return [f"{tileset} is not there to check its tiles"]
+    with sqlite3.connect(tileset) as db:
+        rows = db.execute("SELECT zoom_level, tile_column, length(tile_data) FROM tiles").fetchall()
+    return [f"a tile at zoom {z}, column {x} takes {size} bytes, over the limit of {limit}" for z, x, size in rows if size > limit]
 
 
 def main():
-    actual, expected = (open(path, encoding="utf-8").read() for path in sys.argv[1:3])
-    problems = differences(actual, expected)
-    for problem in problems:
-        print(f"{sys.argv[1]}: {problem}")
+    path, expected_path = sys.argv[1:3]
+    actual, expected = (open(p, encoding="utf-8").read() for p in (path, expected_path))
+    limit = re.search(r"_-M(\d+)", os.path.basename(path))
+    if limit:
+        ours, theirs = json.loads(actual), json.loads(expected)
+        problems = limit_problems(re.sub(r"\.out$", ".mbtiles", path), int(limit[1]))
+        problems += metadata_differences(ours["properties"], theirs["properties"])
+        problems += tile_differences(tiles_of(ours), tiles_of(theirs))
+    else:
+        problems = text_differences(actual, expected)
+    for problem in problems[:20]:
+        print(f"{path}: {problem}")
     return 1 if problems else 0
 
 

@@ -1,0 +1,37 @@
+/// Which features go first when a tile has too many.
+namespace build
+
+/// What to leave out of a tile.
+@derive(Copy)
+struct Keep {
+    /// Features with a drop order up to this one go. 0 keeps them all.
+    after: u64,
+    /// The most features in one layer.
+    cap: u64,
+}
+
+const KEEP_ALL: Keep = Keep { after: 0, cap: std.u64.MAX }
+
+/// The five highest bits hold the zoom.
+const ZOOM_SHIFT: u64 = 59
+
+/// The place of the feature at `rank` in the order to drop features in, lowest first. Those that only
+/// high zooms keep go first. Reversing the bits of its place on the map spreads the others out, so
+/// that each part of the order is thinned evenly. This is Tippecanoe's order.
+fn Features.drop_order(fs: Features, rank: u32) -> u64 {
+    let place: u64 = rank.to_u64()
+    let zoom: u64 = if fs.lowest.len() > 0 { std.num.min((fs.lowest[place] & ZOOM).to_u64(), 31) } else { 0 }
+    let spread: u64 = fs.items[place].key.reverse_bits() & ((1u64 << ZOOM_SHIFT) - 1)
+    std.u64.MAX - ((zoom << ZOOM_SHIFT) | spread)
+}
+
+/// Up to where to drop features so that about `share` of them stay, given their drop orders. It is past
+/// `after`, where the last try dropped them, or nothing if no more can go.
+fn drop_up_to(move unsorted: Vec<u64>, share: f64, after: u64) -> Option<u64> {
+    let orders: Vec<u64> = move unsorted
+    if orders.len() == 0 { return .None }
+    orders.sort()
+    let i: u64 = ((orders.len() - 1).to_f64() * (1.0 - share)).to_u64()
+    while i + 1 < orders.len() && orders[i] <= after { i += 1 }
+    if orders[i] > after { .Some(orders[i]) } else { .None }
+}
