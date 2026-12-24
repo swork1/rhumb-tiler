@@ -46,6 +46,30 @@ test "limits, input order, and simplification share -p" {
     assert options_of(["--no-simplification-of-shared-nodes", "-o", "o.mbtiles", "in.json"])?.keep_nodes
 }
 
+test "tiles have usual limits, which can be changed or lifted" {
+    let plain = options_of(["-o", "o.mbtiles", "in.json"])?.limits()
+    assert plain.bytes == .Some(500_000) && plain.features == .Some(200_000)
+    assert plain.shrink == .Coarser && plain.min_detail == 7 && plain.cap is .None && plain.last_cap is .None
+    let set = options_of(["-M1000", "-O20", "--limit-tile-feature-count=3", "--limit-tile-feature-count-at-maximum-zoom=5", "-o", "o.mbtiles", "in.json"])?.limits()
+    assert set.bytes == .Some(1000) && set.features == .Some(20) && set.cap == .Some(3) && set.last_cap == .Some(5)
+    // Lifting a limit counts for more than setting it, and a cap of 0 is none.
+    let lifted = options_of(["-pkf", "-M1000", "-O20", "--limit-tile-feature-count=0", "-o", "o.mbtiles", "in.json"])?.limits()
+    assert lifted.bytes is .None && lifted.features is .None && lifted.cap is .None
+    assert stop_of(["-Mx", "-o", "o.mbtiles", "in.json"]).message == "Max tile size must be a number (got x)"
+    assert stop_of(["--maximum-tile-features=-1", "-o", "o.mbtiles", "in.json"]).status == 101
+}
+
+test "features are only dropped when asked to" {
+    assert options_of(["-ad", "-o", "o.mbtiles", "in.json"])?.limits().shrink == .DropInZoom
+    assert options_of(["--drop-fraction-as-needed", "-o", "o.mbtiles", "in.json"])?.limits().shrink == .DropInZoom
+    assert options_of(["-pd", "-ad", "-o", "o.mbtiles", "in.json"])?.limits().shrink == .DropInTile
+}
+
+test "the least detail is no finer than the usual one" {
+    let o = options_of(["-d9", "-D6", "-m8", "-o", "o.mbtiles", "in.json"])?
+    assert o.min_detail == 6 && o.notes == ["Reducing minimum detail to match the detail of 6"]
+}
+
 test "how much lines are simplified" {
     let plain = options_of(["-o", "o.mbtiles", "in.json"])?.tolerance()
     assert (plain.below ?? 0.0) == 1.0 && (plain.last ?? 0.0) == 1.0
@@ -142,7 +166,7 @@ test "what would give wrong tiles stops instead" {
     assert stop_of(["-B-1", "-o", "o.mbtiles", "in.json"]).status == 1
     assert stop_of(["-r-2", "-o", "o.mbtiles", "in.json"]).status == 1
     assert stop_of(["-z0", "--coalesce", "-o", "o.mbtiles", "in.json"]).message == "option --coalesce is not supported yet"
-    assert stop_of(["-z0", "-pd", "-o", "o.mbtiles", "in.json"]).message == "option -pd is not supported yet"
+    assert stop_of(["-z0", "-pD", "-o", "o.mbtiles", "in.json"]).message == "option -pD is not supported yet"
     assert stop_of(["-z0", "-o", "o.pmtiles", "in.json"]).status == 1
     assert stop_of(["-z0", "-o", "o.mbtiles"]).status == 1
 }

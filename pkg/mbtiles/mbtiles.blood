@@ -19,11 +19,13 @@ pub struct TileRow {
 /// An MBTiles file being written. `close` it on every path, or the compiler objects.
 pub linear struct Writer {
     db: bsqlite.Database,
+    /// How many tiles it has.
+    pub count: u64,
 }
 
 /// Creates a new MBTiles file with Tippecanoe's schema and no tiles yet.
 pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.Error } {
-    let w = Writer { db: bsqlite.Database.open_writer(path, "")? }
+    let w = Writer { db: bsqlite.Database.open_writer(path, "")?, count: 0 }
     errdefer Writer.close(move w)
     for sql in [CREATE_METADATA, CREATE_MAP, CREATE_IMAGES, CREATE_TILES_VIEW, "BEGIN"] {
         let _ = w.db.exec(sql)?
@@ -45,6 +47,17 @@ pub fn Writer.add_tile(mut w: Writer, t: TileRow) needs { std.sys.Fs } fails { b
         bsqlite.OwnedVal.Blob(t.data.clone()),
         bsqlite.OwnedVal.text(id),
     ])?
+    w.count += 1
+}
+
+/// Takes out every tile but the first `count`, so that they can be stored again.
+pub fn Writer.keep_first(mut w: Writer, count: u64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    if w.count == count { return }
+    // Rows are numbered from 1.
+    for sql in ["DELETE FROM map WHERE rowid > ?", "DELETE FROM images WHERE rowid > ?"] {
+        let _ = w.db.exec_params(sql, [bsqlite.OwnedVal.Int(count.to_i64())])?
+    }
+    w.count = count
 }
 
 /// Stores the metadata rows, saves everything, and builds the indexes. Call it once, after the last tile.
@@ -62,6 +75,6 @@ pub fn Writer.finish(mut w: Writer, metadata: [Entry]) needs { std.sys.Fs } fail
 
 /// Closes the file. Tiles added since `create` are lost unless `finish` succeeded.
 pub fn Writer.close(move w: Writer) needs { std.sys.Fs } {
-    let Writer { db } = move w
+    let Writer { db, .. } = move w
     bsqlite.Database.close(move db)
 }

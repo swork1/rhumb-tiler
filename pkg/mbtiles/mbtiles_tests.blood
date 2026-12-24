@@ -28,6 +28,24 @@ test "without finish, no tiles are saved" {
     }
 }
 
+fn write_again() needs { std.sys.Fs } fails { bsqlite.Error } {
+    let w = Writer.create("/t.mbtiles")?
+    defer Writer.close(move w)
+    for x in 0u32..3 { w.add_tile(TileRow { z: 2, x, y: 0, data: [1] })? }
+    w.keep_first(1)?
+    w.add_tile(TileRow { z: 2, x: 1, y: 0, data: [2] })?
+    w.finish([])?
+}
+
+test "tiles can be taken out and stored again" {
+    provide { std.sys.MemFs } {
+        write_again()?
+        let db = bsqlite.Database.open("/t.mbtiles")?
+        defer bsqlite.Database.close(move db)
+        assert rows_of(mut db, "SELECT tile_column, hex(tile_data) FROM tiles ORDER BY 1")? == ["0|01", "1|02"]
+    }
+}
+
 test "a tile stored twice fails when the indexes are built" {
     provide { std.sys.MemFs } {
         let w = Writer.create("/t.mbtiles")?

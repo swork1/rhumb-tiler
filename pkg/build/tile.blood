@@ -11,6 +11,9 @@ pub struct ZoomRange {
 pub struct Tile {
     pub id: geo.TileId,
     layers: Vec<TileLayer>,
+    /// How many features were left out to make it smaller, and because a layer had enough.
+    dropped: u64,
+    capped: u64,
 }
 
 /// One layer of a tile. `place` is where the layer comes in the tileset.

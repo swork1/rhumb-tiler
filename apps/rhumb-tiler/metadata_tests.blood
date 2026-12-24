@@ -10,15 +10,18 @@ test "other words are quoted for a shell" {
     assert command_line(["-n", "", "x"]) == "-n  x"
 }
 
-test "strategies list every zoom, if any was thinned out" {
-    assert (strategies([292, 281, 0], []) ?? "") == "[{\"dropped_by_rate\":292},{\"dropped_by_rate\":281},{}]"
-    assert strategies([0, 0], [0, 0]) == .None
+/// What a zoom left out: thinned out, tiny polygons, and what the limits took.
+fn zoom(thinned_out: u64, tiny_polygons: u64, dropped: u64, coarser: u64, bytes: u64, features: u64) -> Option<LeftOut> {
+    .Some(LeftOut { thinned_out, tiny_polygons, reduced: build.Reduced { dropped, capped: 0, coarser, bytes, features } })
 }
 
-test "strategies count tiny polygons" {
-    assert (strategies([0, 0], [0, 3]) ?? "") == "[{},{\"tiny_polygons\":3}]"
-    assert (strategies([5, 0], [0, 3]) ?? "") == "[{\"dropped_by_rate\":5},{\"tiny_polygons\":3}]"
-    assert (strategies([5, 0], [2, 0]) ?? "") == "[{\"dropped_by_rate\":5,\"tiny_polygons\":2},{}]"
+test "strategies list every zoom, if any left something out" {
+    assert (strategies([zoom(292, 0, 0, 0, 0, 0), .None, zoom(0, 0, 0, 0, 0, 0)]) ?? "") == "[{\"dropped_by_rate\":292},{},{}]"
+    assert strategies([.None, zoom(0, 0, 0, 0, 0, 0)]) == .None
+}
+
+test "strategies come in Tippecanoe's order" {
+    assert (strategies([zoom(1, 2, 3, 4, 5, 6)]) ?? "") == "[{\"dropped_by_rate\":1,\"dropped_as_needed\":3,\"detail_reduced\":4,\"tiny_polygons\":2,\"tile_size_desired\":5,\"feature_count_desired\":6}]"
 }
 
 test "decisions name the base zoom and drop rate" {

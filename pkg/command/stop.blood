@@ -10,6 +10,7 @@ pub struct Stop {
 pub const UNSUPPORTED: u8 = 1
 
 // Tippecanoe's exit statuses for the same problems.
+pub const TOO_BIG: u8 = 100
 pub const USAGE: u8 = 101
 pub const BAD_CSV: u8 = 103
 pub const OUTPUT_EXISTS: u8 = 104
