@@ -1,0 +1,15 @@
+/// What to say about input that is broken.
+namespace rhumb_tiler
+
+/// Input that cannot all be read. Tippecanoe carries on with the features before the problem; this
+/// program stops, so that a map never has missing data without anyone noticing.
+pub fn broken(path: str, line: u64, problem: geojson.Problem) -> command.Stop {
+    match problem {
+        .Json => command.Stop { status: command.NO_FEATURES, message: "$path:$line: not valid GeoJSON" },
+        .CutOff => command.Stop { status: command.NO_FEATURES, message: "$path:$line: the file ends too early" },
+        .Gzip => command.Stop { status: command.NO_FEATURES, message: "$path: damaged gzip file" },
+        .Position => command.Stop { status: command.BAD_NUMBER, message: "$path:$line: malformed point" },
+        .Zoom => command.Stop { status: command.BAD_NUMBER, message: "$path:$line: \"minzoom\" and \"maxzoom\" in \"tippecanoe\" must be whole numbers from 0 to 32" },
+        .Nested => command.unsupported("$path:$line: a feature inside another feature is"),
+    }
+}

@@ -1,4 +1,18 @@
-namespace rhumb_tiler
+namespace command
+
+const CHOICES: [Choice; 11] = [
+    Choice { short: "z", name: "maximum-zoom", takes_value: true },
+    Choice { short: "n", name: "name", takes_value: true },
+    Choice { short: "", name: "layer", takes_value: true },
+    Choice { short: "f", name: "force", takes_value: false },
+    Choice { short: "q", name: "quiet", takes_value: false },
+    Choice { short: "pi", name: "input-order", takes_value: false },
+    Choice { short: "pf", name: "no-feature-limit", takes_value: false },
+    Choice { short: "pS", name: "only-low-zooms", takes_value: false },
+    Choice { short: "S", name: "simplification", takes_value: true },
+    Choice { short: "aI", name: "number-ids", takes_value: false },
+    Choice { short: "a@", name: "", takes_value: false },
+]
 
 /// Arguments as the system passes them.
 fn arguments(args: [str]) -> Vec<std.bytes.Bytes> {
@@ -14,7 +28,7 @@ fn arguments(args: [str]) -> Vec<std.bytes.Bytes> {
 /// The words in `args`, with files as they are and options as `name=value`.
 fn shown(args: [str]) -> Vec<str> fails { Stop } {
     let out: Vec<str> = []
-    for word in read_words(arguments(args))? {
+    for word in read_words(arguments(args), CHOICES)? {
         match word {
             .File(path) => out.push(path.to_str_lossy()),
             .Flag { name, value } => out.push("$name=${std.text.from_utf8_lossy(value.view_of())}"),
@@ -26,7 +40,7 @@ fn shown(args: [str]) -> Vec<str> fails { Stop } {
 /// The message that reading `args` stops with, or nothing.
 fn stopped(args: [str]) -> str {
     try {
-        let _ = read_words(arguments(args))?
+        let _ = read_words(arguments(args), CHOICES)?
         ""
     } catch { Stop { message, .. } => message.clone() }
 }
@@ -45,14 +59,15 @@ test "after two dashes everything is a file" {
     assert shown(["-q", "--", "-f", "--", "--name=x"])? == ["quiet=", "-f", "--", "--name=x"]
 }
 
-test "each letter after -p and -a is an option" {
-    assert shown(["-pif", "-p", "k", "-a@I"])? == ["preserve-input-order=", "no-feature-limit=", "no-tile-size-limit=", "convert-stringified-ids-to-numbers="]
+test "each letter in a group is an option" {
+    assert shown(["-pif", "-p", "S", "-a@I"])? == ["input-order=", "no-feature-limit=", "only-low-zooms=", "number-ids="]
     // Everything up to the end of the argument belongs to the group.
     assert stopped(["-pfq"]) == "option -pfq is not supported yet"
+    assert stopped(["-pfi", "--="]) == "option -- is not supported yet"
 }
 
-test "a capital letter after -p is its own option" {
-    assert shown(["-pSs", "-S", "2"])? == ["simplify-only-low-zooms=", "no-line-simplification=", "simplification=2"]
+test "the same letter alone is another option" {
+    assert shown(["-pSf", "-S", "2"])? == ["only-low-zooms=", "no-feature-limit=", "simplification=2"]
 }
 
 test "values that are missing or not wanted stop" {
@@ -63,10 +78,10 @@ test "values that are missing or not wanted stop" {
 }
 
 test "bytes that are not UTF-8 reach files and values unchanged" {
-    let odd: Vec<std.bytes.Bytes> = arguments(["x.json", "-ox"])
+    let odd: Vec<std.bytes.Bytes> = arguments(["x.json", "-nx"])
     odd[0].push_byte(0xff)
     odd[1].push_byte(0xff)
-    let words: Vec<Word> = read_words(odd)?
+    let words: Vec<Word> = read_words(odd, CHOICES)?
     assert words[0] is .File(path) && path.view_of() == odd[0].view_of()
     assert words[1] is .Flag { value, .. } && value.len() == 2 && value.byte(1) == 0xff
 }

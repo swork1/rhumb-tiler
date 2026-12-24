@@ -1,0 +1,6 @@
+/// `command`: what every program here shares: reading the command line, and stopping with a message.
+Package {
+    name: "command"
+    caps: [.Env, .Stdio]
+    deps: []
+}

@@ -1,0 +1,48 @@
+namespace rhumb_enumerate
+
+/// Keeps what is printed in the file `/printed`.
+priv layer Printed: std.sys.Stdio needs { std.sys.Fs } {
+    fn read_in(mut _into: std.bytes.Bytes) -> u64 { 0 }
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } {
+        let all: Vec<u8> = if std.sys.Fs.exists("/printed")? { std.sys.Fs.read("/printed")? } else { [] }
+        for b in bytes { all.push(b) }
+        std.sys.Fs.write("/printed", all)?
+    }
+    fn write_err_bytes(_bytes: [u8]) {}
+    fn eprintln(_s: str) {}
+    fn is_tty(_fd: i32) -> bool { false }
+}
+
+/// The exit status and message that listing `path` stops with.
+fn stopped(path: str) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        list(std.path.OsPath.from_bytes(std.bytes.of_str(path)))?
+        (0, "")
+    } catch {
+        command.Stop { status, message } => (status, message.clone())
+    }
+}
+
+test "every tile is listed, however many there are" {
+    provide { std.sys.MemFs } {
+        provide { Printed } {
+            let w = mbtiles.Writer.create("/many.mbtiles")?
+            defer mbtiles.Writer.close(move w)
+            for i in 0..4096 { w.add_tile(mbtiles.TileRow { z: 6, x: (i / 64).to_u32(), y: (i % 64).to_u32(), data: [1] })? }
+            w.finish([])?
+            assert stopped("/many.mbtiles") == (0, "")
+            let printed: str = std.sys.Fs.read_text("/printed")?
+            assert printed.starts_with("/many.mbtiles 6 0 63\n/many.mbtiles 6 0 62\n")
+            assert printed.ends_with("/many.mbtiles 6 63 0\n")
+            assert printed.split("\n").len() == 4097
+        }
+    }
+}
+
+test "a file that cannot be read stops with its name" {
+    provide { std.sys.MemFs } {
+        provide { Printed } {
+            assert stopped("/none.mbtiles") == (command.BAD_DATABASE, "/none.mbtiles: could not read the tileset")
+        }
+    }
+}

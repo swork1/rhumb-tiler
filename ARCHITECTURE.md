@@ -25,7 +25,7 @@ pkg/geo    coordinates, tile math, and geometry types
 
 | Adding... | Put it in |
 | --- | --- |
-| A command-line flag | `apps/<tool>/`. `scripts/compat.sh` lists the tool names |
+| A command-line flag | `apps/<tool>/`. `scripts/compat.sh` lists the tool names. The code that reads options and stops with a message is in `pkg/command/` |
 | An input format | `pkg/<format>/`, such as `pkg/geojson/` |
 | An output format | `pkg/<format>/`, such as `pkg/mbtiles/` or `pkg/pmtiles/` |
 | A change to one geometry step | `pkg/clip/`, `pkg/repair/`, `pkg/simplify/`, `pkg/drop/`, or `pkg/cluster/` |

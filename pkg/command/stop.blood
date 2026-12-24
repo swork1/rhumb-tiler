@@ -1,0 +1,36 @@
+/// Stopping early with a message and an exit status.
+namespace command
+
+pub struct Stop {
+    pub status: u8,
+    pub message: str,
+}
+
+/// Something the program cannot do yet. It stops instead of giving a result that would be wrong.
+pub const UNSUPPORTED: u8 = 1
+
+// Tippecanoe's exit statuses for the same problems.
+pub const USAGE: u8 = 101
+pub const OUTPUT_EXISTS: u8 = 104
+pub const IMPOSSIBLE_TILE: u8 = 106
+pub const BAD_NUMBER: u8 = 107
+pub const NO_FEATURES: u8 = 110
+pub const CANNOT_OPEN: u8 = 111
+pub const BAD_DATABASE: u8 = 116
+pub const CANNOT_WRITE: u8 = 120
+
+pub fn unsupported(what: str) -> Stop {
+    Stop { status: UNSUPPORTED, message: "$what not supported yet" }
+}
+
+/// Tells the user why the program stopped. Returns the exit status.
+pub fn report(stop: Stop) -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    std.sys.Stdio.eprintln("${program_name()}: ${stop.message}")
+    stop.status
+}
+
+/// The name this program was started with.
+pub fn program_name() -> str needs { std.sys.Env } {
+    let .Some(name) = std.os.argv0_bytes() else { return "rhumb" }
+    std.text.from_utf8_lossy(name.view_of())
+}

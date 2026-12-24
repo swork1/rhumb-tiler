@@ -1,0 +1,78 @@
+/// Reading MBTiles files over bsqlite, starting with the places of the tiles.
+namespace mbtiles
+
+/// Highest zoom whose tile numbers fit in 32 bits.
+const HIGHEST_ZOOM: i64 = 31
+
+/// The place of one tile. `y` counts from the north.
+@derive(Copy, Eq)
+pub struct Place {
+    pub z: u8,
+    pub x: u32,
+    pub y: u32,
+}
+
+/// A row in the tileset names a tile that cannot exist.
+pub struct Impossible {
+    pub row: str,
+}
+
+/// An MBTiles file being read. `close` it on every path, or the compiler objects.
+pub linear struct Reader {
+    db: bsqlite.Database,
+}
+
+pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { bsqlite.Error } {
+    Reader { db: bsqlite.Database.open(path)? }
+}
+
+/// Every tile by zoom, then column, then from south to north, which is the order of the rows.
+pub fn Reader.places(mut r: Reader) -> Vec<Place> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+    let source: str = r.tile_table()?
+    // Sorted here, because bsqlite stops with an error when it has to sort a few hundred thousand rows.
+    let places: Vec<Place> = []
+    let rows = r.db.prepare("SELECT zoom_level, tile_column, tile_row FROM $source")?
+    defer finish(move rows, mut r.db)
+    while rows.step(mut r.db)? == .Row {
+        places.push(place_of(whole(rows.column(0)?), whole(rows.column(1)?), whole(rows.column(2)?))?)
+    }
+    places.sort_by_key(|p: Place| (p.z, p.x, std.u32.MAX - p.y))
+    places
+}
+
+/// The table to list tiles from. Usually `tiles` is a view that joins `map` to `images`, and bsqlite
+/// takes time for that which grows with the square of the number of tiles. `map` alone has the same places.
+priv fn Reader.tile_table(mut r: Reader) -> str needs { std.sys.Fs } fails { bsqlite.Error } {
+    let found = r.db.query_params("SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'tiles' AND sql = ?", [bsqlite.OwnedVal.text(CREATE_TILES_VIEW)])?
+    if found.rows.len() > 0 { "map" } else { "tiles" }
+}
+
+pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
+    let Reader { db } = move r
+    bsqlite.Database.close(move db)
+}
+
+/// Ends a statement of `db`. It has only been read from, so nothing is lost if that fails.
+priv fn finish(move statement: bsqlite.Statement, mut db: bsqlite.Database) needs { std.sys.Fs } {
+    match bsqlite.Statement.finish(move statement, mut db) {
+        .Closed | .Failed(_) => {}
+        // Only the statement of another database comes back, and a reader has just one.
+        .WrongOwner(same) => finish(move same, mut db),
+    }
+}
+
+/// A whole number in a row, or -1 for anything else.
+priv fn whole(value: bsqlite.OwnedVal) -> i64 {
+    match value {
+        .Int(n) => n,
+        _ => -1,
+    }
+}
+
+/// The tile that a row names, with its row number counted from the south.
+fn place_of(z: i64, x: i64, row: i64) -> Place fails { Impossible } {
+    if z < 0 || z > HIGHEST_ZOOM { fail Impossible { row: "$z/$x/$row" } }
+    let across: i64 = 1 << z
+    if x < 0 || x >= across || row < 0 || row >= across { fail Impossible { row: "$z/$x/$row" } }
+    Place { z: z.to_u8(), x: x.to_u32(), y: (across - 1 - row).to_u32() }
+}
