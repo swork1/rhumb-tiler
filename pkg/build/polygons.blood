@@ -54,14 +54,15 @@ priv fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64())
 /// Cuts the polygon that `head` starts to the tiles of the zoom. Adds a placement for each tile that
 /// draws something, now or in `finish`. Returns whether any tile holds a part of it, even if too small
 /// to draw.
-fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<Placement>, rank: u32, layer: u32, drawing: Drawing) -> bool {
+fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<Placement>, mut looks: Looks, rank: u32, layer: u32, drawing: Drawing) -> bool {
     let cuts: Vec<repair.Cut> = features.polygon_cuts(head, p.z)
     let reached: bool = false
     for c in cuts {
         if c.reached { reached = true }
         if drawing == .Look { continue }
+        looks.add(tile_key(c.tile), rank)
         let part = Part { tile: c.tile, rank, layer, rings: c.rings.clone(), simplify: p.tolerance is .Some(_), waits: false }
-        if drawing == .WithTiny { p.reduce(mut part, features.tiny_size) }
+        if drawing == .WithTiny && p.reduce(mut part, features.tiny_size) { looks.add_tiny(tile_key(c.tile), rank) }
         if part.rings.len() == 0 || too_small(part.rings.view_of(), p.z, p.detail) { continue }
         if features.keeps_nodes && p.tolerance is .Some(_) {
             p.edges.add(c.tile, c.crossings.view_of())
@@ -81,7 +82,8 @@ fn Polygons.finish(mut p: Polygons, features: Features, mut out: Vec<Placement>)
 }
 
 /// Replaces the tiny rings of a part with squares, or with nothing until there are enough of them.
-priv fn Polygons.reduce(mut p: Polygons, mut part: Part, tiny_size: u32) {
+/// Returns whether there were any.
+priv fn Polygons.reduce(mut p: Polygons, mut part: Part, tiny_size: u32) -> bool {
     let tile: u64 = tile_key(part.tile)
     let accum: f64 = p.accum.get_cloned(tile) ?? 0.0
     let reduced = repair.reduce_tiny(mut part.rings, tiny_size.to_i64(), p.z, p.detail, mut accum)
@@ -89,6 +91,7 @@ priv fn Polygons.reduce(mut p: Polygons, mut part: Part, tiny_size: u32) {
     if reduced.reduced { p.tiny_polygons += 1 }
     part.simplify = part.simplify && reduced.still
     part.rings = reduced.rings
+    reduced.reduced
 }
 
 /// Whether a point other than its own `crossings` is in line with a side of the tile.

@@ -2,28 +2,35 @@
 /// rings whose place in the flattened list is the sum of all positions' coordinates modulo the
 /// number of positions. Before that, each ring is closed, given at least four points, turned the
 /// way its role needs, and rotated to start at a point far from the rest: furthest from the
-/// rounded average of its points, then furthest from that one.
+/// rounded average of its points, then furthest from that one. If tiles drop the densest features, it
+/// takes the middle of the polygon instead.
 namespace build
 
 /// The sort key of a polygon made of `parts`, whose rings say in `outers` whether they are outside
 /// rings. Positions are projected and rounded to `grid` first.
-pub fn polygon_key(parts: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, projection: geo.Projection, grid: geo.Grid) -> u64 {
+pub fn polygon_key(parts: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, projection: geo.Projection, grid: geo.Grid, by_middle: bool) -> u64 {
     let unit: i64 = grid.unit()
-    let all: Vec<geo.WorldPoint> = []
+    let rings: Vec<repair.Ring> = []
     for i in 0..parts.len() {
         let outer: bool = if i < outers.len() { outers[i] } else { false }
         let ring: Vec<geo.WorldPoint> = scaled_ring(parts[i], projection, grid, unit)
-        let fixed: Vec<geo.WorldPoint> = repair.fixed(ring, outer)
-        for p in fixed { all.push(p) }
+        rings.push(repair.Ring { points: repair.fixed(ring, outer), outer })
     }
-    if all.len() == 0 { return 0 }
+    let at: geo.WorldPoint = if by_middle { middle(rings) } else { chosen_point(rings) ?? return 0 }
+    geo.point_key(geo.WorldPoint { x: at.x * unit, y: at.y * unit })
+}
+
+/// The point whose place in the list is the sum of all coordinates modulo how many there are.
+priv fn chosen_point(rings: Vec<repair.Ring>) -> Option<geo.WorldPoint> {
+    let all: Vec<geo.WorldPoint> = []
+    for ring in rings { for p in ring.points { all.push(p) } }
+    if all.len() == 0 { return .None }
     let sum: u64 = 0
     for p in all {
         let v: i64 = p.x + p.y
         sum = if v < 0 { sum.wrapping_sub((0 - v).to_u64()) } else { sum.wrapping_add(v.to_u64()) }
     }
-    let at: geo.WorldPoint = all[sum % all.len()]
-    geo.point_key(geo.WorldPoint { x: at.x * unit, y: at.y * unit })
+    .Some(all[sum % all.len()])
 }
 
 /// The points of one ring, rounded to `grid` and divided by `unit`.

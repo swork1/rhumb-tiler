@@ -1,0 +1,94 @@
+/// The features that each tile of a zoom looks at. As in Tippecanoe, that includes some that it draws
+/// nothing of, because only the box around them reaches the tile. They count when it chooses which
+/// features to drop.
+namespace build
+
+/// Noting these takes memory, so it is only done if tiles may drop features.
+struct Looks {
+    wanted: bool,
+    /// By tile and then in geographic order, once sorted.
+    seen: Vec<Seen>,
+    /// The tiny polygons among them that were reduced, in the same order.
+    tiny: Vec<Seen>,
+}
+
+@derive(Copy)
+struct Seen {
+    tile: u64,
+    rank: u32,
+}
+
+fn Looks.new(wanted: bool) -> Looks { Looks { wanted, seen: [], tiny: [] } }
+
+fn Looks.add(mut l: Looks, tile: u64, rank: u32) {
+    if l.wanted { l.seen.push(Seen { tile, rank }) }
+}
+
+fn Looks.add_tiny(mut l: Looks, tile: u64, rank: u32) {
+    if l.wanted { l.tiny.push(Seen { tile, rank }) }
+}
+
+fn Looks.sort(mut l: Looks) {
+    l.seen.sort_by { (a: Seen, b: Seen) -> std.Ordering => a.compare(b) }
+    l.tiny.sort_by { (a: Seen, b: Seen) -> std.Ordering => a.compare(b) }
+}
+
+fn Seen.compare(a: Seen, b: Seen) -> std.Ordering { if a.tile != b.tile { a.tile.cmp(b.tile) } else { a.rank.cmp(b.rank) } }
+
+/// The ranks of the features seen by `tile`, in order. `list` is sorted.
+fn ranks_in(list: Vec<Seen>, tile: u64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let i: u64 = list.view_of().partition_point(|s: Seen| -> bool { s.tile < tile })
+    while i < list.len() && list[i].tile == tile {
+        if out.len() == 0 || out[out.len() - 1] != list[i].rank { out.push(list[i].rank) }
+        i += 1
+    }
+    out
+}
+
+/// The features that a tile looked at, in geographic order, but for those that its zoom thins out.
+/// `start` is where its placements start.
+fn ZoomTiles.candidates(t: ZoomTiles, start: u64, features: Features) -> Vec<Candidate> {
+    let drawn: Vec<u32> = t.ranks_from(start)
+    let out: Vec<Candidate> = []
+    // The places in geographic order of the latest feature, and of the latest point.
+    let before: u64 = 0
+    let point_before: u64 = 0
+    for rank in ranks_in(t.looks.seen, t.placements[start].tile) {
+        let item: Item = features.items[rank.to_u64()]
+        let head: Head = features.head(item.at)
+        let score: u64 = features.score(rank)
+        if features.shrink == .DropSmallest && head.kind() == .Point {
+            score = point_area(item.key, point_before)
+            point_before = item.key
+        }
+        // It has no gap to another one at the same place, but this tile does not look at that one.
+        if features.shrink == .DropDensest && score == 0 && item.key != before { score = features.gap_from(before, head) }
+        before = item.key
+        let is_drawn: bool = has_rank(drawn, rank)
+        if !is_drawn && features.is_thinned(rank, t.z) { continue }
+        out.push(Candidate { rank, score, group: head.layer.to_u64() * 3 + kind_slot(head.kind()), drawn: is_drawn })
+    }
+    out
+}
+
+/// The features that the tile whose placements start at `start` draws, in geographic order.
+priv fn ZoomTiles.ranks_from(t: ZoomTiles, start: u64) -> Vec<u32> {
+    let ranks: Vec<u32> = []
+    let i: u64 = start
+    while i < t.placements.len() && t.placements[i].tile == t.placements[start].tile {
+        ranks.push(t.placements[i].rank)
+        i += 1
+    }
+    ranks.sort()
+    ranks
+}
+
+/// How many of the `dropped` features were counted as tiny polygons in the tile whose placements start
+/// at `start`. Those do not count if they are dropped.
+fn ZoomTiles.tiny_among(t: ZoomTiles, start: u64, dropped: Vec<u32>) -> u64 {
+    if dropped.len() == 0 { return 0 }
+    let count: u64 = 0
+    for rank in ranks_in(t.looks.tiny, t.placements[start].tile) { if has_rank(dropped, rank) { count += 1 } }
+    count
+}

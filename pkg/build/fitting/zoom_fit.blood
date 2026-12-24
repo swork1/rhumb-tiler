@@ -44,6 +44,7 @@ pub fn ZoomFit.again(mut f: ZoomFit, mut tiles: ZoomTiles) -> bool {
     if !f.is_spoiled() { return false }
     f.after = f.furthest
     f.reduced.dropped = 0
+    f.reduced.tiny = 0
     f.reduced.capped = 0
     f.reduced.coarser = 0
     tiles.done = 0
@@ -53,7 +54,14 @@ pub fn ZoomFit.again(mut f: ZoomFit, mut tiles: ZoomTiles) -> bool {
 /// Goes on to the next tile, and tries it until it fits. Returns nothing if there is nothing in it.
 priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> fails { TooBig } {
     let start: u64 = tiles.done
-    let keep = Keep { after: f.after, cap: f.cap() }
+    let keep = Keep { dropped: [], cap: f.cap() }
+    let after: u64 = f.after
+    // Only worked out once there is something to drop.
+    let candidates: Vec<Candidate> = []
+    if after > 0 {
+        candidates = tiles.candidates(start, features)
+        keep.dropped = to_drop(candidates, after, features.shrink != .DropDensest, features.layers.len())
+    }
     // The part of its features that a tile keeps, and how much coarser its grid is.
     let share: f64 = 1.0
     let lower: u8 = 0
@@ -63,13 +71,14 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         if lower > 0 { tile = f.draw_coarser(tile.id, lower, mut features, keep, tiles.detail) }
         let count: u64 = tile.len()
         if count == 0 { return .None }
-        let drops: bool = f.limits.shrink != .Coarser && count > tile.layers.len()
+        let drops: bool = features.shrink.drops(count, tile.layers.len())
         if f.limits.features is .Some(most) && count > most {
             f.reduced.features = std.num.max(f.reduced.features, count)
             let too_big = TooBig { id: tile.id, size: count, limit: most, bytes: false }
             if !drops { fail too_big }
-            share = std.num.min(share * most.to_f64() / count.to_f64() * 0.95, 0.8)
-            if !f.drop_more(mut keep, share, tiles.drop_orders(start, features)) { fail too_big }
+            share = std.num.min(share * most.to_f64() / count.to_f64() * features.shrink.margin(false), 0.8)
+            if candidates.len() == 0 { candidates = tiles.candidates(start, features) }
+            if !f.drop_more(mut keep, mut after, share, candidates, features) { fail too_big }
             continue
         }
         let data: Vec<u8> = std.compress.gzip.compress(tile.encode(features).view_of())
@@ -77,8 +86,9 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
             f.reduced.bytes = std.num.max(f.reduced.bytes, data.len())
             let too_big = TooBig { id: tile.id, size: data.len(), limit: most, bytes: true }
             if drops {
-                share = std.num.min(share * most.to_f64() / data.len().to_f64() * 0.75, 0.8)
-                if !f.drop_more(mut keep, share, tiles.drop_orders(start, features)) { fail too_big }
+                share = std.num.min(share * most.to_f64() / data.len().to_f64() * features.shrink.margin(true), 0.8)
+                if candidates.len() == 0 { candidates = tiles.candidates(start, features) }
+                if !f.drop_more(mut keep, mut after, share, candidates, features) { fail too_big }
             } else {
                 if tiles.detail - lower <= f.limits.min_detail { fail too_big }
                 lower += 1
@@ -87,17 +97,19 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
             continue
         }
         tiles.note_steps(tile)
-        f.reduced.dropped += tile.dropped
+        f.reduced.dropped += keep.dropped.len()
+        f.reduced.tiny += tiles.tiny_among(start, keep.dropped)
         f.reduced.capped += tile.capped
         return .Some(Packed { id: tile.id, data })
     }
 }
 
-/// Drops more of the features with these drop orders, so that about `share` of them stay. The rest of
-/// the zoom may have to follow. Returns false if no more can go.
-priv fn ZoomFit.drop_more(mut f: ZoomFit, mut keep: Keep, share: f64, move orders: Vec<u64>) -> bool {
-    keep.after = drop_up_to(move orders, share, keep.after) ?? return false
-    if f.limits.shrink == .DropInZoom { f.furthest = std.num.max(f.furthest, keep.after) }
+/// Drops more of the candidates, past those that score up to `after`, so that about `share` of them stay.
+/// The rest of the zoom may have to follow. Returns false if no more can go.
+priv fn ZoomFit.drop_more(mut f: ZoomFit, mut keep: Keep, mut after: u64, share: f64, candidates: Vec<Candidate>, features: Features) -> bool {
+    after = drop_up_to(candidates, share, after) ?? return false
+    keep.dropped = to_drop(candidates, after, features.shrink != .DropDensest, features.layers.len())
+    if features.shrink != .DropInTile { f.furthest = std.num.max(f.furthest, after) }
     true
 }
 
@@ -110,6 +122,6 @@ priv fn ZoomFit.cap(f: ZoomFit) -> u64 {
 priv fn ZoomFit.draw_coarser(mut f: ZoomFit, id: geo.TileId, lower: u8, mut features: Features, keep: Keep, detail: u8) -> Tile {
     let i: u64 = lower.to_u64() - 1
     if i == f.coarser.len() { f.coarser.push(place_with_detail(mut features, f.range, f.z, detail - lower)) }
-    if !f.coarser[i].go_to(id) { return Tile { id, layers: [], dropped: 0, capped: 0 } }
+    if !f.coarser[i].go_to(id) { return Tile { id, layers: [], capped: 0 } }
     f.coarser[i].draw(features, keep)
 }

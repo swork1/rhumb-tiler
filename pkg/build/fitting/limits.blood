@@ -11,6 +11,29 @@ pub enum Shrink {
     DropInZoom,
     /// Leave out some of its features, whatever the other tiles do.
     DropInTile,
+    /// Leave out the features closest to the one before them, in every tile of the zoom.
+    DropDensest,
+    /// Leave out the smallest features, in every tile of the zoom.
+    DropSmallest,
+}
+
+/// Whether a tile with this many features and layers drops some. Dropping in order needs more than one
+/// feature in some layer, and otherwise the grid gets coarser, as in Tippecanoe.
+fn Shrink.drops(s: Shrink, features: u64, layers: u64) -> bool {
+    match s {
+        .Coarser => false,
+        .DropInZoom | .DropInTile => features > layers,
+        .DropDensest | .DropSmallest => true,
+    }
+}
+
+/// How far to aim below the limit, on bytes or on the number of features, as in Tippecanoe.
+fn Shrink.margin(s: Shrink, bytes: bool) -> f64 {
+    match s {
+        .DropDensest => 0.8,
+        .DropSmallest => 0.75,
+        _ => if bytes { 0.75 } else { 0.95 },
+    }
 }
 
 pub struct Limits {
@@ -18,7 +41,6 @@ pub struct Limits {
     pub bytes: Option<u64>,
     /// The most features a tile may have.
     pub features: Option<u64>,
-    pub shrink: Shrink,
     /// The least detail to draw a tile with that takes too many bytes.
     pub min_detail: u8,
     /// Each layer of a tile stops after this many features, and at the highest zoom after `last_cap` if
@@ -43,6 +65,8 @@ pub struct TooBig {
 pub struct Reduced {
     /// Features dropped, once for each tile that dropped them.
     pub dropped: u64,
+    /// How many of those the zoom counted as tiny polygons.
+    pub tiny: u64,
     /// Features past the most that a layer may have, counted in the same way.
     pub capped: u64,
     /// How many times a tile was drawn again on a coarser grid.
@@ -53,4 +77,4 @@ pub struct Reduced {
     pub features: u64,
 }
 
-fn Reduced.none() -> Reduced { Reduced { dropped: 0, capped: 0, coarser: 0, bytes: 0, features: 0 } }
+fn Reduced.none() -> Reduced { Reduced { dropped: 0, tiny: 0, capped: 0, coarser: 0, bytes: 0, features: 0 } }
