@@ -1,0 +1,26 @@
+namespace rhumb_tiler
+
+/// The status and message of `check_output` without force.
+fn refusal() -> str needs { std.sys.Fs } {
+    try {
+        check_output("/o.mbtiles", false)?
+        "fine"
+    } catch {
+        command.Stop { status, message } => "$status ${message[0..24]}"
+    }
+}
+
+test "only force allows replacing a tileset or what a crash left of one" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/o.mbtiles.json", [])?
+        assert refusal() == "fine"
+        std.sys.Fs.write("/o.mbtiles-wal", [])?
+        assert refusal() == "104 \"/o.mbtiles-wal\" is left"
+        std.sys.Fs.write("/o.mbtiles", [])?
+        assert refusal() == "104 Tileset \"/o.mbtiles\" alr"
+        check_output("/o.mbtiles", true)?
+        remove_files_at("/o.mbtiles")?
+        assert refusal() == "fine"
+        assert std.sys.Fs.exists("/o.mbtiles.json")?
+    }
+}
