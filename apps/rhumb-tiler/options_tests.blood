@@ -33,6 +33,27 @@ test "limits, input order, and simplification share -p" {
     assert long.limit_size && !long.limit_features
 }
 
+test "how much lines are simplified" {
+    let plain = options_of(["-o", "o.mbtiles", "in.json"])?.tolerance()
+    assert (plain.below ?? 0.0) == 1.0 && (plain.last ?? 0.0) == 1.0
+    let set = options_of(["-S2.5", "-o", "o.mbtiles", "in.json"])?.tolerance()
+    assert (set.below ?? 0.0) == 2.5 && (set.last ?? 0.0) == 2.5
+    let last = options_of(["--simplification-at-maximum-zoom=3", "--simplification=5", "-o", "o.mbtiles", "in.json"])?.tolerance()
+    assert (last.below ?? 0.0) == 5.0 && (last.last ?? 0.0) == 3.0
+    // Turning it off counts for more than any amount.
+    let low = options_of(["-pS", "-S2", "--simplification-at-maximum-zoom=3", "-o", "o.mbtiles", "in.json"])?.tolerance()
+    assert (low.below ?? 0.0) == 2.0 && low.last is .None
+    let off = options_of(["-ps", "-S2", "-o", "o.mbtiles", "in.json"])?.tolerance()
+    assert off.below is .None && off.last is .None
+}
+
+test "an amount of simplification is over zero" {
+    assert stop_of(["-Sx", "-o", "o.mbtiles", "in.json"]).message == "--simplification must be a number (got x)"
+    assert stop_of(["-S0", "-o", "o.mbtiles", "in.json"]).message == "--simplification must be > 0"
+    assert stop_of(["--simplification-at-maximum-zoom=-1", "-o", "o.mbtiles", "in.json"]).message == "--simplification-at-maximum-zoom must be > 0"
+    assert stop_of(["-S0", "-o", "o.mbtiles", "in.json"]).status == 101
+}
+
 test "zooms run from 0 to 14, and all but the last are thinned out" {
     let o = options_of(["-o", "o.mbtiles", "in.json"])?
     assert o.minzoom == 0 && o.maxzoom == 14

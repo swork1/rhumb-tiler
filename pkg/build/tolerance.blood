@@ -1,0 +1,16 @@
+/// How much lines may change to get by with fewer points.
+namespace build
+
+/// How far off a point may be and still be left out, in tile units, or nothing to keep every point.
+@derive(Copy)
+pub struct Tolerance {
+    /// Below the highest zoom.
+    pub below: Option<f64>,
+    /// At the highest zoom.
+    pub last: Option<f64>,
+}
+
+/// Simplifies lines when their tiles are placed. Without this, they keep every point.
+pub fn Features.simplify(mut fs: Features, tolerance: Tolerance) { fs.tolerance = tolerance }
+
+fn Tolerance.at(t: Tolerance, z: u8, range: ZoomRange) -> Option<f64> { if z == range.max { t.last } else { t.below } }

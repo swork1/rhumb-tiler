@@ -51,6 +51,10 @@ test "each letter after -p and -a is an option" {
     assert stopped(["-pfq"]) == "option -pfq is not supported yet"
 }
 
+test "a capital letter after -p is its own option" {
+    assert shown(["-pSs", "-S", "2"])? == ["simplify-only-low-zooms=", "no-line-simplification=", "simplification=2"]
+}
+
 test "values that are missing or not wanted stop" {
     assert stopped(["--name"]) == "option '--name' requires an argument"
     assert stopped(["-p"]) == "option requires an argument -- 'p'"

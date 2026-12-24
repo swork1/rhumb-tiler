@@ -18,6 +18,7 @@ pub struct Features {
     /// The highest zoom, which decides how positions are rounded.
     maxzoom: u8,
     rules: AttributeRules,
+    tolerance: Tolerance,
     /// The layers with features in them, in order of name once sorted.
     layers: Vec<LayerBuild>,
     layer_numbers: std.Map<str, u64>,
@@ -49,6 +50,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         packed: std.bytes.Bytes.new(),
         items: [],
         order: .Geographic,
+        tolerance: Tolerance { below: .None, last: .None },
         lowest: [],
         layers: [],
         layer_numbers: std.Map.new(),

@@ -10,12 +10,24 @@ struct Lines {
     pieces: clip.Pieces,
     spare: clip.Pieces,
     drawn: clip.Drawn,
+    simpler: clip.Drawn,
+    outline: clip.Outline,
+    simplifier: simplify.Simplifier,
     /// The tiles near the latest feature that draw none of it.
     undrawn: Vec<u64>,
 }
 
 fn Lines.new() -> Lines {
-    Lines { packed: std.bytes.Bytes.new(), pieces: clip.Pieces.new(), spare: clip.Pieces.new(), drawn: clip.Drawn.new(), undrawn: [] }
+    Lines {
+        packed: std.bytes.Bytes.new(),
+        pieces: clip.Pieces.new(),
+        spare: clip.Pieces.new(),
+        drawn: clip.Drawn.new(),
+        simpler: clip.Drawn.new(),
+        outline: clip.Outline.new(),
+        simplifier: simplify.Simplifier.new(),
+        undrawn: [],
+    }
 }
 
 /// Cuts the feature that `head` starts to the tiles of zoom `z`. Returns whether any of them holds a
@@ -26,12 +38,14 @@ fn Lines.cut(mut l: Lines, features: Features, head: Head, z: u8, maxzoom: u8) -
     l.pieces.is_anywhere()
 }
 
-/// Adds a placement for each tile that draws something of the feature cut last.
-fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, z: u8, detail: u8) {
+/// Adds a placement for each tile that draws something of the feature cut last. `tolerance` is in tile
+/// units. Without it, every point stays.
+fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, z: u8, detail: u8, tolerance: Option<f64>) {
     l.undrawn.clear()
     for i in 0..l.pieces.tile_count() {
         l.pieces.draw(i, z, detail, mut l.drawn)
         let (x, y) = l.pieces.tile_at(i)
+        if tolerance is .Some(t) { l.simplify(geo.TileId { z, x, y }, detail, t) }
         let tile: u64 = (x.to_u64() << 32) | y.to_u64()
         if l.drawn.len() == 0 {
             l.undrawn.push(tile)
@@ -39,6 +53,21 @@ fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, z: 
             out.push(Placement { tile, rank, layer, at: l.pack() })
         }
     }
+}
+
+/// Leaves out points of `drawn` that its lines hardly need.
+priv fn Lines.simplify(mut l: Lines, tile: geo.TileId, detail: u8, tolerance: f64) {
+    let unit: i64 = 1 << (32 - tile.z - detail).to_i64()
+    l.simpler.begin(tile, detail)
+    for i in 0..l.drawn.len() {
+        l.drawn.outline(i, mut l.outline)
+        l.simplifier.run(l.outline.points.view_of(), tolerance * unit.to_f64(), mut l.outline.kept)
+        for at in 0..l.outline.points.len() {
+            if l.outline.kept[at] { l.simpler.add(l.outline.points[at], at == 0) }
+        }
+    }
+    l.simpler.finish()
+    std.mem.swap(mut l.drawn, mut l.simpler)
 }
 
 /// Notes the tiles that looked at the feature placed last without drawing any of it. Call it for one

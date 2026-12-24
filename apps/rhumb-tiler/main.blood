@@ -41,6 +41,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
     features.sort(o.order)
     features.thin(o.thinning(), range)
+    features.simplify(o.tolerance())
     let words: Vec<str> = [program_name()]
     for a in args { words.push(std.text.from_utf8_lossy(a.view_of())) }
     // The old tileset goes only once there is something to replace it with.
@@ -81,7 +82,6 @@ priv fn read_file(o: Options, file: std.path.OsPath, layer: str, mut features: b
             more = reader.next(mut piece)?
             for f in piece {
                 if f.geometry.kind == .Polygon { fail unsupported("$path: polygons are") }
-                if f.geometry.kind == .LineString && o.simplify { fail unsupported("$path: simplifying lines, which -ps turns off, is") }
                 features.add(f, layer)
             }
         }

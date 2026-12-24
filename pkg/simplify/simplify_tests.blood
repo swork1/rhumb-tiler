@@ -1,0 +1,75 @@
+namespace simplify
+
+/// The points that stay, as text. Those at `fixed` have to. One in a point or in `tolerance` is `unit`
+/// world units.
+fn left_at(unit: i64, points: [(i64, i64)], tolerance: f64, fixed: [u64]) -> str {
+    let line: Vec<geo.WorldPoint> = []
+    for (x, y) in points { line.push(geo.WorldPoint { x: x * unit, y: y * unit }) }
+    let kept: Vec<bool> = Vec.filled(line.len(), false)
+    for i in fixed { kept[i] = true }
+    let s = Simplifier.new()
+    s.run(line.view_of(), tolerance * unit.to_f64(), mut kept)
+    let text: str = ""
+    for i in 0..line.len() {
+        let (x, y) = points[i]
+        if kept[i] { text = "$text$x,$y " }
+    }
+    std.text.trim_end(text).clone()
+}
+
+fn left_of(points: [(i64, i64)], tolerance: f64, fixed: [u64]) -> str { left_at(64, points, tolerance, fixed) }
+
+test "a point stays only if it is farther off than the tolerance" {
+    assert left_of([(0, 0), (50, 10), (100, 0)], 10.0, []) == "0,0 100,0"
+    assert left_of([(0, 0), (50, 11), (100, 0)], 10.0, []) == "0,0 50,11 100,0"
+}
+
+test "distance is to the stretch between the ends, not past them" {
+    assert left_of([(0, 0), (-20, 0), (100, 0)], 10.0, []) == "0,0 -20,0 100,0"
+    assert left_of([(0, 0), (120, 0), (100, 0)], 10.0, []) == "0,0 120,0 100,0"
+    assert left_of([(0, 0), (30, 40), (0, 0)], 49.0, []) == "0,0 30,40 0,0"
+    assert left_of([(0, 0), (30, 40), (0, 0)], 50.0, []) == "0,0 0,0"
+}
+
+test "both sides of a point that stays are looked at again" {
+    assert left_of([(0, 0), (25, 20), (50, 100), (75, 50), (100, 0)], 10.0, []) == "0,0 25,20 50,100 100,0"
+}
+
+test "points that have to stay split the line" {
+    assert left_of([(0, 0), (30, 1), (60, 1), (100, 0)], 10.0, [1]) == "0,0 30,1 100,0"
+    // Measured from 30,40 on, the third point is far off.
+    assert left_of([(0, 0), (30, 9), (60, 0), (90, 9)], 9.0, [1, 3]) == "0,0 30,9 90,9"
+}
+
+test "of points equally far, the one with the smallest y and then x goes first" {
+    // Once one of the two is kept, the other is only about 7 off.
+    assert left_of([(0, 0), (7, 10), (3, 10), (10, 0)], 9.0, []) == "0,0 3,10 10,0"
+    assert left_of([(0, 0), (61, 21), (60, 20), (100, 100)], 9.0, []) == "0,0 60,20 100,100"
+    assert left_of([(0, 0), (0, 10), (10, 10), (10, 0)], 9.0, []) == "0,0 0,10 10,0"
+}
+
+test "a line keeps the same points in both directions" {
+    let points: [(i64, i64)] = [(0, 0), (0, 10), (10, 10), (3, 4), (10, 10), (10, 0)]
+    let back: [(i64, i64)] = [(10, 0), (10, 10), (3, 4), (10, 10), (0, 10), (0, 0)]
+    for tolerance in [1.0f64, 4.0, 5.0, 7.0, 9.0, 11.0] {
+        let there: u64 = left_of(points, tolerance, []).len()
+        assert left_of(back, tolerance, []).len() == there
+    }
+}
+
+test "short lines are left alone" {
+    assert left_of([], 1.0, []) == ""
+    assert left_of([(5, 5)], 1.0, []) == "5,5"
+    assert left_of([(5, 5), (5, 5)], 1.0, []) == "5,5 5,5"
+}
+
+test "distances are as coarse as Tippecanoe's" {
+    // Along the way, places are 4 world units apart. From 7,3 the nearest is halfway, at 5,1.5.
+    assert left_at(1, [(0, 0), (7, 3), (10, 3)], 2.5, []) == "0,0 10,3"
+    assert left_at(1, [(0, 0), (3, 3), (10, 3)], 4.2, []) == "0,0 3,3 10,3"
+    // One shorter than 8 has only its start.
+    assert left_at(1, [(0, 0), (4, 1), (5, 0)], 4.0, []) == "0,0 4,1 5,0"
+    // The square root of 65 is 8.06, which rounds to 8 and a 16th.
+    assert left_at(1, [(0, 0), (-8, 1), (40, 0)], 8.0625, []) == "0,0 40,0"
+    assert left_at(1, [(0, 0), (-8, 1), (40, 0)], 8.0624, []) == "0,0 -8,1 40,0"
+}

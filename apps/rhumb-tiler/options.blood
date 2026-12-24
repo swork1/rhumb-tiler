@@ -15,8 +15,12 @@ pub struct Options {
     pub order: build.DrawOrder,
     pub limit_features: bool,
     pub limit_size: bool,
-    /// Whether to leave out points that a line hardly needs.
+    /// Whether to leave out points that a line hardly needs, and whether to do so at the highest zoom.
     pub simplify: bool,
+    pub simplify_last: bool,
+    /// How far off such a point may be, in tile units, and at the highest zoom if that is not the same.
+    pub simplification: f64,
+    pub last_simplification: Option<f64>,
     /// The lowest zoom that keeps every feature. Without it, that is the highest zoom.
     pub base_zoom: Option<u32>,
     /// Each zoom below the base zoom keeps about one in this many of the features in the zoom above.
@@ -47,6 +51,9 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { Stop } {
         limit_features: true,
         limit_size: true,
         simplify: true,
+        simplify_last: true,
+        simplification: 1.0,
+        last_simplification: .None,
         base_zoom: .None,
         drop_rate: DEFAULT_DROP_RATE,
         attributes: build.AttributeRules.new(),
@@ -89,6 +96,9 @@ fn Options.set(mut o: Options, name: str, value: str) fails { Stop } {
         "no-feature-limit" => o.limit_features = false,
         "no-tile-size-limit" => o.limit_size = false,
         "no-line-simplification" => o.simplify = false,
+        "simplify-only-low-zooms" => o.simplify_last = false,
+        "simplification" => o.simplification = parse_simplification(value, name)?,
+        "simplification-at-maximum-zoom" => o.last_simplification = .Some(parse_simplification(value, name)?),
         _ => o.attributes.set(name, value)?,
     }
 }
@@ -170,6 +180,14 @@ priv fn parse_drop_rate(text: str) -> f64 fails { Stop } {
     rate
 }
 
+priv fn parse_simplification(text: str, name: str) -> f64 fails { Stop } {
+    let scale: f64 = std.num.parse_f64(text) catch {
+        _ => fail Stop { status: USAGE, message: "--$name must be a number (got $text)" }
+    }
+    if !(scale > 0.0) { fail Stop { status: USAGE, message: "--$name must be > 0" } }
+    scale
+}
+
 priv fn parse_projection(text: str) -> geo.Projection fails { Stop } {
     match text {
         "EPSG:4326" => .Degrees,
@@ -181,6 +199,14 @@ priv fn parse_projection(text: str) -> geo.Projection fails { Stop } {
 /// How the options thin out features at low zooms.
 pub fn Options.thinning(o: Options) -> build.Thinning {
     build.Thinning { base: o.base_zoom ?? o.maxzoom.to_u32(), rate: o.drop_rate }
+}
+
+/// How the options simplify lines.
+pub fn Options.tolerance(o: Options) -> build.Tolerance {
+    build.Tolerance {
+        below: if o.simplify { .Some(o.simplification) } else { .None },
+        last: if o.simplify && o.simplify_last { .Some(o.last_simplification ?? o.simplification) } else { .None },
+    }
 }
 
 /// Whether tiles up to `highest` are thinned out as they are without `-B` or `-r`.

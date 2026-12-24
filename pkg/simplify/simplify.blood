@@ -1,0 +1,102 @@
+/// Leaving out the points that a line hardly needs, by the Douglas-Peucker method: of the points
+/// between two that stay, the one farthest from the straight way stays too if it is far enough, and
+/// then the same goes for the points on either side of it.
+///
+/// The result is the same in both directions, so lines that share a stretch still share it afterwards.
+namespace simplify
+
+/// Scratch space, to use again for the next line.
+pub struct Simplifier {
+    /// Stretches still to look at.
+    open: Vec<Stretch>,
+}
+
+/// The points between two that stay.
+@derive(Copy)
+priv struct Stretch {
+    from: u64,
+    to: u64,
+}
+
+pub fn Simplifier.new() -> Simplifier { Simplifier { open: [] } }
+
+/// Marks the points of a line that stay in `kept`, which has one entry for each. Those marked before
+/// and both ends stay. So does any point farther than `tolerance`, in world units, from the line that
+/// is left.
+pub fn Simplifier.run(mut s: Simplifier, points: [geo.WorldPoint], tolerance: f64, mut kept: Vec<bool>) {
+    if points.len() == 0 { return }
+    kept[0] = true
+    kept[points.len() - 1] = true
+    let from: u64 = 0
+    for to in 1..points.len() {
+        if !kept[to] { continue }
+        s.open.push(Stretch { from, to })
+        loop {
+            let stretch: Stretch = s.open.pop() ?? break
+            if stretch.farthest(points, tolerance) is .Some(at) {
+                kept[at] = true
+                s.open.push(Stretch { from: stretch.from, to: at })
+                s.open.push(Stretch { from: at, to: stretch.to })
+            }
+        }
+        from = to
+    }
+}
+
+/// The point farthest from the straight way between the ends, if that is farther than `least`. Of those
+/// equally far, it is the one with the smallest y, then x.
+priv fn Stretch.farthest(s: Stretch, points: [geo.WorldPoint], least: f64) -> Option<u64> {
+    // Always looking from the same end makes the direction of the line not matter.
+    let forward: bool = is_before(points[s.from], points[s.to])
+    let way: Way = if forward { Way.new(points[s.from], points[s.to]) } else { Way.new(points[s.to], points[s.from]) }
+    let best: Option<u64> = .None
+    let most: f64 = least
+    for i in 1..s.to - s.from {
+        let at: u64 = if forward { s.from + i } else { s.to - i }
+        let d: f64 = way.distance(points[at])
+        let first: bool = match best {
+            .Some(b) => d == most && is_before(points[at], points[b]),
+            .None => false,
+        }
+        if d > most || first {
+            most = d
+            best = .Some(at)
+        }
+    }
+    best
+}
+
+priv fn is_before(a: geo.WorldPoint, b: geo.WorldPoint) -> bool { a.y < b.y || (a.y == b.y && a.x < b.x) }
+
+/// The straight way from one point to another.
+@derive(Copy)
+priv struct Way {
+    start: geo.WorldPoint,
+    dx: i64,
+    dy: i64,
+    /// Its length times half its length, both in the steps of `along`, or 0 for one too short to have any.
+    length: i64,
+}
+
+priv fn Way.new(start: geo.WorldPoint, end: geo.WorldPoint) -> Way {
+    let w = Way { start, dx: end.x - start.x, dy: end.y - start.y, length: 0 }
+    w.length = w.along(w.dx, w.dy)
+    w
+}
+
+/// How far along the way a point `x` and `y` from its start is, out of `length`. Like Tippecanoe, it
+/// counts in steps of 4 world units, and the way itself in steps of 8. That changes which points stay
+/// only at high zooms, where a tile unit is not many times that.
+priv fn Way.along(w: Way, x: i64, y: i64) -> i64 { (x / 4) * (w.dx / 8) + (y / 4) * (w.dy / 8) }
+
+/// The distance from `p` to the nearest place on the way, to a 16th of a world unit.
+priv fn Way.distance(w: Way, p: geo.WorldPoint) -> f64 {
+    let x: i64 = p.x - w.start.x
+    let y: i64 = p.y - w.start.y
+    let along: i64 = w.along(x, y)
+    // The place is `part` of the way from the start.
+    let part: f64 = if along <= 0 || w.length == 0 { 0.0 } else if along >= w.length { 1.0 } else { along.to_f64() / w.length.to_f64() }
+    let across_x: f64 = x.to_f64() - part * w.dx.to_f64()
+    let across_y: f64 = y.to_f64() - part * w.dy.to_f64()
+    std.f64.floor(std.f64.sqrt(across_x * across_x + across_y * across_y) * 16.0 + 0.5) / 16.0
+}
