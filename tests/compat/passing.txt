@@ -2,6 +2,11 @@
 enumerate-test
 json-tool-test
 pbf-test
+tests/accumulate/out/--set-attribute_thecomma%3aNEWVALUE_--accumulate-attribute_thecomma%3acomma.json
+tests/accumulate/out/-z0_--set-attribute_%7b%22num%22%3a5,%22str%22%3a%22abc%22}.json
+tests/accumulate/out/-z0_--set-attribute_num%3a5_--set-attribute_str%3aabc.json
+tests/accumulate/out/-z3_--accumulate-attribute_%7b%22thesum%22%3a%22sum%22,%22theproduct%22%3a%22product%22}.json
+tests/accumulate/out/-z5_-Ethesum%3asum_-Etheproduct%3aproduct_-Ethemax%3amax_-Ethemin%3amin_-Ethemean%3amean_-Etheconcat%3aconcat_-Ethecomma%3acomma.json
 tests/attribute-type/out/-z0_-Tinttype%3aint_-Tfloattype%3afloat_-Tbooltype%3abool_-Tstringtype%3astring.json
 tests/attribute-type/out/-z0_-pN.json
 tests/curve/out/-z2.json
@@ -25,6 +30,7 @@ tests/longjson/out/-z0.json
 tests/longlayer/out/-z0.json
 tests/loop/out/-z0_-O200_--drop-densest-as-needed.json
 tests/loop/out/-z0_-O200_--drop-fraction-as-needed.json
+tests/mean-accumulation/out/-z1_--accumulate-attribute_value%3amean.json
 tests/minzoom/out/-z6.json
 tests/multilayer/out/-ltogether_-z3.json
 tests/multilayer/out/-nseparate_-z3.json
@@ -60,6 +66,7 @@ tests/ne_110m_populated_places/out/-z0_-r1_-yNAME_-ySOV0NAME_-yELEVATION_-YNAME%
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3.json
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3_--limit-tile-feature-count-at-maximum-zoom_10.json
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3_--maximum-tile-features_10_--drop-densest-as-needed.json
+tests/ne_110m_populated_places_nulls/out/-z1_--accumulate-attribute_POP2000%3amean_-yNAME_-yPOP2000.json
 tests/nested/out/-z0_--preserve-input-order.json
 tests/nonascii/out/-z0.json
 tests/nullisland/out/-b0_-z4.json

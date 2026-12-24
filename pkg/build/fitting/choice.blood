@@ -10,15 +10,15 @@ namespace build
 struct Choice {
     /// In the order to draw them. What is merged has the rank of the feature that it is merged into.
     placements: Vec<Placement>,
-    /// How many features are dropped or merged.
-    gone: u64,
+    /// The features that are dropped or merged, in order, each with the one that stands in for it.
+    gone: Vec<Fate>,
     /// How many tiny polygons there still are.
     tiny: u64,
 }
 
-/// Which feature draws the placements of the one at `rank`: itself, or the one it is merged into.
+/// Which feature stands for the one at `rank`: itself, or the one it is merged into.
 @derive(Copy)
-priv struct Fate {
+struct Fate {
     rank: u32,
     into: u32,
 }
@@ -45,8 +45,8 @@ priv struct Chooser {
     parts: Vec<Part>,
     lines: Vec<MergedLines>,
     tiny: Tiny,
-    /// The ranks of the features that go, in order.
-    gone: Vec<u32>,
+    /// The features that go, in order.
+    gone: Vec<Fate>,
 }
 
 /// Lets features go up to the score `after`. `placements` are all that the tile would draw. What it draws
@@ -73,15 +73,16 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, after: u64, fe
             c.keep(candidate)
         }
     }
+    let gone: Vec<u32> = [f.rank for f in c.gone]
     let drawn: Vec<(Placement, u32)> = []
-    c.redraw_polygons(mut t.polygons, features, mut drawn)
-    c.redraw_lines(mut t.lines, t.polygons.edges, features, mut drawn)
+    c.redraw_polygons(mut t.polygons, gone, features, mut drawn)
+    c.redraw_lines(mut t.lines, t.polygons.edges, gone, features, mut drawn)
     c.fates.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.rank.cmp(b.rank) }
     for p in placements {
         if c.drawn_by(p.rank) is .Some(into) { drawn.push((Placement { rank: into, ..p }, p.rank)) }
     }
     drawn.sort_by { (a: (Placement, u32), b: (Placement, u32)) -> std.Ordering => compare_drawn(a, b, features) }
-    Choice { placements: [d.0 for d in drawn], gone: c.gone.len(), tiny: c.tiny.count }
+    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), tiny: c.tiny.count }
 }
 
 /// By layer, then in the order to draw, then a feature before those that are merged into it.
@@ -122,7 +123,7 @@ priv fn Chooser.note_kept(mut c: Chooser, candidate: Candidate) {
 
 /// Drops a feature, or merges it into the one at `into`.
 priv fn Chooser.let_go(mut c: Chooser, candidate: Candidate, into: u32, polygons: Polygons, features: Features) {
-    c.gone.push(candidate.rank)
+    c.gone.push(Fate { rank: candidate.rank, into })
     if c.shrink == .MergeSmallest { c.merged_area += candidate.score.to_f64() }
     if !c.shrink.merges() { return }
     if candidate.kind == .Polygon {
@@ -140,9 +141,9 @@ priv fn Chooser.let_go(mut c: Chooser, candidate: Candidate, into: u32, polygons
 
 /// Draws the polygons that others are merged into, tiny ones, and those that shared a node with one that
 /// goes. The rest can stay as they were.
-priv fn Chooser.redraw_polygons(mut c: Chooser, mut polygons: Polygons, features: Features, mut out: Vec<(Placement, u32)>) {
+priv fn Chooser.redraw_polygons(mut c: Chooser, mut polygons: Polygons, gone: Vec<u32>, features: Features, mut out: Vec<(Placement, u32)>) {
     // Where polygons that go crossed the edges of the tile, there are no nodes any more.
-    let left: EdgeNodes = polygons.edges.without(c.tile, c.gone)
+    let left: EdgeNodes = polygons.edges.without(c.tile, gone)
     std.mem.swap(mut polygons.edges, mut left)
     for part in c.parts {
         if !part.reduced && !part.merged && !(part.waits && part.loses_node(left, polygons.edges)) {
@@ -155,9 +156,9 @@ priv fn Chooser.redraw_polygons(mut c: Chooser, mut polygons: Polygons, features
 }
 
 /// Draws the lines that others are merged into.
-priv fn Chooser.redraw_lines(mut c: Chooser, mut lines: Lines, edges: EdgeNodes, features: Features, mut out: Vec<(Placement, u32)>) {
+priv fn Chooser.redraw_lines(mut c: Chooser, mut lines: Lines, edges: EdgeNodes, gone: Vec<u32>, features: Features, mut out: Vec<(Placement, u32)>) {
     if c.lines.len() == 0 { return }
-    let left: EdgeNodes = edges.without(c.tile, c.gone)
+    let left: EdgeNodes = edges.without(c.tile, gone)
     for merged in c.lines {
         if merged.others.len() == 0 {
             c.fates.push(Fate { rank: merged.rank, into: merged.rank })

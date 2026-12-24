@@ -108,6 +108,7 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         if features.shrink.merges() { f.reduced.merged += tile.gone } else { f.reduced.dropped += tile.gone }
         f.reduced.tiny += tile.tiny.to_i64() - tiles.polygons.tiny_in(tile_key(tile.id)).count.to_i64()
         f.reduced.capped += tile.capped
+        features.count_combined(tile)
         return .Some(Packed { id: tile.id, data })
     }
 }
@@ -130,6 +131,6 @@ priv fn ZoomFit.cap(f: ZoomFit) -> u64 {
 priv fn ZoomFit.draw_coarser(mut f: ZoomFit, id: geo.TileId, lower: u8, mut features: Features, after: u64, detail: u8) -> Tile {
     let i: u64 = lower.to_u64() - 1
     if i == f.coarser.len() { f.coarser.push(place_with_detail(mut features, f.range, f.z, detail - lower)) }
-    if !f.coarser[i].go_to(id) { return Tile { id, layers: [], capped: 0, gone: 0, tiny: 0 } }
+    if !f.coarser[i].go_to(id) { return Tile.empty(id) }
     f.coarser[i].draw(features, after, f.cap())
 }

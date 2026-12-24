@@ -17,12 +17,18 @@ pub struct Tile {
     gone: u64,
     /// How many tiny polygons it had after that.
     tiny: u64,
+    /// The features that pass values on, by the one that gets them.
+    passed: Vec<Fate>,
 }
+
+fn Tile.empty(id: geo.TileId) -> Tile { Tile { id, layers: [], capped: 0, gone: 0, tiny: 0, passed: [] } }
 
 /// One layer of a tile. `place` is where the layer comes in the tileset.
 struct TileLayer {
     place: u64,
     drawn: mvt.Layer,
+    /// Values worked out from those of several features.
+    combined: Vec<Combined>,
 }
 
 /// How many features the tile has, in all layers.

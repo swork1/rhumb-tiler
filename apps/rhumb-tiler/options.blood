@@ -185,59 +185,8 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "tiny-polygon-size" => o.tiny_size = parse_tiny_size(value)?,
         "simplification" => o.simplification = parse_simplification(value, name)?,
         "simplification-at-maximum-zoom" => o.last_simplification = .Some(parse_simplification(value, name)?),
-        _ => o.attributes.set(name, value)?,
+        _ => o.set_about_attributes(name, value)?,
     }
-}
-
-/// Applies an option about attributes.
-priv fn build.AttributeRules.set(mut r: build.AttributeRules, name: str, value: str) fails { command.Stop } {
-    match name {
-        "include" => {
-            r.only_kept = true
-            r.kept.push(value.clone())
-        }
-        "exclude" => r.excluded.push(value.clone()),
-        "exclude-all" => r.only_kept = true,
-        "attribute-description" => {
-            let colon: u64 = value.find(":") ?? fail command.Stop { status: command.USAGE, message: "-Y requires attribute:description" }
-            r.descriptions.push(build.Description { name: value[0..colon].clone(), text: value[colon + 1..value.len()].clone() })
-        }
-        "attribute-type" => {
-            let colon: u64 = value.find(":") ?? fail command.Stop { status: command.USAGE, message: "-T$value option must be in the form -Tname:type" }
-            r.types.push(build.TypeRule { name: value[0..colon].clone(), kind: parse_type(value[colon + 1..value.len()])? })
-        }
-        "single-precision" => r.single = true,
-        "use-attribute-for-id" => r.id_from = .Some(value.clone()),
-        "convert-stringified-ids-to-numbers" => r.text_ids = true,
-        "maximum-string-attribute-length" => {
-            let length: u64 = parse_limit(value, "Maximum string attribute length")?
-            // Tippecanoe takes 0 to mean any length.
-            r.longest_text = if length == 0 { build.NO_LIMIT } else { length }
-        }
-        "no-tile-stats" => r.stats.enabled = false,
-        "tile-stats-attributes-limit" => r.stats.attributes = parse_limit(value, "--$name")?,
-        "tile-stats-values-limit" => r.stats.values = parse_limit(value, "--$name")?,
-        "tile-stats-sample-values-limit" => r.stats.sampled = parse_limit(value, "--$name")?,
-        _ => fail command.unsupported("option --$name is"),
-    }
-}
-
-priv fn parse_type(text: str) -> build.AttributeType fails { command.Stop } {
-    match text {
-        "string" => .Text,
-        "float" => .Float,
-        "int" => .Int,
-        "bool" => .Bool,
-        _ => fail command.Stop { status: command.USAGE, message: "Attribute type ($text) must be int, float, string, or bool" },
-    }
-}
-
-/// A limit, where any number below zero means that there is none.
-priv fn parse_limit(text: str, what: str) -> u64 fails { command.Stop } {
-    let limit: i64 = std.num.parse_i64(text) catch {
-        _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
-    }
-    if limit < 0 { build.NO_LIMIT } else { limit.to_u64() }
 }
 
 priv fn parse_count(text: str, what: str) -> u64 fails { command.Stop } {

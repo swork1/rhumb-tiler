@@ -42,6 +42,12 @@ fn parse_bare_geometry(node: std.json.DocNode, line: u64, mut notes: Vec<Note>, 
     add_geometry(node, .None, .None, [], line, mut notes, mut out)?
 }
 
+/// The properties in the text of a JSON object, in order, or nothing if it is not one.
+pub fn properties_in(text: str) -> Option<Vec<Property>> {
+    let doc = std.json.Doc.parse_bytes(std.bytes.of_str(text)) catch { std.json.Bad { .. } => return .None }
+    if doc.root().is_object() { .Some(parse_properties(doc.root())) } else { .None }
+}
+
 /// Properties in input order.
 priv fn parse_properties(node: std.json.DocNode) -> Vec<Property> {
     let properties: Vec<Property> = []
