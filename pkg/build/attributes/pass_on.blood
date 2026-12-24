@@ -51,8 +51,9 @@ fn passed_to(passed: Vec<Fate>, rank: u32) -> [Fate] {
 }
 
 /// Starts the feature at `rank` in `layer`, like `start_in`, with the values that `givers` pass on. What
-/// has to be worked out for that also goes into `combined`. Attributes that got a value come last.
-fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers: [Fate], filtered: Filtered, mut combined: Vec<Combined>) -> mvt.GeometryType {
+/// has to be worked out for that also goes into `combined`. Attributes that got a value come last, and
+/// `late` is set to how many those are.
+fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers: [Fate], filtered: Filtered, mut combined: Vec<Combined>, mut late: u64) -> mvt.GeometryType {
     let packed: [u8] = fs.packed.view_of()
     let head: Head = fs.head(fs.at(rank))
     let own: Vec<PackedProperty> = []
@@ -63,6 +64,7 @@ fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers
     }
     let totals: Vec<Total> = []
     for giver in givers { fs.add_values(fs.head(fs.at(giver.rank)), filtered.hidden_from(giver.rank), mut own, mut totals) }
+    late = totals.len()
     layer.start_feature(head.id, head.kind())
     for p in own { layer.add_property(p.number, packed[p.value.from..p.value.to]) }
     let value = std.bytes.Bytes.new()

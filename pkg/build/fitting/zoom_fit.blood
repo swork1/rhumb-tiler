@@ -84,7 +84,7 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         if lower > 0 { tile = f.draw_coarser(tile.id, lower, mut features, after, tiles.detail, choose) }
         if tile.len() == 0 { return .None }
         let tally: Tally = tile.tally.clone()
-        let count: u64 = tally.estimate(tile.len())
+        let count: u64 = tally.estimate(tile.len() + tile.hollow)
         let too_many: bool = tally.has_too_many(count)
         let data: Vec<u8> = if too_many { [] } else { std.compress.gzip.compress(tile.encode(features).view_of()) }
         let size: u64 = tally.estimate(data.len())
@@ -99,7 +99,7 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
                 TooBig { id: tile.id, size, limit: f.limits.bytes ?? 0, bytes: true }
             }
             f.note_too_big(too_big)
-            if features.shrink.drops(tile.len(), tile.seen_layers) {
+            if features.shrink.drops(tile.len() + tile.hollow, tile.seen_layers) {
                 share = std.num.min(share * tally.stretched(too_big.limit).to_f64() / too_big.size.to_f64() * features.shrink.margin(!too_many), 0.8)
                 after = f.go_further(tile, features, share, after) ?? fail too_big
             } else {

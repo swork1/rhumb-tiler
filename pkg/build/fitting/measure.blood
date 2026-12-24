@@ -1,10 +1,11 @@
 /// How much room each feature has, or how big it is. Tiles that are too big use it to choose which
-/// features to drop.
+/// features to drop, and tiles can draw features by size.
 namespace build
 
 /// Measures every feature, if that is needed to choose. Features have to be in geographic order.
 fn Features.measure(mut fs: Features) {
     fs.measures = if fs.shrink.is_densest() { fs.gaps() } else if fs.shrink.is_smallest() { fs.areas() } else { [] }
+    fs.sizes = if fs.arrangement.by_size() { fs.areas() } else { [] }
 }
 
 /// How far each feature reaches from the one before it, squared. One at the same place has no gap.

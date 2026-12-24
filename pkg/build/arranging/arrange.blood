@@ -1,0 +1,99 @@
+/// Arranging the features of one layer of a tile once they are drawn, in the same steps as Tippecanoe:
+/// putting those that are the same together, merging them, and sorting what is left. Only then is the
+/// layer cut short, if it has too many.
+namespace build
+
+/// Where a feature that a layer draws comes from.
+@derive(Copy)
+struct Member {
+    rank: u32,
+    /// How many of its attributes, which come last, got a value from other features.
+    late: u64,
+}
+
+/// A feature of the arranged layer: its place in the layer as it was drawn, and those merged into it.
+priv struct Arranged {
+    at: u64,
+    others: Vec<u64>,
+}
+
+/// The features of `drawn` as the options arrange them, and no more than `cap`. `members` says where each
+/// comes from, and `place` is that of the layer in `tile`, which counts what is left out.
+fn ZoomTiles.arrange(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, features: Features, mut tile: Tile, place: u64, cap: u64) -> mvt.Layer {
+    let how: Arrangement = features.arrangement
+    let list: Vec<u64> = [i for i in 0..drawn.len()]
+    // Input order comes back after merging.
+    if features.order == .Input { list.sort_by_key(|i| members[i].rank) }
+    let same: Vec<std.bytes.Bytes> = if how.groups || how.merges { [sameness(drawn, i, members[i].late, features.layers[place].names) for i in 0..drawn.len()] } else { [] }
+    if how.groups {
+        list.sort_by { (a: u64, b: u64) -> std.Ordering =>
+            std.bytes.cmp(same[a].view_of(), same[b].view_of())
+                .then(features.compare_places(members[a].rank, members[b].rank))
+                .then(compare_shapes(drawn, a, b))
+        }
+    }
+    let kept: Vec<Arranged> = []
+    for i in list {
+        let last: u64 = kept.len()
+        if how.merges && last > 0 && std.bytes.cmp(same[kept[last - 1].at].view_of(), same[i].view_of()) == .Equal {
+            kept[last - 1].others.push(i)
+        } else {
+            kept.push(Arranged { at: i, others: [] })
+        }
+    }
+    if features.order == .Input { kept.sort_by_key(|k| features.at(members[k.at].rank)) }
+    if how.by.len() > 0 {
+        let values: Vec<Vec<SortValue>> = t.sort_values(drawn, members, features, tile.id, place)
+        kept.sort_by { (a: Arranged, b: Arranged) -> std.Ordering =>
+            compare_values(values[a.at], values[b.at], how.by).then(features.compare_places(members[a.at].rank, members[b.at].rank))
+        }
+    }
+    let out = mvt.Layer.new(drawn.name, drawn.extent)
+    for k in kept {
+        let parts: Vec<Vec<geo.TilePoint>> = parts_of(drawn, k.at)
+        for other in k.others { parts.append_move(parts_of(drawn, other)) }
+        if k.others.len() > 0 { parts = t.tidied(parts, drawn.kind_of(k.at), tile.id, features) }
+        if parts.len() == 0 {
+            // Tippecanoe only notices this about other features before it counts them.
+            if k.others.len() == 0 && drawn.kind_of(k.at) == .LineString { tile.hollow += 1 }
+            continue
+        }
+        if out.len() >= cap {
+            tile.capped += 1
+            continue
+        }
+        out.start_copy(drawn, k.at)
+        for part in parts {
+            out.start_part()
+            for p in part { out.add_point(p) }
+        }
+    }
+    out
+}
+
+/// The geographic order of the features at two ranks. As in Tippecanoe, ones at the same place are only equal
+/// if tiles that are too big drop or merge features. Otherwise the one that came first stays first.
+priv fn Features.compare_places(fs: Features, a: u32, b: u32) -> std.Ordering {
+    let one: u64 = fs.items[a.to_u64()].key
+    let two: u64 = fs.items[b.to_u64()].key
+    if fs.shrink == .Coarser || (one == 0 && two == 0) { a.cmp(b) } else { one.cmp(two) }
+}
+
+/// The order of two shapes at the same place: that of their first points that differ, by y and then x.
+priv fn compare_shapes(l: mvt.Layer, a: u64, b: u64) -> std.Ordering {
+    let one: Vec<geo.TilePoint> = points_in(l, a)
+    let two: Vec<geo.TilePoint> = points_in(l, b)
+    for i in 0..std.num.min(one.len(), two.len()) {
+        if one[i] != two[i] { return one[i].y.cmp(two[i].y).then(one[i].x.cmp(two[i].x)) }
+    }
+    one.len().cmp(two.len())
+}
+
+priv fn points_in(l: mvt.Layer, feature: u64) -> Vec<geo.TilePoint> {
+    let out: Vec<geo.TilePoint> = []
+    for i in 0..l.part_count(feature) { for p in l.points_of(feature, i) { out.push(p) } }
+    out
+}
+
+/// Copies of the parts of a feature.
+priv fn parts_of(l: mvt.Layer, feature: u64) -> Vec<Vec<geo.TilePoint>> { [l.points_of(feature, i).to_vec() for i in 0..l.part_count(feature)] }

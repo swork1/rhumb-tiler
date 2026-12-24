@@ -48,24 +48,20 @@ fn Lines.cut(mut l: Lines, features: Features, head: Head) -> bool {
     l.pieces.is_anywhere()
 }
 
-/// Adds a placement for each tile that draws something of the feature cut last. `edges` has the edge
-/// nodes, if lines keep nodes.
-fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, edges: EdgeNodes, keeps_nodes: bool) {
+/// Adds a placement for each tile that draws something of the feature cut last. If tiles merge features
+/// that are the same, one that only simplifying leaves nothing of gets a placement too, because it still
+/// comes between others. `edges` has the edge nodes, if lines keep nodes.
+fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, edges: EdgeNodes, features: Features) {
+    let merges: bool = features.arrangement.merges
     l.undrawn.clear()
     for i in 0..l.pieces.tile_count() {
         let (x, y) = l.pieces.tile_at(i)
         let tile = geo.TileId { z: l.z, x, y }
-        if l.tolerance is .Some(t) {
-            if keeps_nodes {
-                l.simplify_between(i, tile, edges, t)
-            } else {
-                l.pieces.draw(i, l.z, l.detail, mut l.drawn)
-                l.simplify(tile, t)
-            }
-        } else {
-            l.pieces.draw(i, l.z, l.detail, mut l.drawn)
-        }
-        if l.drawn.len() == 0 {
+        let between: bool = features.keeps_nodes && l.tolerance is .Some(_)
+        if merges || !between { l.pieces.draw(i, l.z, l.detail, mut l.drawn) }
+        let stays: bool = merges && l.drawn.len() > 0
+        if l.tolerance is .Some(t) { if between { l.simplify_between(i, tile, edges, t) } else { l.simplify(tile, t) } }
+        if l.drawn.len() == 0 && !stays {
             l.undrawn.push(tile_key(tile))
         } else {
             out.push(Placement { tile: tile_key(tile), rank, layer, at: l.pack() })

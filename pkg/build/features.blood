@@ -12,6 +12,9 @@ pub struct Features {
     /// The features in geographic order, once sorted.
     items: Vec<Item>,
     order: DrawOrder,
+    arrangement: Arrangement,
+    /// How big each item is. Empty unless tiles draw features by size.
+    sizes: Vec<u64>,
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
     /// What tiles do when they are too big, and what that takes to know about each item.
@@ -67,6 +70,8 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         packed: std.bytes.Bytes.new(),
         items: [],
         order: .Geographic,
+        arrangement: Arrangement.new(),
+        sizes: [],
         tolerance: Tolerance { below: .None, last: .None },
         nodes: .None,
         keeps_nodes: false,

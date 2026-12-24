@@ -26,6 +26,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     }
     let chosen: Option<filter.Filter> = o.filter.read()?
     let features = read_features(o, move chosen)?
+    features.arrange_by(o.arrangement.clone())
     features.sort(o.order)
     if o.guess_from is .Some(least) { guess_maxzoom(mut o, mut features, least)? }
     let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }

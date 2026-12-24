@@ -52,7 +52,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     let reduces: bool = features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max)
     let polygons = Polygons.new(z, detail, tolerance, reduces)
     let thinner = Thinner.new(features.grid)
-    let looks = Looks.new(features.shrink != .Coarser || features.rules.combines())
+    let looks = Looks.new(features.shrink != .Coarser || features.rules.combines() || features.arrangement.merges)
     let filtered: Filtered = features.filter_at(z)
     let thins: bool = features.thins_at(z)
     // Polygons come first, because lines need to know where those cross the edges of tiles.
@@ -70,7 +70,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
             if z < head.zooms.max { goes_on = true }
             lines.note(mut looks, rank.to_u32())
             if !over {
-                lines.place(mut placements, rank.to_u32(), layer, polygons.edges, features.keeps_nodes)
+                lines.place(mut placements, rank.to_u32(), layer, polygons.edges, features)
                 if features.shrink.merges() { lines.save(rank.to_u32()) }
                 if thins && !features.starts_itself(rank.to_u32()) { lines.look(mut thinner, rank.to_u32(), layer) }
             }
@@ -264,22 +264,26 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
     let kind: mvt.GeometryType = .Point
     let capped: bool = false
     let combined: Vec<Combined> = []
+    let arranges: bool = features.arrangement.is_any()
+    let members: Vec<Member> = []
     while next < placements.len() && placements[next].layer == first.layer {
         let p: Placement = placements[next]
         next += 1
         if p.rank.to_u64() != rank {
             rank = p.rank.to_u64()
-            capped = layer.len() >= cap
+            capped = !arranges && layer.len() >= cap
             if capped {
                 tile.capped += 1
             } else {
                 let givers: [Fate] = passed_to(tile.passed, p.rank)
+                let late: u64 = 0
                 kind = if givers.len() == 0 {
                     features.start_in(mut layer, features.items[rank].at, t.filtered.hidden_from(p.rank))
                 } else {
-                    features.start_combined(mut layer, p.rank, givers, t.filtered, mut combined)
+                    features.start_combined(mut layer, p.rank, givers, t.filtered, mut combined, mut late)
                 }
                 if kind == .Point { layer.start_part() }
+                if arranges { members.push(Member { rank: p.rank, late }) }
             }
         }
         if capped { continue }
@@ -291,5 +295,6 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
             t.polygons.read(p.at, mut layer)
         }
     }
+    if arranges { layer = t.arrange(layer, members, features, mut tile, place, cap) }
     tile.layers.push(TileLayer { place, drawn: move layer, combined: move combined })
 }

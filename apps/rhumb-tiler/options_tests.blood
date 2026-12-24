@@ -71,6 +71,12 @@ test "features are only dropped or merged when asked to" {
     assert options_of(["-o", "o.mbtiles", "in.json"])?.shrink() == .Coarser
 }
 
+test "features are sorted by each option in turn" {
+    let how = options_of(["-aco", "--order-descending-by=a", "--order-smallest-first", "-o", "o.mbtiles", "in.json"])?.arrangement
+    assert how.groups && how.merges && how.by.len() == 2
+    assert how.by[0].descending && how.by[0].by is .Attribute(_) && !how.by[1].descending && how.by[1].by is .Size
+}
+
 test "the least detail is no finer than the usual one" {
     let o = options_of(["-d9", "-D6", "-m8", "-o", "o.mbtiles", "in.json"])?
     assert o.min_detail == 6 && o.notes == ["Reducing minimum detail to match the detail of 6"]
@@ -169,9 +175,7 @@ test "an output name that is not UTF-8 stops before any file is touched" {
 test "what would give wrong tiles stops instead" {
     assert stop_of(["-B-1", "-o", "o.mbtiles", "in.json"]).status == 1
     assert stop_of(["-r-2", "-o", "o.mbtiles", "in.json"]).status == 1
-    assert stop_of(["-z0", "--reorder", "-o", "o.mbtiles", "in.json"]).message == "option --reorder is not supported yet"
-    // An option of its own in Tippecanoe, and not short for one of ours.
-    assert stop_of(["-z0", "--coalesce", "-o", "o.mbtiles", "in.json"]).status == 101
+    assert stop_of(["-z0", "--reverse", "-o", "o.mbtiles", "in.json"]).message == "option --reverse is not supported yet"
     assert stop_of(["-z0", "-pD", "-o", "o.mbtiles", "in.json"]).message == "option -pD is not supported yet"
     assert stop_of(["-z0", "-o", "o.pmtiles", "in.json"]).status == 1
     assert stop_of(["-z0", "-o", "o.mbtiles"]).status == 1

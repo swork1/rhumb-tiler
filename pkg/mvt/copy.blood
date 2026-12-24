@@ -1,0 +1,35 @@
+/// Reading back the features of a layer that is being filled, to put them in another one.
+namespace mvt
+
+/// How many parts a feature has.
+pub fn Layer.part_count(l: Layer, feature: u64) -> u64 {
+    let end: u64 = if feature + 1 < l.features.len() { l.features[feature + 1].parts } else { l.parts.len() }
+    end - l.features[feature].parts
+}
+
+/// How many properties a feature has.
+pub fn Layer.property_count(l: Layer, feature: u64) -> u64 {
+    let end: u64 = if feature + 1 < l.features.len() { l.features[feature + 1].tags } else { l.tags.len() }
+    end - l.features[feature].tags
+}
+
+/// The key of a property, and where its value is in `property_values`.
+pub fn Layer.property(l: Layer, feature: u64, i: u64) -> (u64, Span) {
+    let t: Tag = l.tags[l.features[feature].tags + i]
+    (t.key, Span { from: t.from, to: t.to })
+}
+
+pub fn Layer.property_values(l: Layer) -> [u8] { l.values.view_of() }
+
+pub fn Layer.id_of(l: Layer, feature: u64) -> Option<u64> { l.features[feature].id }
+
+pub fn Layer.kind_of(l: Layer, feature: u64) -> GeometryType { l.features[feature].geometry }
+
+/// Starts a feature with the id, kind and properties of one in `from`, but without its parts.
+pub fn Layer.start_copy(mut l: Layer, from: Layer, feature: u64) {
+    l.start_feature(from.id_of(feature), from.kind_of(feature))
+    for i in 0..from.property_count(feature) {
+        let (key, at) = from.property(feature, i)
+        l.add_property(key, from.values.view_of()[at.from..at.to])
+    }
+}

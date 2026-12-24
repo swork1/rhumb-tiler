@@ -22,7 +22,7 @@ test "attributes get types and hold ids" {
     assert r.single && r.text_ids && r.id_from == .Some("osm_id")
     assert stop_of(["-Ta", "-o", "o.mbtiles", "in.json"]).message == "-Ta option must be in the form -Tname:type"
     assert stop_of(["-Ta:b:int", "-o", "o.mbtiles", "in.json"]).message == "Attribute type (b:int) must be int, float, string, or bool"
-    assert stop_of(["-ac", "-o", "o.mbtiles", "in.json"]).message == "option -ac is not supported yet"
+    assert stop_of(["-ar", "-o", "o.mbtiles", "in.json"]).message == "option -ar is not supported yet"
 }
 
 /// The names and values that `args` set, and the notes about them.

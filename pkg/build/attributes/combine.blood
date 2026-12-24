@@ -112,7 +112,8 @@ priv fn number_in(packed: [u8], at: mvt.Span) -> f64 {
     }
 }
 
-priv fn text_in(packed: [u8], at: mvt.Span) -> str {
+/// A packed value as text.
+fn text_in(packed: [u8], at: mvt.Span) -> str {
     match mvt.stored_value(packed, at) {
         .Int(i) => "$i",
         .Uint(u) => "$u",

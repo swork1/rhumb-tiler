@@ -161,7 +161,8 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
     false
 }
 
-/// Simplifies, rounds and repairs a part, and packs what is left to draw, if anything.
+/// Simplifies, rounds and repairs a part, and packs what is left to draw, if anything. If tiles merge
+/// features that are the same, one with nothing left gets a placement too, as for lines.
 fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Placement> {
     let unit: f64 = unit_at(p.z, p.detail)
     let area: f64 = repair.area(part.rings.view_of()) / (unit * unit)
@@ -169,7 +170,7 @@ fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Pla
     let rounded: Vec<Vec<geo.TilePoint>> = [[geo.local_point(at, p.z, p.detail) for at in ring.points] for ring in rings]
     let drawn: Vec<Vec<geo.TilePoint>> = repair.union(rounded.view_of())
     if drawn.len() == 0 {
-        if repair.stand_in(rounded.view_of(), area) is .Some(ring) { drawn.push(ring) } else { return .None }
+        if repair.stand_in(rounded.view_of(), area) is .Some(ring) { drawn.push(ring) } else if !features.arrangement.merges { return .None }
     }
     let at: u64 = p.pack(drawn)
     .Some(Placement { tile: tile_key(part.tile), rank: part.rank, layer: part.layer, at })

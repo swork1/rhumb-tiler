@@ -9,9 +9,12 @@ tests/accumulate/out/-z3_--accumulate-attribute_%7b%22thesum%22%3a%22sum%22,%22t
 tests/accumulate/out/-z5_-Ethesum%3asum_-Etheproduct%3aproduct_-Ethemax%3amax_-Ethemin%3amin_-Ethemean%3amean_-Etheconcat%3aconcat_-Ethecomma%3acomma.json
 tests/attribute-type/out/-z0_-Tinttype%3aint_-Tfloattype%3afloat_-Tbooltype%3abool_-Tstringtype%3astring.json
 tests/attribute-type/out/-z0_-pN.json
+tests/coalesce-id/out/-z1_--coalesce_--reorder.json
+tests/coalesce-tract/out/-P_--coalesce_--reorder_-z11_-Z11_-y_STATEFP10_-y_COUNTYFP10_-l_merged.json
 tests/curve/out/-z2.json
 tests/dateline/out/-z5.json
 tests/dateline/out/-z5_-b0.json
+tests/empty-linestring/out/-ac.json
 tests/epsg-3857/out/-yNAME_-z5_-sEPSG%3a3857.json
 tests/feature-filter/out/-z0_-Jtests%2ffeature-filter%2ffilter.json
 tests/geometry/out/-z3.json
@@ -41,7 +44,12 @@ tests/muni/out/-Z11_-z13_-B15.json
 tests/muni/out/-Z11_-z13_-Bf2000.json
 tests/muni/out/-Z11_-z13_-rf2000.json
 tests/muni/out/-Z11_-z13_-rf2000_-Bg.json
+tests/muni/out/-z0_--coalesce_--reorder.json
+tests/muni/out/-z1_-Z1_-ao_-P.json
+tests/ne_110m_admin_0_countries/out/-z0_--order-largest-first.json
+tests/ne_110m_admin_0_countries/out/-z0_--order-smallest-first.json
 tests/ne_110m_admin_0_countries/out/-z0_--tiny-polygon-size_100.json
+tests/ne_110m_admin_0_countries/out/-z0_--tiny-polygon-size_50_--order-largest-first.json
 tests/ne_110m_admin_0_countries/out/-z0_--tiny-polygon-size_50_--simplification_50.json
 tests/ne_110m_admin_0_countries/out/-z1_-yname_--no-simplification-of-shared-nodes.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname.json
@@ -63,6 +71,8 @@ tests/ne_110m_populated_places/out/-yNAME_-z5.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_--drop-smallest-as-needed.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_-B3.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_-r1.5.json
+tests/ne_110m_populated_places/out/-z0_--order-by_LATITUDE.json
+tests/ne_110m_populated_places/out/-z0_--order-by_SCALERANK_--order-descending-by_LABELRANK_--order-by_LATITUDE.json
 tests/ne_110m_populated_places/out/-z0_--tile-stats-attributes-limit_5_--tile-stats-sample-values-limit_200_--tile-stats-values-limit_20.json
 tests/ne_110m_populated_places/out/-z0_-r1_-yNAME_-ySOV0NAME_-yELEVATION_-YNAME%3aCity_-YSOV0NAME%3aCountry.json
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3.json
@@ -77,6 +87,7 @@ tests/nullisland/out/-b0_-z4_-NNullIsland.json
 tests/onefeature-point/out/--smallest-maximum-zoom-guess_3.json
 tests/overflow/out/-z0.json
 tests/overlap/out/-z0.json
+tests/overlap/out/-z0_--coalesce.json
 tests/overture-235/out/-z0.json
 tests/pointlm/out/-z15_-Z15_--drop-smallest-as-needed_-M300.json
 tests/polygon-winding/out/-z0.json

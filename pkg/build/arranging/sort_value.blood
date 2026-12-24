@@ -1,0 +1,100 @@
+/// What features are sorted by: their size, or the value of an attribute.
+namespace build
+
+/// Values of different types sort in this order, as in Tippecanoe.
+enum SortValue {
+    Text(str),
+    Number(f64),
+    Bool(bool),
+    Missing,
+}
+
+/// The values to sort each feature of `drawn` by. `members` says where each comes from.
+fn ZoomTiles.sort_values(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, features: Features, tile: geo.TileId, place: u64) -> Vec<Vec<SortValue>> {
+    let by: Vec<SortKey> = features.arrangement.by
+    let layer: LayerBuild = features.layers[place]
+    let keys: Vec<Option<u64>> = [if k.by is .Attribute(name) { layer.numbers.get_cloned(name) } else { .None } for k in by]
+    let points: Vec<(u32, u64)> = if features.arrangement.by_size() && features.shrink != .Coarser { t.point_areas(tile_key(tile), features) } else { [] }
+    let out: Vec<Vec<SortValue>> = []
+    for i in 0..drawn.len() {
+        let values: Vec<SortValue> = []
+        for k in 0..by.len() {
+            values.push(if by[k].by is .Size {
+                .Number(size_of(members[i].rank, drawn.kind_of(i), points, features).to_f64())
+            } else if keys[k] is .Some(key) {
+                value_of(drawn, i, key)
+            } else {
+                .Missing
+            })
+        }
+        out.push(move values)
+    }
+    out
+}
+
+/// Points are all as big, unless tiles that are too big drop or merge features. That is how it is in
+/// Tippecanoe, which only then knows how far each is from the one before.
+priv fn size_of(rank: u32, kind: mvt.GeometryType, points: Vec<(u32, u64)>, features: Features) -> u64 {
+    if kind != .Point { return features.sizes[rank.to_u64()] }
+    if points.len() == 0 { return 1 }
+    let i: u64 = points.view_of().partition_point(|p: (u32, u64)| -> bool { p.0 < rank })
+    points[i].1
+}
+
+/// The points that `tile` looked at, in order, each with the area it stands for.
+priv fn ZoomTiles.point_areas(t: ZoomTiles, tile: u64, features: Features) -> Vec<(u32, u64)> {
+    let out: Vec<(u32, u64)> = []
+    let before: u64 = 0
+    for rank in t.looks.ranks_in(tile) {
+        let item: Item = features.items[rank.to_u64()]
+        let head: Head = features.head(item.at)
+        if head.kind() != .Point || t.passes_over(rank, head) { continue }
+        out.push((rank, point_area(item.key, before)))
+        before = item.key
+    }
+    out
+}
+
+/// The first value that a feature has under `key`.
+priv fn value_of(l: mvt.Layer, feature: u64, key: u64) -> SortValue {
+    for i in 0..l.property_count(feature) {
+        let (number, at) = l.property(feature, i)
+        if number != key { continue }
+        return match mvt.stored_value(l.property_values(), at) {
+            .Text(s) => .Text(std.text.from_utf8_lossy(l.property_values()[s.from..s.to])),
+            .Int(n) => .Number(n.to_f64()),
+            .Uint(n) => .Number(n.to_f64()),
+            .Number(n) => .Number(n),
+            .Bool(b) => .Bool(b),
+            .Null => .Missing,
+        }
+    }
+    .Missing
+}
+
+/// Compares the values of two features, which are in the order of `by`.
+fn compare_values(a: Vec<SortValue>, b: Vec<SortValue>, by: Vec<SortKey>) -> std.Ordering {
+    for i in 0..by.len() {
+        let order: std.Ordering = if by[i].descending { b[i].compare(a[i]) } else { a[i].compare(b[i]) }
+        if order != .Equal { return order }
+    }
+    .Equal
+}
+
+priv fn SortValue.compare(a: SortValue, b: SortValue) -> std.Ordering {
+    match (a, b) {
+        (.Text(x), .Text(y)) => compare_str(x, y),
+        (.Number(x), .Number(y)) => if x < y { .Less } else if x > y { .Greater } else { .Equal },
+        (.Bool(x), .Bool(y)) => if x == y { .Equal } else if y { .Less } else { .Greater },
+        _ => a.type_order().cmp(b.type_order()),
+    }
+}
+
+priv fn SortValue.type_order(v: SortValue) -> u8 {
+    match v {
+        .Text(_) => 0,
+        .Number(_) => 1,
+        .Bool(_) => 2,
+        .Missing => 3,
+    }
+}

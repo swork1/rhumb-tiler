@@ -1,0 +1,63 @@
+/// Tidying up the shapes of features that a tile merged because they are the same.
+namespace build
+
+/// The parts of merged features of one kind, in tile units, as one. Polygons become their union, and lines
+/// that meet end to end become one, without the points that hardly matter.
+fn ZoomTiles.tidied(t: ZoomTiles, parts: Vec<Vec<geo.TilePoint>>, kind: mvt.GeometryType, tile: geo.TileId, features: Features) -> Vec<Vec<geo.TilePoint>> {
+    match kind {
+        // A feature made of points has them all in one part.
+        .Point => {
+            let all: Vec<geo.TilePoint> = []
+            for part in parts { for p in part { all.push(p) } }
+            [all]
+        }
+        .LineString => {
+            let whole: Vec<Vec<geo.TilePoint>> = connected(parts)
+            let .Some(tolerance) = t.lines.tolerance else { return whole }
+            let edges: Option<EdgeNodes> = if features.keeps_nodes { .Some(t.polygons.edges.without(tile_key(tile), [])) } else { .None }
+            connected([simplified(line, tolerance, tile, edges) for line in whole])
+        }
+        .Polygon => repair.union(parts.view_of()),
+    }
+}
+
+/// Lines without points that repeat the one before, and with one that starts where the last one ended made
+/// part of it. Those that go nowhere are left out.
+fn connected(lines: Vec<Vec<geo.TilePoint>>) -> Vec<Vec<geo.TilePoint>> {
+    let out: Vec<Vec<geo.TilePoint>> = []
+    for line in lines {
+        let points: Vec<geo.TilePoint> = line.clone()
+        points.dedup()
+        if points.len() < 2 { continue }
+        let last: u64 = out.len()
+        if last > 0 && out[last - 1][out[last - 1].len() - 1] == points[0] {
+            for i in 1..points.len() { out[last - 1].push(points[i]) }
+        } else {
+            out.push(points)
+        }
+    }
+    out
+}
+
+/// The line without the points that are within `tolerance` of it. Tippecanoe treats tile units as world
+/// units here, so the box in which a line keeps its crossings is one unit wide, and a point is a node if
+/// one is that many world units from the corner of the tile.
+priv fn simplified(line: Vec<geo.TilePoint>, tolerance: f64, tile: geo.TileId, edges: Option<EdgeNodes>) -> Vec<geo.TilePoint> {
+    let points: Vec<geo.WorldPoint> = [geo.WorldPoint { x: p.x.to_i64(), y: p.y.to_i64() } for p in line]
+    let outline = clip.Outline.new()
+    clip.ring_outline(points.view_of(), geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: 1, y: 1 } }, mut outline)
+    if edges is .Some(nodes) {
+        let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
+        for i in 0..outline.points.len() {
+            let p: geo.WorldPoint = outline.points[i]
+            if nodes.has(tile, geo.WorldPoint { x: corner.x + p.x, y: corner.y + p.y }) { outline.kept[i] = true }
+        }
+    }
+    let simplifier = simplify.Simplifier.new()
+    simplifier.run(outline.points.view_of(), tolerance, mut outline.kept)
+    let out: Vec<geo.TilePoint> = []
+    for i in 0..outline.points.len() {
+        if outline.kept[i] { out.push(geo.TilePoint { x: outline.points[i].x.to_i32(), y: outline.points[i].y.to_i32() }) }
+    }
+    out
+}

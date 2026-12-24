@@ -23,6 +23,7 @@ pub struct Options {
     pub force: bool,
     pub quiet: bool,
     pub order: build.DrawOrder,
+    pub arrangement: build.Arrangement,
     /// How big a tile may be. The first two say whether it may be bigger.
     pub limit_features: bool,
     pub limit_size: bool,
@@ -86,6 +87,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         force: false,
         quiet: false,
         order: .Geographic,
+        arrangement: build.Arrangement.new(),
         limit_features: true,
         limit_size: true,
         most_features: 200_000,
@@ -168,6 +170,12 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         // Tippecanoe has stopped splitting polygons, and takes this option without doing anything.
         "no-polygon-splitting" => {}
         "preserve-input-order" => o.order = .Input,
+        "reorder" => o.arrangement.groups = true,
+        "coalesce" => o.arrangement.merges = true,
+        "order-by" => o.arrangement.by.push(build.SortKey { by: .Attribute(value.clone()), descending: false }),
+        "order-descending-by" => o.arrangement.by.push(build.SortKey { by: .Attribute(value.clone()), descending: true }),
+        "order-smallest-first" => o.arrangement.by.push(build.SortKey { by: .Size, descending: false }),
+        "order-largest-first" => o.arrangement.by.push(build.SortKey { by: .Size, descending: true }),
         "maximum-tile-bytes" => o.most_bytes = parse_count(value, "Max tile size")?,
         "maximum-tile-features" => o.most_features = parse_count(value, "Max tile features")?,
         "limit-tile-feature-count" => o.layer_cap = parse_cap(value, "Limit tile feature count")?,
