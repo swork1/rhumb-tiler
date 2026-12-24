@@ -49,6 +49,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     let points: Vec<geo.WorldPoint> = []
     let tolerance: Option<f64> = features.tolerance.at(z, range)
     let looks = Looks.new(features.uses_places() || features.rules.combines() || features.arrangement.merges)
+    looks.strays = features.gaps.wanted
     let lines = Lines.new(z, detail, tolerance, looks.wanted)
     let reduces: bool = features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max)
     let polygons = Polygons.new(z, detail, tolerance, reduces)
@@ -67,9 +68,10 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
         let over: bool = z < head.zooms.min || filtered.leaves_out(rank)
         if head.kind() == .LineString {
             // Lines are never thinned out.
-            if z > head.zooms.max || !lines.cut(features, head) { continue }
-            if z < head.zooms.max { goes_on = true }
-            lines.note(mut looks, rank.to_u32())
+            if z > head.zooms.max { continue }
+            // A tile can look at a line that no tile holds a part of.
+            if lines.cut(features, head) && z < head.zooms.max { goes_on = true }
+            lines.note(mut looks, rank.to_u32(), features.grid)
             if !over {
                 lines.place(mut placements, rank.to_u32(), layer, polygons.edges, features)
                 if features.shrink.merges() { lines.save(rank.to_u32()) }
@@ -88,9 +90,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
         }
         if looks.wanted {
             thinner.list_tiles(placements, start)
-            thinner.find_nearby(points, z)
-            for tile in thinner.tiles { looks.add(tile, rank.to_u32()) }
-            for tile in thinner.nearby { looks.add(tile, rank.to_u32()) }
+            thinner.note(mut looks, points, rank.to_u32(), z)
         }
         if over {
             placements.truncate(start)
@@ -112,6 +112,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     if in_polygons > 0 { placements.sort_by_key(|p| p.rank) }
     arrange(mut placements, mut features, mut thinner, thins, z)
     looks.sort()
+    features.find_gaps(looks, z)
     lines.finish()
     let tiny_count: u64 = polygons.tiny_polygons
     ZoomTiles { z, detail, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
@@ -152,7 +153,7 @@ priv fn arrange(mut placements: Vec<Placement>, mut features: Features, mut thin
 fn Features.at(fs: Features, rank: u32) -> u64 { fs.items[rank.to_u64()].at }
 
 /// Places `points`, also one world over for longitudes past 180 and buffers across the antimeridian.
-priv fn place_all(mut out: Vec<Placement>, grid: geo.Grid, points: Vec<geo.WorldPoint>, rank: u32, layer: u32, z: u8, detail: u8) {
+fn place_all(mut out: Vec<Placement>, grid: geo.Grid, points: Vec<geo.WorldPoint>, rank: u32, layer: u32, z: u8, detail: u8) {
     for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
         for p in points {
             let world: geo.WorldPoint = grid.snap(p)

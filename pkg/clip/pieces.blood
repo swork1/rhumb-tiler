@@ -8,6 +8,8 @@ pub struct Pieces {
     kept: Vec<bool>,
     lines: Vec<Line>,
     tiles: Vec<InTile>,
+    /// For each of `tiles`, the box around what its parent holds.
+    passed: Vec<geo.Box>,
 }
 
 /// Where the points of one line are.
@@ -28,13 +30,19 @@ struct InTile {
     around: geo.Box,
 }
 
-pub fn Pieces.new() -> Pieces { Pieces { points: [], kept: [], lines: [], tiles: [] } }
+pub fn Pieces.new() -> Pieces { Pieces { points: [], kept: [], lines: [], tiles: [], passed: [] } }
 
 pub fn Pieces.clear(mut p: Pieces) {
     p.points.clear()
     p.kept.clear()
     p.lines.clear()
+    p.clear_tiles()
+}
+
+/// Forgets which tiles the lines are in.
+fn Pieces.clear_tiles(mut p: Pieces) {
     p.tiles.clear()
+    p.passed.clear()
 }
 
 /// Starts another line.
@@ -50,8 +58,8 @@ pub fn Pieces.add_point(mut p: Pieces, at: geo.WorldPoint, stays: bool) {
     p.lines[p.lines.len() - 1].to = p.points.len()
 }
 
-/// Puts the lines from `from` on in a tile.
-fn Pieces.finish_tile(mut p: Pieces, x: u32, y: u32, from: u64) {
+/// Puts the lines from `from` on in a tile. `passed` is the box around what its parent holds, if it has one.
+fn Pieces.finish_tile(mut p: Pieces, x: u32, y: u32, from: u64, passed: Option<geo.Box>) {
     let none = geo.WorldPoint { x: 0, y: 0 }
     let around = geo.Box { min: none, max: none }
     if from < p.lines.len() {
@@ -60,6 +68,7 @@ fn Pieces.finish_tile(mut p: Pieces, x: u32, y: u32, from: u64) {
         for i in start..p.points.len() { around.add(p.points[i]) }
     }
     p.tiles.push(InTile { x, y, from, to: p.lines.len(), around })
+    p.passed.push(passed ?? around)
 }
 
 /// Adds every line that `tile` has in `whole`.
@@ -72,14 +81,16 @@ fn Pieces.take_all(mut p: Pieces, whole: Pieces, tile: InTile) {
 
 /// Adds what is inside `box` of every line that `tile` has in `whole`. A line that leaves the box and
 /// comes back somewhere else becomes two. One that starts exactly where the last one ended becomes part
-/// of it, which can show once the line is simplified.
+/// of it, which can show once the line is simplified. Dots are left out.
 fn Pieces.cut(mut p: Pieces, whole: Pieces, tile: InTile, box: geo.Box) {
     let start: u64 = p.points.len()
+    let first: u64 = p.lines.len()
     for l in tile.from..tile.to {
         let line: Line = whole.lines[l]
         for i in line.from + 1..line.to {
             let s = geo.Segment { from: whole.points[i - 1], to: whole.points[i] }
             if s.cut(box) is .Some(inside) {
+                p.drop_dot(first)
                 let end: u64 = p.points.len()
                 if end == start || p.points[end - 1] != inside.from {
                     p.start_line()
@@ -89,6 +100,17 @@ fn Pieces.cut(mut p: Pieces, whole: Pieces, tile: InTile, box: geo.Box) {
             }
         }
     }
+    p.drop_dot(first)
+}
+
+/// Takes out the latest line if it goes nowhere, unless it comes before the line `first`.
+priv fn Pieces.drop_dot(mut p: Pieces, first: u64) {
+    if p.lines.len() == first { return }
+    let last: Line = p.lines[p.lines.len() - 1]
+    for i in last.from + 1..last.to { if p.points[i] != p.points[last.from] { return } }
+    p.points.truncate(last.from)
+    p.kept.truncate(last.from)
+    p.lines.truncate(p.lines.len() - 1)
 }
 
 /// Takes out points that repeat the one before, and then dots, and makes one line of those that each
@@ -128,14 +150,6 @@ pub fn Pieces.tidy(mut p: Pieces) {
 
 /// All points, line after line.
 pub fn Pieces.all_points(p: Pieces) -> [geo.WorldPoint] { p.points.view_of() }
-
-/// Takes out the lines from `from` on.
-fn Pieces.drop_from(mut p: Pieces, from: u64) {
-    if from == p.lines.len() { return }
-    p.points.truncate(p.lines[from].from)
-    p.kept.truncate(p.lines[from].from)
-    p.lines.truncate(from)
-}
 
 /// How many lines there are, in all tiles together.
 pub fn Pieces.len(p: Pieces) -> u64 { p.lines.len() }

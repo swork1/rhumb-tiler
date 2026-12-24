@@ -37,6 +37,12 @@ pub struct TileBox {
     pub south: i64,
 }
 
+/// Whether `tile` is one of them.
+pub fn TileBox.holds(b: TileBox, tile: TileId) -> bool {
+    let (x, y) = (tile.x.to_i64(), tile.y.to_i64())
+    x >= b.west && x <= b.east && y >= b.north && y <= b.south
+}
+
 /// The tiles whose buffered boxes touch the box from `min` to `max`.
 pub fn Grid.tiles_near(g: Grid, min: WorldPoint, max: WorldPoint, z: u8) -> TileBox {
     let span: i64 = TILE_SPAN >> z.to_i64()
@@ -49,3 +55,39 @@ pub fn Grid.tiles_near(g: Grid, min: WorldPoint, max: WorldPoint, z: u8) -> Tile
         south: std.num.min(floor_div(max.y + reach, span), last),
     }
 }
+
+/// Adds the children of `parent` that Tippecanoe passes a feature to although the feature is not near them.
+/// The parent got what is in the box `passed` and holds what is in the box `held`. Tippecanoe measures the
+/// first in 256ths of a tile to choose the children, and each child then looks at the second.
+pub fn Grid.strays(g: Grid, parent: TileId, passed: Box, held: Box, mut out: Vec<TileId>) {
+    let z: u8 = parent.z + 1
+    let near: TileBox = g.tiles_near(held.min, held.max, z)
+    let span: i64 = TILE_SPAN >> z.to_i64()
+    let step: i64 = span / 256
+    let buffer: i64 = g.buffer.to_i64()
+    let x: i64 = parent.x.to_i64() * 2
+    let y: i64 = parent.y.to_i64() * 2
+    let west: i64 = child_at((passed.min.x - x * span) / step - buffer - 1)
+    let east: i64 = child_at((passed.max.x - x * span) / step + buffer)
+    let north: i64 = child_at((passed.min.y - y * span) / step - buffer - 1)
+    let south: i64 = child_at((passed.max.y - y * span) / step + buffer)
+    for column in x + west..=x + east {
+        for row in y + north..=y + south {
+            let tile = TileId { z, x: column.to_u32(), y: row.to_u32() }
+            if !near.holds(tile) { out.push(tile) }
+        }
+    }
+}
+
+/// The same for a feature with the box `around` it that is near only one tile of zoom `z`. It can be near more
+/// than one tile of the zoom below, and each of those passes on what it has.
+pub fn Grid.strays_of_whole(g: Grid, around: Box, z: u8, mut out: Vec<TileId>) {
+    if z == 0 { return }
+    let near: TileBox = g.tiles_near(around.min, around.max, z - 1)
+    for column in near.west..=near.east {
+        for row in near.north..=near.south { g.strays(TileId { z: z - 1, x: column.to_u32(), y: row.to_u32() }, around, around, mut out) }
+    }
+}
+
+/// Which of two children has the place `at`, in 256ths of a child. A place outside both goes to the nearest.
+priv fn child_at(at: i64) -> i64 { if at < 256 { 0 } else { 1 } }

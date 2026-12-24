@@ -4,34 +4,9 @@ namespace build
 
 /// Measures every feature, if that is needed to choose. Features have to be in geographic order.
 fn Features.measure(mut fs: Features) {
-    fs.measures = if fs.shrink.is_densest() { fs.gaps() } else if fs.shrink.is_smallest() { fs.areas() } else { [] }
+    fs.measures = if fs.shrink.is_densest() { fs.world_gaps() } else if fs.shrink.is_smallest() { fs.areas() } else { [] }
     fs.sizes = if fs.arrangement.by_size() { fs.areas() } else { [] }
-}
-
-/// How far each feature reaches from the one before it, squared. One at the same place has no gap.
-priv fn Features.gaps(fs: Features) -> Vec<u64> {
-    let gaps: Vec<u64> = Vec.with_capacity(fs.items.len())
-    let shape = Shape.new()
-    let before: u64 = 0
-    for item in fs.items {
-        gaps.push(if item.key == before { 0 } else { shape.gap(fs, before, fs.head(item.at)) })
-        before = item.key
-    }
-    gaps
-}
-
-/// The gap of the feature that `head` starts, if the one before it had `before` as its place in
-/// geographic order.
-fn Features.gap_from(fs: Features, before: u64, head: Head) -> u64 {
-    let shape = Shape.new()
-    shape.gap(fs, before, head)
-}
-
-/// Distances of a whole world start again from 0, as in Tippecanoe.
-priv fn distance_squared(a: geo.WorldPoint, b: geo.WorldPoint) -> u64 {
-    let dx: u64 = std.num.max(a.x - b.x, b.x - a.x).to_u64()
-    let dy: u64 = std.num.max(a.y - b.y, b.y - a.y).to_u64()
-    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
+    fs.gaps.wanted = fs.shrink.is_densest() && fs.can_part()
 }
 
 /// The area of each feature. A line counts as a circle that it goes across. Points get 0 here, because
@@ -93,14 +68,6 @@ struct Shape {
 }
 
 fn Shape.new() -> Shape { Shape { points: [], lines: clip.Pieces.new(), rings: [] } }
-
-priv fn Shape.gap(mut s: Shape, fs: Features, before: u64, head: Head) -> u64 {
-    let from: geo.WorldPoint = geo.point_at(before)
-    let gap: u64 = 0
-    s.read(fs, head)
-    for p in s.points { gap = std.num.max(gap, distance_squared(from, p)) }
-    gap
-}
 
 /// Replaces `points` with every position of the feature that `head` starts, rounded.
 fn Shape.read(mut s: Shape, fs: Features, head: Head) {

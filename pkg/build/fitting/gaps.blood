@@ -1,0 +1,179 @@
+/// How far each feature reaches from the one before it, squared. Tiles that are too big can use it to choose
+/// which features to drop.
+///
+/// A feature at the same place as the one before has no gap, until a tile gets it without that one. As in
+/// Tippecanoe, that tile measures from the one before there, to the part of the feature that its parent
+/// holds, and the tiles inside it keep that gap.
+namespace build
+
+/// The gaps that tiles found for features that have none in the whole world.
+struct Gaps {
+    /// Whether there can be any.
+    wanted: bool,
+    /// For each zoom, by tile and then in geographic order. Zoom 0 gets every feature, so it finds none.
+    zooms: Vec<Vec<Gap>>,
+}
+
+@derive(Copy)
+struct Gap {
+    tile: u64,
+    rank: u32,
+    squared: u64,
+}
+
+fn Gaps.new() -> Gaps { Gaps { wanted: false, zooms: [] } }
+
+/// The gap that `tile` of zoom `z` found, or got from its parent.
+fn Gaps.find(g: Gaps, z: u8, tile: u64, rank: u32) -> Option<u64> {
+    if z.to_u64() >= g.zooms.len() { return .None }
+    let gaps: [Gap] = g.zooms[z.to_u64()].view_of()
+    let i: u64 = gaps.partition_point(|o: Gap| -> bool { o.tile < tile || (o.tile == tile && o.rank < rank) })
+    if i < gaps.len() && gaps[i].tile == tile && gaps[i].rank == rank { .Some(gaps[i].squared) } else { .None }
+}
+
+/// The gap of every feature in the whole world.
+fn Features.world_gaps(fs: Features) -> Vec<u64> {
+    let gaps: Vec<u64> = Vec.with_capacity(fs.items.len())
+    let shape = Shape.new()
+    let before: u64 = 0
+    for item in fs.items {
+        if item.key == before {
+            gaps.push(0)
+            continue
+        }
+        shape.read(fs, fs.head(item.at))
+        gaps.push(shape.gap_from(before))
+        before = item.key
+    }
+    gaps
+}
+
+/// Whether tiles can get some features without others at the same place. Single points always stay together.
+fn Features.can_part(fs: Features) -> bool {
+    for i in 1..fs.items.len() {
+        if fs.items[i].key != fs.items[i - 1].key { continue }
+        for at in [i - 1, i] { if fs.head(fs.items[at].at).flags & ONE_POSITION == 0 { return true } }
+    }
+    false
+}
+
+/// Finds the gaps in the tiles of zoom `z`, which got what `looks` says, and before that in those of the
+/// zooms below, if that was not done yet.
+fn Features.find_gaps(mut fs: Features, looks: Looks, z: u8) {
+    if !fs.gaps.wanted { return }
+    while fs.gaps.zooms.len() <= z.to_u64() {
+        let zoom: u8 = fs.gaps.zooms.len().to_u8()
+        let found: Vec<Gap> = if zoom == 0 { [] } else if zoom == z { fs.gaps_at(looks, z) } else { fs.gaps_at(fs.looks_at(zoom), zoom) }
+        fs.gaps.zooms.push(found)
+    }
+}
+
+priv fn Features.gaps_at(fs: Features, looks: Looks, z: u8) -> Vec<Gap> {
+    let out: Vec<Gap> = []
+    let shape = Shape.new()
+    let tile: u64 = 0
+    let before: u64 = 0
+    for seen in looks.seen {
+        if seen.tile != tile {
+            tile = seen.tile
+            before = 0
+        }
+        let item: Item = fs.items[seen.rank.to_u64()]
+        if fs.measures[seen.rank.to_u64()] == 0 {
+            let parent: geo.TileId = tile_id(z, tile).parent()
+            if fs.gaps.find(z - 1, tile_key(parent), seen.rank) is .Some(squared) {
+                out.push(Gap { tile, rank: seen.rank, squared })
+            } else if item.key != before {
+                shape.read_in(fs, fs.head(item.at), parent)
+                out.push(Gap { tile, rank: seen.rank, squared: shape.gap_from(before) })
+            }
+        }
+        before = item.key
+    }
+    out
+}
+
+/// What the tiles of zoom `z` get.
+priv fn Features.looks_at(fs: Features, z: u8) -> Looks {
+    let looks = Looks.new(true)
+    looks.strays = true
+    let lines = Lines.new(z, 0, .None, false)
+    let thinner = Thinner.new(fs.grid)
+    let points: Vec<geo.WorldPoint> = []
+    let placements: Vec<Placement> = []
+    for i in 0..fs.items.len() {
+        let rank: u32 = i.to_u32()
+        let head: Head = fs.head(fs.items[i].at)
+        if z > head.zooms.max { continue }
+        match head.kind() {
+            .LineString => {
+                let _ = lines.cut(fs, head)
+                lines.note(mut looks, rank, fs.grid)
+            }
+            .Polygon => {
+                for c in fs.polygon_cuts(head, z, true) { looks.add_cut(c, rank) }
+            }
+            .Point => {
+                fs.read_points(head, mut points)
+                placements.clear()
+                place_all(mut placements, fs.grid, points, rank, 0, z, 0)
+                thinner.list_tiles(placements, 0)
+                thinner.note(mut looks, points, rank, z)
+            }
+        }
+    }
+    looks.sort()
+    looks
+}
+
+/// How far the shape reaches from the place `before` in geographic order, squared. Distances of a whole
+/// world start again from 0, as in Tippecanoe.
+priv fn Shape.gap_from(s: Shape, before: u64) -> u64 {
+    let from: geo.WorldPoint = geo.point_at(before)
+    let gap: u64 = 0
+    for p in s.points {
+        let dx: u64 = std.num.max(p.x - from.x, from.x - p.x).to_u64()
+        let dy: u64 = std.num.max(p.y - from.y, from.y - p.y).to_u64()
+        gap = std.num.max(gap, dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)))
+    }
+    gap
+}
+
+/// Replaces `points` with every position of the part that `tile` holds, rounded.
+priv fn Shape.read_in(mut s: Shape, fs: Features, head: Head, tile: geo.TileId) {
+    if head.kind() == .Point {
+        s.read(fs, head)
+        s.keep_in(fs.grid, tile)
+        return
+    }
+    s.points.clear()
+    if head.kind() == .LineString {
+        fs.read_lines(head, mut s.lines)
+        let spare = clip.Pieces.new()
+        s.lines.cut_to_tiles(mut spare, tile.z, fs.grid)
+        for i in 0..s.lines.tile_count() {
+            if s.lines.tile_at(i) != (tile.x, tile.y) { continue }
+            let (from, to) = s.lines.lines_in(i)
+            for l in from..to { for p in s.lines.points_of(l) { s.points.push(fs.grid.snap(p)) } }
+        }
+        return
+    }
+    let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
+    for c in fs.polygon_cuts(head, tile.z, false) {
+        if c.tile != tile { continue }
+        for ring in c.rings { for p in ring.points { s.points.push(fs.grid.snap(geo.WorldPoint { x: p.x + corner.x, y: p.y + corner.y })) } }
+    }
+}
+
+/// Keeps only the points that `tile` holds, also those from one world over.
+priv fn Shape.keep_in(mut s: Shape, grid: geo.Grid, tile: geo.TileId) {
+    let kept: Vec<geo.WorldPoint> = []
+    for p in s.points {
+        for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
+            let world = geo.WorldPoint { x: p.x + shift, y: p.y }
+            let near: geo.TileBox = grid.tiles_near(world, world, tile.z)
+            if near.holds(tile) { kept.push(world) }
+        }
+    }
+    s.points = kept
+}

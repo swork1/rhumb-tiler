@@ -13,9 +13,10 @@ namespace clip
 /// part of the lines: each one that the box around what its parent holds touches. Before, they are whole,
 /// with positions on `grid`, and at least two points in each. `spare` is scratch space.
 pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, grid: geo.Grid) {
-    p.tiles.clear()
+    p.clear_tiles()
+    spare.clear()
     if p.lines.len() == 0 { return }
-    p.finish_tile(0, 0, 0)
+    p.finish_tile(0, 0, 0, .None)
     for zoom in p.enter(z, grid)..=z {
         spare.clear()
         for i in 0..p.tiles.len() { spare.cut_children(p, p.tiles[i], zoom, grid, zoom < z) }
@@ -23,13 +24,17 @@ pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, grid: geo.Gr
     }
 }
 
-/// Whether every line from `from` on goes nowhere.
-priv fn Pieces.is_dots(p: Pieces, from: u64) -> bool {
-    for l in from..p.lines.len() {
-        let line: Line = p.lines[l]
-        for i in line.from + 1..line.to { if p.points[i] != p.points[line.from] { return false } }
+/// The tiles of zoom `z` that Tippecanoe passes the lines to although they are not near them. `parents` is the
+/// `spare` that `cut_to_tiles` left.
+pub fn Pieces.strays(p: Pieces, parents: Pieces, z: u8, grid: geo.Grid) -> Vec<geo.TileId> {
+    let out: Vec<geo.TileId> = []
+    if z == 0 || p.tiles.len() == 0 { return out }
+    if parents.tiles.len() == 0 { grid.strays_of_whole(p.tiles[0].around, z, mut out) }
+    for i in 0..parents.tiles.len() {
+        let parent: InTile = parents.tiles[i]
+        if parent.from < parent.to { grid.strays(geo.TileId { z: z - 1, x: parent.x, y: parent.y }, parents.passed[i], parent.around, mut out) }
     }
-    true
+    out
 }
 
 /// Finds the first zoom, up to `z`, that has to cut the lines, or the one after `z` if none has to.
@@ -66,8 +71,8 @@ priv fn Pieces.add_copies(mut p: Pieces) {
             for i in line.from..line.to { p.add_point(geo.WorldPoint { x: p.points[i].x + shift, y: p.points[i].y }, p.kept[i]) }
         }
     }
-    p.tiles.clear()
-    p.finish_tile(0, 0, 0)
+    p.clear_tiles()
+    p.finish_tile(0, 0, 0, .None)
 }
 
 /// Cuts what `parent` has in `whole` to the tiles of `zoom` inside it. With `rounds`, positions
@@ -90,15 +95,14 @@ priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: 
             if inner.holds(parent.around) {
                 p.take_all(whole, parent)
             } else {
+                // This leaves out dots, so they stay only in a tile that holds all of the feature. Nothing
+                // draws them, but the zooms go on as long as there are any.
                 p.cut(whole, parent, box)
-                // Dots stay only in a tile that holds all of the feature. Nothing draws them, but the zooms
-                // go on as long as there are any.
-                if p.is_dots(from) { p.drop_from(from) }
             }
             if rounds {
                 for i in start..p.points.len() { p.points[i] = grid.snap(p.points[i]) }
             }
-            p.finish_tile(column.to_u32(), row.to_u32(), from)
+            p.finish_tile(column.to_u32(), row.to_u32(), from, .Some(parent.around))
         }
     }
 }

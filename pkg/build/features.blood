@@ -23,6 +23,7 @@ pub struct Features {
     /// What tiles do when they are too big, and what that takes to know about each item.
     shrink: Shrink,
     measures: Vec<u64>,
+    gaps: Gaps,
     projection: geo.Projection,
     detail: geo.Detail,
     grid: geo.Grid,
@@ -84,6 +85,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         drop_rate: 1.0,
         shrink: .Coarser,
         measures: [],
+        gaps: Gaps.new(),
         layers: [],
         layer_numbers: std.Map.new(),
         places: [],
@@ -332,10 +334,10 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
 }
 
 /// Cuts the rings of the polygon that `head` starts to the tiles of zoom `z`.
-fn Features.polygon_cuts(fs: Features, head: Head, z: u8) -> Vec<repair.Cut> {
+fn Features.polygon_cuts(fs: Features, head: Head, z: u8, strays: bool) -> Vec<repair.Cut> {
     let raw: Vec<repair.Ring> = []
     fs.read_polygons(head, mut raw)
-    repair.cut_to_zoom(raw.view_of(), z, fs.grid, fs.keeps_nodes)
+    repair.cut_to_zoom(raw.view_of(), z, fs.grid, repair.Extras { crossings: fs.keeps_nodes, strays })
 }
 
 /// Replaces `out` with all positions of the feature that `head` starts, or with none if it is not

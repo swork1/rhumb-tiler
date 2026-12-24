@@ -15,3 +15,16 @@ test "a tile without a buffer still holds its edges" {
     assert Grid { shift: 0, buffer: 0 }.tiles_near(past, past, 1).west == 1
     assert Grid { shift: 0, buffer: 1 }.tiles_near(past, past, 1).west == 0
 }
+
+/// Whether zoom 0 passes a place on to both halves of the world although it is only near the east one. The
+/// place is `at` halves of 256ths of a tile of zoom 1 from the west.
+fn strays_west(at: i64) -> bool {
+    let place = WorldPoint { x: at * (TILE_SPAN / 1024), y: TILE_SPAN / 8 }
+    let out: Vec<TileId> = []
+    Grid.standard(4).strays_of_whole(Box { min: place, max: place }, 1, mut out)
+    out.any({ t => t == TileId { z: 1, x: 0, y: 0 } })
+}
+
+test "a tile gets features passed that are less than a 256th past its buffer" {
+    assert !strays_west(2 * (256 + 5)) && strays_west(2 * (256 + 5) + 1) && !strays_west(2 * (256 + 6))
+}

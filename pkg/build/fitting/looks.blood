@@ -6,6 +6,8 @@ namespace build
 /// Noting these takes memory, so it is only done if tiles may drop or merge features.
 struct Looks {
     wanted: bool,
+    /// Whether to note strays, which only gaps need.
+    strays: bool,
     /// By tile and then in geographic order, once sorted.
     seen: Vec<Seen>,
 }
@@ -14,12 +16,22 @@ struct Looks {
 struct Seen {
     tile: u64,
     rank: u32,
+    /// Whether the tile gets the feature but does not look at it, because it is not near enough. It is still
+    /// the one before the next feature.
+    stray: bool,
 }
 
-fn Looks.new(wanted: bool) -> Looks { Looks { wanted, seen: [] } }
+fn Looks.new(wanted: bool) -> Looks { Looks { wanted, strays: false, seen: [] } }
 
 fn Looks.add(mut l: Looks, tile: u64, rank: u32) {
-    if l.wanted { l.seen.push(Seen { tile, rank }) }
+    if l.wanted { l.seen.push(Seen { tile, rank, stray: false }) }
+}
+
+fn Looks.add_stray(mut l: Looks, tile: u64, rank: u32) { l.seen.push(Seen { tile, rank, stray: true }) }
+
+/// Notes what a polygon has in one tile.
+fn Looks.add_cut(mut l: Looks, cut: repair.Cut, rank: u32) {
+    if cut.stray { l.add_stray(tile_key(cut.tile), rank) } else { l.add(tile_key(cut.tile), rank) }
 }
 
 fn Looks.sort(mut l: Looks) {
@@ -31,7 +43,8 @@ fn Looks.ranks_in(l: Looks, tile: u64) -> Vec<u32> {
     let out: Vec<u32> = []
     let i: u64 = l.seen.view_of().partition_point(|s: Seen| -> bool { s.tile < tile })
     while i < l.seen.len() && l.seen[i].tile == tile {
-        if out.len() == 0 || out[out.len() - 1] != l.seen[i].rank { out.push(l.seen[i].rank) }
+        let seen: Seen = l.seen[i]
+        if !seen.stray && (out.len() == 0 || out[out.len() - 1] != seen.rank) { out.push(seen.rank) }
         i += 1
     }
     out
@@ -73,8 +86,7 @@ fn ZoomTiles.candidates(t: ZoomTiles, placements: [Placement], features: Feature
     let drawn: Vec<u32> = [p.rank for p in placements]
     drawn.sort()
     let out: Vec<Candidate> = []
-    // The places in geographic order of the latest feature, and of the latest point.
-    let before: u64 = 0
+    // The place in geographic order of the latest point.
     let point_before: u64 = 0
     let standings = Standings.new(features, t.z)
     for rank in t.looks.ranks_in(placements[0].tile) {
@@ -87,9 +99,7 @@ fn ZoomTiles.candidates(t: ZoomTiles, placements: [Placement], features: Feature
             score = point_area(item.key, point_before)
             point_before = item.key
         }
-        // It has no gap to another one at the same place, but this tile does not look at that one.
-        if features.shrink.is_densest() && score == 0 && item.key != before { score = features.gap_from(before, head) }
-        before = item.key
+        if score == 0 { score = features.gaps.find(t.z, placements[0].tile, rank) ?? 0 }
         if over { continue }
         let hollow: bool = kind == .LineString && t.lines.is_hollow(placements[0].tile, rank)
         let is_drawn: bool = hollow || has_rank(drawn, rank)

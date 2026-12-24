@@ -88,6 +88,14 @@ test "dots stay only in tiles that hold all of the feature" {
     assert last_zoom([[(1535, 50), (1535, 50)], [(1537, 50), (1537, 50)]]) == 2
 }
 
+test "a dot that a cut makes does not take the rest of the feature to more tiles" {
+    // The second line only touches the buffer of the west half of the world.
+    let p = whole([[(100, 10), (110, 20)], [(2088, 1000), (2300, 1000)]])
+    let spare = Pieces.new()
+    p.cut_to_tiles(mut spare, 2, geo.Grid.standard(2))
+    assert p.tile_count() == 2
+}
+
 test "the cuts of every zoom on the way down show in the result" {
     // Cut only once, this part would be [4176,3516 2955,4176].
     let text: str = drawn_text([[(3523, 1696), (1872, 2588)]], 3)

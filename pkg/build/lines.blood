@@ -208,8 +208,10 @@ fn Lines.look(l: Lines, mut thinner: Thinner, rank: u32, layer: u32) {
     for tile in l.undrawn { thinner.look(Look { group: Group { tile, layer }, rank, thinned: false }) }
 }
 
-/// Notes the tiles near the feature cut last, even if they draw none of it.
-fn Lines.note(l: Lines, mut looks: Looks, rank: u32) {
+/// Notes the tiles near the feature cut last, even if they draw none of it, and those that it is only
+/// passed to if `looks` wants strays.
+fn Lines.note(l: Lines, mut looks: Looks, rank: u32, grid: geo.Grid) {
+    if looks.strays { for tile in l.pieces.strays(l.spare, l.z, grid) { looks.add_stray(tile_key(tile), rank) } }
     for i in 0..l.pieces.tile_count() {
         let (x, y) = l.pieces.tile_at(i)
         looks.add(tile_key(geo.TileId { z: l.z, x, y }), rank)
