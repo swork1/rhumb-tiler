@@ -228,14 +228,19 @@ priv fn property_value(node: std.json.DocNode) -> mvt.Value {
     if node.is_number() {
         return number_value(node)
     }
-    .String(node.encode())
+    .String(json_text(node))
 }
 
 /// Plain digits stay exact.
 priv fn number_value(node: std.json.DocNode) -> mvt.Value {
     if node.as_u64() is .Some(u) { return mvt.whole_value(u) }
     if node.as_i64() is .Some(i) { return if i < 0 { .Sint(i) } else { .Int(i) } }
-    if node.as_f64() is .Some(d) { return mvt.number_value(d) }
+    mvt.number_value(double_of(node))
+}
+
+/// A number as a double, which is infinite if it is too large for one.
+fn double_of(node: std.json.DocNode) -> f64 {
+    if node.as_f64() is .Some(d) { return d }
     let raw = node.raw_bytes()
-    mvt.number_value(if raw.len() > 0 && raw[0] == '-' { -std.f64.INFINITY } else { std.f64.INFINITY })
+    if raw.len() > 0 && raw[0] == '-' { -std.f64.INFINITY } else { std.f64.INFINITY }
 }

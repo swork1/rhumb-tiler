@@ -1,0 +1,66 @@
+/// Lists and objects as JSON text, the way Tippecanoe writes them into attributes: without spaces, with
+/// numbers in their shortest form, and with only quotes, backslashes and control characters escaped.
+namespace geojson
+
+/// The text of a JSON value.
+fn json_text(node: std.json.DocNode) -> str {
+    let out = std.bytes.Bytes.new()
+    push_json(node, mut out)
+    out.into_str() ?? ""
+}
+
+priv fn push_json(node: std.json.DocNode, mut out: std.bytes.Bytes) {
+    if node.is_object() {
+        let it = node.fields()
+        let before: str = "{"
+        while it.next(node) is .Some(f) {
+            out.push_str(before)
+            push_quoted(f.key_str(), mut out)
+            out.push_str(":")
+            push_json(f.value, mut out)
+            before = ","
+        }
+        out.push_str(if before == "{" { "{}" } else { "}" })
+    } else if node.is_array() {
+        let it = node.elems()
+        let before: str = "["
+        while it.next(node) is .Some(item) {
+            out.push_str(before)
+            push_json(item, mut out)
+            before = ","
+        }
+        out.push_str(if before == "[" { "[]" } else { "]" })
+    } else if node.as_str() is .Some(text) {
+        push_quoted(text, mut out)
+    } else if node.is_number() {
+        out.push_str(number_text(node))
+    } else {
+        out.push_bytes(node.raw_bytes())
+    }
+}
+
+/// Plain digits stay exact.
+priv fn number_text(node: std.json.DocNode) -> str {
+    if node.as_u64() is .Some(u) { return "$u" }
+    if node.as_i64() is .Some(i) { return "$i" }
+    mvt.float_text(double_of(node))
+}
+
+priv fn push_quoted(text: str, mut out: std.bytes.Bytes) {
+    out.push_byte('"')
+    for c in std.bytes.of_str(text) {
+        if c == '"' || c == '\\' {
+            out.push_byte('\\')
+            out.push_byte(c)
+        } else if c < ' ' {
+            out.push_str("\\u00")
+            out.push_byte(if c < 16 { '0' } else { '1' })
+            out.push_byte(hex_digit(c % 16))
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.push_byte('"')
+}
+
+priv fn hex_digit(d: u8) -> u8 { if d < 10 { '0' + d } else { 'a' + d - 10 } }

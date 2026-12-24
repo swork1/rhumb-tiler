@@ -115,9 +115,16 @@ test "bare geometries are features without properties" {
     assert read("$g\n$g") == "- -"
     assert read("[$g]") == "-"
     assert read(collection("$g,${point(1)}")) == "- 1"
+    assert read("{\"a\":$g,\"b\":{\"c\":[$g]}}") == "- -"
     // Extra members of a feature are not map data.
+    assert read("{\"geometry\":$g,\"middle\":$g,\"properties\":{},\"id\":1,\"type\":\"Feature\"}") == "1"
     assert read("{\"type\":\"Feature\",\"id\":1,\"middle\":$g,\"properties\":{},\"geometry\":$g}") == "1"
     assert read("{\"type\":\"GeometryCollection\",\"geometries\":[$g]}") == "(1: GeometryCollection that is not a feature's own geometry)"
+}
+
+test "geometries on their own are left out once there has been a feature" {
+    let g: str = "{\"type\":\"Point\",\"coordinates\":[1,1]}"
+    assert read("$g\n${point(1)}\n$g\n{\"a\":$g}") == "- 1 (3: geometry outside a feature, after the first feature)"
 }
 
 test "a feature inside another feature stops the reader" {

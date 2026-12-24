@@ -1,0 +1,23 @@
+namespace geojson
+
+/// What an attribute with the value `json` is written as.
+fn written(json: str) -> str fails { Broken } {
+    let features = parse_text("{\"type\":\"Feature\",\"properties\":{\"a\":$json},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}}")?
+    match features[0].properties[0].value {
+        .Some(.String(s)) => s.clone(),
+        _ => "no text",
+    }
+}
+
+test "numbers in lists take their shortest form, and plain digits stay exact" {
+    assert written("[27.000000, 27, 1.4e27, -0.50, -0]")? == "[27,27,1.4e+27,-0.5,0]"
+    assert written("[18446744073709551615, -9223372036854775808]")? == "[18446744073709551615,-9223372036854775808]"
+}
+
+test "only quotes, backslashes and control characters are escaped" {
+    assert written("[\"a\\\"b\\\\c\\/d\\n\\u001f\\u00e9\"]")? == "[\"a\\\"b\\\\c/d\\u000a\\u001fé\"]"
+}
+
+test "lists and objects keep their order and lose their spaces" {
+    assert written("{ \"b\": [ ], \"a\": { }, \"c\": [ true, false, null, { \"d\": \"e\" } ] }")? == "{\"b\":[],\"a\":{},\"c\":[true,false,null,{\"d\":\"e\"}]}"
+}
