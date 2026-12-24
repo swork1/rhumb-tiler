@@ -1,0 +1,56 @@
+/// The clusters of one tile while it chooses what to draw.
+namespace build
+
+/// A feature that stays, and what it stands for.
+@derive(Copy)
+struct Cluster {
+    rank: u32,
+    /// How many others it stands for.
+    others: u64,
+    /// Where it is, once that is `known`: the mean place of its points, in world units from the corner of the
+    /// tile. Nothing if it does not have exactly one point in the tile.
+    known: bool,
+    at: Option<geo.WorldPoint>,
+}
+
+fn Cluster.new(rank: u32) -> Cluster { Cluster { rank, others: 0, known: false, at: .None } }
+
+/// Adds a feature, which has one point at `other`, or something else. As in Tippecanoe, the place is a whole
+/// number again each time, and a feature without exactly one point still counts in the mean.
+fn Cluster.join(mut c: Cluster, other: Option<geo.WorldPoint>) {
+    c.others += 1
+    if c.at is .Some(at) && other is .Some(p) { c.at = .Some(geo.WorldPoint { x: mean(at.x, c.others, p.x), y: mean(at.y, c.others, p.y) }) }
+}
+
+/// The mean of `count` times `a` and once `b`.
+priv fn mean(a: i64, count: u64, b: i64) -> i64 {
+    ((a.to_f64() * count.to_f64() + b.to_f64()) / (count + 1).to_f64()).to_i64()
+}
+
+/// The cluster around the feature at `rank`, if there is one. They are in order of rank.
+fn cluster_at(clusters: Vec<Cluster>, rank: u32) -> Option<Cluster> {
+    let i: u64 = clusters.view_of().partition_point(|c: Cluster| -> bool { c.rank < rank })
+    if i < clusters.len() && clusters[i].rank == rank && clusters[i].others > 0 { .Some(clusters[i]) } else { .None }
+}
+
+/// Where the only point is that `tile` has of the feature at `rank`, in world units from the corner of the
+/// tile. Nothing if there are more, or none.
+fn ZoomTiles.only_point(t: ZoomTiles, rank: u32, tile: u64, features: Features) -> Option<geo.WorldPoint> {
+    let points: Vec<geo.WorldPoint> = []
+    features.read_points(features.head(features.at(rank)), mut points)
+    let x: i64 = (tile >> 32).to_i64()
+    let y: i64 = (tile & 0xffffffff).to_i64()
+    let span: i64 = geo.TILE_SPAN >> t.z.to_i64()
+    let found: Option<geo.WorldPoint> = .None
+    for shift in [0i64, geo.TILE_SPAN, -geo.TILE_SPAN] {
+        for p in points {
+            let at: geo.WorldPoint = features.grid.snap(p)
+            let world = geo.WorldPoint { x: at.x + shift, y: at.y }
+            let near: geo.TileBox = features.grid.tiles_near(world, world, t.z)
+            if x < near.west || x > near.east || y < near.north || y > near.south { continue }
+            if found is .Some(_) { return .None }
+            found = .Some(geo.WorldPoint { x: world.x - x * span, y: world.y - y * span })
+        }
+    }
+    found
+}

@@ -176,15 +176,11 @@ fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Pla
     .Some(Placement { tile: tile_key(part.tile), rank: part.rank, layer: part.layer, at })
 }
 
-/// Whether every point of `rings` rounds to the same place in the tile, as Tippecanoe checks before
-/// it draws one. So does no point at all.
+/// Whether the points of each of the `rings` all round to one place in the tile, as Tippecanoe checks before
+/// it draws one.
 fn too_small(rings: [repair.Ring], z: u8, detail: u8) -> bool {
-    if rings.len() == 0 { return true }
-    let first = geo.local_point(rings[0].points[0], z, detail)
     for ring in rings {
-        for p in ring.points {
-            if geo.local_point(p, z, detail) != first { return false }
-        }
+        for p in ring.points { if geo.local_point(p, z, detail) != geo.local_point(ring.points[0], z, detail) { return false } }
     }
     true
 }

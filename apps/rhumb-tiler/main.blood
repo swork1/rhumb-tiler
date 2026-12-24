@@ -29,6 +29,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     features.arrange_by(o.arrangement.clone())
     features.sort(o.order)
     if o.guess_from is .Some(least) { guess_maxzoom(mut o, mut features, least)? }
+    if o.cluster_below_highest { features.cluster_until(o.maxzoom) }
     let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
     guess_thinning(mut o, features)
     features.thin(o.thinning.settled(o.maxzoom), range)
@@ -88,6 +89,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     let features = build.Features.new(o.attributes.clone(), o.projection, o.maxzoom)
     features.draw_with(o.detail, o.buffer, o.maxzoom)
     features.shrink_by(o.shrink())
+    features.cluster_by(o.clustering)
     if move chosen is .Some(f) { features.filter_by(move f) }
     if o.may_add_zoom(0) { features.keep_exact() }
     if o.keep_nodes { features.keep_nodes() }

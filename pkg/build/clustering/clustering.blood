@@ -1,0 +1,79 @@
+/// Clustering: a tile shows one feature for a group of features that are close together, with how many it
+/// stands for in its attributes. A feature joins the latest one that stayed in the same layer with the same
+/// kind of geometry, if it is close to the feature that the tile took in before it.
+namespace build
+
+@derive(Copy)
+pub struct Clustering {
+    /// How close features have to be, in 256ths of a tile. 0 clusters none, unless a tile is too big.
+    pub distance: u8,
+    /// The lowest zoom that does not cluster any more.
+    pub end: u8,
+    /// Whether the point that stays keeps its place, instead of going to the middle of its cluster.
+    pub keeps_place: bool,
+}
+
+/// Clusters nothing.
+pub fn Clustering.new() -> Clustering { Clustering { distance: 0, end: geo.MAX_ZOOM + 1, keeps_place: false } }
+
+/// Sets how tiles cluster features. Call this before `sort`.
+pub fn Features.cluster_by(mut fs: Features, clustering: Clustering) { fs.clustering = clustering }
+
+/// Sets the lowest zoom that does not cluster any more, where that depends on what the highest zoom is.
+pub fn Features.cluster_until(mut fs: Features, end: u8) { fs.clustering.end = end }
+
+/// The steps in geographic order that are too short to keep features apart at zoom `z`, or 0 if none are.
+fn Clustering.gap_at(c: Clustering, z: u8) -> u64 {
+    if z >= c.end { return 0 }
+    let across: u64 = (geo.TILE_SPAN >> z.to_i64()).to_u64() / 256 * c.distance.to_u64()
+    across * across
+}
+
+/// Whether zoom `z` can leave features out of a tile that is too big.
+fn Features.shrinks_at(fs: Features, z: u8) -> bool { fs.shrink != .ClusterDensest || z < fs.clustering.end }
+
+/// Whether tiles compare the places of features. Without that, Tippecanoe does not know them once it draws.
+fn Features.uses_places(fs: Features) -> bool { fs.shrink != .Coarser || fs.clustering.distance > 0 }
+
+/// What the feature that stays says about its cluster.
+const COUNT_NAMES: [str; 4] = ["clustered", "point_count", "sqrt_point_count", "point_count_abbreviated"]
+
+/// Gives every layer numbers for the names of those attributes, if there can be any clusters.
+fn Features.name_counts(mut fs: Features) {
+    if fs.clustering.distance == 0 && fs.shrink != .ClusterDensest { return }
+    let rules: AttributeRules = fs.rules.clone()
+    for l in mut fs.layers { for name in COUNT_NAMES { l.count_numbers.push(l.number_of(name, NO_PLACE, rules)) } }
+}
+
+/// Adds the attributes of a cluster of `count` features to the latest feature in `layer`. `numbers` are those
+/// of their names. Returns how many it added.
+fn add_counts(mut layer: mvt.Layer, numbers: Vec<u64>, count: u64, mut combined: Vec<Combined>) -> u64 {
+    let root: f64 = std.f64.round(100.0 * std.f64.sqrt(count.to_f64())) / 100.0
+    let short: str = abbreviated(count)
+    let values: Vec<Written> = [
+        as_written(.Bool(true)),
+        as_written(mvt.whole_value(count)),
+        Written { value: mvt.number_value(root), text: std.text.fmt_f64_fixed(root, 6) },
+        as_written(.String(short)),
+    ]
+    let packed = std.bytes.Bytes.new()
+    for i in 0..values.len() {
+        packed.clear()
+        mvt.push_value(mut packed, values[i].value)
+        layer.add_property(numbers[i], packed.view_of())
+        combined.push(Combined { number: numbers[i], written: values[i].clone() })
+    }
+    values.len()
+}
+
+/// A count in thousands, from a thousand up. One just between two gets the even one, as in C.
+fn abbreviated(count: u64) -> str {
+    let thousands: u64 = count / 1000
+    let rest: u64 = count % 1000
+    if count >= 10_000 {
+        let up: bool = rest > 500 || (rest == 500 && thousands % 2 == 1)
+        return "${if up { thousands + 1 } else { thousands }}k"
+    }
+    if count < 1000 { return "$count" }
+    if rest == 250 { "$thousands.2k" } else { "${std.text.fmt_f64_fixed(count.to_f64() / 1000.0, 1)}k" }
+}

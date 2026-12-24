@@ -13,6 +13,8 @@ pub enum DrawOrder {
 pub fn Features.sort(mut fs: Features, order: DrawOrder) {
     fs.order = order
     fs.sort_layers()
+    fs.name_counts()
+    fs.name_numeric()
     fs.items.sort_by { (a: Item, b: Item) -> std.Ordering => a.key.cmp(b.key) }
     fs.measure()
 }

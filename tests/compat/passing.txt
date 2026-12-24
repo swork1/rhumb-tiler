@@ -6,6 +6,7 @@ tests/accumulate/out/--set-attribute_thecomma%3aNEWVALUE_--accumulate-attribute_
 tests/accumulate/out/-z0_--set-attribute_%7b%22num%22%3a5,%22str%22%3a%22abc%22}.json
 tests/accumulate/out/-z0_--set-attribute_num%3a5_--set-attribute_str%3aabc.json
 tests/accumulate/out/-z3_--accumulate-attribute_%7b%22thesum%22%3a%22sum%22,%22theproduct%22%3a%22product%22}.json
+tests/accumulate/out/-z3_-Ethesum%3asum_-Etheproduct%3aproduct_-Ethemax%3amax_-Ethemin%3amin_-Ethemean%3amean_-Etheconcat%3aconcat_-Ethecomma%3acomma_-r1_-K100.json
 tests/accumulate/out/-z5_-Ethesum%3asum_-Etheproduct%3aproduct_-Ethemax%3amax_-Ethemin%3amin_-Ethemean%3amean_-Etheconcat%3aconcat_-Ethecomma%3acomma.json
 tests/attribute-type/out/-z0_-Tinttype%3aint_-Tfloattype%3afloat_-Tbooltype%3abool_-Tstringtype%3astring.json
 tests/attribute-type/out/-z0_-pN.json
@@ -32,6 +33,7 @@ tests/longattr/out/-z0.json
 tests/longattr/out/-z0_--maximum-string-attribute-length_20.json
 tests/longjson/out/-z0.json
 tests/longlayer/out/-z0.json
+tests/loop/out/-z0_-O200_--cluster-densest-as-needed.json
 tests/loop/out/-z0_-O200_--drop-densest-as-needed.json
 tests/loop/out/-z0_-O200_--drop-fraction-as-needed.json
 tests/mean-accumulation/out/-z1_--accumulate-attribute_value%3amean.json
@@ -42,8 +44,10 @@ tests/multilinestring/out/-z1.json
 tests/muni/out/-Z11_-z11.json
 tests/muni/out/-Z11_-z13_-B15.json
 tests/muni/out/-Z11_-z13_-Bf2000.json
+tests/muni/out/-Z11_-z13_-O100_--cluster-densest-as-needed.json
 tests/muni/out/-Z11_-z13_-rf2000.json
 tests/muni/out/-Z11_-z13_-rf2000_-Bg.json
+tests/muni/out/-r1_-K20.json
 tests/muni/out/-z0_--coalesce_--reorder.json
 tests/muni/out/-z1_-Z1_-ao_-P.json
 tests/ne_110m_admin_0_countries/out/-z0_--order-largest-first.json
@@ -75,9 +79,12 @@ tests/ne_110m_populated_places/out/-z0_--order-by_LATITUDE.json
 tests/ne_110m_populated_places/out/-z0_--order-by_SCALERANK_--order-descending-by_LABELRANK_--order-by_LATITUDE.json
 tests/ne_110m_populated_places/out/-z0_--tile-stats-attributes-limit_5_--tile-stats-sample-values-limit_200_--tile-stats-values-limit_20.json
 tests/ne_110m_populated_places/out/-z0_-r1_-yNAME_-ySOV0NAME_-yELEVATION_-YNAME%3aCity_-YSOV0NAME%3aCountry.json
+tests/ne_110m_populated_places/out/-z3_-K20_-r1_-yNAME_-k2.json
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3.json
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3_--limit-tile-feature-count-at-maximum-zoom_10.json
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3_--maximum-tile-features_10_--drop-densest-as-needed.json
+tests/ne_110m_populated_places/out/-zg_-K20_-r1_-yNAME.json
+tests/ne_110m_populated_places/out/-zg_-K20_-r1_-yNAME_-kg.json
 tests/ne_110m_populated_places_nulls/out/-z1_--accumulate-attribute_POP2000%3amean_-yNAME_-yPOP2000.json
 tests/nested/out/-z0_--preserve-input-order.json
 tests/nonascii/out/-z0.json

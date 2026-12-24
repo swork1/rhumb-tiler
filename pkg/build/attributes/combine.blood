@@ -112,6 +112,17 @@ priv fn number_in(packed: [u8], at: mvt.Span) -> f64 {
     }
 }
 
+/// A packed value as it was before.
+fn value_in(packed: [u8], at: mvt.Span) -> mvt.Value {
+    match mvt.stored_value(packed, at) {
+        .Int(i) => .Int(i),
+        .Uint(u) => .Uint(u),
+        .Number(d) => .Double(d),
+        .Bool(b) => .Bool(b),
+        .Text(_) | .Null => .String(text_in(packed, at)),
+    }
+}
+
 /// A packed value as text.
 fn text_in(packed: [u8], at: mvt.Span) -> str {
     match mvt.stored_value(packed, at) {

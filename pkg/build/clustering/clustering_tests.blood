@@ -1,0 +1,57 @@
+namespace build
+
+/// What zoom 0 draws of these features.
+fn clustered(features: [geojson.InputFeature], clustering: Clustering) -> Tile {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 0)
+    fs.cluster_by(clustering)
+    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    for f in features { fs.add(f, "t") }
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    tiles.draw(fs, 0, ANY_ROOM, false)
+}
+
+const NEAR: Clustering = Clustering { distance: 100, end: 1, keeps_place: false }
+
+test "points close together become one in their middle, unless it keeps its place" {
+    let points: Vec<geojson.InputFeature> = [pt(10.0, 0.0), pt(20.0, 0.0), pt(60.0, 0.0)]
+    let one: Tile = clustered(points.view_of(), NEAR)
+    assert one.len() == 1 && one.clustered == 2 && one.gone == 0 && one.clusters[0].others == 2
+    assert part_text(one, 0, 0) == "2390,2048"
+    let fixed: Tile = clustered(points.view_of(), Clustering { keeps_place: true, ..NEAR })
+    assert fixed.len() == 1 && part_text(fixed, 0, 0) != "2390,2048"
+}
+
+test "zooms from the end on show every feature" {
+    let points: Vec<geojson.InputFeature> = [pt(10.0, 0.0), pt(20.0, 0.0)]
+    assert clustered(points.view_of(), Clustering { end: 0, ..NEAR }).len() == 2
+    assert clustered(points.view_of(), Clustering { distance: 1, ..NEAR }).len() == 2
+}
+
+test "a line that simplifying leaves nothing of still takes in the ones after it" {
+    // It goes there and back, less than one unit off its first point.
+    let back: geojson.InputFeature = line(1, [(10.0, 0.0), (10.08, 0.0), (10.0, 0.0)])
+    let tile: Tile = clustered([back, line(2, [(10.0, 0.0), (30.0, 0.0)]), pt(12.0, 0.0)], NEAR)
+    assert tile.len() == 1 && tile.clustered == 1 && tile.hollow == 1 && tile.unseen.len() == 1
+}
+
+test "tiles that are too big cluster the densest features if they may" {
+    let (text, reduced) = rounds_with(mut row_of(40), .ClusterDensest, Limits { features: .Some(20), ..FREE })?
+    assert text.contains("spoiled|") && reduced.merged > 0 && reduced.dropped == 0 && reduced.clustered == 0
+}
+
+test "counts are short from a thousand on, with halves as C rounds them" {
+    assert [abbreviated(n) for n in [2u64, 999, 1000, 1250, 1350, 1750, 9999, 10_000, 10_500, 11_500]] == ["2", "999", "1.0k", "1.2k", "1.4k", "1.8k", "10.0k", "10k", "10k", "12k"]
+}
+
+test "clustering raises the guess for the highest zoom, but not past the zooms that cluster" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, geo.MAX_ZOOM)
+    for lon in [0.0f64, 1.0, 2.0, 3.0] { fs.add(pt(lon, 0.5), "t") }
+    fs.sort(.Geographic)
+    let detail = geo.Detail { last: 12, below: 12 }
+    let plain: u8 = (fs.guess_highest_zoom(detail, false) ?? fail NotFound {}).zoom
+    fs.cluster_by(Clustering { distance: 100, end: 25, keeps_place: false })
+    let apart: u8 = (fs.guess_highest_zoom(detail, false) ?? fail NotFound {}).zoom
+    fs.cluster_until(plain + 2)
+    assert apart > plain + 1 && (fs.guess_highest_zoom(detail, false) ?? fail NotFound {}).zoom == plain + 1
+}

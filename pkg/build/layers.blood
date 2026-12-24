@@ -13,6 +13,10 @@ struct LayerBuild {
     usual: Vec<u64>,
     /// What tilestats needs, by the number of the name.
     attributes: Vec<AttrBuild>,
+    /// The numbers of `COUNT_NAMES`, if there can be clusters.
+    count_numbers: Vec<u64>,
+    /// For each attribute in the input, the numbers of its new names in the order of `NUMERIC`, if it gets any.
+    numeric_numbers: Vec<Vec<u64>>,
 }
 
 fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
@@ -24,6 +28,8 @@ fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
         numbers: std.Map.new(),
         usual: [],
         attributes: [],
+        count_numbers: [],
+        numeric_numbers: [],
     }
 }
 
@@ -59,6 +65,9 @@ fn KindCounts.most_common(c: KindCounts) -> str {
     if c.lines >= c.polygons { "LineString" } else { "Polygon" }
 }
 
+/// The place of an attribute that did not come in a feature.
+const NO_PLACE: u64 = std.u64.MAX
+
 /// The number of an attribute name, which is new if the name is. `place` is where it came in the feature.
 fn LayerBuild.number_of(mut l: LayerBuild, name: str, place: u64, rules: AttributeRules) -> u64 {
     if place < l.usual.len() && l.names[l.usual[place]] == name { return l.usual[place] }
@@ -72,7 +81,7 @@ fn LayerBuild.number_of(mut l: LayerBuild, name: str, place: u64, rules: Attribu
             next
         }
     }
-    if place < l.usual.len() { l.usual[place] = number } else { l.usual.push(number) }
+    if place < l.usual.len() { l.usual[place] = number } else if place != NO_PLACE { l.usual.push(number) }
     number
 }
 

@@ -24,6 +24,9 @@ pub struct Options {
     pub quiet: bool,
     pub order: build.DrawOrder,
     pub arrangement: build.Arrangement,
+    pub clustering: build.Clustering,
+    /// Whether only the highest zoom does not cluster.
+    pub cluster_below_highest: bool,
     /// How big a tile may be. The first two say whether it may be bigger.
     pub limit_features: bool,
     pub limit_size: bool,
@@ -37,6 +40,7 @@ pub struct Options {
     /// Ways to drop or merge features in tiles that are too big. If there are several, the first of these
     /// counts.
     pub drop_densest: bool,
+    pub cluster_densest: bool,
     pub merge_densest: bool,
     pub drop_smallest: bool,
     pub merge_smallest: bool,
@@ -88,6 +92,8 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         quiet: false,
         order: .Geographic,
         arrangement: build.Arrangement.new(),
+        clustering: build.Clustering.new(),
+        cluster_below_highest: false,
         limit_features: true,
         limit_size: true,
         most_features: 200_000,
@@ -96,6 +102,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         last_layer_cap: .None,
         min_detail: 7,
         drop_densest: false,
+        cluster_densest: false,
         merge_densest: false,
         drop_smallest: false,
         merge_smallest: false,
@@ -181,6 +188,15 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "limit-tile-feature-count" => o.layer_cap = parse_cap(value, "Limit tile feature count")?,
         "limit-tile-feature-count-at-maximum-zoom" => o.last_layer_cap = parse_cap(value, "Limit tile feature count at maxzoom")?,
         "drop-densest-as-needed" => o.drop_densest = true,
+        "cluster-distance" => o.clustering.distance = parse_up_to(value, "Cluster distance", name, 255)?,
+        "cluster-maxzoom" => if value == "g" {
+            o.cluster_below_highest = true
+        } else {
+            o.cluster_below_highest = false
+            o.clustering.end = std.num.min(parse_zoom(value, "Cluster maxzoom")?, HIGHEST_ZOOM) + 1
+        },
+        "cluster-densest-as-needed" => o.cluster_densest = true,
+        "keep-point-cluster-position" => o.clustering.keeps_place = true,
         "drop-smallest-as-needed" => o.drop_smallest = true,
         "coalesce-densest-as-needed" => o.merge_densest = true,
         "coalesce-smallest-as-needed" => o.merge_smallest = true,
@@ -265,6 +281,8 @@ pub fn Options.tolerance(o: Options) -> build.Tolerance {
 pub fn Options.shrink(o: Options) -> build.Shrink {
     if o.drop_densest {
         .DropDensest
+    } else if o.cluster_densest {
+        .ClusterDensest
     } else if o.merge_densest {
         .MergeDensest
     } else if o.drop_smallest {

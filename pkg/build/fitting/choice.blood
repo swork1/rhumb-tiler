@@ -1,5 +1,5 @@
 /// What a tile that is too big does with each of its features. It goes through them in geographic order,
-/// as Tippecanoe does: one stays, or it is dropped or merged into the latest one that stayed in the same
+/// as Tippecanoe does: one stays, or it is dropped, or merged into or clustered with the latest one that stayed in the same
 /// layer with the same kind of geometry. The first of each kind always stays.
 ///
 /// Tiny polygons are reduced again on the way, because those that go no longer add to the squares that
@@ -12,10 +12,15 @@ struct Choice {
     placements: Vec<Placement>,
     /// The features that are dropped or merged, in order, each with the one that stands in for it.
     gone: Vec<Fate>,
+    /// How many of those are clustered because they are close together, and all clusters in order.
+    clustered: u64,
+    clusters: Vec<Cluster>,
     /// Those and the ones that came once the tile was full, in order.
     absent: Vec<u32>,
     /// How many tiny polygons there still are.
     tiny: u64,
+    /// How many lines count although nothing is left of them.
+    hollow: u64,
     tally: Tally,
     samples: Samples,
     /// How many layers have a feature that the tile looked at.
@@ -34,6 +39,7 @@ priv struct MergedLines {
     rank: u32,
     layer: u32,
     others: Vec<u32>,
+    hollow: bool,
 }
 
 /// A tile on the way to its choice.
@@ -44,10 +50,14 @@ priv struct Chooser {
     after: u64,
     /// For each layer and kind of geometry, the latest feature that stayed and can take in others.
     latest: Vec<Option<u32>>,
-    /// Which layers and kinds have any feature that stayed.
-    present: Vec<bool>,
-    /// The area merged since the latest feature that stayed.
+    /// The latest feature that stayed, whether it can or not.
+    newest: Vec<Option<u32>>,
+    /// The area merged since the latest feature that stayed, and the place of that one.
     merged_area: f64,
+    before: u64,
+    clusters_any: bool,
+    /// Every feature that stayed, if any can be clustered.
+    clusters: Vec<Cluster>,
     fates: Vec<Fate>,
     /// What may have to be drawn again.
     parts: Vec<Part>,
@@ -57,6 +67,7 @@ priv struct Chooser {
     gone: Vec<Fate>,
     /// As in `Choice`.
     absent: Vec<u32>,
+    hollow: u64,
     tally: Tally,
 }
 
@@ -68,29 +79,40 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, after: u64, ro
         shrink: features.shrink,
         after,
         latest: Vec.filled(features.layers.len() * 3, .None),
-        present: Vec.filled(features.layers.len() * 3, false),
+        newest: Vec.filled(features.layers.len() * 3, .None),
         merged_area: 0.0,
+        before: 0,
+        clusters_any: features.clustering.gap_at(t.z) > 0 || features.shrink == .ClusterDensest,
+        clusters: [],
         fates: [],
         parts: [],
         lines: [],
         tiny: NO_TINY,
         gone: [],
         absent: [],
+        hollow: 0,
         tally: Tally.new(room),
     }
     let samples = Samples.new()
+    let gap: u64 = features.clustering.gap_at(t.z)
+    let clustered: u64 = 0
     let candidates: Vec<Candidate> = t.candidates(placements.view_of(), features)
     let seen: Vec<bool> = Vec.filled(features.layers.len(), false)
     for i in 0..candidates.len() {
         let candidate: Candidate = candidates[i]
         seen[candidate.layer.to_u64()] = true
         if candidate.thinned {
-            if !c.present[candidate.group] { c.keep_extra(candidate, t.reaches(candidate, c.tile, features)) }
+            if c.newest[candidate.group] is .None { c.keep_extra(candidate, t.reaches(candidate, c.tile, features)) }
+            continue
+        }
+        if candidate.key - c.before < gap && c.newest[candidate.group] is .Some(into) {
+            t.cluster(mut c, candidate, into, !features.clustering.keeps_place, features)
+            clustered += 1
             continue
         }
         samples.add(candidate.score, i)
         if c.latest[candidate.group] is .Some(into) && c.shrink.takes(candidate.score, c.merged_area, after) {
-            c.let_go(candidate, into, t.polygons, features)
+            if c.shrink == .ClusterDensest { t.cluster(mut c, candidate, into, true, features) } else { c.let_go(candidate, into, t.polygons, features) }
         } else if candidate.kind == .Polygon {
             c.keep_polygon(candidate, t.polygons, features)
         } else {
@@ -102,10 +124,10 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, after: u64, ro
     c.redraw_lines(mut t.lines, t.polygons.edges, features, mut drawn)
     c.fates.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.rank.cmp(b.rank) }
     for p in placements {
-        if c.drawn_by(p.rank) is .Some(into) { drawn.push((Placement { rank: into, ..p }, p.rank)) }
+        if c.drawn_by(p.rank) is .Some(into) { drawn.push((Placement { rank: into, at: t.place_in_cluster(c.clusters, p), ..p }, p.rank)) }
     }
     drawn.sort_by { (a: (Placement, u32), b: (Placement, u32)) -> std.Ordering => compare_drawn(a, b, features) }
-    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), absent: c.absent.clone(), tiny: c.tiny.count, tally: c.tally.clone(), samples: move samples, layers: count_true(seen) }
+    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), clustered, clusters: c.clusters.clone(), absent: c.absent.clone(), tiny: c.tiny.count, hollow: c.hollow, tally: c.tally.clone(), samples: move samples, layers: count_true(seen) }
 }
 
 /// By layer, then in the order to draw, then a feature before those that are merged into it.
@@ -118,32 +140,39 @@ priv fn compare_drawn(a: (Placement, u32), b: (Placement, u32), features: Featur
     a.0.layer.cmp(b.0.layer).then(by_feature).then(a.1.cmp(b.1))
 }
 
-/// Whether the tile takes in the feature at `rank`.
-priv fn Chooser.take(mut c: Chooser, rank: u32, extra: bool) -> bool {
+/// Whether the tile takes in a feature.
+priv fn Chooser.take(mut c: Chooser, candidate: Candidate, extra: bool) -> bool {
     if c.tally.take(extra) { return true }
-    c.absent.push(rank)
-    c.merged_area = 0.0
+    c.absent.push(candidate.rank)
+    c.go_past(candidate)
     false
+}
+
+/// Goes past a feature that is neither dropped, merged nor clustered.
+priv fn Chooser.go_past(mut c: Chooser, candidate: Candidate) {
+    c.merged_area = 0.0
+    c.before = candidate.key
 }
 
 /// Keeps a point that should be thinned out, but that no feature in the tile can stand for. Nothing makes it
 /// go again. Another one can only be missing because the tile is full.
 priv fn Chooser.keep_extra(mut c: Chooser, candidate: Candidate, reaches: bool) {
-    c.merged_area = 0.0
+    c.go_past(candidate)
     if !reaches { return }
     let first: u64 = candidate.group - candidate.group % 3
-    if !c.take(candidate.rank, c.present[first] || c.present[first + 1] || c.present[first + 2]) { return }
+    if !c.take(candidate, c.newest[first] is .Some(_) || c.newest[first + 1] is .Some(_) || c.newest[first + 2] is .Some(_)) { return }
     c.fates.push(Fate { rank: candidate.rank, into: candidate.rank })
     c.note_kept(candidate)
 }
 
 /// Keeps points or lines.
 priv fn Chooser.keep(mut c: Chooser, candidate: Candidate) {
-    if candidate.kind == .Point { c.merged_area = 0.0 }
-    if !candidate.drawn || !c.take(candidate.rank, false) { return }
+    if candidate.kind == .Point { c.go_past(candidate) }
+    if !candidate.drawn || !c.take(candidate, false) { return }
     if candidate.kind == .LineString && c.shrink.merges() {
-        c.lines.push(MergedLines { rank: candidate.rank, layer: candidate.layer, others: [] })
+        c.lines.push(MergedLines { rank: candidate.rank, layer: candidate.layer, others: [], hollow: candidate.hollow })
     } else {
+        if candidate.hollow { c.hollow += 1 }
         c.fates.push(Fate { rank: candidate.rank, into: candidate.rank })
     }
     c.note_kept(candidate)
@@ -153,7 +182,7 @@ priv fn Chooser.keep_polygon(mut c: Chooser, candidate: Candidate, polygons: Pol
     let part: Part = polygons.raw_part(c.tile, candidate, features)
     if polygons.reduces { part.reduce(features.tiny_size, polygons.z, polygons.detail, mut c.tiny) }
     if part.rings.len() == 0 || too_small(part.rings.view_of(), polygons.z, polygons.detail) { return }
-    if !c.take(candidate.rank, false) { return }
+    if !c.take(candidate, false) { return }
     c.parts.push(part)
     c.note_kept(candidate)
 }
@@ -161,8 +190,9 @@ priv fn Chooser.keep_polygon(mut c: Chooser, candidate: Candidate, polygons: Pol
 priv fn Chooser.note_kept(mut c: Chooser, candidate: Candidate) {
     // Small features are only merged into other small ones.
     if c.shrink != .MergeSmallest || c.shrink.takes(candidate.score, 0.0, c.after) { c.latest[candidate.group] = .Some(candidate.rank) }
-    c.present[candidate.group] = true
-    c.merged_area = 0.0
+    c.newest[candidate.group] = .Some(candidate.rank)
+    if c.clusters_any { c.clusters.push(Cluster.new(candidate.rank)) }
+    c.go_past(candidate)
 }
 
 /// Drops a feature, or merges it into the one at `into`.
@@ -182,6 +212,27 @@ priv fn Chooser.let_go(mut c: Chooser, candidate: Candidate, into: u32, polygons
         let i: u64 = c.lines.view_of().partition_point(|l: MergedLines| -> bool { l.rank < into })
         c.lines[i].others.push(candidate.rank)
     }
+}
+
+/// Clusters a feature with the one at `into`, which goes to the middle of both if that `moves` it.
+priv fn ZoomTiles.cluster(t: ZoomTiles, mut c: Chooser, candidate: Candidate, into: u32, moves: bool, features: Features) {
+    c.gone.push(Fate { rank: candidate.rank, into })
+    c.absent.push(candidate.rank)
+    let i: u64 = c.clusters.view_of().partition_point(|k: Cluster| -> bool { k.rank < into })
+    if !moves || candidate.kind != .Point {
+        c.clusters[i].join(.None)
+        return
+    }
+    if !c.clusters[i].known {
+        c.clusters[i].known = true
+        c.clusters[i].at = t.only_point(into, c.tile, features)
+    }
+    c.clusters[i].join(t.only_point(candidate.rank, c.tile, features))
+}
+
+/// Where the placement `p` is once its feature stands for others.
+priv fn ZoomTiles.place_in_cluster(t: ZoomTiles, clusters: Vec<Cluster>, p: Placement) -> u64 {
+    if cluster_at(clusters, p.rank) is .Some(c) && c.at is .Some(at) { pack_point(geo.local_point(at, t.z, t.detail)) } else { p.at }
 }
 
 /// Draws the polygons that others are merged into, tiny ones, and those that shared a node with one that
@@ -206,6 +257,7 @@ priv fn Chooser.redraw_lines(mut c: Chooser, mut lines: Lines, edges: EdgeNodes,
     let left: EdgeNodes = edges.without(c.tile, c.absent)
     for merged in c.lines {
         if merged.others.len() == 0 {
+            if merged.hollow { c.hollow += 1 }
             c.fates.push(Fate { rank: merged.rank, into: merged.rank })
             continue
         }

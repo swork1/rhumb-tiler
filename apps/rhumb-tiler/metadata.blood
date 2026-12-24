@@ -43,7 +43,7 @@ fn strategies(zooms: [Option<LeftOut>]) -> Option<str> {
             for (name, count) in [
                 ("dropped_by_rate", z.thinned_out),
                 ("dropped_as_needed", z.reduced.dropped),
-                ("coalesced_as_needed", z.reduced.merged),
+                ("coalesced_as_needed", z.reduced.merged + z.reduced.clustered),
                 ("detail_reduced", z.reduced.coarser),
                 ("tiny_polygons", (z.tiny_polygons.to_i64() + z.reduced.tiny).to_u64()),
                 ("tile_size_desired", z.reduced.bytes),

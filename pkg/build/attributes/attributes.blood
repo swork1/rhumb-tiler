@@ -12,6 +12,8 @@ pub struct AttributeRules {
     pub set: Vec<geojson.Property>,
     /// How to combine the values of features that are left out or merged. The first method for a name counts.
     pub methods: Vec<MethodRule>,
+    /// What new attributes start with that combine all numbers without a method. Without it there are none.
+    pub numeric: Option<str>,
     /// Whether to store numbers that are not whole in single precision.
     pub single: bool,
     /// The attribute that holds feature IDs. It is left out where it can be one.
@@ -54,6 +56,7 @@ pub fn AttributeRules.new() -> AttributeRules {
         types: [],
         set: [],
         methods: [],
+        numeric: .None,
         single: false,
         id_from: .None,
         text_ids: false,
@@ -97,7 +100,7 @@ fn AttributeRules.method_of(r: AttributeRules, name: str) -> Option<Method> {
 }
 
 /// Whether features pass any values on.
-fn AttributeRules.combines(r: AttributeRules) -> bool { r.methods.len() > 0 }
+fn AttributeRules.combines(r: AttributeRules) -> bool { r.methods.len() > 0 || r.numeric is .Some(_) }
 
 fn AttributeRules.description(r: AttributeRules, name: str) -> Option<str> {
     for d in r.descriptions { if d.name == name { return .Some(d.text.clone()) } }

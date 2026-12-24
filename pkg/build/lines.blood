@@ -21,9 +21,20 @@ struct Lines {
     undrawn: Vec<u64>,
     /// Only if tiles may merge features.
     raw: RawShapes,
+    /// Whether to note `hollow` lines.
+    notes: bool,
+    hollow: Vec<Hollow>,
 }
 
-fn Lines.new(z: u8, detail: u8, tolerance: Option<f64>) -> Lines {
+/// A line that a tile takes in although nothing is left of it once it is simplified. As in Tippecanoe, others
+/// can go into it, and it counts when the tile has too many features.
+@derive(Copy)
+struct Hollow {
+    tile: u64,
+    rank: u32,
+}
+
+fn Lines.new(z: u8, detail: u8, tolerance: Option<f64>, notes: bool) -> Lines {
     Lines {
         z,
         detail,
@@ -37,6 +48,8 @@ fn Lines.new(z: u8, detail: u8, tolerance: Option<f64>) -> Lines {
         simplifier: simplify.Simplifier.new(),
         undrawn: [],
         raw: RawShapes.new(),
+        notes,
+        hollow: [],
     }
 }
 
@@ -63,10 +76,36 @@ fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, edg
         if l.tolerance is .Some(t) { if between { l.simplify_between(i, tile, edges, t) } else { l.simplify(tile, t) } }
         if l.drawn.len() == 0 && !stays {
             l.undrawn.push(tile_key(tile))
+            if l.notes && l.is_taken(i, tile) { l.hollow.push(Hollow { tile: tile_key(tile), rank }) }
         } else {
             out.push(Placement { tile: tile_key(tile), rank, layer, at: l.pack() })
         }
     }
+}
+
+/// Whether `tile`, which is tile `i`, takes in the feature cut last: whether any line in it goes anywhere.
+priv fn Lines.is_taken(l: Lines, i: u64, tile: geo.TileId) -> bool {
+    let (from, to) = l.pieces.lines_in(i)
+    for line in from..to { if l.goes_anywhere(l.pieces.points_of(line), tile) { return true } }
+    false
+}
+
+/// Whether the points of a line do not all round to one place in `tile`.
+priv fn Lines.goes_anywhere(l: Lines, points: [geo.WorldPoint], tile: geo.TileId) -> bool {
+    for p in points { if geo.local(p, tile, l.detail) != geo.local(points[0], tile, l.detail) { return true } }
+    false
+}
+
+/// Puts what was noted in order. Call it after the last feature.
+fn Lines.finish(mut l: Lines) {
+    l.raw.sort()
+    l.hollow.sort_by { (a: Hollow, b: Hollow) -> std.Ordering => a.tile.cmp(b.tile).then(a.rank.cmp(b.rank)) }
+}
+
+/// Whether `tile` takes in the line at `rank` without drawing it.
+fn Lines.is_hollow(l: Lines, tile: u64, rank: u32) -> bool {
+    let i: u64 = l.hollow.view_of().partition_point(|h: Hollow| -> bool { h.tile < tile || (h.tile == tile && h.rank < rank) })
+    i < l.hollow.len() && l.hollow[i].tile == tile && l.hollow[i].rank == rank
 }
 
 /// Leaves out points of `drawn` that its lines hardly need.
@@ -113,7 +152,7 @@ fn Lines.merge(mut l: Lines, tile: geo.TileId, rank: u32, others: Vec<u32>, edge
     let lines: Vec<repair.Ring> = l.raw.find(tile_key(tile), rank)
     for other in others {
         let more: Vec<repair.Ring> = l.raw.find(tile_key(tile), other)
-        if !too_small(more.view_of(), l.z, l.detail) { lines.append_move(more) }
+        if more.any({ r => l.goes_anywhere(r.points.view_of(), tile) }) { lines.append_move(more) }
     }
     if features.keeps_nodes && l.tolerance is .Some(t) {
         l.simplify_merged(lines, tile, edges, features, t)
