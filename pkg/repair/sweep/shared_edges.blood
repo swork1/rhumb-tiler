@@ -1,0 +1,196 @@
+/// Taking out edges that two loops share, or that a loop runs along twice, once each way. Two loops
+/// become one, and a loop becomes two or loses a spike.
+namespace repair
+
+/// The two ways along a shared stretch, each from its first knot to its last. They go in opposite
+/// directions, so `a_start` is at the same place as `b_end`. Where a loop only turns back on itself,
+/// they are even the same knot.
+@derive(Copy)
+priv struct Stretch {
+    a_start: u64,
+    a_end: u64,
+    b_start: u64,
+    b_end: u64,
+}
+
+/// Takes out the shared edges at one place, given all knots there.
+fn Loops.remove_shared_edges(mut o: Loops, meeting: [u64]) {
+    for a in meeting {
+        let i: u64 = 0
+        while i < meeting.len() && o.owner(a) != NONE {
+            let b: u64 = meeting[i]
+            // Any change can bring others with it, so start over.
+            i = if a != b && o.owner(b) != NONE && o.part_at(a, b) { 0 } else { i + 1 }
+        }
+    }
+}
+
+/// Parts the loops of knots `a` and `b`, which are at the same place, if they share an edge there or
+/// are the same loop. Returns whether anything changed.
+priv fn Loops.part_at(mut o: Loops, a: u64, b: u64) -> bool {
+    if o.drop_twins(a, b) { return true }
+    let same_loop: bool = o.owner(a) == o.owner(b)
+    let share_edge: bool = o.at(o.next(a)) == o.at(o.prev(b)) || o.at(o.next(b)) == o.at(o.prev(a))
+    if !share_edge {
+        if same_loop { o.split(a, b) }
+        return same_loop
+    }
+    if same_loop { o.unfold(a, b) } else { o.merge(a, b) }
+    true
+}
+
+/// Drops the knots next to `a` and `b` that are at the same place. Returns whether that changed which
+/// loops there are to look at.
+priv fn Loops.drop_twins(mut o: Loops, a: u64, b: u64) -> bool {
+    if o.next(a) == b || o.next(b) == a {
+        o.drop_twin(b, a)
+        return true
+    }
+    if o.drop_twins_of(a) || o.owner(b) == NONE { return true }
+    o.drop_twins_of(b) || o.owner(a) == NONE
+}
+
+/// Drops the knots around `k` that are at the same place. Returns whether that was the whole loop.
+priv fn Loops.drop_twins_of(mut o: Loops, k: u64) -> bool {
+    while o.next(k) != k && o.at(o.next(k)) == o.at(k) { o.drop_twin(o.next(k), k) }
+    while o.prev(k) != k && o.at(o.prev(k)) == o.at(k) { o.drop_twin(o.prev(k), k) }
+    let alone: bool = o.next(k) == k
+    if alone { o.erase(o.owner(k)) }
+    alone
+}
+
+/// Drops `twin`, which is next to `k` in its loop.
+priv fn Loops.drop_twin(mut o: Loops, twin: u64, k: u64) {
+    let before: u64 = o.prev(twin)
+    let after: u64 = o.cut_out(twin)
+    o.knots[twin].next = NONE
+    o.link(before, after)
+    let l: u64 = o.owner(k)
+    if o.loops[l].first == twin { o.loops[l].first = k }
+}
+
+/// Takes the edges out that a loop runs along both ways.
+priv fn Loops.unfold(mut o: Loops, a: u64, b: u64) {
+    let l: u64 = o.owner(a)
+    let stretch: Stretch = o.shared_stretch(a, b)
+    let (one, two) = o.take_out_stretch(stretch)
+    if one == NONE {
+        o.drop(l)
+        return
+    }
+    if two != NONE {
+        let new: u64 = o.add_loop()
+        o.own(new, two)
+        o.remeasure(new)
+    }
+    o.loops[l].first = one
+    let _ = o.remeasure(l)
+}
+
+/// Makes one loop of two that share edges. The larger one stays.
+priv fn Loops.merge(mut o: Loops, a: u64, b: u64) {
+    let a_loop: u64 = o.owner(a)
+    let b_loop: u64 = o.owner(b)
+    let a_larger: bool = std.f64.abs(o.size(a_loop).area) > std.f64.abs(o.size(b_loop).area)
+    let (l, old) = if a_larger { (a_loop, b_loop) } else { (b_loop, a_loop) }
+    let stretch: Stretch = o.shared_stretch(a, b)
+    let (left, _) = o.take_out_stretch(stretch)
+    if left == NONE {
+        o.drop(l)
+    } else {
+        o.own(l, left)
+        if o.remeasure(l).knots < 3 { o.erase(l) }
+    }
+    o.drop(old)
+}
+
+/// The whole stretch of shared edges around knots `a` and `b`.
+priv fn Loops.shared_stretch(o: Loops, a: u64, b: u64) -> Stretch {
+    let (a_start, b_end) = o.shared_from(a, b, NONE, NONE)
+    let (b_start, a_end) = o.shared_from(b, a, b_end, a_start)
+    Stretch { a_start, a_end, b_start, b_end }
+}
+
+/// Goes back from knot `a` and on from knot `b` for as long as both come to the same places, but not
+/// past `a_stop` and `b_stop`. Returns the last knot of each.
+priv fn Loops.shared_from(o: Loops, a: u64, b: u64, a_stop: u64, b_stop: u64) -> (u64, u64) {
+    let back: u64 = a
+    let on: u64 = b
+    let moved: bool = false
+    while true {
+        while back != on && o.at(o.prev(back)) == o.at(back) {
+            back = o.prev(back)
+            if back == a { break }
+        }
+        let met: bool = back == on
+        if !met {
+            while back != on && o.at(o.next(on)) == o.at(on) {
+                on = o.next(on)
+                if on == b { break }
+            }
+            if moved && (back == a || on == b) { break }
+        }
+        let stopped: bool = met || back == on || (moved && (back == a_stop || on == b_stop))
+        back = o.prev(back)
+        on = o.next(on)
+        moved = true
+        if stopped || o.at(back) != o.at(on) { break }
+    }
+    let start: u64 = o.next(back)
+    let end: u64 = o.prev(on)
+    if o.owner(a) != o.owner(b) {
+        // Of knots at the same place, only the nearest one belongs to the stretch.
+        while start != a && o.at(start) == o.at(o.next(start)) { start = o.next(start) }
+        while end != b && o.at(end) == o.at(o.prev(end)) { end = o.prev(end) }
+    }
+    (start, end)
+}
+
+/// Takes out both ways along a stretch and joins what is left. Returns a knot of each circle that
+/// leaves, or `NONE`.
+priv fn Loops.take_out_stretch(mut o: Loops, s: Stretch) -> (u64, u64) {
+    let turns_at_start: bool = s.a_start == s.b_end
+    let turns_at_end: bool = s.b_start == s.a_end
+    let before_a: u64 = o.prev(s.a_start)
+    let before_b: u64 = o.prev(s.b_start)
+    if turns_at_start && turns_at_end {
+        o.take_out_way(s.a_start, NONE)
+        return (NONE, NONE)
+    }
+    if turns_at_start {
+        o.take_out_way(s.b_start, s.a_end)
+        o.link(before_b, s.a_end)
+        return (s.a_end, NONE)
+    }
+    if turns_at_end {
+        o.take_out_way(s.a_start, s.b_end)
+        o.link(before_a, s.b_end)
+        return (s.b_end, NONE)
+    }
+    o.take_out_way(s.a_start, s.a_end)
+    o.take_out_way(s.b_start, s.b_end)
+    let a_is_whole: bool = s.a_start == s.a_end
+    let b_is_whole: bool = s.b_start == s.b_end
+    if a_is_whole && b_is_whole { return (NONE, NONE) }
+    if a_is_whole {
+        o.link(before_b, s.b_end)
+        return (s.b_end, NONE)
+    }
+    if b_is_whole {
+        o.link(before_a, s.a_end)
+        return (s.a_end, NONE)
+    }
+    o.link(before_a, s.b_end)
+    o.link(before_b, s.a_end)
+    (s.a_end, s.b_end)
+}
+
+/// Takes out the knots from `start` up to `end`, which stays. If they are the same, takes out the whole
+/// circle.
+priv fn Loops.take_out_way(mut o: Loops, start: u64, end: u64) {
+    let k: u64 = start
+    while true {
+        k = o.cut_out(k)
+        if k == end || k == NONE { break }
+    }
+}

@@ -1,0 +1,36 @@
+/// Standing in for polygons that are thinner than the grid of a tile, so that nothing is left of them
+/// once they are valid.
+namespace repair
+
+/// A rectangle that covers about as much as the polygon did, around the average of its points, or
+/// `None` if it covered nothing. `rings` are in tile units, and `area` is what they covered before they
+/// were rounded, in square tile units. As in Tippecanoe, the point that closes a ring counts twice.
+pub fn stand_in(rings: [Vec<geo.TilePoint>], area: f64) -> Option<Vec<geo.TilePoint>> {
+    if !(area > 0.0) { return .None }
+    let height: f64 = std.f64.ceil(std.f64.sqrt(area))
+    let width: i32 = std.num.max(std.f64.round(area / height).to_i32(), 1)
+    let x: i64 = 0
+    let y: i64 = 0
+    let points: i64 = 0
+    for ring in rings {
+        if ring.len() == 0 { continue }
+        for p in ring {
+            x += p.x.to_i64()
+            y += p.y.to_i64()
+        }
+        x += ring[0].x.to_i64()
+        y += ring[0].y.to_i64()
+        points += ring.len().to_i64() + 1
+    }
+    if points == 0 { return .None }
+    let west: i32 = (x / points).to_i32() - width / 2
+    let north: i32 = (y / points).to_i32() - height.to_i32() / 2
+    let east: i32 = west + width
+    let south: i32 = north + height.to_i32()
+    .Some([
+        geo.TilePoint { x: west, y: north },
+        geo.TilePoint { x: east, y: north },
+        geo.TilePoint { x: east, y: south },
+        geo.TilePoint { x: west, y: south },
+    ])
+}

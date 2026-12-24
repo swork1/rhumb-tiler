@@ -1,0 +1,233 @@
+/// The union of the rings of a polygon, drawn by a line that sweeps over it from the south up. This is
+/// how Clipper and Wagyu do it, after Vatti: wherever the area starts or stops being inside, the climb
+/// there draws a side of a loop. A place is inside if the rings wind around it more one way than the
+/// other, so holes stay out and overlapping parts merge.
+namespace repair
+
+struct Sweep {
+    front: Front,
+    /// Where edges may bend.
+    pixels: Pixels,
+    loops: Loops,
+    /// The southernmost place of each loop, and the westernmost of those.
+    souths: Vec<At>,
+}
+
+/// The loops around the area inside the rings of `outline`. They may still touch themselves and each
+/// other.
+fn swept(move outline: Outline) -> Loops {
+    let front = Front.new(move outline)
+    let pixels: Pixels = find_pixels(mut front)
+    front.restart()
+    let s = Sweep { front: move front, pixels: move pixels, loops: Loops.new(), souths: [] }
+    let crossings: Vec<Crossing> = []
+    while s.front.stops.try_pop() is .Some(y) {
+        crossings.clear()
+        s.front.move_to(y, mut crossings)
+        if crossings.len() > 0 { s.cross_all(mut crossings) }
+        s.end_climbs(y)
+        while s.front.low_at(y) is .Some(low) {
+            if !low.flat { break }
+            s.meet(low)
+        }
+        s.follow_flat_edges(y)
+        s.turn_corners(y)
+        while s.front.low_at(y) is .Some(low) { s.meet(low) }
+    }
+    let Sweep { loops, .. } = move s
+    // Joining loops left the knots of one with their old owner.
+    for l in loops.present() { loops.own(l, loops.loops[l].first) }
+    loops
+}
+
+/// Lets the line meet the two climbs of a low point, which start a loop if the inside starts there.
+priv fn Sweep.meet(mut s: Sweep, low: Low) {
+    let at: u64 = s.front.meet(low)
+    let winding: i32 = s.winding_at(at)
+    s.front.climbs[low.left].winding = winding
+    s.front.climbs[low.left + 1].winding = winding
+    if winding == 1 { s.open_loop(low.left, low.left + 1, s.front.edge(low.left).from) }
+}
+
+/// How often the rings wind around the inner side of the climb at place `at`, from the one west of it.
+priv fn Sweep.winding_at(s: Sweep, at: u64) -> i32 {
+    let turn: i32 = s.front.climbs[s.front.active[at]].turn
+    if at == 0 { return turn }
+    let west: u64 = s.front.active[at - 1]
+    let winding: i32 = s.front.climbs[west].winding
+    let west_turn: i32 = s.front.climbs[west].turn
+    if winding * west_turn == -1 { return turn }
+    if west_turn == turn { winding + turn } else { winding }
+}
+
+/// Takes the crossings on the way to this stop one by one, from south to north.
+priv fn Sweep.cross_all(mut s: Sweep, mut crossings: Vec<Crossing>) {
+    s.front.undo_order()
+    crossings.sort_by { (c: Crossing, d: Crossing) -> std.Ordering => if nearly(c.y, d.y) { .Equal } else if c.y > d.y { .Less } else { .Greater } }
+    for i in 0..crossings.len() {
+        // Only climbs side by side can cross. Of crossings at about the same height, one that has to
+        // wait for another may come too early.
+        let next: u64 = i
+        while next + 1 < crossings.len() && !s.are_beside(crossings[next]) { next += 1 }
+        crossings.swap(i, next)
+        let c: Crossing = crossings[i]
+        s.cross(c.a, c.b, At { x: nearest_up(c.x), y: nearest_up(c.y) })
+        let a: u64 = s.front.climbs[c.a].place
+        let b: u64 = s.front.climbs[c.b].place
+        s.front.active.swap(a, b)
+        s.front.climbs[c.a].place = b
+        s.front.climbs[c.b].place = a
+    }
+}
+
+priv fn Sweep.are_beside(s: Sweep, c: Crossing) -> bool {
+    let a: u64 = s.front.climbs[c.a].place
+    let b: u64 = s.front.climbs[c.b].place
+    a + 1 == b || b + 1 == a
+}
+
+/// Crosses climb `a`, coming from the west, with `b` at `at`: draws what that changes, and swaps the
+/// loops they draw. Leaves their places on the line to the caller.
+fn Sweep.cross(mut s: Sweep, a: u64, b: u64, at: At) {
+    let a_turn: i32 = s.front.climbs[a].turn
+    let b_turn: i32 = s.front.climbs[b].turn
+    s.front.climbs[a].winding = wound(s.front.climbs[a].winding, b_turn)
+    s.front.climbs[b].winding = wound(s.front.climbs[b].winding, -a_turn)
+    let a_winding: i32 = s.front.climbs[a].winding
+    let b_winding: i32 = s.front.climbs[b].winding
+    // Whether each could be the edge of the inside from here on.
+    let a_may: bool = a_winding == 0 || a_winding == 1
+    let b_may: bool = b_winding == 0 || b_winding == 1
+    let a_draws: bool = s.draws(a)
+    let b_draws: bool = s.draws(b)
+    if a_draws && b_draws && !(a_may && b_may) {
+        s.close_loop(a, b, at)
+        return
+    }
+    if !a_draws && !b_draws {
+        if !(a_may && b_may) { return }
+        if a_winding == 1 && b_winding == 1 { s.open_loop(a, b, at) } else { s.swap_loops(a, b) }
+        return
+    }
+    if (a_draws && !b_may) || (b_draws && !a_may) { return }
+    if a_draws { s.draw_to(a, at) } else { s.front.climbs[a].last = at }
+    if b_draws { s.draw_to(b, at) } else { s.front.climbs[b].last = at }
+    s.swap_loops(a, b)
+}
+
+/// The winding after crossing a climb that turns by `turn`. It skips 0, which no climb has at first.
+priv fn wound(winding: i32, turn: i32) -> i32 { if winding + turn == 0 { -winding } else { winding + turn } }
+
+priv fn Sweep.swap_loops(mut s: Sweep, a: u64, b: u64) {
+    let draws: u64 = s.front.climbs[a].draws
+    let side: Side = s.front.climbs[a].side
+    s.front.climbs[a].draws = s.front.climbs[b].draws
+    s.front.climbs[a].side = s.front.climbs[b].side
+    s.front.climbs[b].draws = draws
+    s.front.climbs[b].side = side
+}
+
+/// Ends the climbs that come together at a high point at `y`, unless a flat edge leads to it, and takes
+/// the others with a flat edge next to the start of that.
+priv fn Sweep.end_climbs(mut s: Sweep, y: i64) {
+    let i: u64 = 0
+    while i < s.front.active.len() {
+        let climb: u64 = s.front.active[i]
+        if climb == NONE {
+            i += 1
+            continue
+        }
+        if s.front.ends_at(climb, y) {
+            let mate: u64 = s.front.climbs[climb].mate
+            if s.front.ends_at(mate, y) && !s.front.edge(mate).is_flat() {
+                if !s.end_pair(i, mate) { i += 1 }
+                continue
+            }
+        }
+        if s.front.turns_at(climb, y) && s.front.edges[s.front.climbs[climb].edge + 1].is_flat() {
+            s.draw_to(climb, s.front.edge(climb).to)
+            s.front.advance(climb)
+        }
+        i += 1
+    }
+    s.front.drop_ended()
+}
+
+/// Ends the climb at place `at` and its mate, crossing what is between them. Returns whether there was
+/// anything, which leaves another climb at that place.
+priv fn Sweep.end_pair(mut s: Sweep, at: u64, mate: u64) -> bool {
+    let climb: u64 = s.front.active[at]
+    let top: At = s.front.edge(climb).to
+    let place: u64 = at
+    let crossed: bool = false
+    for beside in at + 1..s.front.active.len() {
+        let other: u64 = s.front.active[beside]
+        if other == mate {
+            s.front.active[beside] = NONE
+            break
+        }
+        if other == NONE { continue }
+        s.cross(climb, other, top)
+        s.front.active.swap(place, beside)
+        place = beside
+        crossed = true
+    }
+    if s.draws(climb) && s.draws(mate) { s.close_loop(climb, mate, top) }
+    s.front.active[place] = NONE
+    crossed
+}
+
+/// Takes each climb with a flat edge at `y` along it, and closes what ends there.
+priv fn Sweep.follow_flat_edges(mut s: Sweep, y: i64) {
+    let i: u64 = 0
+    while i < s.front.active.len() {
+        let climb: u64 = s.front.active[i]
+        let moved_east: bool = climb != NONE && s.front.climbs[climb].top == y && s.front.edge(climb).is_flat() && s.follow_flat_edge(i, y)
+        // A climb that moved east left another one in its place to look at.
+        if !moved_east { i += 1 }
+    }
+    s.front.drop_ended()
+}
+
+/// Takes the climb at place `at` along its flat edge, crossing the climbs it goes by. Returns whether
+/// it moved east.
+priv fn Sweep.follow_flat_edge(mut s: Sweep, at: u64, y: i64) -> bool {
+    let climb: u64 = s.front.active[at]
+    let edge: Edge = s.front.edge(climb)
+    let east: bool = edge.from.x < edge.to.x
+    let end: f64 = edge.to.x.to_f64()
+    let mate: u64 = if s.front.ends_at(climb, y) { s.front.climbs[climb].mate } else { NONE }
+    let place: u64 = at
+    let beside: u64 = at
+    while if east { beside + 1 < s.front.active.len() } else { beside > 0 } {
+        beside = if east { beside + 1 } else { beside - 1 }
+        let other: u64 = s.front.active[beside]
+        if other == NONE { continue }
+        let x: f64 = s.front.climbs[other].x
+        if if east { clearly_above(x, end) } else { clearly_below(x, end) } { break }
+        let meeting = At { x: nearest(x), y }
+        s.draw_to(climb, meeting)
+        if other == mate {
+            if s.draws(climb) && s.draws(mate) { s.close_loop(climb, mate, edge.to) }
+            s.front.active[beside] = NONE
+            s.front.active[place] = NONE
+            return east && place != at
+        }
+        if east { s.cross(climb, other, meeting) } else { s.cross(other, climb, meeting) }
+        s.front.active.swap(place, beside)
+        place = beside
+    }
+    s.draw_to(climb, edge.to)
+    if !s.front.advance(climb) { s.front.active[place] = NONE }
+    east && place != at
+}
+
+/// Takes the climbs with a corner at `y` on to their next edge.
+priv fn Sweep.turn_corners(mut s: Sweep, y: i64) {
+    for i in 0..s.front.active.len() {
+        let climb: u64 = s.front.active[i]
+        if !s.front.turns_at(climb, y) { continue }
+        s.draw_to(climb, s.front.edge(climb).to)
+        s.front.advance(climb)
+    }
+}

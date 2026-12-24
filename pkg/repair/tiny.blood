@@ -64,7 +64,14 @@ fn trunc(v: f64) -> i64 {
     if v >= 0.0 { std.f64.floor(v).to_i64() } else { std.f64.ceil(v).to_i64() }
 }
 
-/// Twice the signed area of a ring, with the same overflow handling as Tippecanoe's `get_area`.
+/// What `rings` cover, holes taken off.
+pub fn area(rings: [Ring]) -> f64 {
+    let sum: f64 = 0.0
+    for ring in rings { sum += area_of(ring.points.view_of()) }
+    sum
+}
+
+/// The signed area of a ring, with the same overflow handling as Tippecanoe's `get_area`.
 fn area_of(points: [geo.WorldPoint]) -> f64 {
     let n: u64 = points.len()
     if n < 3 { return 0.0 }

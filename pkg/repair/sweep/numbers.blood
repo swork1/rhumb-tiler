@@ -1,0 +1,56 @@
+/// Comparing and rounding the fractions of a sweep. Where two edges cross is never exact, so numbers a
+/// few steps of the last binary place apart count as equal.
+namespace repair
+
+/// How many steps apart two equal numbers may be.
+const STEPS: u64 = 4
+
+fn nearly(a: f64, b: f64) -> bool {
+    if a == b { return true }
+    if std.f64.is_nan(a) || std.f64.is_nan(b) { return false }
+    let x: u64 = step_of(a)
+    let y: u64 = step_of(b)
+    if x > y { x - y <= STEPS } else { y - x <= STEPS }
+}
+
+/// The place of `v` when all numbers are counted from the lowest to the highest.
+fn step_of(v: f64) -> u64 {
+    let bits: u64 = std.f64.to_bits(v)
+    let sign: u64 = 1 << 63
+    if bits >= sign { sign - (bits - sign) } else { sign + bits }
+}
+
+fn clearly_above(a: f64, b: f64) -> bool { a > b && !nearly(a, b) }
+
+fn clearly_below(a: f64, b: f64) -> bool { a < b && !nearly(a, b) }
+
+/// The nearest whole number, halves away from zero.
+fn nearest(v: f64) -> i64 { std.f64.round(v).to_i64() }
+
+/// The nearest whole number, halves up.
+fn nearest_up(v: f64) -> i64 {
+    let below: f64 = std.f64.floor(v)
+    if nearly(v, below + 0.5) { std.f64.ceil(v).to_i64() } else { nearest(v) }
+}
+
+/// The nearest whole number, halves down.
+fn nearest_down(v: f64) -> i64 {
+    let below: f64 = std.f64.floor(v)
+    if nearly(v, below + 0.5) { below.to_i64() } else { nearest(v) }
+}
+
+/// Which of two numbers comes first, from low to high.
+fn compared(a: f64, b: f64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// The first number from `low` up to `high` that passes the test, or `high` if none does. All after one
+/// that passes must pass too.
+@inline
+fn first_where(low: u64, high: u64, passes: u64 -> bool) -> u64 {
+    let start: u64 = low
+    let end: u64 = high
+    while start < end {
+        let middle: u64 = start + (end - start) / 2
+        if passes(middle) { end = middle } else { start = middle + 1 }
+    }
+    start
+}

@@ -1,0 +1,79 @@
+/// Whether one loop lies inside another.
+namespace repair
+
+@derive(Copy, Eq)
+priv enum Where { Inside, Outside, Edge }
+
+/// Whether loop `l` lies inside loop `other`. They may touch, but do not cross.
+fn Loops.holds(mut o: Loops, other: u64, l: u64) -> bool {
+    let size: Size = o.size(l)
+    let around: Size = o.size(other)
+    if around.max.x < size.max.x || around.max.y < size.max.y || around.min.x > size.min.x || around.min.y > size.min.y { return false }
+    if std.f64.abs(around.area) < std.f64.abs(size.area) { return false }
+    let first: u64 = o.next(o.loops[l].first)
+    let other_first: u64 = o.next(o.loops[other].first)
+    let k: u64 = first
+    while true {
+        let at: At = o.at(k)
+        let place: Where = o.locate(at.x.to_f64(), at.y.to_f64(), other_first)
+        if place != .Edge { return place == .Inside }
+        k = o.next(k)
+        if k == first { break }
+    }
+    // Every point of the loop is on the edge of the other, so try a place inside the loop itself.
+    let (x, y) = o.place_within(first, size.area > 0.0) ?? return false
+    o.locate(x, y, other_first) == .Inside
+}
+
+/// A place strictly inside the circle of knots that `first` is in: the middle of a corner that points
+/// outward, if that is inside.
+priv fn Loops.place_within(o: Loops, first: u64, is_outside: bool) -> Option<(f64, f64)> {
+    let k: u64 = first
+    while true {
+        let a: At = o.at(o.prev(k))
+        let b: At = o.at(k)
+        let c: At = o.at(o.next(k))
+        let bend: i64 = bend_at(a, b, c)
+        if if is_outside { bend < 0 } else { bend > 0 } {
+            let x: f64 = (a.x + b.x + c.x).to_f64() / 3.0
+            let y: f64 = (a.y + b.y + c.y).to_f64() / 3.0
+            if o.locate(x, y, first) == .Inside { return .Some((x, y)) }
+        }
+        k = o.next(k)
+        if k == first { break }
+    }
+    .None
+}
+
+/// Below 0 if the way from `a` over `b` to `c` turns to the left on the screen, above 0 if to the right.
+@overflow(wrap)
+priv fn bend_at(a: At, b: At, c: At) -> i64 { (b.x - a.x) * (c.y - b.y) - (c.x - b.x) * (b.y - a.y) }
+
+/// Where a place is, seen from the circle of knots that `first` is in. It counts how often the circle
+/// passes the place on the east.
+priv fn Loops.locate(o: Loops, x: f64, y: f64, first: u64) -> Where {
+    let inside: bool = false
+    let k: u64 = first
+    let ax: f64 = o.at(k).x.to_f64()
+    let ay: f64 = o.at(k).y.to_f64()
+    while true {
+        k = o.next(k)
+        let bx: f64 = o.at(k).x.to_f64()
+        let by: f64 = o.at(k).y.to_f64()
+        if nearly(by, y) && (nearly(bx, x) || (nearly(ay, y) && (bx > x) == (ax < x))) { return .Edge }
+        if (ay < y) != (by < y) {
+            let a_east: bool = !clearly_below(ax, x)
+            if a_east && bx > x {
+                inside = !inside
+            } else if a_east || bx > x {
+                let side: f64 = (ax - x) * (by - y) - (bx - x) * (ay - y)
+                if nearly(side, 0.0) { return .Edge }
+                if (side > 0.0) == (by > ay) { inside = !inside }
+            }
+        }
+        if k == first { break }
+        ax = bx
+        ay = by
+    }
+    if inside { .Inside } else { .Outside }
+}

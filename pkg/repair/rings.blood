@@ -8,28 +8,6 @@ pub struct Ring {
     pub outer: bool,
 }
 
-/// The ring without repeated points in a row, turned the way its role needs: an outer ring winds
-/// clockwise on the screen, a hole the other way. A ring that winds neither way is turned as an outer
-/// ring that does not.
-pub fn normalized(points: [geo.WorldPoint], outer: bool) -> Vec<geo.WorldPoint> {
-    let out: Vec<geo.WorldPoint> = without_repeats(points)
-    if out.len() < 2 { return out }
-    let sign: i32 = area_sign(out.view_of())
-    let wrong: bool = if outer { sign <= 0 } else { sign >= 0 }
-    if wrong { out.reverse() }
-    out
-}
-
-/// The ring without repeated points in a row or a repeated closing point, in the order given.
-pub fn without_repeats(points: [geo.WorldPoint]) -> Vec<geo.WorldPoint> {
-    let out: Vec<geo.WorldPoint> = []
-    for p in points {
-        if out.len() == 0 || out[out.len() - 1] != p { out.push(p) }
-    }
-    if out.len() > 1 && out[0] == out[out.len() - 1] { out.truncate(out.len() - 1) }
-    out
-}
-
 /// The part of `points` inside the box of `tile`, buffer included, as a ring, or nothing. It cuts
 /// the ring the way Tippecanoe does: Sutherland-Hodgman against the top, right, bottom and left
 /// sides in turn, with the points in tile-local world units and crossings kept as fractions until
@@ -47,9 +25,9 @@ pub fn clipped(points: [geo.WorldPoint], tile: geo.TileId) -> Vec<geo.WorldPoint
     let miny: f64 = minx
     let maxx: f64 = (span + reach).to_f64()
     let maxy: f64 = maxx
-    let current: Vec<Point> = Vec.with_capacity(ring.len())
-    for p in ring { current.push(Point { x: (p.x - ox).to_f64(), y: (p.y - oy).to_f64() }) }
-    let out = current
+    // With the closing point, a ring that starts inside still starts there once it is cut.
+    ring.push(ring[0])
+    let out: Vec<Point> = [Point { x: (p.x - ox).to_f64(), y: (p.y - oy).to_f64() } for p in ring]
     for edge in 0..4 {
         if out.len() == 0 { break }
         let next: Vec<Point> = Vec.with_capacity(out.len() + 4)

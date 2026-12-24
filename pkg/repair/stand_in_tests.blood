@@ -1,0 +1,27 @@
+namespace repair
+
+fn sliver() -> Vec<geo.TilePoint> { [geo.TilePoint { x: 10, y: 20 }, geo.TilePoint { x: 16, y: 20 }] }
+
+test "a rectangle about as large as the polygon stands around the average of its points" {
+    // Three points with the closing one, so the middle is at 12, 20.
+    assert stand_in([sliver()], 6.2) == .Some([
+        geo.TilePoint { x: 11, y: 19 },
+        geo.TilePoint { x: 13, y: 19 },
+        geo.TilePoint { x: 13, y: 22 },
+        geo.TilePoint { x: 11, y: 22 },
+    ])
+}
+
+test "even the smallest polygon gets a whole square" {
+    assert stand_in([sliver()], 0.001) == .Some([
+        geo.TilePoint { x: 12, y: 20 },
+        geo.TilePoint { x: 13, y: 20 },
+        geo.TilePoint { x: 13, y: 21 },
+        geo.TilePoint { x: 12, y: 21 },
+    ])
+}
+
+test "nothing stands in for a polygon that covered nothing" {
+    assert stand_in([sliver()], 0.0) is .None
+    assert stand_in([sliver()], -4.0) is .None
+}
