@@ -36,6 +36,7 @@ pub struct AttributeStats {
 /// A layer as `vector_layers` lists it.
 pub struct VectorLayer {
     pub name: str,
+    pub description: str,
     pub fields: Vec<Field>,
 }
 

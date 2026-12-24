@@ -1,0 +1,30 @@
+namespace rhumb_tiler
+
+/// The file, layer, and description of each input.
+fn inputs_of(args: [str]) -> str fails { command.Stop } {
+    let all: Vec<str> = ["-o", "o.mbtiles"]
+    for a in args { all.push(a.clone()) }
+    std.text.join(["${i.file.to_str_lossy()}=${i.layer}(${i.description})" for i in options_of(all)?.inputs], " ")
+}
+
+test "files with -L come first, and -l renames every layer" {
+    assert inputs_of(["b.json", "-Lx:a:1.json", "in/---", "c.json", "--named-layer=y:d.json"])? == "a:1.json=x() d.json=y() b.json=b() in/---=unknown3() c.json=c()"
+    assert inputs_of(["-lz", "-Lx:a.json", "b.json"])? == "a.json=z() b.json=z()"
+    assert inputs_of(["-l", "", "-Lx:a.json"])? == "a.json=a()"
+}
+
+test "JSON can describe a layer" {
+    assert inputs_of(["-L{\"file\":\"a.json\",\"layer\":\"x\",\"description\":\"Big: \\\"A\\\"\",\"format\":\"geojson\"}"])? == "a.json=x(Big: \"A\")"
+    assert inputs_of(["-L{\"file\":\"a.json\",\"file\":\"b.json\",\"layer\":3,\"description\":null}"])? == "a.json=a()"
+}
+
+test "a file name after -L does not have to be UTF-8" {
+    assert parse_named_layer(['x', ':', 'a', 0xff])?.file.view_of() == ['a', 0xff]
+    assert (try parse_named_layer(['{', 0xff, '}'])) is .Err(_)
+}
+
+test "mistakes in -L stop with Tippecanoe's status" {
+    for text in ["-Lx", "-L:a.json", "-L[1]"] { assert stop_of(["-o", "o.mbtiles", text.clone()]).status == command.USAGE }
+    for text in ["-L{", "-L{\"file\":3}", "-L{\"layer\":\"x\"}"] { assert stop_of(["-o", "o.mbtiles", text.clone()]).status == command.BAD_JSON }
+    for text in ["-Lx:", "-L{\"file\":\"\"}", "-L{\"file\":\"a\",\"format\":\"csv\"}"] { assert stop_of(["-o", "o.mbtiles", text.clone()]).status == command.UNSUPPORTED }
+}

@@ -86,3 +86,17 @@ test "tilestats lists at most 100 attributes but counts them all" {
     assert layer.attributes[0].name == "a000"
     assert layer.attributes[99].name == "a099"
 }
+
+test "the first description of a layer counts, whatever a command makes of its features" {
+    let fs = packed_in(parse_json(TYPES)?, "a")
+    fs.describe_layer("a", "Say \"hi\"")
+    fs.describe_layer("a", "Other")
+    fs.describe_layer("none", "No features")
+    let start: str = "{\"vector_layers\":[{\"id\":\"a\",\"description\":\"Say \\\"hi\\\"\",\"minzoom\":0,"
+    let range = ZoomRange { min: 0, max: 0 }
+    assert json(summarize(fs, .None, range)).starts_with(start)
+    fs.change_with(Commands { before: .None, after: .Some("cat") })
+    let place: u64 = fs.returned_layer("a")
+    fs.returned[place].kinds.add(.Point)
+    assert json(summarize(fs, .None, range)).starts_with(start)
+}

@@ -26,7 +26,7 @@ test "short flags take values joined on or after a space" {
     let o = options_of(["-q", "-a@", "-f", "-o", "out.mbtiles", "-z0", "in.json"])?
     assert o.output == "out.mbtiles" && o.force
     assert o.minzoom == 0 && o.maxzoom == 0
-    assert o.inputs.len() == 1 && o.inputs[0].to_str_lossy() == "in.json"
+    assert o.inputs.len() == 1 && o.inputs[0].file.to_str_lossy() == "in.json"
     let joined = options_of(["-qfz", "3", "-Z3", "-oout.mbtiles", "in.json"])?
     assert joined.force && joined.maxzoom == 3 && joined.output == "out.mbtiles"
 }
@@ -141,7 +141,7 @@ test "detail finer than the world grid is lowered, with a note for each kind" {
 
 test "files can follow two dashes" {
     let o = options_of(["-z0", "-o", "o.mbtiles", "--", "-odd.json"])?
-    assert o.inputs.len() == 1 && o.inputs[0].to_str_lossy() == "-odd.json"
+    assert o.inputs.len() == 1 && o.inputs[0].file.to_str_lossy() == "-odd.json"
 }
 
 test "mistakes stop with Tippecanoe's status" {

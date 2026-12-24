@@ -116,6 +116,6 @@ priv fn parse_method(text: str) -> build.Method fails { command.Stop } {
 }
 
 /// The names and values in a JSON object, which came after `option`.
-priv fn parse_object(text: str, option: str) -> Vec<geojson.Property> fails { command.Stop } {
+fn parse_object(text: str, option: str) -> Vec<geojson.Property> fails { command.Stop } {
     geojson.properties_in(text) ?? fail command.Stop { status: command.BAD_JSON, message: "$option$text: not a JSON object" }
 }
