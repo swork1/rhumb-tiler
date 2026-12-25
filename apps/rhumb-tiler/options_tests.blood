@@ -238,7 +238,6 @@ test "what would give wrong tiles stops instead" {
     assert stop_of(["-B-1", "-o", "o.mbtiles", "in.json"]).status == 1
     assert stop_of(["-r-2", "-o", "o.mbtiles", "in.json"]).status == 1
     assert stop_of(["-z0", "-pC", "-o", "o.mbtiles", "in.json"]).message == "option -pC is not supported yet"
-    assert stop_of(["-z0", "-o", "o.pmtiles", "in.json"]).status == 1
 }
 
 test "coordinates are degrees unless -s says web map meters" {

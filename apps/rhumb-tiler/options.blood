@@ -417,7 +417,6 @@ pub fn Options.default_thinning(o: Options, highest: u8) -> bool {
 /// Checks the options against each other, and stops at combinations that would give wrong tiles.
 fn Options.check(mut o: Options) fails { command.Stop } {
     if o.output == "" { fail command.Stop { status: command.USAGE, message: "must specify -o out.mbtiles" } }
-    if o.output.ends_with(".pmtiles") { fail command.unsupported("PMTiles output is") }
     if o.guess_from is .None && o.thinning.rate is .FromSpacing {
         fail command.Stop { status: command.USAGE, message: "Can't use -rp without either -zg or --smallest-maximum-zoom-guess" }
     }

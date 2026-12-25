@@ -24,3 +24,11 @@ test "only force allows replacing a tileset or what a crash left of one" {
         assert std.sys.Fs.exists("/o.mbtiles.json")?
     }
 }
+
+test "PMTiles have other files next to them" {
+    provide { std.sys.MemFs } {
+        for ending in ["-wal", ".tmp", ".unfinished"] { std.sys.Fs.write("/o.pmtiles$ending", [])? }
+        assert files_at("/o.pmtiles")? == ["/o.pmtiles.tmp", "/o.pmtiles.unfinished"]
+        assert (try check_output("/o.pmtiles", false)) is .Err(_)
+    }
+}
