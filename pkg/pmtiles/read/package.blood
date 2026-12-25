@@ -1,0 +1,6 @@
+/// `pmtiles.read`: reads PMTiles files.
+Package {
+    name: "pmtiles.read"
+    caps: [.Fs]
+    deps: [Dep { name: "geo" }, Dep { name: "mvt" }, Dep { name: "pmtiles" }]
+}

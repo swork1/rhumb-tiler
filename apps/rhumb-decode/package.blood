@@ -10,5 +10,7 @@ Package {
         Dep { name: "geojson", caps: [] },
         Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
         Dep { name: "mvt", caps: [] },
+        Dep { name: "pmtiles", caps: [] },
+        Dep { name: "pmtiles.read", caps: [.Fs] },
     ]
 }

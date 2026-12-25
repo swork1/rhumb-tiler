@@ -19,3 +19,11 @@ test "each tile is next to the one before, and none comes twice" {
         assert b.0 == a.0 + 1 && (a.1.0 - b.1.0).abs() + (a.1.1 - b.1.1).abs() == 1
     }
 }
+
+test "every number gives its tile back" {
+    for number in 0..2000u64 { assert tile_number(tile_with(number) ?? geo.TileId { z: 0, x: 0, y: 0 }) == number }
+    for t in [geo.TileId { z: 12, x: 3423, y: 1763 }, geo.TileId { z: 31, x: std.u32.MAX / 2, y: 0 }, geo.TileId { z: 31, x: 5, y: 1_999_999_999 }] {
+        assert tile_with(tile_number(t)) == .Some(t)
+    }
+    assert tile_with(std.u64.MAX) is .None
+}

@@ -63,3 +63,75 @@ pub fn header(view: View, lengths: Lengths, counts: Counts, compressed: bool) ->
 priv fn push_degrees(mut out: std.bytes.Bytes, degrees: f64) {
     out.push_u32_le(((degrees * 10_000_000.0).to_i64() & 0xffffffff).to_u32())
 }
+
+/// The file is not what it should be.
+@derive(Copy)
+pub struct Damaged {}
+
+/// Where a part of the file is.
+@derive(Copy, Eq)
+pub struct Part {
+    pub at: u64,
+    pub len: u64,
+}
+
+/// What a header says.
+pub struct Header {
+    pub root: Part,
+    pub metadata: Part,
+    pub leaves: Part,
+    pub tiles: Part,
+    /// How many tiles there are, or 0 if the file does not say.
+    pub count: u64,
+    /// How the lists and the metadata are compressed, and how the tiles are.
+    pub packing: Packing,
+    pub tile_packing: Packing,
+    /// Whether the tiles can be vector tiles.
+    pub vector: bool,
+    pub view: View,
+}
+
+@derive(Copy, Eq)
+pub enum Packing { Unknown, Plain, Gzip, Other }
+
+/// Reads the first `HEADER_LENGTH` bytes of a file.
+pub fn read_header(bytes: [u8]) -> Header fails { Damaged } {
+    if bytes.len() < HEADER_LENGTH || bytes[0..7] != b"PMTiles" || bytes[7] != 3 { fail Damaged {} }
+    Header {
+        root: part_at(bytes, 8),
+        metadata: part_at(bytes, 24),
+        leaves: part_at(bytes, 40),
+        tiles: part_at(bytes, 56),
+        count: std.bytes.load_u64_le(bytes, 72),
+        packing: packing_of(bytes[97]),
+        tile_packing: packing_of(bytes[98]),
+        vector: bytes[99] <= TILES_ARE_MVT,
+        view: View {
+            min_zoom: bytes[100],
+            max_zoom: bytes[101],
+            west: degrees_at(bytes, 102),
+            south: degrees_at(bytes, 106),
+            east: degrees_at(bytes, 110),
+            north: degrees_at(bytes, 114),
+            center_zoom: bytes[118],
+            center_lon: degrees_at(bytes, 119),
+            center_lat: degrees_at(bytes, 123),
+        },
+    }
+}
+
+priv fn part_at(bytes: [u8], at: u64) -> Part { Part { at: std.bytes.load_u64_le(bytes, at), len: std.bytes.load_u64_le(bytes, at + 8) } }
+
+priv fn packing_of(number: u8) -> Packing {
+    match number {
+        0 => .Unknown,
+        PLAIN => .Plain,
+        GZIP => .Gzip,
+        _ => .Other,
+    }
+}
+
+priv fn degrees_at(bytes: [u8], at: u64) -> f64 {
+    let number: i64 = std.bytes.load_u32_le(bytes, at).to_i64()
+    (if number >= 1 << 31 { number - (1 << 32) } else { number }).to_f64() / 10_000_000.0
+}
