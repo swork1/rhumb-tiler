@@ -68,6 +68,19 @@ test "a command gets the features of a tile in geographic order, with their plac
     assert tiles.cuts.next() is .None
 }
 
+/// What is left of lines or rings with points at these places along one line.
+fn left(parts: Vec<Vec<i64>>, kind: mvt.GeometryType) -> Vec<Vec<i64>> {
+    let rings: Vec<repair.Ring> = [repair.Ring { points: [geo.WorldPoint { x, y: 0 } for x in places], outer: true } for places in parts]
+    [[p.x for p in r.points] for r in without_repeats(rings, kind)]
+}
+
+test "points that repeat the one before go, with lines and rings that are in one place only" {
+    // Lines that meet end to end become one, even with a dot between them.
+    assert left([[1, 1, 2], [5, 5], [2, 3, 3], [4, 3]], .LineString) == [[1, 2, 3], [4, 3]]
+    // A ring comes back to its start by itself.
+    assert left([[1, 2, 2, 3, 1], [1, 1]], .Polygon) == [[1, 2, 3]]
+}
+
 test "features that a command marks as dropped go, but not the first of a layer or one without marks" {
     let dropped: str = POINT.replace("\"b\"", "\"b\",\"dropped\":true")
     let unmarked: str = "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}"

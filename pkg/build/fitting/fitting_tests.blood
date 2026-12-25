@@ -58,6 +58,16 @@ test "a tile with too many features spaces them out before it does anything else
     assert reduced.spaced_out == 3 && reduced.gamma == 1.0 && reduced.dropped == 0
 }
 
+test "a tile that draws nothing still counts what it leaves out" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
+    // Lines there and back that are too short to see. The first one stays, although nothing is left of it.
+    for _ in 0..3u64 { fs.add(line(1, [(10.0, 0.0), (10.08, 0.0), (10.0, 0.0)]), "t") }
+    fs.space_out(1.0)
+    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    let (text, reduced) = rounds(mut fs, FREE.clone())?
+    assert text == "" && reduced.spaced_out == 2
+}
+
 test "dropping in one tile does not concern the rest of the zoom" {
     let (text, reduced) = rounds_with(mut row_of(40), .DropInTile, Limits { features: .Some(20), ..FREE })?
     assert text == "20" && reduced.dropped == 20

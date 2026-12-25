@@ -75,21 +75,27 @@ struct Candidate {
     standing: Standing,
 }
 
+/// The first tile from `from` on that looked at a feature.
+fn Looks.next_tile(l: Looks, from: u64) -> Option<u64> {
+    let i: u64 = l.seen.view_of().partition_point(|s: Seen| -> bool { s.tile < from })
+    if i < l.seen.len() { .Some(l.seen[i].tile) } else { .None }
+}
+
 /// How many features `tile` looked at, or a few more.
 fn Looks.count_in(l: Looks, tile: u64) -> u64 {
     let from: u64 = l.seen.view_of().partition_point(|s: Seen| -> bool { s.tile < tile })
     l.seen.view_of().partition_point(|s: Seen| -> bool { s.tile <= tile }) - from
 }
 
-/// The features that a tile looked at, in geographic order. `placements` are what it draws.
-fn ZoomTiles.candidates(t: ZoomTiles, placements: [Placement], features: Features) -> Vec<Candidate> {
+/// The features that `tile` looked at, in geographic order. `placements` are what it draws.
+fn ZoomTiles.candidates(t: ZoomTiles, tile: u64, placements: [Placement], features: Features) -> Vec<Candidate> {
     let drawn: Vec<u32> = [p.rank for p in placements]
     drawn.sort()
     let out: Vec<Candidate> = []
     // The place in geographic order of the latest point.
     let point_before: u64 = 0
     let standings = Standings.new(features, t.z)
-    for rank in t.looks.ranks_in(placements[0].tile) {
+    for rank in t.looks.ranks_in(tile) {
         let item: Item = features.items[rank.to_u64()]
         let head: Head = features.head(item.at)
         let kind: mvt.GeometryType = features.drawn_kind(head)
@@ -99,16 +105,16 @@ fn ZoomTiles.candidates(t: ZoomTiles, placements: [Placement], features: Feature
             score = point_area(item.key, point_before)
             point_before = item.key
         }
-        if score == 0 { score = features.gaps.find(t.z, placements[0].tile, rank) ?? 0 }
+        if score == 0 { score = features.gaps.find(t.z, tile, rank) ?? 0 }
         if over { continue }
-        let hollow: bool = kind == .LineString && t.lines.is_hollow(placements[0].tile, rank)
+        let hollow: bool = kind == .LineString && t.lines.is_hollow(tile, rank)
         let is_drawn: bool = hollow || has_rank(drawn, rank)
         let number: u64 = head.layer.to_u64()
         let standing: Standing = features.standing_given(rank) ?? standings.next(number, item.key, features.lowest_of(rank))
         // A polygon without a label in the tile is not there at all.
         if kind != head.kind() && !is_drawn { continue }
         let layer: u32 = features.places[head.layer.to_u64()]
-        out.push(Candidate { rank, key: item.key, score, kind, layer, group: number * 3 + kind_slot(kind), drawn: is_drawn, hollow: hollow && t.lines.counts(placements[0].tile, rank), standing })
+        out.push(Candidate { rank, key: item.key, score, kind, layer, group: number * 3 + kind_slot(kind), drawn: is_drawn, hollow: hollow && t.lines.counts(tile, rank), standing })
     }
     out
 }

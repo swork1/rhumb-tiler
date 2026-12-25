@@ -90,12 +90,12 @@ priv struct Chooser {
     tally: Tally,
 }
 
-/// Lets features go as far as `squeeze` says. `placements` are all that the tile would draw. What it draws
+/// Lets features go as far as `squeeze` says. `placements` are all that `tile` would draw. What it draws
 /// in another way is packed after the rest. Once it has more than there is `room` for, no more are added.
-fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, squeeze: Squeeze, room: Room, features: Features) -> Choice {
+fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squeeze: Squeeze, room: Room, features: Features) -> Choice {
     let after: u64 = squeeze.after
     let c = Chooser {
-        tile: placements[0].tile,
+        tile,
         shrink: features.shrink,
         multiplier: features.multiplier,
         notes_taken: features.multiplies() || features.thins_shapes(),
@@ -126,7 +126,7 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, squeeze: Squee
     let clustered: u64 = 0
     let spacing = Spacing.new(std.num.max(features.gamma, squeeze.gamma), t.z)
     let spaced_out: u64 = 0
-    let candidates: Vec<Candidate> = t.candidates(placements.view_of(), features)
+    let candidates: Vec<Candidate> = t.candidates(tile, placements.view_of(), features)
     let seen: Vec<bool> = Vec.filled(features.layers.len(), false)
     for i in 0..candidates.len() {
         let candidate: Candidate = candidates[i]

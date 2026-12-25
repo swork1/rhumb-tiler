@@ -38,6 +38,7 @@ pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features
     while tiles.cuts.next() is .Some(tile) {
         if f.fit_remade(tile, mut tiles, mut features)? is .Some(packed) { return .Some(packed) }
     }
+    if features.commands.before is .None && !f.is_spoiled() { f.count_undrawn(mut tiles, mut features) }
     .None
 }
 
@@ -48,7 +49,8 @@ priv fn ZoomFit.fit_remade(mut f: ZoomFit, tile: u64, mut tiles: ZoomTiles, mut 
     let one: ZoomTiles = place_on(mut made, f.range, f.z, tiles.grids)
     f.coarser = []
     f.tries = 0
-    let packed: Option<Packed> = if one.placements.len() == 0 { .None } else { f.fit_next(mut one, mut made)? }
+    let packed: Option<Packed> = .None
+    if one.placements.len() == 0 { f.count_undrawn(mut one, mut made) } else { packed = f.fit_next(mut one, mut made)? }
     f.coarser = []
     std.mem.swap(mut made.nodes, mut features.nodes)
     features.count_remade(made, std.num.max(f.tries, 1))
@@ -113,7 +115,10 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         f.tries += 1
         let tile: Tile = tiles.draw(features, squeeze, room, choose)
         if lower > 0 { tile = f.draw_coarser(tile.id, lower, mut features, squeeze, tiles.grids, choose) }
-        if tile.len() == 0 { return .None }
+        if tile.len() == 0 {
+            f.count(tile, tiles, mut features)
+            return .None
+        }
         let tally: Tally = tile.tally.clone()
         let count: u64 = tally.estimate(tile.len() + tile.hollow)
         let over: bool = tally.has_too_many(count)
@@ -151,16 +156,33 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
             continue
         }
         tiles.note_steps(tile)
-        if features.shrink.merges() || features.shrink == .ClusterDensest { f.reduced.merged += tile.gone } else { f.reduced.dropped += tile.gone }
-        f.reduced.clustered += tile.clustered
-        f.reduced.spaced_out += tile.spaced_out
-        f.reduced.thinned_out += tile.thinned_out
-        f.reduced.tiny += tile.tiny.to_i64() - tiles.polygons.tiny_in(tile_key(tile.id)).count.to_i64()
-        f.reduced.capped += tile.capped
-        features.count_combined(tile)
-        features.mark_taken(tile.taken)
+        f.count(tile, tiles, mut features)
         return if nothing { .None } else { .Some(Packed { id: tile.id, data }) }
     }
+}
+
+/// Counts what a finished tile did with its features, even if it draws none.
+priv fn ZoomFit.count(mut f: ZoomFit, tile: Tile, tiles: ZoomTiles, mut features: Features) {
+    if features.shrink.merges() || features.shrink == .ClusterDensest { f.reduced.merged += tile.gone } else { f.reduced.dropped += tile.gone }
+    f.reduced.clustered += tile.clustered
+    f.reduced.spaced_out += tile.spaced_out
+    f.reduced.thinned_out += tile.thinned_out
+    f.reduced.tiny += tile.tiny.to_i64() - tiles.polygons.tiny_in(tile_key(tile.id)).count.to_i64()
+    f.reduced.capped += tile.capped
+    features.count_combined(tile)
+    features.mark_taken(tile.taken)
+}
+
+/// Counts the same for the tiles that looked at features without a part of any to draw. As in Tippecanoe, those
+/// drop and merge features like the others.
+priv fn ZoomFit.count_undrawn(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) {
+    let from: u64 = 0
+    while tiles.looks.next_tile(from) is .Some(tile) {
+        from = tile + 1
+        if tiles.go_to(tile_id(f.z, tile)) { continue }
+        f.count(tiles.draw_from(tile, [], features, f.after, f.room(), false), tiles, mut features)
+    }
+    tiles.done = tiles.placements.len()
 }
 
 priv fn ZoomFit.note_too_big(mut f: ZoomFit, big: TooBig) {

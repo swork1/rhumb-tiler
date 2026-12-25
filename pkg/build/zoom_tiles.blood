@@ -186,24 +186,28 @@ pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
     .Some(tile)
 }
 
-/// Draws the tile that comes next, and goes past it. There has to be one. Features go as far as
-/// `squeeze` says. If all stay, the tile only notes what it could drop if it has to `choose` or could
-/// have more than there is `room` for.
+/// Draws the tile that comes next, and goes past it. There has to be one.
 fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile {
-    let start: u64 = t.done
-    let tile = Tile.empty(tile_id(t.z, t.placements[start].tile))
-    t.done = start + t.placements_from(start).len()
-    let tile_number: u64 = t.placements[start].tile
-    if squeeze.after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && features.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !room.may_overflow(t.looks.count_in(tile_number)) {
-        tile.passed = t.passed_on(t.placements_from(start), [], [], features)
-        t.draw_all(mut tile, t.placements_from(start), features, room.cap)
+    let placements: Vec<Placement> = t.placements_from(t.done).to_vec()
+    let tile: u64 = placements[0].tile
+    t.done += placements.len()
+    t.draw_from(tile, placements, features, squeeze, room, choose)
+}
+
+/// Draws the tile `number`, which has these `placements` or none. Features go as far as `squeeze` says. If all
+/// stay, the tile only notes what it could drop if it has to `choose` or could have more than there is `room` for.
+fn ZoomTiles.draw_from(mut t: ZoomTiles, number: u64, placements: Vec<Placement>, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile {
+    let tile = Tile.empty(tile_id(t.z, number))
+    if squeeze.after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && features.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !room.may_overflow(t.looks.count_in(number)) {
+        tile.passed = t.passed_on(number, placements.view_of(), [], [], features)
+        t.draw_all(mut tile, placements.view_of(), features, room.cap)
         tile.tally.room = room
-        tile.tiny = t.polygons.tiny_in(tile_number).count
+        tile.tiny = t.polygons.tiny_in(number).count
         return tile
     }
     let packed: (u64, u64) = (t.polygons.packed.len(), t.lines.packed.len())
-    let choice: Choice = t.choose(t.placements_from(start).to_vec(), squeeze, room, features)
-    tile.passed = t.passed_on(t.placements_from(start), choice.gone, choice.absent, features)
+    let choice: Choice = t.choose(number, placements, squeeze, room, features)
+    tile.passed = t.passed_on(number, placements.view_of(), choice.gone, choice.absent, features)
     tile.hollow = choice.hollow
     tile.clusters = choice.clusters.clone()
     tile.taken = choice.taken.clone()
