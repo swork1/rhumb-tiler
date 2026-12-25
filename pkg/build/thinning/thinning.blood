@@ -53,9 +53,10 @@ pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
     if thinning.rate <= 1.0 { return }
     let counter = Counter.new(thinning, range.max)
     if counter.intervals.len() == 0 { return }
+    let holes = Holes.new(fs.hole_density, range.max)
     fs.lowest.reserve(fs.items.len())
     if fs.denser == 0 && !fs.has_zooms && fs.line_points == 0 && fs.polygon_points == 0 {
-        for _ in 0..fs.items.len() { fs.lowest.push(counter.next()) }
+        for item in fs.items { fs.lowest.push(holes.fill(counter.next(), item.key)) }
         return
     }
     let denser: Vec<u64> = []
@@ -67,7 +68,7 @@ pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
         } else if fs.is_denser(fs.items[rank].key) {
             denser.push(rank)
         } else {
-            lowest = counter.next()
+            lowest = holes.fill(counter.next(), fs.items[rank].key)
         }
         if head.flags & HAS_MIN != 0 { lowest |= OWN }
         fs.lowest.push(lowest)
