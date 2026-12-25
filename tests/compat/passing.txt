@@ -52,6 +52,7 @@ tests/multilayer/out/-ltogether_-z3.json
 tests/multilayer/out/-nseparate_-z3.json
 tests/multilinestring/out/-z1.json
 tests/muni/out/-Z11_-z11.json
+tests/muni/out/-Z11_-z11_--calculate-feature-density.json
 tests/muni/out/-Z11_-z11_--hilbert.json
 tests/muni/out/-Z11_-z11_--prefer-radix-sort.json
 tests/muni/out/-Z11_-z11_-g2.json

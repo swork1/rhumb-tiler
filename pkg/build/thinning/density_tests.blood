@@ -1,0 +1,17 @@
+namespace build
+
+test "a feature is as dense as it is close to the latest one that would stay" {
+    let d = Densities.new(true, 0)
+    let found: Vec<i64> = []
+    // The first is far from the start. The one at 10.25 would go, so it is as dense as that, and the next is not.
+    for p in [10.0f64, 10.25, 10.5, 10.5, 12.5, 12.0] {
+        d.go_past((p * d.spacing.pixel).to_u64())
+        found.push(d.latest)
+    }
+    assert found == [0, 0, 2, 2, 0, 255]
+}
+
+test "a density is a whole number up to 255, unless Tippecanoe's does not fit" {
+    assert density_of(0.3) == 3 && density_of(0.001) == 255 && density_of(0.0) == 255
+    assert density_of(1.0e-10) == -2147483648
+}

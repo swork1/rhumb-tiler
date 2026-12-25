@@ -1,0 +1,65 @@
+/// Density: tiles say of each feature how close it is to the one before it, as an attribute.
+///
+/// The rule is Tippecanoe's. A feature that `Spacing` would keep with a gamma of 1 is as dense as it is close, in
+/// pixels, to the latest one kept before it. Any other is as dense as that one.
+namespace build
+
+const DENSITY_NAME: str = "tippecanoe_feature_density"
+
+/// The density of features that nothing is close to is 0. This is the highest, and that of the first ones.
+const MOST_DENSE: i64 = 255
+
+/// How dense the feature at `rank` is.
+@derive(Copy)
+struct Density {
+    rank: u32,
+    value: i64,
+}
+
+/// Works out densities while a tile goes over its features.
+struct Densities {
+    wanted: bool,
+    spacing: Spacing,
+    latest: i64,
+    /// Those of the features that the tile takes in, in order of rank.
+    found: Vec<Density>,
+}
+
+/// Has tiles say how dense features are. Call this before `sort`.
+pub fn Features.show_density(mut fs: Features) { fs.shows_density = true }
+
+fn Densities.new(wanted: bool, z: u8) -> Densities { Densities { wanted, spacing: Spacing.new(1.0, z), latest: MOST_DENSE, found: [] } }
+
+/// Goes past the feature whose place in geographic order is `key`.
+fn Densities.go_past(mut d: Densities, key: u64) {
+    if !d.wanted { return }
+    let before: f64 = d.spacing.before.to_f64()
+    if !d.spacing.is_crowded(key) { d.latest = density_of((key.to_f64() - before) / d.spacing.pixel) }
+}
+
+/// Notes that the tile takes in the feature that it went past last.
+fn Densities.note(mut d: Densities, rank: u32) { if d.wanted { d.found.push(Density { rank, value: d.latest }) } }
+
+/// The density of a feature this many pixels from the one before.
+fn density_of(distance: f64) -> i64 {
+    if distance <= 0.0 { return MOST_DENSE }
+    let value: f64 = 1.0 / distance
+    // As in Tippecanoe, a number that does not fit in 32 bits becomes the lowest that does.
+    if value >= 2147483648.0 { return std.i32.MIN.to_i64() }
+    std.num.min(value.to_i64(), MOST_DENSE)
+}
+
+/// Gives every layer a number for the name of the attribute, if tiles have it.
+fn Features.name_density(mut fs: Features) {
+    if !fs.shows_density { return }
+    let rules: AttributeRules = fs.rules.clone()
+    for l in mut fs.layers { l.density_number = .Some(l.number_of(DENSITY_NAME, NO_PLACE, rules)) }
+}
+
+/// Adds the density of the feature at `rank` to the latest one in `layer`, whose place is `place`. As in
+/// Tippecanoe, it goes after all other attributes, and only features that the tile has in the end count.
+fn Features.add_density(fs: Features, mut layer: mvt.Layer, place: u64, densities: Vec<Density>, rank: u32, mut combined: Vec<Combined>) {
+    let .Some(number) = fs.layers[place].density_number else { return }
+    let i: u64 = densities.view_of().partition_point(|d: Density| -> bool { d.rank < rank })
+    add_mark(mut layer, number, .Sint(densities[i].value), mut combined)
+}

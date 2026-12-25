@@ -18,6 +18,8 @@ pub struct Features {
     gamma: f64,
     /// Whether tiles that are too big raise it.
     raises_gamma: bool,
+    /// Whether tiles say how dense features are.
+    shows_density: bool,
     thinned: Thinned,
     multiplier: Multiplier,
     /// How big each item is. Empty unless tiles draw features by size.
@@ -107,6 +109,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         clustering: Clustering.new(),
         gamma: 0.0,
         raises_gamma: false,
+        shows_density: false,
         thinned: Thinned { lines: false, polygons: false },
         multiplier: Multiplier.new(),
         sizes: [],

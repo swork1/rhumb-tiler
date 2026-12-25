@@ -29,3 +29,14 @@ test "gamma goes up from 1 by a quarter at a time, until it is at least 10" {
     }
     assert steps.len() == 12 && steps[0] == 1.0 && steps[1] == 1.25 && steps[11] > 10.0
 }
+
+test "in a row of points that are equally far apart, the last bit decides as it does for Tippecanoe" {
+    // Checked against C's exp and log. Where the power comes out lower, the second point goes too.
+    for steps in 1..32 {
+        let apart: f64 = steps.to_f64() / 32.0
+        let places: Vec<f64> = [10.0, 10.0 + apart]
+        let spacing = Spacing.new(1.0, 0)
+        for p in places { let _ = spacing.is_crowded((p * spacing.pixel).to_u64()) }
+        assert spacing.is_closer(apart) == (steps == 3 || steps == 7 || steps == 11)
+    }
+}

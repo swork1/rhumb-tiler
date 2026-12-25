@@ -20,8 +20,8 @@ priv struct Arranged {
 }
 
 /// The features of `drawn` as the options arrange them, and no more than `cap`. `members` says where each
-/// comes from, and `place` is that of the layer in `tile`, which counts what is left out.
-fn ZoomTiles.arrange(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, features: Features, mut tile: Tile, place: u64, cap: u64) -> mvt.Layer {
+/// comes from, and `place` is that of the layer in `tile`, which counts what is left out. `combined` gets what the arranged features say about themselves.
+fn ZoomTiles.arrange(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, features: Features, mut tile: Tile, place: u64, cap: u64, mut combined: Vec<Combined>) -> mvt.Layer {
     let how: Arrangement = features.arrangement
     let list: Vec<u64> = [i for i in 0..drawn.len()]
     // Input order comes back after merging.
@@ -74,6 +74,7 @@ fn ZoomTiles.arrange(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, featu
             continue
         }
         out.start_copy(drawn, k.at, mark)
+        features.add_density(mut out, place, tile.densities, members[k.at].rank, mut combined)
         for part in parts {
             out.start_part()
             for p in part { out.add_point(p) }

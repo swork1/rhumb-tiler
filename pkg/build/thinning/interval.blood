@@ -18,10 +18,14 @@ const LN_2: Pair = Pair { hi: 0.6931471805599453, lo: 0.000000000000000023190468
 const TERMS: u64 = 26
 
 /// `rate` to the power of `zooms`, with Tippecanoe's rounding. `rate` is above 1.
-fn interval(rate: f64, zooms: u32) -> f64 {
-    let x: f64 = natural_log(rate) * zooms.to_f64()
-    // Past the largest number. Nothing is ever counted that far.
+fn interval(rate: f64, zooms: u32) -> f64 { power(rate, zooms.to_f64()) }
+
+/// The same for any `base` above 0 and any exponent.
+fn power(base: f64, exponent: f64) -> f64 {
+    let x: f64 = natural_log(base) * exponent
+    // Past the largest number, or below the smallest. Nothing is ever that far.
     if x > 709.0 { return std.f64.INFINITY }
+    if x < -709.0 { return 0.0 }
     exponential(x).hi
 }
 
