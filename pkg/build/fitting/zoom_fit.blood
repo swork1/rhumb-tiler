@@ -2,7 +2,7 @@
 /// it fits. If that means dropping more features than the tiles before it did, the zoom is done again.
 namespace build
 
-/// A tile that fits, compressed.
+/// A tile that fits, compressed if the limits say so.
 pub struct Packed {
     pub id: geo.TileId,
     pub data: Vec<u8>,
@@ -126,7 +126,7 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         // A command can leave nothing of the tile.
         let nothing: bool = features.runs_commands() && encoded.is_empty()
         let too_many: bool = over && !nothing
-        let data: Vec<u8> = if too_many || nothing { [] } else { std.compress.gzip.compress(encoded.view_of()) }
+        let data: Vec<u8> = if too_many || nothing { [] } else if f.limits.compress { std.compress.gzip.compress(encoded.view_of()) } else { encoded.view_of().to_vec() }
         let size: u64 = tally.estimate(data.len())
         if !nothing && (too_many || tally.is_too_large(size)) {
             let raised: Option<f64> = if features.raises_gamma { raised_gamma(std.num.max(features.gamma, squeeze.gamma)) } else { .None }

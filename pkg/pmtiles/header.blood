@@ -34,12 +34,13 @@ pub struct Counts {
     pub contents: u64,
 }
 
-/// `mvt` tiles, and gzip for them and everything else that is compressed.
+/// `mvt` tiles, and the two ways to store them. Everything else is always compressed with gzip.
 const TILES_ARE_MVT: u8 = 1
+const PLAIN: u8 = 1
 const GZIP: u8 = 2
 
-/// The header of a file with its tiles in order of number.
-pub fn header(view: View, lengths: Lengths, counts: Counts) -> std.bytes.Bytes {
+/// The header of a file with its tiles in order of number, and `compressed` with gzip or not.
+pub fn header(view: View, lengths: Lengths, counts: Counts, compressed: bool) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     out.push_str("PMTiles")
     out.push_byte(3)
@@ -50,7 +51,7 @@ pub fn header(view: View, lengths: Lengths, counts: Counts) -> std.bytes.Bytes {
         at += length
     }
     for count in [counts.tiles, counts.entries, counts.contents] { out.push_u64_le(count) }
-    out.push_bytes([1, GZIP, GZIP, TILES_ARE_MVT, view.min_zoom, view.max_zoom])
+    out.push_bytes([1, GZIP, if compressed { GZIP } else { PLAIN }, TILES_ARE_MVT, view.min_zoom, view.max_zoom])
     for degrees in [view.west, view.south, view.east, view.north] { push_degrees(mut out, degrees) }
     out.push_byte(view.center_zoom)
     push_degrees(mut out, view.center_lon)
