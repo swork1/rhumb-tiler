@@ -15,6 +15,8 @@ struct Choice {
     /// How many of those are clustered because they are close together, and all clusters in order.
     clustered: u64,
     clusters: Vec<Cluster>,
+    /// How many of those are too close to another one.
+    spaced_out: u64,
     /// How many of those are thinned out, and all that the tile takes in, if more points stay than the drop
     /// rate allows.
     thinned_out: u64,
@@ -119,6 +121,8 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, after: u64, ro
     let samples = Samples.new()
     let gap: u64 = features.clustering.gap_at(t.z)
     let clustered: u64 = 0
+    let spacing = Spacing.new(features.gamma, t.z)
+    let spaced_out: u64 = 0
     let candidates: Vec<Candidate> = t.candidates(placements.view_of(), features)
     let seen: Vec<bool> = Vec.filled(features.layers.len(), false)
     for i in 0..candidates.len() {
@@ -129,6 +133,13 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, after: u64, ro
             continue
         }
         c.drops_rest = false
+        if spacing.is_crowded(candidate.key) && c.newest[candidate.group] is .Some(into) {
+            c.gone.push(Fate { rank: candidate.rank, into })
+            c.absent.push(candidate.rank)
+            c.drops_rest = true
+            spaced_out += 1
+            continue
+        }
         if (candidate.key < c.before || candidate.key - c.before < gap) && gap > 0 && c.newest[candidate.group] is .Some(into) {
             t.cluster(mut c, candidate, into, !features.clustering.keeps_place, features)
             c.drops_rest = true
@@ -157,7 +168,7 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, after: u64, ro
     }
     drawn.sort_by { (a: (Placement, u32), b: (Placement, u32)) -> std.Ordering => compare_drawn(a, b, features) }
     features.count_sequences(mut c.taken)
-    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), clustered, clusters: c.clusters.clone(), thinned_out: c.thinned_out, taken: c.taken.clone(), joined: c.joined, absent: c.absent.clone(), tiny: c.tiny.count, hollow: c.hollow, tally: c.tally.clone(), samples: move samples, layers: count_true(seen) }
+    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), clustered, clusters: c.clusters.clone(), spaced_out, thinned_out: c.thinned_out, taken: c.taken.clone(), joined: c.joined, absent: c.absent.clone(), tiny: c.tiny.count, hollow: c.hollow, tally: c.tally.clone(), samples: move samples, layers: count_true(seen) }
 }
 
 /// By layer, then in the order to draw, then a feature before those that are merged into it.

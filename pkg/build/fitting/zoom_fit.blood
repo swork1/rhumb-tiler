@@ -83,6 +83,7 @@ pub fn ZoomFit.again(mut f: ZoomFit, mut tiles: ZoomTiles) -> bool {
     f.reduced.dropped = 0
     f.reduced.merged = 0
     f.reduced.clustered = 0
+    f.reduced.spaced_out = 0
     f.reduced.thinned_out = 0
     f.reduced.tiny = 0
     f.reduced.capped = 0
@@ -148,6 +149,7 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         tiles.note_steps(tile)
         if features.shrink.merges() || features.shrink == .ClusterDensest { f.reduced.merged += tile.gone } else { f.reduced.dropped += tile.gone }
         f.reduced.clustered += tile.clustered
+        f.reduced.spaced_out += tile.spaced_out
         f.reduced.thinned_out += tile.thinned_out
         f.reduced.tiny += tile.tiny.to_i64() - tiles.polygons.tiny_in(tile_key(tile.id)).count.to_i64()
         f.reduced.capped += tile.capped

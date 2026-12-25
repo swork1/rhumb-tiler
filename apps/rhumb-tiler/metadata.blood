@@ -42,6 +42,7 @@ fn strategies(zooms: [Option<LeftOut>]) -> Option<str> {
         if zoom is .Some(z) {
             for (name, count) in [
                 ("dropped_by_rate", z.thinned_out),
+                ("dropped_by_gamma", z.reduced.spaced_out),
                 ("dropped_as_needed", z.reduced.dropped),
                 ("coalesced_as_needed", z.reduced.merged + z.reduced.clustered),
                 ("detail_reduced", z.reduced.coarser),

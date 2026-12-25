@@ -34,6 +34,8 @@ pub struct Options {
     pub order: build.DrawOrder,
     pub arrangement: build.Arrangement,
     pub clustering: build.Clustering,
+    /// How much features that are close together are spaced out.
+    pub gamma: f64,
     pub multiplier: build.Multiplier,
     /// Whether only the highest zoom does not cluster.
     pub cluster_below_highest: bool,
@@ -115,6 +117,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         order: .Geographic,
         arrangement: build.Arrangement.new(),
         clustering: build.Clustering.new(),
+        gamma: 0.0,
         multiplier: build.Multiplier.new(),
         cluster_below_highest: false,
         limit_features: true,
@@ -191,6 +194,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "extend-zooms-if-still-dropping-maximum" => o.most_added = parse_count(value, "Maximum number by which to extend zooms")?,
         "minimum-zoom" => o.minzoom = parse_zoom(value, "Minzoom")?,
         "base-zoom" => o.thinning.set_base(value)?,
+        "gamma" => o.gamma = parse_gamma(value)?,
         "drop-rate" => o.thinning.set_rate(value)?,
         "limit-base-zoom-to-maximum-zoom" => o.thinning.past_highest = false,
         "retain-points-multiplier" => o.multiplier.times = parse_multiplier(value, name)?,
@@ -310,6 +314,15 @@ priv fn parse_simplification(text: str, name: str) -> f64 fails { command.Stop }
     }
     if !(scale > 0.0) { fail command.Stop { status: command.USAGE, message: "--$name must be > 0" } }
     scale
+}
+
+priv fn parse_gamma(text: str) -> f64 fails { command.Stop } {
+    let gamma: f64 = std.num.parse_f64(text) catch {
+        _ => fail command.Stop { status: command.USAGE, message: "Gamma must be a number (got $text)" }
+    }
+    // Below 0, Tippecanoe only stops thinning out by the drop rate, and only if that is given with a base zoom.
+    if !(gamma >= 0.0) { fail command.unsupported("a gamma below 0 is") }
+    gamma
 }
 
 priv fn parse_projection(text: str) -> geo.Projection fails { command.Stop } {

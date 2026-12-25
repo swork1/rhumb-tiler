@@ -193,7 +193,7 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, room: Room, 
     let tile = Tile.empty(tile_id(t.z, t.placements[start].tile))
     t.done = start + t.placements_from(start).len()
     let tile_number: u64 = t.placements[start].tile
-    if after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && !features.thins_in_tiles() && !room.may_overflow(t.looks.count_in(tile_number)) {
+    if after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && features.gamma <= 0.0 && !features.thins_in_tiles() && !room.may_overflow(t.looks.count_in(tile_number)) {
         tile.passed = t.passed_on(t.placements_from(start), [], [], features)
         t.draw_all(mut tile, t.placements_from(start), features, room.cap)
         tile.tally.room = room
@@ -210,9 +210,10 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, room: Room, 
     t.note_unseen(mut tile, choice.placements, features)
     t.polygons.packed.truncate(packed.0)
     t.lines.packed.truncate(packed.1)
-    tile.gone = choice.gone.len() - choice.clustered - choice.thinned_out + choice.joined
+    tile.gone = choice.gone.len() - choice.clustered - choice.spaced_out - choice.thinned_out + choice.joined
     tile.thinned_out = choice.thinned_out
     tile.clustered = choice.clustered
+    tile.spaced_out = choice.spaced_out
     tile.tiny = choice.tiny
     tile.tally = choice.tally.clone()
     // A layer that is cut short on purpose lifts what kept the tile from being finished.

@@ -1,0 +1,21 @@
+namespace build
+
+/// Which of the features at `places`, in pixels from the start of a tile of zoom 0, stay.
+fn spaced(gamma: f64, places: [f64]) -> Vec<f64> {
+    let spacing = Spacing.new(gamma, 0)
+    [p for p in places if !spacing.is_crowded((p * spacing.pixel).to_u64())]
+}
+
+test "features less than a pixel apart are spaced out, and more so with a higher gamma" {
+    let places: Vec<f64> = [10.0, 10.25, 10.375, 10.5625, 10.75, 12.0, 13.0]
+    assert spaced(0.0, places.view_of()) == places
+    // The first one that goes is a quarter away. With 1, the next that is a quarter away or more stays.
+    assert spaced(1.0, places.view_of()) == [10.0, 10.375, 10.75, 12.0, 13.0]
+    // With 2, half a pixel or more.
+    assert spaced(2.0, places.view_of()) == [10.0, 10.5625, 12.0, 13.0]
+}
+
+test "features at the same place are never far enough apart" {
+    let places: Vec<f64> = [10.0, 10.0, 10.0, 11.0]
+    assert spaced(1.0, places.view_of()) == [10.0, 11.0]
+}

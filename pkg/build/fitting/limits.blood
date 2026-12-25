@@ -85,6 +85,8 @@ pub struct Reduced {
     pub merged: u64,
     /// Features clustered because they are close together, counted in the same way.
     pub clustered: u64,
+    /// Features left out because others are too close, counted in the same way.
+    pub spaced_out: u64,
     /// Features thinned out, counted in the same way, if more points stay than the drop rate allows.
     pub thinned_out: u64,
     /// How many more tiny polygons there were than the zoom counted, or fewer if this is negative.
@@ -99,4 +101,4 @@ pub struct Reduced {
     pub features: u64,
 }
 
-fn Reduced.none() -> Reduced { Reduced { dropped: 0, merged: 0, clustered: 0, thinned_out: 0, tiny: 0, capped: 0, coarser: 0, bytes: 0, features: 0 } }
+fn Reduced.none() -> Reduced { Reduced { dropped: 0, merged: 0, clustered: 0, spaced_out: 0, thinned_out: 0, tiny: 0, capped: 0, coarser: 0, bytes: 0, features: 0 } }

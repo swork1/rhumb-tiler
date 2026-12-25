@@ -85,6 +85,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     for b in o.clip_boxes { features.cut_to(b.west, b.south, b.east, b.north) }
     features.shrink_by(o.shrink())
     features.cluster_by(o.clustering)
+    features.space_out(o.gamma)
     features.multiply_by(o.multiplier)
     if move chosen is .Some(f) { features.filter_by(move f) }
     if o.extra_detail is .Some(d) { features.draw_extra(d) }
