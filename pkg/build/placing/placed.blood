@@ -64,6 +64,7 @@ priv fn Features.lines_in_boxes(fs: Features, parts: Vec<Vec<geo.WorldPoint>>) -
     let lines = clip.Pieces.new()
     let spare = clip.Pieces.new()
     for part in parts {
+        if part.len() == 0 { continue }
         lines.start_line()
         for p in part { lines.add_point(fs.grid.to_units(p), false) }
     }

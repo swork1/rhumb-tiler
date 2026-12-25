@@ -41,6 +41,11 @@ test "a feature outside the box leaves no trace, but for the adjusted bounds" {
     assert boxed_text(shape_of(.LineString, [[(23.0, 0.0), (30.0, 0.0)]])) == "nothing"
 }
 
+test "a line without positions is left out of a box, and a line beside it stays" {
+    assert boxed(0, [shape_of(.LineString, [[]])]).is_empty()
+    assert boxed_text(shape_of(.LineString, [[], [(0.0, 0.0), (1.0, 0.0)]])) == boxed_text(shape_of(.LineString, [[(0.0, 0.0), (1.0, 0.0)]]))
+}
+
 /// Whether zoom `z` cannot hold the points whole.
 fn too_wide(points: Vec<(f64, f64)>, z: u8) -> bool {
     let fs = Features.new(AttributeRules.new(), .Degrees, z)
