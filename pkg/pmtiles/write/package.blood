@@ -1,0 +1,6 @@
+/// `pmtiles.write`: writes PMTiles files.
+Package {
+    name: "pmtiles.write"
+    caps: [.Fs]
+    deps: [Dep { name: "geo" }, Dep { name: "pmtiles" }]
+}

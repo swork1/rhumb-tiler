@@ -1,0 +1,28 @@
+/// The numbers of tiles. All tiles of a zoom come after those of the zooms below it. Within a zoom they follow a
+/// Hilbert curve, so tiles that are close together on the map are often close together in the file.
+namespace pmtiles
+
+/// The number of a tile, which has to be one that its zoom has.
+pub fn tile_number(tile: geo.TileId) -> u64 {
+    let number: u64 = 0
+    for z in 0..tile.z { number += 1u64 << (2 * z.to_u64()) }
+    let x: u64 = tile.x.to_u64()
+    let y: u64 = tile.y.to_u64()
+    let side: u64 = 1u64 << tile.z.to_u64()
+    while side > 1 {
+        side /= 2
+        // The curve goes through the quarters down on the left, and up on the right.
+        let east: bool = x >= side
+        let south: bool = y >= side
+        if east { x -= side }
+        if south { y -= side }
+        let quarter: u64 = if east { if south { 2 } else { 3 } } else { if south { 1 } else { 0 } }
+        number += quarter * side * side
+        if south { continue }
+        // In the northern quarters it lies on its side, the other way around in the last one.
+        let across: u64 = if east { side - 1 - x } else { x }
+        x = if east { side - 1 - y } else { y }
+        y = across
+    }
+    number
+}

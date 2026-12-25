@@ -1,0 +1,53 @@
+namespace pmtiles.write
+
+const WORLD: pmtiles.View = pmtiles.View { min_zoom: 0, max_zoom: 1, west: -180.0, south: -85.0, east: 180.0, north: 85.0, center_zoom: 0, center_lon: 0.0, center_lat: 0.0 }
+
+fn at_zoom_1(x: u32, y: u32) -> geo.TileId { geo.TileId { z: 1, x, y } }
+
+/// Writes some tiles, and finishes the file or not.
+fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let w = Writer.create("/t.pmtiles")?
+    defer Writer.close(move w)
+    w.add_tile(geo.TileId { z: 0, x: 0, y: 0 }, [9, 9])?
+    w.add_tile(at_zoom_1(1, 0), [7])?
+    w.keep_first(1)?
+    // The last three have the numbers 4, 2 and 3.
+    for (x, y, data) in [(1u32, 0u32, 9u8), (0, 1, 5), (1, 1, 5)] { w.add_tile(at_zoom_1(x, y), [data, data])? }
+    if finish { w.finish(WORLD, "{}")? }
+}
+
+/// The number at `at` in the header.
+fn number_in(file: Vec<u8>, at: u64) -> u64 { std.bytes.load_u64_le(file.view_of(), at) }
+
+test "tiles are in order of number, and the same data is there once" {
+    provide { std.sys.MemFs } {
+        write_some(true)?
+        let file: Vec<u8> = std.sys.Fs.read("/t.pmtiles")?
+        // Zoom 0, then the two in a row that are the same, and then one that is the same as zoom 0.
+        assert number_in(file, 72) == 4 && number_in(file, 80) == 3 && number_in(file, 88) == 2
+        assert file[number_in(file, 56)..file.len()] == [9, 9, 5, 5]
+        let root: Vec<u8> = std.compress.gzip.decompress(file[127..127 + number_in(file, 16)], 1000)?
+        assert root == [3, 0, 2, 2, 1, 2, 1, 2, 2, 2, 1, 0, 1]
+        let metadata: Vec<u8> = std.compress.gzip.decompress(file[number_in(file, 24)..number_in(file, 40)], 1000)?
+        assert metadata == std.bytes.of_str("{}")
+    }
+}
+
+test "only a finished file gets the name, and then the others are gone" {
+    provide { std.sys.MemFs } {
+        write_some(false)?
+        assert !std.sys.Fs.exists("/t.pmtiles")?
+        std.sys.Fs.remove("/t.pmtiles$WAITING")?
+        write_some(true)?
+        assert std.sys.Fs.exists("/t.pmtiles")?
+        for ending in [WAITING, UNFINISHED] { assert !std.sys.Fs.exists("/t.pmtiles$ending")? }
+    }
+}
+
+test "a file that is there already is left alone" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/t.pmtiles$WAITING", [1])?
+        assert (try write_some(true)) is .Err(_)
+        assert std.sys.Fs.read("/t.pmtiles$WAITING")? == [1]
+    }
+}

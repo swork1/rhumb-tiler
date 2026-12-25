@@ -1,0 +1,68 @@
+/// The lists of where each tile is in the file. A reader gets the first one with the header. If it would be too
+/// long for that, it lists others instead, which hold the tiles.
+namespace pmtiles
+
+/// Where the data of some tiles is.
+@derive(Copy, Eq)
+pub struct Entry {
+    /// The number of the first tile.
+    pub number: u64,
+    /// How many tiles in a row have this data, or 0 for another list that starts with this tile.
+    pub run: u64,
+    /// From the start of the tile data, or of the other lists.
+    pub at: u64,
+    pub len: u64,
+}
+
+/// The lists, compressed.
+pub struct Directories {
+    pub root: Vec<u8>,
+    pub leaves: Vec<u8>,
+}
+
+/// How long the header and the first list can be together.
+const FIRST_READ: u64 = 16_384
+
+/// How many tiles go in each of the other lists. If that makes the first one too long, twice as many.
+const LEAF_ENTRIES: u64 = 4096
+
+/// Packs the entries, which are in order of number.
+pub fn pack_directories(entries: [Entry]) -> Directories {
+    let root: Vec<u8> = packed_list(entries)
+    let leaves: Vec<u8> = []
+    let each: u64 = LEAF_ENTRIES
+    while root.len() > FIRST_READ - HEADER_LENGTH {
+        leaves.clear()
+        let lists: Vec<Entry> = []
+        let from: u64 = 0
+        while from < entries.len() {
+            let leaf: Vec<u8> = packed_list(entries[from..std.num.min(from + each, entries.len())])
+            lists.push(Entry { number: entries[from].number, run: 0, at: leaves.len(), len: leaf.len() })
+            leaves.append_move(leaf)
+            from += each
+        }
+        root = packed_list(lists.view_of())
+        each *= 2
+    }
+    Directories { root, leaves }
+}
+
+/// One list: how many entries it has, then each field of all of them. Numbers are counted from the entry before, and
+/// a place right after the entry before is 0.
+priv fn packed_list(entries: [Entry]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    mvt.push_varint(mut out, entries.len())
+    let before: u64 = 0
+    for e in entries {
+        mvt.push_varint(mut out, e.number - before)
+        before = e.number
+    }
+    for e in entries { mvt.push_varint(mut out, e.run) }
+    for e in entries { mvt.push_varint(mut out, e.len) }
+    let next: Option<u64> = .None
+    for e in entries {
+        mvt.push_varint(mut out, if next == .Some(e.at) { 0 } else { e.at + 1 })
+        next = .Some(e.at + e.len)
+    }
+    std.compress.gzip.compress(out.view_of())
+}
