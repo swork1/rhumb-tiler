@@ -19,13 +19,26 @@ pub struct TileRow {
 /// An MBTiles file being written. `close` it on every path, or the compiler objects.
 pub linear struct Writer {
     db: bsqlite.Database,
-    /// How many tiles it has.
+    /// How many tiles it has stored.
     pub count: u64,
+    /// The last rows of `map` and `images` that were there before, if it adds to a tileset.
+    before: Option<(i64, i64)>,
+}
+
+/// There is a file, but not with a tileset that can be added to: it has other tables than ours. Tippecanoe's have
+/// one with statistics, and bsqlite does not write to files with that.
+@derive(Copy)
+pub struct NotOurs {}
+
+/// The tileset has a tile at this place already.
+@derive(Copy)
+pub struct AlreadyThere {
+    pub at: Place,
 }
 
 /// Creates a new MBTiles file with Tippecanoe's schema and no tiles yet.
 pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.Error } {
-    let w = Writer { db: bsqlite.Database.open_writer(path, "")?, count: 0 }
+    let w = Writer { db: bsqlite.Database.open_writer(path, "")?, count: 0, before: .None }
     errdefer Writer.close(move w)
     for sql in [CREATE_METADATA, CREATE_MAP, CREATE_IMAGES, CREATE_TILES_VIEW, "BEGIN"] {
         let _ = w.db.exec(sql)?
@@ -33,8 +46,32 @@ pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.E
     w
 }
 
+/// Opens the MBTiles file at `path` to add tiles and metadata to those that it has. Nothing in it changes before
+/// `finish`.
+pub fn Writer.extend(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.Error, NotOurs } {
+    let db = bsqlite.Database.open_writer(path, "") catch { bsqlite.Error.Unsupported => fail NotOurs {}, _ => ? }
+    let w = Writer { db: move db, count: 0, before: .None }
+    errdefer Writer.close(move w)
+    let view: Vec<bsqlite.OutRow> = w.db.query_params("SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'tiles' AND sql = ?", [bsqlite.OwnedVal.text(CREATE_TILES_VIEW)])?.rows
+    if view.len() == 0 { fail NotOurs {} }
+    let _ = w.db.exec("BEGIN")?
+    w.before = .Some((w.last_row("map")?, w.last_row("images")?))
+    w
+}
+
+priv fn Writer.last_row(mut w: Writer, table: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows: Vec<bsqlite.OutRow> = w.db.query("SELECT rowid FROM $table ORDER BY rowid DESC LIMIT 1")?.rows
+    if rows.len() == 0 { 0 } else { whole(rows[0].vals[0]) }
+}
+
 /// Stores one tile. Tiles can come in any order, but each only once.
-pub fn Writer.add_tile(mut w: Writer, t: TileRow) needs { std.sys.Fs } fails { bsqlite.Error } {
+pub fn Writer.add_tile(mut w: Writer, t: TileRow) needs { std.sys.Fs } fails { bsqlite.Error, AlreadyThere } {
+    if w.before is .Some(_) {
+        let place: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.Int(t.z.to_i64()), bsqlite.OwnedVal.Int(t.x.to_i64()), bsqlite.OwnedVal.Int(tms_row(t.z, t.y).to_i64())]
+        if w.db.query_params("SELECT 1 FROM map WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)?.rows.len() > 0 {
+            fail AlreadyThere { at: Place { z: t.z, x: t.x, y: t.y } }
+        }
+    }
     let id: str = tile_id(t.z, t.x, t.y)
     let _ = w.db.exec_params("INSERT INTO map (zoom_level, tile_column, tile_row, tile_id) VALUES (?, ?, ?, ?)", [
         bsqlite.OwnedVal.Int(t.z.to_i64()),
@@ -54,19 +91,26 @@ pub fn Writer.add_tile(mut w: Writer, t: TileRow) needs { std.sys.Fs } fails { b
 pub fn Writer.keep_first(mut w: Writer, count: u64) needs { std.sys.Fs } fails { bsqlite.Error } {
     if w.count == count { return }
     // Rows are numbered from 1.
-    for sql in ["DELETE FROM map WHERE rowid > ?", "DELETE FROM images WHERE rowid > ?"] {
-        let _ = w.db.exec_params(sql, [bsqlite.OwnedVal.Int(count.to_i64())])?
+    let (map, images) = w.before ?? (0, 0)
+    for (sql, before) in [("DELETE FROM map WHERE rowid > ?", map), ("DELETE FROM images WHERE rowid > ?", images)] {
+        let _ = w.db.exec_params(sql, [bsqlite.OwnedVal.Int(before + count.to_i64())])?
     }
     w.count = count
 }
 
-/// Stores the metadata rows, saves everything, and builds the indexes. Call it once, after the last tile.
+/// Stores the metadata rows, saves everything, and builds the indexes. Rows that were there before stay as they are.
+/// Call it once, after the last tile.
 pub fn Writer.finish(mut w: Writer, metadata: [Entry]) needs { std.sys.Fs } fails { bsqlite.Error } {
     for e in metadata {
+        if w.before is .Some(_) && w.db.query_params("SELECT 1 FROM metadata WHERE name = ?", [bsqlite.OwnedVal.text(e.name)])?.rows.len() > 0 { continue }
         let _ = w.db.exec_params("INSERT INTO metadata (name, value) VALUES (?, ?)", [
             bsqlite.OwnedVal.text(e.name),
             bsqlite.OwnedVal.text(e.value),
         ])?
+    }
+    if w.before is .Some(_) {
+        let _ = w.db.exec("COMMIT")?
+        return
     }
     for sql in ["COMMIT", CREATE_MAP_INDEX, CREATE_IMAGES_INDEX, CREATE_NAME_INDEX] {
         let _ = w.db.exec(sql)?

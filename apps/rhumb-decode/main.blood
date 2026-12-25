@@ -29,7 +29,12 @@ fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio } fails { c
                 if !o.file.is_valid_utf8() { fail command.unsupported("$path: a file name that is not valid UTF-8 is") }
                 let reader = mbtiles.Reader.open(path)?
                 defer mbtiles.Reader.close(move reader)
-                if o.tile is .Some(at) { decode_one(o, mut p, mut reader, at)? } else { decode_all(o, mut p, mut reader)? }
+                if o.tile is .Some(at) {
+                    decode_one(o, mut p, at, { place => reader.tile(place)? })?
+                } else {
+                    let places: Vec<mbtiles.Place> = reader.places()?
+                    decode_all(o, mut p, reader.metadata()?, places, { i => reader.tile(places[i])? })?
+                }
             }
             .Tile => {
                 let at = o.tile ?? fail command.Stop { status: command.USAGE, message: "Must specify zoom/x/y to decode a single pbf file" }
@@ -37,13 +42,15 @@ fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio } fails { c
                 std.sys.Fs.read_into_os(o.file, mut data)?
                 p.push_tile(o, at, data.view_of())?
             }
-            .Folder => fail command.unsupported("$path: a folder of tiles is")
+            .Folder => decode_folder(o, mut p, path)?
             .Pmtiles => fail command.unsupported("$path: PMTiles input is")
         }
         write_out(mut p)?
     } catch {
         command.Stop { status, message } => fail command.Stop { status, message: message.clone() }
         std.sys.IoError { kind, path: place } => fail command.Stop { status: if place == "<stdout>" { command.CANNOT_WRITE } else { command.CANNOT_OPEN }, message: "$place: ${kind.message()}" }
+        folder.BadMetadata { path: file } => fail command.Stop { status: command.BAD_JSON, message: "$file: not an object with only text in it" }
+        folder.Impossible { path: file } => fail command.Stop { status: command.IMPOSSIBLE, message: "$file: there is no such tile" }
         mbtiles.Impossible { row } => fail command.Stop { status: command.IMPOSSIBLE, message: "$path: impossible tile $row" }
         _ => fail command.Stop { status: command.BAD_DATABASE, message: "$path: could not read the tileset" }
     }
@@ -67,11 +74,30 @@ priv fn kind_of(file: std.path.OsPath) -> Kind needs { std.sys.Fs } fails { std.
     .Tile
 }
 
-/// Writes one tile. If the tileset does not have it, that is the nearest tile above it.
-priv fn decode_one(o: Options, mut p: Printer, mut reader: mbtiles.Reader, wanted: mbtiles.Place) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error } {
+/// Writes the tiles of a folder. If two files are for the same tile, both are written.
+priv fn decode_folder(o: Options, mut p: Printer, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, folder.BadMetadata, folder.Impossible, std.sys.IoError } {
+    if !o.file.is_valid_utf8() { fail command.unsupported("$dir: a file name that is not valid UTF-8 is") }
+    let found: Vec<folder.Found> = folder.tiles_in(dir)?
+    let places: Vec<mbtiles.Place> = [mbtiles.Place { z: f.tile.z, x: f.tile.x, y: f.tile.y } for f in found]
+    if o.tile is .Some(at) {
+        decode_one(o, mut p, at, { place =>
+            for i in 0..places.len() { if places[i] == place { return .Some(std.sys.Fs.read(found[i].path)?) } }
+            .None
+        })?
+        return
+    }
+    let rows: Option<Vec<folder.Entry>> = folder.metadata_in(dir)?
+    if rows is .None { std.sys.Stdio.eprintln("$dir: Warning: there is no metadata.json") }
+    let metadata: Vec<mbtiles.Entry> = []
+    if rows is .Some(found_rows) { for r in found_rows { metadata.push(mbtiles.Entry { name: r.name.clone(), value: r.value.clone() }) } }
+    decode_all(o, mut p, metadata, places, { i => .Some(std.sys.Fs.read(found[i].path)?) })?
+}
+
+/// Writes one tile, which `read` finds. If the tileset does not have it, that is the nearest tile above it.
+priv fn decode_one(o: Options, mut p: Printer, wanted: mbtiles.Place, read: (mbtiles.Place) -> Option<Vec<u8>> fails E) needs { std.sys.Stdio } fails { command.Stop, E } {
     let at: mbtiles.Place = wanted
     loop {
-        if reader.tile(at)? is .Some(data) {
+        if read(at)? is .Some(data) {
             if at != wanted {
                 std.sys.Stdio.eprintln("${o.file.to_str_lossy()}: Warning: using tile ${at.z}/${at.x}/${at.y} instead of ${wanted.z}/${wanted.x}/${wanted.y}")
             }
@@ -83,18 +109,19 @@ priv fn decode_one(o: Options, mut p: Printer, mut reader: mbtiles.Reader, wante
     }
 }
 
-/// Writes every tile between the lowest and highest zoom, after the metadata.
-priv fn decode_all(o: Options, mut p: Printer, mut reader: mbtiles.Reader) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error, mbtiles.Impossible, std.Malformed, std.sys.IoError } {
+/// Writes every tile between the lowest and highest zoom, after the metadata. `read` gets the data of one of `places`.
+priv fn decode_all(o: Options, mut p: Printer, metadata: [mbtiles.Entry], places: [mbtiles.Place], read: (u64) -> Option<Vec<u8>> fails E) needs { std.sys.Stdio } fails { command.Stop, std.sys.IoError, E } {
     match o.shape {
-        .Nested => push_metadata(mut p.text, reader.metadata()?, o.hidden_rows),
+        .Nested => push_metadata(mut p.text, metadata, o.hidden_rows),
         .Stats => p.text.push_str("[\n"),
         .Lines => {}
     }
     let first: bool = true
-    for at in reader.places()? {
+    for i in 0..places.len() {
+        let at: mbtiles.Place = places[i]
         if at.z < o.minzoom || at.z > o.maxzoom { continue }
         // The tileset names this tile but has no data for it.
-        let data: Vec<u8> = reader.tile(at)? ?? continue
+        let data: Vec<u8> = read(i)? ?? continue
         if !first && o.shape != .Lines { p.text.push_str(",\n") }
         first = false
         p.push_tile(o, at, data)?

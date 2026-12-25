@@ -3,7 +3,7 @@ namespace rhumb_tiler
 /// The status and message of `check_output` without force.
 fn refusal() -> str needs { std.sys.Fs } {
     try {
-        check_output("/o.mbtiles", false)?
+        check_output(options_of(["-o", "/o.mbtiles", "in.json"])?)?
         "fine"
     } catch {
         command.Stop { status, message } => "$status ${message[0..24]}"
@@ -18,8 +18,9 @@ test "only force allows replacing a tileset or what a crash left of one" {
         assert refusal() == "104 \"/o.mbtiles-wal\" is left"
         std.sys.Fs.write("/o.mbtiles", [])?
         assert refusal() == "104 Tileset \"/o.mbtiles\" alr"
-        check_output("/o.mbtiles", true)?
-        remove_files_at("/o.mbtiles")?
+        let force: Options = options_of(["-f", "-o", "/o.mbtiles", "in.json"])?
+        check_output(force)?
+        remove_old(force)?
         assert refusal() == "fine"
         assert std.sys.Fs.exists("/o.mbtiles.json")?
     }
@@ -29,6 +30,40 @@ test "PMTiles have other files next to them" {
     provide { std.sys.MemFs } {
         for ending in ["-wal", ".tmp", ".unfinished"] { std.sys.Fs.write("/o.pmtiles$ending", [])? }
         assert files_at("/o.pmtiles")? == ["/o.pmtiles.tmp", "/o.pmtiles.unfinished"]
-        assert (try check_output("/o.pmtiles", false)) is .Err(_)
+        assert (try check_output(options_of(["-o", "/o.pmtiles", "in.json"])?)) is .Err(_)
+    }
+}
+
+test "a folder is replaced or added to, and other files in it stay" {
+    provide { std.sys.MemFs } {
+        let w = folder.Writer.create("/o")?
+        w.add_tile(geo.TileId { z: 0, x: 0, y: 0 }, [1])?
+        let plain: Options = options_of(["-e", "/o", "in.json"])?
+        assert (try check_output(plain)) is .Err(_)
+        w.finish([])?
+        std.sys.Fs.write("/o/notes.txt", [])?
+        let add: Options = options_of(["-F", "-e", "/o", "in.json"])?
+        check_output(add)?
+        remove_old(add)?
+        assert std.sys.Fs.exists("/o/metadata.json")?
+        // Tippecanoe replaces only the metadata then.
+        remove_old(options_of(["-f", "-F", "-e", "/o", "in.json"])?)?
+        assert !std.sys.Fs.exists("/o/metadata.json")? && std.sys.Fs.exists("/o/0/0/0.pbf")?
+        remove_old(options_of(["-f", "-e", "/o", "in.json"])?)?
+        check_output(plain)?
+        assert std.sys.Fs.exists("/o/notes.txt")?
+    }
+}
+
+test "tiles are added to MBTiles but not to PMTiles" {
+    provide { std.sys.MemFs } {
+        let add: Options = options_of(["-F", "-o", "/o.mbtiles", "in.json"])?
+        assert !add.adds_to_file()?
+        std.sys.Fs.write("/o.mbtiles", [])?
+        std.sys.Fs.write("/o.pmtiles", [])?
+        assert add.adds_to_file()?
+        check_output(add)?
+        assert !options_of(["-f", "-F", "-o", "/o.mbtiles", "in.json"])?.adds_to_file()?
+        assert (try check_output(options_of(["-F", "-o", "/o.pmtiles", "in.json"])?)) is .Err(_)
     }
 }

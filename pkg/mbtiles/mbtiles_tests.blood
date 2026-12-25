@@ -1,6 +1,6 @@
 namespace mbtiles
 
-fn write_two(finish: bool) needs { std.sys.Fs } fails { bsqlite.Error } {
+fn write_two(finish: bool) needs { std.sys.Fs } fails { bsqlite.Error, AlreadyThere } {
     let w = Writer.create("/t.mbtiles")?
     defer Writer.close(move w)
     w.add_tile(TileRow { z: 2, x: 3, y: 0, data: [1, 2, 3] })?
@@ -28,7 +28,7 @@ test "without finish, no tiles are saved" {
     }
 }
 
-fn write_again() needs { std.sys.Fs } fails { bsqlite.Error } {
+fn write_again() needs { std.sys.Fs } fails { bsqlite.Error, AlreadyThere } {
     let w = Writer.create("/t.mbtiles")?
     defer Writer.close(move w)
     for x in 0u32..3 { w.add_tile(TileRow { z: 2, x, y: 0, data: [1] })? }
@@ -52,5 +52,48 @@ test "a tile stored twice fails when the indexes are built" {
         defer Writer.close(move w)
         for _ in 0..2 { w.add_tile(TileRow { z: 1, x: 1, y: 1, data: [1] })? }
         assert (try w.finish([])) is .Err(.Constraint)
+    }
+}
+
+/// Adds a tile to the file, first at a place that is taken if `again`.
+fn add_more(again: bool) -> bool needs { std.sys.Fs } fails { bsqlite.Error, NotOurs, AlreadyThere } {
+    let w = Writer.extend("/t.mbtiles")?
+    defer Writer.close(move w)
+    w.add_tile(TileRow { z: 2, x: 2, y: 0, data: [4] })?
+    w.add_tile(TileRow { z: 2, x: 1, y: 0, data: [5] })?
+    w.keep_first(1)?
+    if again {
+        w.add_tile(TileRow { z: 2, x: 3, y: 0, data: [6] }) catch { AlreadyThere { at } => return at == Place { z: 2, x: 3, y: 0 }, _ => ? }
+    }
+    w.finish([Entry { name: "name", value: "new" }, Entry { name: "more", value: "new" }])?
+    true
+}
+
+test "tiles and metadata can be added, and nothing that is there changes" {
+    provide { std.sys.MemFs } {
+        write_two(true)?
+        let before: Vec<u8> = std.sys.Fs.read("/t.mbtiles")?
+        assert add_more(true)?
+        assert std.sys.Fs.read("/t.mbtiles")? == before
+        assert add_more(false)?
+        let db = bsqlite.Database.open("/t.mbtiles")?
+        defer bsqlite.Database.close(move db)
+        assert rows_of(mut db, "SELECT zoom_level, tile_column, hex(tile_data) FROM tiles ORDER BY 1, 2")? == ["0|0|", "2|2|04", "2|3|010203"]
+        assert rows_of(mut db, "SELECT name, value FROM metadata ORDER BY 1")? == ["format|", "more|new", "name|a 'b' \u{e9}"]
+    }
+}
+
+fn write_other_tables() needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_writer("/t.mbtiles", "")?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("CREATE TABLE tiles (zoom_level, tile_column, tile_row, tile_data)")?
+}
+
+test "a file with other tables is left alone" {
+    provide { std.sys.MemFs } {
+        write_other_tables()?
+        let refused: bool = false
+        let _ = add_more(false) catch { NotOurs {} => { refused = true; false }, _ => ? }
+        assert refused
     }
 }

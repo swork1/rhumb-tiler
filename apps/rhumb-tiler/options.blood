@@ -3,6 +3,8 @@ namespace rhumb_tiler
 
 pub struct Options {
     pub output: str,
+    /// Whether that is a folder, with a file for each tile.
+    pub to_folder: bool,
     pub inputs: Vec<Input>,
     /// Whether empty CSV columns count as null.
     pub skip_empty: bool,
@@ -32,6 +34,8 @@ pub struct Options {
     pub whole_features: bool,
     pub no_copies: bool,
     pub force: bool,
+    /// Whether to add to a tileset that is there.
+    pub add_to_old: bool,
     pub quiet: bool,
     pub order: build.DrawOrder,
     pub arrangement: build.Arrangement,
@@ -120,6 +124,7 @@ const HIGHEST_ZOOM: u8 = 24
 pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } {
     let o = Options {
         output: "",
+        to_folder: false,
         inputs: [],
         skip_empty: false,
         name: .None,
@@ -139,6 +144,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         whole_features: false,
         no_copies: false,
         force: false,
+        add_to_old: false,
         quiet: false,
         order: .Geographic,
         arrangement: build.Arrangement.new(),
@@ -201,8 +207,8 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         match word {
             .File(path) => files.push(path.clone()),
             .Flag { name, value } => {
-                // bsqlite opens only names that are valid UTF-8. Changing the name could replace another file.
-                if name == "output" && !std.path.OsPath.from_bytes(value.view_of()).is_valid_utf8() {
+                // bsqlite opens only names that are valid UTF-8, and folders are listed as text. Changing the name could replace another file.
+                if (name == "output" || name == "output-to-directory") && !std.path.OsPath.from_bytes(value.view_of()).is_valid_utf8() {
                     fail command.unsupported("an output file name that is not valid UTF-8 is")
                 }
                 match name {
@@ -221,7 +227,11 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
 /// Applies one option, by its long name.
 fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
     match name {
-        "output" => o.output = value.clone(),
+        "output" | "output-to-directory" => {
+            if o.output != "" { fail command.Stop { status: command.USAGE, message: "Can't specify both ${o.output} and $value as output" } }
+            o.output = value.clone()
+            o.to_folder = name == "output-to-directory"
+        }
         "maximum-zoom" => if value == "g" { o.guess_from = .Some(o.guess_from ?? 0) } else { o.maxzoom = parse_zoom(value, "Maxzoom")? },
         "smallest-maximum-zoom-guess" => {
             let least: u8 = parse_zoom(value, "Minimum maxzoom")?
@@ -262,6 +272,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "postfilter" => o.postfilter = .Some(value.clone()),
         "projection" => o.projection = parse_projection(value)?,
         "force" => o.force = true,
+        "allow-existing" => o.add_to_old = true,
         "quiet" => o.quiet = true,
         "empty-csv-columns-are-null" => o.skip_empty = true,
         // These give the same tiles.
@@ -456,7 +467,7 @@ pub fn Options.default_thinning(o: Options, highest: u8) -> bool {
 
 /// Checks the options against each other, and stops at combinations that would give wrong tiles.
 fn Options.check(mut o: Options) fails { command.Stop } {
-    if o.output == "" { fail command.Stop { status: command.USAGE, message: "must specify -o out.mbtiles" } }
+    if o.output == "" { fail command.Stop { status: command.USAGE, message: "must specify -o out.mbtiles or -e directory" } }
     if o.guess_from is .None && o.thinning.rate is .FromSpacing {
         fail command.Stop { status: command.USAGE, message: "Can't use -rp without either -zg or --smallest-maximum-zoom-guess" }
     }

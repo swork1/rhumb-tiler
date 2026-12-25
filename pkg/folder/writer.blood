@@ -1,0 +1,51 @@
+/// Writing a folder of tiles.
+namespace folder
+
+/// A tile that is to be stored is in the folder already.
+pub struct AlreadyThere {
+    pub path: str,
+}
+
+/// A folder of tiles being written. It never replaces a file.
+pub struct Writer {
+    dir: str,
+    /// The tiles it has stored, in order.
+    tiles: Vec<geo.TileId>,
+}
+
+/// Starts writing in the folder `dir`, which is made if it is not there.
+pub fn Writer.create(dir: str) -> Writer needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    Writer { dir: dir.clone(), tiles: [] }
+}
+
+/// Stores one tile. Tiles can come in any order, but each only once.
+pub fn Writer.add_tile(mut w: Writer, tile: geo.TileId, data: [u8]) needs { std.sys.Fs } fails { std.sys.IoError, AlreadyThere } {
+    let last: u64 = w.tiles.len()
+    // Most tiles go in the same column as the one before.
+    if last == 0 || w.tiles[last - 1].z != tile.z || w.tiles[last - 1].x != tile.x {
+        std.sys.Fs.make_dir_all("${w.dir}/${tile.z}/${tile.x}")?
+    }
+    let path: str = path_of(w.dir, tile)
+    let file: std.os.Fd = std.sys.Fs.open(path, .CreateNew) catch {
+        std.sys.IoError { kind, path: place } => if kind is .Exists { fail AlreadyThere { path } } else { fail std.sys.IoError { kind, path: place } }
+    }
+    defer std.sys.Fs.close_quiet(move file)
+    w.tiles.push(tile)
+    std.sys.Fs.write_all(file, data)?
+}
+
+/// Takes out every tile but the first `count`, so that they can be stored again.
+pub fn Writer.keep_first(mut w: Writer, count: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    while w.tiles.len() > count {
+        let last: u64 = w.tiles.len() - 1
+        std.sys.Fs.remove(path_of(w.dir, w.tiles[last]))?
+        w.tiles.truncate(last)
+    }
+}
+
+/// Stores the metadata, unless the folder has some. Call it once, after the last tile.
+pub fn Writer.finish(w: Writer, metadata: [Entry]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path: str = metadata_path(w.dir)
+    if !std.sys.Fs.exists(path)? { std.sys.Fs.write_atomic(path, metadata_text(metadata).view_of())? }
+}

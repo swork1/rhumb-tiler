@@ -1,8 +1,9 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_tiler
 
-const CHOICES: [command.Choice; 104] = [
+const CHOICES: [command.Choice; 106] = [
     command.Choice { short: "o", name: "output", takes_value: true },
+    command.Choice { short: "e", name: "output-to-directory", takes_value: true },
     command.Choice { short: "z", name: "maximum-zoom", takes_value: true },
     command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
     command.Choice { short: "R", name: "one-tile", takes_value: true },
@@ -52,6 +53,7 @@ const CHOICES: [command.Choice; 104] = [
     command.Choice { short: "", name: "tile-stats-values-limit", takes_value: true },
     command.Choice { short: "", name: "tile-stats-sample-values-limit", takes_value: true },
     command.Choice { short: "f", name: "force", takes_value: false },
+    command.Choice { short: "F", name: "allow-existing", takes_value: false },
     command.Choice { short: "q", name: "quiet", takes_value: false },
     command.Choice { short: "P", name: "read-parallel", takes_value: false },
     command.Choice { short: "pi", name: "preserve-input-order", takes_value: false },

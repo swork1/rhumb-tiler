@@ -102,7 +102,7 @@ priv fn finish(move statement: bsqlite.Statement, mut db: bsqlite.Database) need
 }
 
 /// A whole number in a row, or -1 for anything else.
-priv fn whole(value: bsqlite.OwnedVal) -> i64 {
+fn whole(value: bsqlite.OwnedVal) -> i64 {
     match value {
         .Int(n) => n,
         _ => -1,
