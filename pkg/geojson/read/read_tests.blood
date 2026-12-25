@@ -10,7 +10,7 @@ fn lines(first: u64, count: u64) -> str {
 }
 
 /// Reads all of "/in.json" into `features`. Returns how many reads it took.
-fn read_all(mut features: Vec<geojson.InputFeature>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, geojson.Broken } {
+fn read_all(mut features: Vec<geojson.InputFeature>) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, geojson.Broken } {
     let r = Reader.open(std.path.OsPath.from_str("/in.json"))?
     defer Reader.close(move r)
     let reads: u64 = 1
@@ -23,7 +23,7 @@ fn read_all(mut features: Vec<geojson.InputFeature>) -> u64 needs { std.sys.Fs }
 fn check_file(bytes: Vec<u8>, count: u64) -> u64 fails { std.sys.IoError, geojson.Broken } {
     let features: Vec<geojson.InputFeature> = []
     let reads: u64 = 0
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.write("/in.json", bytes)?
         reads = read_all(mut features)?
     }
@@ -61,7 +61,7 @@ test "a damaged gzip file stops the reader" {
 test "a file name does not have to be UTF-8" {
     let odd = std.path.OsPath.from_bytes(['/', 'a', 0xff])
     let features: Vec<geojson.InputFeature> = []
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.write_os(odd, std.bytes.of_str(lines(0, 2)))?
         std.sys.Fs.write("/a\u{fffd}", std.bytes.of_str("another file"))?
         let r = Reader.open(odd)?
@@ -72,9 +72,22 @@ test "a file name does not have to be UTF-8" {
 }
 
 test "a missing file is an error" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         let missing: bool = false
         try { Reader.close(Reader.open(std.path.OsPath.from_str("/none.json"))?) } catch { std.sys.IoError { .. } => { missing = true } }
         assert missing
+    }
+}
+
+test "standard input is read to its end, plain or packed" {
+    for text in [std.bytes.of_str(lines(0, 3)), packed(lines(0, 3))] {
+        let features: Vec<geojson.InputFeature> = []
+        provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+            std.sys.Stdio.Capture.feed(text)
+            let r = Reader.standard_input()
+            defer Reader.close(move r)
+            while r.next(mut features)? {}
+        }
+        assert features.len() == 3
     }
 }

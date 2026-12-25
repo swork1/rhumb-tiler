@@ -98,9 +98,9 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
 }
 
 priv fn read_file(o: Options, input: Input, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
-    let path: str = input.file.to_str_lossy()
+    let path: str = if input.is_standard() { "standard input" } else { input.file.to_str_lossy() }
     try {
-        let reader = geojson.read.Reader.open(input.file)?
+        let reader = if input.is_standard() { geojson.read.Reader.standard_input() } else { geojson.read.Reader.open(input.file)? }
         defer geojson.read.Reader.close(move reader)
         let more: bool = true
         while more {

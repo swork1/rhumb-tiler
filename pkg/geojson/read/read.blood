@@ -1,12 +1,17 @@
-/// Reading GeoJSON files from disk, a piece at a time.
+/// Reading GeoJSON from files or standard input, a piece at a time.
 namespace geojson.read
 
 /// How much to read before looking for features.
 const PIECE: u64 = 1048576
 
-/// A GeoJSON file being read. `close` it on every path, or the compiler objects.
+priv linear enum Source {
+    File(std.os.Fd),
+    StandardInput,
+}
+
+/// GeoJSON being read. `close` it on every path, or the compiler objects.
 pub linear struct Reader {
-    fd: std.os.Fd,
+    source: Source,
     raw: std.bytes.Bytes,
     plain: Vec<u8>,
     started: bool,
@@ -18,8 +23,15 @@ pub linear struct Reader {
 /// Opens a GeoJSON file, plain or gzip-compressed. The format is detected by content, not by the
 /// file name.
 pub fn Reader.open(path: std.path.OsPath) -> Reader needs { std.sys.Fs } fails { std.sys.IoError } {
+    Reader.of(.File(std.sys.Fs.open_os(path, .Read)?))
+}
+
+/// Reads standard input from where it is. Opening it by a name would start a redirected file over.
+pub fn Reader.standard_input() -> Reader { Reader.of(.StandardInput) }
+
+priv fn Reader.of(move source: Source) -> Reader {
     Reader {
-        fd: std.sys.Fs.open_os(path, .Read)?,
+        source: move source,
         raw: std.bytes.Bytes.new(),
         plain: [],
         started: false,
@@ -29,11 +41,11 @@ pub fn Reader.open(path: std.path.OsPath) -> Reader needs { std.sys.Fs } fails {
     }
 }
 
-/// Reads the next piece and gives its features to `out`. Returns false once the file has been read.
-pub fn Reader.next<S: geojson.Sink>(mut r: Reader, mut out: S) -> bool needs { std.sys.Fs } fails { std.sys.IoError, geojson.Broken } {
+/// Reads the next piece and gives its features to `out`. Returns false once all has been read.
+pub fn Reader.next<S: geojson.Sink>(mut r: Reader, mut out: S) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, geojson.Broken } {
     r.raw.clear()
     let more: bool = true
-    while more && r.raw.len() < PIECE { more = std.sys.Fs.read_some(r.fd, mut r.raw)? > 0 }
+    while more && r.raw.len() < PIECE { more = r.source.read(mut r.raw)? > 0 }
     if !r.started {
         r.started = true
         r.packed = r.raw.len() >= 2 && r.raw.byte(0) == 0x1f && r.raw.byte(1) == 0x8b
@@ -41,6 +53,13 @@ pub fn Reader.next<S: geojson.Sink>(mut r: Reader, mut out: S) -> bool needs { s
     if r.packed { r.unpack(more, mut out)? } else { r.stream.feed(r.raw.view_of(), mut out)? }
     if !more { r.stream.finish(mut out)? }
     more
+}
+
+priv fn Source.read(s: Source, mut into: std.bytes.Bytes) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    match s {
+        .File(fd) => std.sys.Fs.read_some(fd, mut into)?,
+        .StandardInput => std.sys.Stdio.read_in(mut into)?,
+    }
 }
 
 /// Unpacks the piece just read, a bounded amount at a time.
@@ -68,6 +87,9 @@ pub fn Reader.notes(r: Reader) -> [geojson.Note] {
 }
 
 pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
-    let Reader { fd, .. } = move r
-    std.sys.Fs.close_quiet(move fd)
+    let Reader { source, .. } = move r
+    match move source {
+        .File(fd) => std.sys.Fs.close_quiet(move fd),
+        .StandardInput => {}
+    }
 }

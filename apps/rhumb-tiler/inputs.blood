@@ -4,13 +4,15 @@ namespace rhumb_tiler
 pub struct Input {
     /// Empty means standard input.
     pub file: std.path.OsPath,
-    /// Empty means that the layer is named after the file.
+    /// Empty means that the layer is named after the file, or after the output for standard input.
     pub layer: str,
     /// What the metadata says about the layer.
     pub description: str,
 }
 
 fn Input.of(file: std.path.OsPath) -> Input { Input { file: file.clone(), layer: "", description: "" } }
+
+fn Input.is_standard(i: Input) -> bool { i.file.view_of().len() == 0 }
 
 /// Reads the value of `-L`: "name:file", or a JSON object. The file name does not have to be valid UTF-8.
 fn parse_named_layer(value: [u8]) -> Input fails { command.Stop } {
@@ -54,9 +56,10 @@ priv fn text_of(members: Vec<geojson.Property>, name: str) -> Option<str> {
 fn Options.settle_inputs(mut o: Options, files: Vec<std.path.OsPath>, name: Option<str>) fails { command.Stop } {
     for f in files { o.inputs.push(Input.of(f)) }
     if o.inputs.len() == 0 { o.inputs.push(Input.of(std.path.OsPath.from_str(""))) }
+    let standard: Vec<Input> = [i.clone() for i in o.inputs if i.is_standard()]
+    if standard.len() > 1 { fail command.Stop { status: command.CANNOT_OPEN, message: "standard input can be read only once" } }
     for i in 0..o.inputs.len() {
-        let file: std.path.OsPath = o.inputs[i].file.clone()
-        if file.view_of().len() == 0 { fail command.unsupported("reading from standard input is") }
+        let file: std.path.OsPath = if o.inputs[i].is_standard() { std.path.OsPath.from_str(o.name ?? o.output) } else { o.inputs[i].file.clone() }
         if name is .Some(n) { o.inputs[i].layer = n.clone() }
         if o.inputs[i].layer == "" { o.inputs[i].layer = layer_name(file, i) }
     }
