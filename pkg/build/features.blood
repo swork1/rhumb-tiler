@@ -29,6 +29,8 @@ pub struct Features {
     drop_rate: f64,
     /// How many percent of the items zooms thin out by how close together they are.
     denser: u64,
+    /// As for `fill_holes`.
+    hole_density: u64,
     /// What tiles do when they are too big, and what that takes to know about each item.
     shrink: Shrink,
     measures: Vec<u64>,
@@ -122,6 +124,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         lowest: [],
         drop_rate: 1.0,
         denser: 0,
+        hole_density: 0,
         shrink: .Coarser,
         measures: [],
         gaps: Gaps.new(),

@@ -28,14 +28,6 @@ fn Multiplier.is_any(m: Multiplier) -> bool { m.times > 1 || m.density > 0 }
 /// Whether tiles draw features in groups, and mark them.
 fn Features.has_groups(fs: Features) -> bool { fs.multiplier.times > 1 }
 
-/// The steps in geographic order past which a point is far from the one before at zoom `z`.
-fn Multiplier.gap_at(m: Multiplier, z: u8) -> Option<u64> {
-    if m.density == 0 { return .None }
-    let across: u64 = (geo.TILE_SPAN >> z.to_i64()).to_u64() / m.density
-    // At zoom 0 with a density of 1, this comes to 0, as in Tippecanoe.
-    .Some(across.wrapping_mul(across))
-}
-
 /// The attribute of a feature that leads a group, and the one with its place in input order in the layer.
 const GROUP_NAMES: [str; 2] = ["tippecanoe:retain_points_multiplier_first", "tippecanoe:retain_points_multiplier_sequence"]
 

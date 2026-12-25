@@ -114,6 +114,7 @@ tests/ne_110m_populated_places/out/-yNAME_-z4_-C.%2ftests%2ffilter%2frename_-c.%
 tests/ne_110m_populated_places/out/-yNAME_-z5.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_--drop-denser_60.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_--drop-smallest-as-needed.json
+tests/ne_110m_populated_places/out/-yNAME_-z5_--preserve-point-density-threshold_8.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_-B3.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_-c.%2ftests%2ffilter%2frename.json
 tests/ne_110m_populated_places/out/-yNAME_-z5_-ccat.json

@@ -89,6 +89,7 @@ test "gamma is a choice, from 0 up" {
 }
 
 test "a share of the features up to 100 percent can be thinned out by density" {
+    assert options_of(["--preserve-point-density-threshold=8", "-o", "o.mbtiles", "in.json"])?.hole_density == 8
     assert options_of(["--drop-denser=100", "-o", "o.mbtiles", "in.json"])?.drop_denser == 100
     assert stop_of(["--drop-denser=101", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
     assert stop_of(["--drop-denser=x", "-o", "o.mbtiles", "in.json"]).status == command.USAGE

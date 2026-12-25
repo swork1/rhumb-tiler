@@ -40,6 +40,8 @@ pub struct Options {
     pub gamma: f64,
     /// How many percent of the features to thin out by how close together they are.
     pub drop_denser: u64,
+    /// Low zooms also keep a feature if there is no other within one part in so many of a tile's width. 0 adds none.
+    pub hole_density: u64,
     /// Whether tiles that are too big raise it.
     pub raise_gamma: bool,
     /// Whether tiles say how dense features are.
@@ -139,6 +141,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         thinned: build.Thinned { lines: false, polygons: false },
         gamma: 0.0,
         drop_denser: 0,
+        hole_density: 0,
         raise_gamma: false,
         show_density: false,
         multiplier: build.Multiplier.new(),
@@ -223,6 +226,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "extend-zooms-if-still-dropping-maximum" => o.most_added = parse_count(value, "Maximum number by which to extend zooms")?,
         "minimum-zoom" => o.minzoom = parse_zoom(value, "Minzoom")?,
         "base-zoom" => o.thinning.set_base(value)?,
+        "preserve-point-density-threshold" => o.hole_density = parse_count(value, "Preserve point density threshold")?,
         "drop-denser" => o.drop_denser = parse_percent(value)?,
         "gamma" => o.gamma = parse_gamma(value)?,
         "drop-rate" => o.thinning.set_rate(value)?,
