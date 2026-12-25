@@ -1,0 +1,37 @@
+/// Joining lines and rings that cross the antimeridian in data whose longitudes stop at 180 degrees.
+namespace build
+
+/// Joins them for all features added later: where one position is more than half the world from the one before,
+/// the rest of the line or ring moves over by a world. A jump of exactly one world stays, since some data has
+/// lines all the way across on purpose.
+pub fn Features.join_jumps(mut fs: Features) { fs.joins_jumps = true }
+
+/// `rings` says whether the parts are rings, which come without their closing point. Where that ends up a world
+/// away from the first one, it is added. Like Tippecanoe, this leaves a jump between the first two positions of
+/// a feature as it is.
+fn joined_jumps(parts: Vec<Vec<geo.WorldPoint>>, rings: bool) -> Vec<Vec<geo.WorldPoint>> {
+    let joined: Vec<Vec<geo.WorldPoint>> = Vec.with_capacity(parts.len())
+    let started: bool = false
+    for part in parts {
+        let line: Vec<geo.WorldPoint> = Vec.with_capacity(part.len() + 1)
+        let moved: i64 = 0
+        let count: u64 = if rings && part.len() > 0 { part.len() + 1 } else { part.len() }
+        for i in 0..count {
+            let p: geo.WorldPoint = part[i % part.len()]
+            if i > 0 {
+                if started { moved += turn_after(p.x + moved - line[i - 1].x) }
+                started = true
+            }
+            if i < part.len() || moved != 0 { line.push(geo.WorldPoint { x: p.x + moved, y: p.y }) }
+        }
+        joined.push(move line)
+    }
+    joined
+}
+
+/// How far to move a position that is `step` east of the one before.
+priv fn turn_after(step: i64) -> i64 {
+    if step > geo.TILE_SPAN / 2 && step != geo.TILE_SPAN { return -geo.TILE_SPAN }
+    if step < -geo.TILE_SPAN / 2 && step != -geo.TILE_SPAN { return geo.TILE_SPAN }
+    0
+}

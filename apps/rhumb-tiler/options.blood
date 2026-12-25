@@ -22,6 +22,8 @@ pub struct Options {
     pub buffer: u8,
     /// The boxes that all of the input is cut to.
     pub clip_boxes: Vec<ClipBox>,
+    /// Whether to join lines and rings that jump to the other side of the world.
+    pub join_jumps: bool,
     /// Whether tiles hold whole features, and whether only one tile of each zoom does.
     pub whole_features: bool,
     pub no_copies: bool,
@@ -98,6 +100,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         detail: geo.Detail { last: geo.USUAL_DETAIL, below: geo.USUAL_DETAIL },
         buffer: geo.BUFFER,
         clip_boxes: [],
+        join_jumps: false,
         whole_features: false,
         no_copies: false,
         force: false,
@@ -192,6 +195,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "minimum-detail" => o.min_detail = parse_detail(value, "Min detail", name)?,
         "buffer" => o.buffer = parse_up_to(value, "Buffer", name, 127)?,
         "clip-bounding-box" => o.clip_boxes.push(parse_clip_box(value)?),
+        "detect-longitude-wraparound" => o.join_jumps = true,
         "no-clipping" => o.whole_features = true,
         "no-duplication" => o.no_copies = true,
         "name" => o.name = .Some(value.clone()),

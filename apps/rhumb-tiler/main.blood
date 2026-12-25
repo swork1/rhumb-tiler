@@ -88,6 +88,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     features.multiply_by(o.multiplier)
     if move chosen is .Some(f) { features.filter_by(move f) }
     if o.may_add_zoom(0) { features.keep_exact() }
+    if o.join_jumps { features.join_jumps() }
     if o.keep_nodes { features.keep_nodes() }
     for input in o.inputs {
         features.describe_layer(input.layer, input.description)
