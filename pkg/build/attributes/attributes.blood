@@ -20,6 +20,8 @@ pub struct AttributeRules {
     pub id_from: Option<str>,
     /// Whether an ID can be a number written as text.
     pub text_ids: bool,
+    /// Whether features without an ID get their number in the input, counted from 1.
+    pub numbered: bool,
     /// Longest text in tiles, in bytes. The statistics still see all of it.
     pub longest_text: u64,
     /// What to say about an attribute in place of its type. The first one for a name counts.
@@ -60,6 +62,7 @@ pub fn AttributeRules.new() -> AttributeRules {
         single: false,
         id_from: .None,
         text_ids: false,
+        numbered: false,
         longest_text: NO_LIMIT,
         descriptions: [],
         stats: StatLimits { enabled: true, attributes: 1000, values: 100, sampled: 1000 },
