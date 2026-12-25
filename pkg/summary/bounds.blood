@@ -1,0 +1,95 @@
+/// Where a tileset is on the map: its bounds and its default view.
+namespace summary
+
+/// A geographic box in degrees.
+@derive(Copy)
+pub struct Bounds {
+    pub min_lon: f64,
+    pub min_lat: f64,
+    pub max_lon: f64,
+    pub max_lat: f64,
+}
+
+/// The default view of the map: a longitude, latitude, and zoom.
+@derive(Copy)
+pub struct Center {
+    pub lon: f64,
+    pub lat: f64,
+    pub zoom: u8,
+}
+
+/// The smallest and largest of the numbers added. Without any, `min` is above `max`.
+@derive(Copy)
+pub struct Range {
+    pub min: i64,
+    pub max: i64,
+}
+
+pub fn Range.new() -> Range { Range { min: 1, max: 0 } }
+
+pub fn Range.add(mut r: Range, v: i64) {
+    if r.min > r.max {
+        r.min = v
+        r.max = v
+    }
+    if v < r.min { r.min = v }
+    if v > r.max { r.max = v }
+}
+
+/// The box in degrees around positions on the world grid. Rows count from the north, so the last one is the lowest latitude.
+pub fn box_of(columns: Range, rows: Range) -> Bounds {
+    if columns.min > columns.max { return Bounds { min_lon: 0.0, min_lat: 0.0, max_lon: 0.0, max_lat: 0.0 } }
+    let side: f64 = geo.TILE_SPAN.to_f64()
+    Bounds {
+        min_lon: columns.min.to_f64() / side * 360.0 - 180.0,
+        min_lat: latitude_at(rows.max.to_f64() / side),
+        max_lon: columns.max.to_f64() / side * 360.0 - 180.0,
+        max_lat: latitude_at(rows.min.to_f64() / side),
+    }
+}
+
+/// "minlon,minlat,maxlon,maxlat", six decimals.
+pub fn bounds_text(b: Bounds) -> str {
+    let out = std.bytes.Bytes.new()
+    push_fixed6(mut out, b.min_lon)
+    out.push_byte(',')
+    push_fixed6(mut out, b.min_lat)
+    out.push_byte(',')
+    push_fixed6(mut out, b.max_lon)
+    out.push_byte(',')
+    push_fixed6(mut out, b.max_lat)
+    out.into_str() ?? ""
+}
+
+/// "lon,lat,zoom", six decimals on the coordinates.
+pub fn center_text(c: Center) -> str {
+    let out = std.bytes.Bytes.new()
+    push_fixed6(mut out, c.lon)
+    out.push_byte(',')
+    push_fixed6(mut out, c.lat)
+    out.push_byte(',')
+    out.push_u64(c.zoom.to_u64())
+    out.into_str() ?? ""
+}
+
+/// The latitude at this share of the way from the top of the map to the bottom.
+pub fn latitude_at(n: f64) -> f64 {
+    std.f64.atan(std.f64.sinh(std.f64.PI * (1.0 - 2.0 * n))) * (180.0 / std.f64.PI)
+}
+
+/// Six decimals as SQLite writes them, which is how Tippecanoe stores these rows: halves go up, and zero
+/// has no sign. Decoded coordinates come from C instead, for which there is `mvt.push_fixed`.
+priv fn push_fixed6(mut out: std.bytes.Bytes, x: f64) {
+    let neg: bool = x < 0.0
+    let mag: f64 = if neg { -x } else { x }
+    let scaled: i64 = std.f64.floor(mag * 1_000_000.0 + 0.5).to_i64()
+    if neg && scaled != 0 { out.push_byte('-') }
+    out.push_u64((scaled / 1_000_000).to_u64())
+    out.push_byte('.')
+    let frac: u64 = (scaled % 1_000_000).to_u64()
+    let digit: u64 = 100_000
+    while digit > 0 {
+        out.push_byte('0' + ((frac / digit) % 10).to_u8())
+        digit /= 10
+    }
+}

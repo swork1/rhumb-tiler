@@ -1,0 +1,6 @@
+/// `summary`: what the metadata of a tileset says about its layers, their attributes, and where it is.
+Package {
+    name: "summary"
+    caps: []
+    deps: [Dep { name: "geo" }, Dep { name: "mvt" }]
+}

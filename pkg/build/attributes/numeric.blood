@@ -14,7 +14,7 @@ fn Features.name_numeric(mut fs: Features) {
             let name: str = fs.layers[i].names[number].clone()
             let numbers: Vec<u64> = []
             // Any that has a range has numbers.
-            if fs.layers[i].attributes[number].has_min && fs.layers[i].attributes[number].use.method is .None && !name.starts_with("$prefix:") {
+            if fs.layers[i].attributes[number].has_min && fs.layers[i].uses[number].method is .None && !name.starts_with("$prefix:") {
                 for (way, _) in NUMERIC { numbers.push(fs.layers[i].number_of("$prefix:$way:$name", NO_PLACE, fs.rules)) }
             }
             fs.layers[i].numeric_numbers.push(numbers)

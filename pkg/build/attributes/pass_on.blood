@@ -121,7 +121,7 @@ priv fn Features.add_total(fs: Features, mut layer: mvt.Layer, head: Head, total
         // left of it here.
         if fs.is_new(head, total.number) || fs.runs_commands() {
             combined.push(Combined { number: total.number, written: as_written(value_in(packed, at)) })
-        } else if fs.rules.longest_text != NO_LIMIT && mvt.stored_value(packed, at) is .Text(s) {
+        } else if fs.rules.longest_text != summary.NO_LIMIT && mvt.stored_value(packed, at) is .Text(s) {
             combined.push(Combined { number: total.number, written: as_written(.String(std.text.from_utf8_lossy(packed[s.from..s.to]))) })
         }
         return
@@ -147,7 +147,7 @@ priv fn Features.add_values(fs: Features, giver: Head, hidden: [Hidden], own: Ve
     while next < giver.geometry {
         let p: PackedProperty = fs.read_property(mut next)
         if !p.shows(hidden) { continue }
-        if layer.attributes[p.number].use.method is .Some(method) {
+        if layer.uses[p.number].method is .Some(method) {
             add_value(p.number, p, method, packed, own, mut totals)
         } else if p.number < layer.numeric_numbers.len() && layer.numeric_numbers[p.number].len() > 0 && is_numeric(packed, p.value) {
             for i in 0..NUMERIC.len() { add_value(layer.numeric_numbers[p.number][i], p, NUMERIC[i].1, packed, own, mut totals) }
@@ -208,7 +208,7 @@ fn ZoomTiles.note_unseen(t: ZoomTiles, mut tile: Tile, placements: Vec<Placement
 /// Counts the values worked out for `tile` in the statistics.
 fn Features.count_combined(mut fs: Features, tile: Tile) {
     for l in tile.layers {
-        for c in l.combined { fs.layers[l.place].attributes[c.number].add_written(c.written) }
+        for c in l.combined { fs.layers[l.place].attributes[c.number].add_written(c.written.value, c.written.text) }
     }
-    for u in tile.unseen { for c in u.combined { fs.layers[u.place].attributes[c.number].add_written(c.written) } }
+    for u in tile.unseen { for c in u.combined { fs.layers[u.place].attributes[c.number].add_written(c.written.value, c.written.text) } }
 }

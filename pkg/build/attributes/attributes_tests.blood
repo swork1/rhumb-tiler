@@ -26,7 +26,7 @@ fn json_with(move rules: AttributeRules) -> str {
     let fs = Features.new(move rules, .Degrees, 14)
     fs.add(with_attributes(["a", "b", "c"]), "t")
     fs.add(with_attributes(["b"]), "t")
-    json(summarize(fs, .None, ZoomRange { min: 0, max: 0 }))
+    summary.json(summarize(fs, .None, ZoomRange { min: 0, max: 0 }))
 }
 
 fn names_kept(only_kept: bool, move kept: Vec<str>, move excluded: Vec<str>) -> str {
@@ -58,7 +58,7 @@ test "attributes left out are in neither the tiles nor the metadata" {
     let bytes = tile.encode(fs)
     assert has(bytes, "name-a") && !has(bytes, "name-b")
     let stats = stats_in(fs)
-    assert stats.attribute_count == 1 && fs.layers[0].fields(fs.rules).len() == 1 && stats.attributes.len() == 1
+    assert stats.attribute_count == 1 && summarize(fs, .None, zooms(0, 0)).layers[0].fields.len() == 1 && stats.attributes.len() == 1
 }
 
 test "text is cut at a whole character, but not in the statistics" {
@@ -80,13 +80,13 @@ test "text is cut at a whole character, but not in the statistics" {
 
 test "limits on statistics count attributes and values as Tippecanoe does" {
     let one = AttributeRules.new()
-    one.stats.attributes = 0
+    one.summary.limits.attributes = 0
     // One field stays, and the statistics are not cut short.
     let text = json_with(move one)
     assert text.contains("\"fields\":{\"a\":\"String\"}") && text.contains("\"attributeCount\":0")
     assert text.contains("\"attribute\":\"c\"")
     let two = AttributeRules.new()
-    two.stats.values = 2
+    two.summary.limits.values = 2
     let short = json_with(move two)
     assert short.contains("\"attributeCount\":3") && short.contains("\"attribute\":\"b\"")
     assert !short.contains("\"attribute\":\"c\"")
@@ -94,15 +94,15 @@ test "limits on statistics count attributes and values as Tippecanoe does" {
 
 test "statistics can be left out" {
     let off = AttributeRules.new()
-    off.stats.enabled = false
+    off.summary.limits.enabled = false
     assert json_with(move off) == "{\"vector_layers\":[{\"id\":\"t\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"a\":\"String\",\"b\":\"String\",\"c\":\"String\"}}]}"
     let none = AttributeRules.new()
-    none.stats.values = 0
+    none.summary.limits.values = 0
     assert !json_with(move none).contains("tilestats")
 }
 
 test "the first description of an attribute takes the place of its type" {
     let rules = AttributeRules.new()
-    rules.descriptions = [Description { name: "a", text: "City" }, Description { name: "a", text: "Town" }]
+    rules.summary.descriptions = [summary.Description { name: "a", text: "City" }, summary.Description { name: "a", text: "Town" }]
     assert json_with(move rules).contains("\"fields\":{\"a\":\"City\",\"b\":\"String\",\"c\":\"String\"}")
 }

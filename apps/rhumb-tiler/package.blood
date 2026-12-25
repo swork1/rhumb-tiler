@@ -17,5 +17,6 @@ Package {
         Dep { name: "mvt", caps: [] },
         Dep { name: "pmtiles", caps: [] },
         Dep { name: "pmtiles.write", caps: [.Fs] },
+        Dep { name: "summary", caps: [] },
     ]
 }

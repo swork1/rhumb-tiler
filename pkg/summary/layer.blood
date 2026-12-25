@@ -1,0 +1,45 @@
+/// The layers of a tileset, as features are added to them.
+namespace summary
+
+/// What the features of a layer have in common.
+pub struct Layer {
+    pub name: str,
+    pub description: str,
+    pub minzoom: u8,
+    pub maxzoom: u8,
+    pub kinds: KindCounts,
+    /// In any order, each name once.
+    pub attributes: Vec<Attribute>,
+}
+
+/// How many features have each kind of geometry.
+@derive(Copy)
+pub struct KindCounts {
+    points: u64,
+    lines: u64,
+    polygons: u64,
+}
+
+pub fn KindCounts.new() -> KindCounts { KindCounts { points: 0, lines: 0, polygons: 0 } }
+
+pub fn KindCounts.add(mut c: KindCounts, kind: mvt.GeometryType) {
+    match kind {
+        .Point => c.points += 1,
+        .LineString => c.lines += 1,
+        .Polygon => c.polygons += 1,
+    }
+}
+
+pub fn KindCounts.add_all(mut c: KindCounts, more: KindCounts) {
+    c.points += more.points
+    c.lines += more.lines
+    c.polygons += more.polygons
+}
+
+pub fn KindCounts.total(c: KindCounts) -> u64 { c.points + c.lines + c.polygons }
+
+/// The name of the most common kind. Points win a tie, and then lines.
+pub fn KindCounts.most_common(c: KindCounts) -> str {
+    if c.points >= c.lines && c.points >= c.polygons { return "Point" }
+    if c.lines >= c.polygons { "LineString" } else { "Polygon" }
+}

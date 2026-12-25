@@ -5,14 +5,16 @@ struct LayerBuild {
     name: str,
     /// How packed features refer to the layer. The first one is 0.
     number: u32,
-    kinds: KindCounts,
+    kinds: summary.KindCounts,
     /// Every attribute name in the input, even those left out.
     names: Vec<str>,
     numbers: std.Map<str, u64>,
     /// The numbers of the names in the latest feature. The next one often has the same names.
     usual: Vec<u64>,
     /// What tilestats needs, by the number of the name.
-    attributes: Vec<AttrBuild>,
+    attributes: Vec<summary.Attribute>,
+    /// What to do with each one.
+    uses: Vec<Use>,
     /// The numbers of `COUNT_NAMES`, if there can be clusters.
     count_numbers: Vec<u64>,
     /// For each attribute in the input, the numbers of its new names in the order of `NUMERIC`, if it gets any.
@@ -27,48 +29,17 @@ fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
     LayerBuild {
         name: name.clone(),
         number,
-        kinds: KindCounts.new(),
+        kinds: summary.KindCounts.new(),
         names: [],
         numbers: std.Map.new(),
         usual: [],
         attributes: [],
+        uses: [],
         count_numbers: [],
         numeric_numbers: [],
         group_numbers: [],
         density_number: .None,
     }
-}
-
-/// How many features have each kind of geometry.
-@derive(Copy)
-struct KindCounts {
-    points: u64,
-    lines: u64,
-    polygons: u64,
-}
-
-fn KindCounts.new() -> KindCounts { KindCounts { points: 0, lines: 0, polygons: 0 } }
-
-fn KindCounts.add(mut c: KindCounts, kind: mvt.GeometryType) {
-    match kind {
-        .Point => c.points += 1,
-        .LineString => c.lines += 1,
-        .Polygon => c.polygons += 1,
-    }
-}
-
-fn KindCounts.add_all(mut c: KindCounts, more: KindCounts) {
-    c.points += more.points
-    c.lines += more.lines
-    c.polygons += more.polygons
-}
-
-fn KindCounts.total(c: KindCounts) -> u64 { c.points + c.lines + c.polygons }
-
-/// The name of the most common kind. Points win a tie, and then lines.
-fn KindCounts.most_common(c: KindCounts) -> str {
-    if c.points >= c.lines && c.points >= c.polygons { return "Point" }
-    if c.lines >= c.polygons { "LineString" } else { "Polygon" }
 }
 
 /// The place of an attribute that did not come in a feature.
@@ -83,7 +54,8 @@ fn LayerBuild.number_of(mut l: LayerBuild, name: str, place: u64, rules: Attribu
             let next: u64 = l.names.len()
             l.numbers.insert(name.clone(), next)
             l.names.push(name.clone())
-            l.attributes.push(AttrBuild.new(name, rules.use_of(name), rules.stats.remembered()))
+            l.attributes.push(summary.Attribute.new(name, rules.summary.limits.remembered()))
+            l.uses.push(rules.use_of(name))
             next
         }
     }
@@ -115,7 +87,7 @@ pub fn Features.describe_layer(mut fs: Features, name: str, text: str) {
 
 /// Puts the layers in the order that tiles and metadata list them: by name.
 fn Features.sort_layers(mut fs: Features) {
-    fs.layers.sort_by { (a: LayerBuild, b: LayerBuild) -> std.Ordering => compare_str(a.name, b.name) }
+    fs.layers.sort_by { (a: LayerBuild, b: LayerBuild) -> std.Ordering => summary.compare_str(a.name, b.name) }
     fs.places = Vec.filled(fs.layers.len(), 0)
     for i in 0..fs.layers.len() { fs.places[fs.layers[i].number.to_u64()] = i.to_u32() }
 }

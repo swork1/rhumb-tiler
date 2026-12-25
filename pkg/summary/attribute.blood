@@ -1,0 +1,183 @@
+/// The different values of one attribute, and what the metadata says about them.
+namespace summary
+
+@derive(Copy, Eq)
+pub enum AttrType {
+    String,
+    Number,
+    Boolean,
+    Mixed,
+}
+
+/// One distinct value as tilestats reports it.
+pub enum StatValue {
+    Text(str),
+    /// As written in JSON.
+    Number(str),
+    Flag(bool),
+}
+
+pub struct AttributeStats {
+    pub name: str,
+    pub kind: AttrType,
+    pub count: u64,
+    pub values: Vec<StatValue>,
+    pub has_min: bool,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// The name vector_layers uses for a field type.
+fn field_name(kind: AttrType) -> str {
+    match kind {
+        .String => "String",
+        .Number => "Number",
+        .Boolean => "Boolean",
+        .Mixed => "Mixed",
+    }
+}
+
+/// The name tilestats uses for an attribute type.
+pub fn stat_name(kind: AttrType) -> str {
+    match kind {
+        .String => "string",
+        .Number => "number",
+        .Boolean => "boolean",
+        .Mixed => "mixed",
+    }
+}
+
+/// Longest text listed, in UTF-16 units. Longer values are still counted, and longer names are cut.
+const LONGEST: u64 = 256
+
+/// Types in the order that the same text sorts in.
+@derive(Copy, Eq, Ord)
+enum Kind {
+    Text,
+    Number,
+    Flag,
+}
+
+/// One distinct value, as text.
+struct Entry {
+    text: str,
+    kind: Kind,
+}
+
+/// One attribute while features are being read. `entries` stays sorted and holds each value once.
+pub struct Attribute {
+    pub name: str,
+    /// Whether any feature has it.
+    pub seen: bool,
+    /// Different values to remember. Past this the last ones in text order drop out.
+    room: u64,
+    /// Whether it has numbers.
+    pub has_min: bool,
+    min: f64,
+    max: f64,
+    entries: Vec<Entry>,
+}
+
+pub fn Attribute.new(name: str, room: u64) -> Attribute {
+    Attribute { name: name.clone(), seen: false, room, has_min: false, min: 0.0, max: 0.0, entries: [] }
+}
+
+pub fn Attribute.add(mut a: Attribute, value: mvt.Value) {
+    if value is .String(s) {
+        a.seen = true
+        a.keep(s, .Text)
+    } else {
+        a.add_written(value, value.text())
+    }
+}
+
+/// Adds a value that the statistics show as `text`.
+pub fn Attribute.add_written(mut a: Attribute, value: mvt.Value, text: str) {
+    a.seen = true
+    if value.number() is .Some(d) {
+        if !a.has_min || d < a.min { a.min = d }
+        if !a.has_min || d > a.max { a.max = d }
+        a.has_min = true
+        a.keep(text, .Number)
+        return
+    }
+    a.keep(text, if value is .Bool(_) { .Flag } else { .Text })
+}
+
+/// Adds what another attribute has seen.
+pub fn Attribute.absorb(mut a: Attribute, other: Attribute) {
+    if other.has_min {
+        if !a.has_min || other.min < a.min { a.min = other.min }
+        if !a.has_min || other.max > a.max { a.max = other.max }
+        a.has_min = true
+    }
+    for e in other.entries { a.keep(e.text, e.kind) }
+}
+
+/// Puts a value in its place unless it is already there or sorts after the last one there is room for.
+fn Attribute.keep(mut a: Attribute, text: str, kind: Kind) {
+    let low: u64 = 0
+    let high: u64 = a.entries.len()
+    if high >= a.room && (high == 0 || a.entries[high - 1].compare(text, kind) == .Less) { return }
+    while low < high {
+        let mid: u64 = (low + high) / 2
+        match a.entries[mid].compare(text, kind) {
+            .Equal => return,
+            .Less => low = mid + 1,
+            .Greater => high = mid,
+        }
+    }
+    // `low` never passes the end, so there is always a place to insert.
+    a.entries.insert(low, Entry { text: text.clone(), kind }) catch { std.NotFound { .. } => return }
+    a.entries.truncate(a.room)
+}
+
+fn Entry.compare(e: Entry, text: str, kind: Kind) -> std.Ordering {
+    compare_str(e.text, text).then(e.kind.cmp(kind))
+}
+
+/// The type of the values kept. One that dropped out does not count, as in Tippecanoe, and without
+/// any the type is mixed.
+fn Attribute.kind(a: Attribute) -> AttrType {
+    if a.entries.len() == 0 { return .Mixed }
+    let first: Kind = a.entries[0].kind
+    for e in a.entries {
+        if e.kind != first { return .Mixed }
+    }
+    match first {
+        .Text => .String,
+        .Number => .Number,
+        .Flag => .Boolean,
+    }
+}
+
+/// The statistics of an attribute, with at most `listed` values.
+fn Attribute.finish(a: Attribute, listed: u64) -> AttributeStats {
+    let values: Vec<StatValue> = []
+    // As in Tippecanoe, there is a range only if one of the values kept is a number.
+    let has_min: bool = false
+    for e in a.entries { if e.kind == .Number { has_min = true } }
+    for e in a.entries {
+        if values.len() == listed { break }
+        if utf16_len(e.text) > LONGEST { continue }
+        values.push(match e.kind {
+            .Text => .Text(e.text.clone()),
+            .Number => .Number(e.text.clone()),
+            .Flag => .Flag(e.text == "true"),
+        })
+    }
+    AttributeStats { name: a.name.clone(), kind: a.kind(), count: a.entries.len(), values, has_min, min: a.min, max: a.max }
+}
+
+/// Length in UTF-16 units.
+priv fn utf16_len(s: str) -> u64 {
+    let units: u64 = 0
+    for i in 0..s.len() { units += units_at(s.byte(i)) }
+    units
+}
+
+/// The UTF-16 units of the character that starts with this byte: two for those that need four bytes in
+/// UTF-8, or none if the byte does not start one.
+priv fn units_at(c: u8) -> u64 {
+    if c >= 0xf0 { 2 } else if c & 0xc0 != 0x80 { 1 } else { 0 }
+}

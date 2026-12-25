@@ -50,18 +50,6 @@ test "each layer has its own attributes and geometry" {
     assert s.layers[1].fields.len() == 1 && s.stats[1].geometry == "LineString" && s.layers[1].fields[0].name == "y"
 }
 
-test "a layer is named for its most common geometry, and points win a tie" {
-    let c = KindCounts.new()
-    c.add(.LineString)
-    assert c.most_common() == "LineString"
-    c.add(.Point)
-    assert c.most_common() == "Point"
-    let more = KindCounts.new()
-    more.add(.LineString)
-    c.add_all(more)
-    assert c.most_common() == "LineString" && c.total() == 3
-}
-
 test "a feature is drawn only at the zooms it asks for, and later zooms still come" {
     let fs = packed([set_pt(1, 1.0, 1.0, .None, .Some(2), .Some(3)), set_pt(2, 1.0, 1.0, .None, .None, .Some(0))])
     assert zoom_texts(mut fs, zooms(0, 5)) == " 0 t:1 2 t:1 3 t:1"

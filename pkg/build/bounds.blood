@@ -1,46 +1,29 @@
 /// Geographic bounds and the default map center of a tileset.
 namespace build
 
-/// A geographic box in degrees.
-@derive(Copy)
-pub struct Bounds {
-    pub min_lon: f64,
-    pub min_lat: f64,
-    pub max_lon: f64,
-    pub max_lat: f64,
-}
-
-/// The default view of the map: a longitude, latitude, and zoom.
-@derive(Copy)
-pub struct Center {
-    pub lon: f64,
-    pub lat: f64,
-    pub zoom: u8,
-}
-
 @derive(Copy)
 pub struct Extents {
     /// Clipped to the world, latitudes at the edge of the map. A position at longitude 180 or past
     /// either end makes it as wide as the world.
-    pub bounds: Bounds,
+    pub bounds: summary.Bounds,
     /// Longitudes run from -180 to 180 or from 0 to 360, whichever gives the narrower box, so
     /// features on both sides of the antimeridian stay together.
-    pub adjusted: Bounds,
+    pub adjusted: summary.Bounds,
 }
 
 /// How far the positions added so far reach, in world units.
 struct Reach {
     /// Of what is left once the input is cut to boxes.
-    clipped: Range,
-    rows: Range,
+    clipped: summary.Range,
+    rows: summary.Range,
     /// Of everything, because Tippecanoe works out the adjusted bounds before it cuts.
-    wrapped: Range,
-    eastward: Range,
-    all_rows: Range,
+    wrapped: summary.Range,
+    eastward: summary.Range,
+    all_rows: summary.Range,
 }
 
 fn Reach.new() -> Reach {
-    Reach { clipped: Range.new(), rows: Range.new(), wrapped: Range.new(), eastward: Range.new(), all_rows: Range.new() }
+    Reach { clipped: summary.Range.new(), rows: summary.Range.new(), wrapped: summary.Range.new(), eastward: summary.Range.new(), all_rows: summary.Range.new() }
 }
 
 /// Adds a position that is left after cutting.
@@ -67,100 +50,25 @@ fn Reach.add_given(mut r: Reach, p: geo.WorldPoint) {
 /// Bounds of all feature coordinates, or zeros when there are none.
 pub fn bounds_of(features: Features) -> Extents {
     let r = features.reach.clone()
-    let columns: Range = if r.eastward.max - r.eastward.min < r.wrapped.max - r.wrapped.min { r.eastward } else { r.wrapped }
-    Extents { bounds: box_of(r.clipped, r.rows), adjusted: box_of(columns, r.all_rows) }
-}
-
-/// The smallest and largest of the numbers added. Without any, `min` is above `max`.
-@derive(Copy)
-struct Range {
-    min: i64,
-    max: i64,
-}
-
-fn Range.new() -> Range { Range { min: 1, max: 0 } }
-
-fn Range.add(mut r: Range, v: i64) {
-    if r.min > r.max {
-        r.min = v
-        r.max = v
-    }
-    if v < r.min { r.min = v }
-    if v > r.max { r.max = v }
-}
-
-/// The box in degrees. Rows count from the north, so the last one is the lowest latitude.
-priv fn box_of(columns: Range, rows: Range) -> Bounds {
-    if columns.min > columns.max { return Bounds { min_lon: 0.0, min_lat: 0.0, max_lon: 0.0, max_lat: 0.0 } }
-    let side: f64 = geo.TILE_SPAN.to_f64()
-    Bounds {
-        min_lon: columns.min.to_f64() / side * 360.0 - 180.0,
-        min_lat: merc_lat(rows.max.to_f64() / side),
-        max_lon: columns.max.to_f64() / side * 360.0 - 180.0,
-        max_lat: merc_lat(rows.min.to_f64() / side),
-    }
+    let columns: summary.Range = if r.eastward.max - r.eastward.min < r.wrapped.max - r.wrapped.min { r.eastward } else { r.wrapped }
+    Extents { bounds: summary.box_of(r.clipped, r.rows), adjusted: summary.box_of(columns, r.all_rows) }
 }
 
 /// The center is the midpoint of `fullest`, the fullest tile at `zoom`, clamped to `bounds`. Without
 /// any tiles it is that of the first tile.
-pub fn center_of(fullest: Option<geo.TileId>, zoom: u8, bounds: Bounds) -> Center {
+pub fn center_of(fullest: Option<geo.TileId>, zoom: u8, bounds: summary.Bounds) -> summary.Center {
     let tile: geo.TileId = fullest ?? geo.TileId { z: zoom, x: 0, y: 0 }
     let side: f64 = geo.tiles_across(zoom).to_f64()
     let y: f64 = tile.y.to_f64()
     let lon: f64 = (tile.x.to_f64() + 0.5) / side * 360.0 - 180.0
-    let lat: f64 = (merc_lat(y / side) + merc_lat((y + 1.0) / side)) / 2.0
-    Center {
+    let lat: f64 = (summary.latitude_at(y / side) + summary.latitude_at((y + 1.0) / side)) / 2.0
+    summary.Center {
         lon: clamp_center(lon, bounds.min_lon, bounds.max_lon),
         lat: clamp_center(lat, bounds.min_lat, bounds.max_lat),
         zoom,
     }
 }
 
-/// "minlon,minlat,maxlon,maxlat", six decimals.
-pub fn bounds_text(b: Bounds) -> str {
-    let out = std.bytes.Bytes.new()
-    push_fixed6(mut out, b.min_lon)
-    out.push_byte(',')
-    push_fixed6(mut out, b.min_lat)
-    out.push_byte(',')
-    push_fixed6(mut out, b.max_lon)
-    out.push_byte(',')
-    push_fixed6(mut out, b.max_lat)
-    out.into_str() ?? ""
-}
-
-/// "lon,lat,zoom", six decimals on the coordinates.
-pub fn center_text(c: Center) -> str {
-    let out = std.bytes.Bytes.new()
-    push_fixed6(mut out, c.lon)
-    out.push_byte(',')
-    push_fixed6(mut out, c.lat)
-    out.push_byte(',')
-    out.push_u64(c.zoom.to_u64())
-    out.into_str() ?? ""
-}
-
 priv fn clamp_center(v: f64, lo: f64, hi: f64) -> f64 {
     if v < lo { lo } else if v > hi { hi } else { v }
-}
-
-priv fn merc_lat(n: f64) -> f64 {
-    std.f64.atan(std.f64.sinh(std.f64.PI * (1.0 - 2.0 * n))) * (180.0 / std.f64.PI)
-}
-
-/// Six decimals as SQLite writes them, which is how Tippecanoe stores these rows: halves go up, and zero
-/// has no sign. Decoded coordinates come from C instead, for which there is `mvt.push_fixed`.
-priv fn push_fixed6(mut out: std.bytes.Bytes, x: f64) {
-    let neg: bool = x < 0.0
-    let mag: f64 = if neg { -x } else { x }
-    let scaled: i64 = std.f64.floor(mag * 1_000_000.0 + 0.5).to_i64()
-    if neg && scaled != 0 { out.push_byte('-') }
-    out.push_u64((scaled / 1_000_000).to_u64())
-    out.push_byte('.')
-    let frac: u64 = (scaled % 1_000_000).to_u64()
-    let digit: u64 = 100_000
-    while digit > 0 {
-        out.push_byte('0' + ((frac / digit) % 10).to_u8())
-        digit /= 10
-    }
 }
