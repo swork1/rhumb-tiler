@@ -48,13 +48,13 @@ pub fn Drawn.turn(mut d: Drawn) {
 }
 
 /// Whether nothing is left of the lines even before rounding. Only known after `follow`.
-pub fn Drawn.is_gone(d: Drawn) -> bool { d.follows && d.course.lines == 0 }
+pub fn Drawn.is_gone(d: Drawn) -> bool { d.follows is .Some(_) && d.course.lines == 0 }
 
 /// Where a place comes in geographic order, counted from the corner of the tile. As in Tippecanoe, what is
 /// west or north of the tile comes last.
 priv fn Drawn.key_from(d: Drawn, corner: geo.WorldPoint, p: geo.WorldPoint) -> u64 {
-    geo.point_key(geo.WorldPoint { x: p.x - corner.x, y: p.y - corner.y })
+    (d.follows ?? .Quarters).key(geo.WorldPoint { x: p.x - corner.x, y: p.y - corner.y })
 }
 
-/// Notes where lines go from now on, so that they can `turn`.
-pub fn Drawn.follow(mut d: Drawn) { d.follows = true }
+/// Notes where lines go from now on, so that they can `turn` to go along `curve`.
+pub fn Drawn.follow(mut d: Drawn, curve: geo.Curve) { d.follows = .Some(curve) }

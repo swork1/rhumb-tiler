@@ -3,7 +3,7 @@ namespace build
 
 @derive(Copy, Eq)
 pub enum DrawOrder {
-    /// By position, as `geo.order_key` sorts. Features at the same position keep input order.
+    /// By position, as `geo.Curve` sorts. Features at the same position keep input order.
     Geographic,
     Input,
 }

@@ -76,6 +76,8 @@ pub struct Options {
     pub keep_nodes: bool,
     /// Whether zooms below the highest draw lines and polygons as stairs.
     pub draw_stairs: bool,
+    /// Whether features sort along Hilbert's curve.
+    pub hilbert: bool,
     /// Whether lines are drawn in one direction, whichever way they come.
     pub turn_lines: bool,
     /// Whether borders that polygons share are simplified the same way in each.
@@ -158,6 +160,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         last_simplification: .None,
         keep_nodes: false,
         draw_stairs: false,
+        hilbert: false,
         turn_lines: false,
         share_borders: false,
         label_polygons: false,
@@ -243,8 +246,8 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "force" => o.force = true,
         "quiet" => o.quiet = true,
         "empty-csv-columns-are-null" => o.skip_empty = true,
-        // This gives the same tiles.
-        "read-parallel" => {}
+        // These give the same tiles.
+        "read-parallel" | "prefer-radix-sort" => {}
         // Tippecanoe has stopped splitting polygons, and takes this option without doing anything.
         "no-polygon-splitting" => {}
         "preserve-input-order" => o.order = .Input,
@@ -290,6 +293,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "reverse" => o.turn_lines = true,
         "detect-shared-borders" => o.share_borders = true,
         "convert-polygons-to-label-points" => o.label_polygons = true,
+        "hilbert" => o.hilbert = true,
         "grid-low-zooms" => o.draw_stairs = true,
         "no-tiny-polygon-reduction" => o.no_tiny_polygons = true,
         "no-tiny-polygon-reduction-at-maximum-zoom" => o.no_tiny_at_max = true,

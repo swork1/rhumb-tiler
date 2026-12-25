@@ -68,9 +68,9 @@ fn Lines.new(z: u8, grids: Grids, tolerance: Option<f64>, share: geo.Share, note
 pub fn Features.turn_lines(mut fs: Features) { fs.turns_lines = true }
 
 /// The same for one zoom.
-fn Lines.turn(mut l: Lines) {
-    l.drawn.follow()
-    l.simpler.follow()
+fn Lines.turn(mut l: Lines, curve: geo.Curve) {
+    l.drawn.follow(curve)
+    l.simpler.follow(curve)
 }
 
 /// Cuts the feature that `head` starts to the tiles of the zoom. Returns whether any of them holds a

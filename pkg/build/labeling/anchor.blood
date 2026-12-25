@@ -17,7 +17,7 @@ fn label_key(rings: Vec<repair.Ring>, grid: geo.Grid) -> u64 {
         area = std.f64.trunc(shape.areas[i])
     }
     if area <= 0.0 || shape.rings[biggest].len() < 2 { return 0 }
-    geo.point_key(grid.from_units(shape.anchor(shape.rings[biggest], std.f64.sqrt(area / std.f64.PI) / 5.0)))
+    grid.curve.key(grid.from_units(shape.anchor(shape.rings[biggest], std.f64.sqrt(area / std.f64.PI) / 5.0)))
 }
 
 /// The best place so far.

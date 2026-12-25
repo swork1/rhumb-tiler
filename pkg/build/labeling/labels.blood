@@ -31,7 +31,7 @@ priv fn Features.label_of(fs: Features, rank: u32) -> geo.WorldPoint {
     let at: u64 = fs.at(rank)
     let i: u64 = fs.labels.spots.view_of().partition_point(|s: LabelSpot| -> bool { s.at < at })
     let has: bool = !fs.is_remade() && i < fs.labels.spots.len() && fs.labels.spots[i].at == at
-    geo.point_at(if has { fs.labels.spots[i].key } else { 0 })
+    fs.grid.curve.position(if has { fs.labels.spots[i].key } else { 0 })
 }
 
 /// What tiles draw a feature as.

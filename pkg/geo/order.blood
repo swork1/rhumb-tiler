@@ -1,25 +1,67 @@
 /// Geographic order: where a feature sorts among the others in a tile.
 namespace geo
 
-/// Sort key for a feature whose points span `min` to `max`. Features sort by the middle
-/// of that box: by quarter of the world, west before east and then north before south, then by
-/// quarter of that quarter, and so on.
-pub fn order_key(min: WorldPoint, max: WorldPoint) -> u64 {
-    (spread(middle(min.x, max.x)) << 1) | spread(middle(min.y, max.y))
+/// The way to go through every position in the world. Each goes by quarter of the world, then by quarter of that
+/// quarter, and so on.
+@derive(Copy, Eq)
+pub enum Curve {
+    /// West before east, and then north before south.
+    Quarters,
+    /// Hilbert's curve, which never jumps: each position is right beside the one before. For that, it turns the order
+    /// of the quarters inside a quarter.
+    Hilbert,
+}
+
+/// Sort key for a feature whose points span `min` to `max`: that of the middle of the box. Tippecanoe halves before
+/// it adds, so the lowest bit does not count: points one unit apart can tie and keep their input order.
+pub fn Curve.key_between(c: Curve, min: WorldPoint, max: WorldPoint) -> u64 {
+    c.key(WorldPoint { x: min.x / 2 + max.x / 2, y: min.y / 2 + max.y / 2 })
 }
 
 /// Sort key for one position, wrapped onto the world without rounding it down.
-pub fn point_key(p: WorldPoint) -> u64 {
-    (spread((p.x & (TILE_SPAN - 1)).to_u64()) << 1) | spread((p.y & (TILE_SPAN - 1)).to_u64())
+pub fn Curve.key(c: Curve, p: WorldPoint) -> u64 {
+    let x: u64 = (p.x & (TILE_SPAN - 1)).to_u64()
+    let y: u64 = (p.y & (TILE_SPAN - 1)).to_u64()
+    if c == .Hilbert { return hilbert_key(x, y) }
+    (spread(x) << 1) | spread(y)
 }
 
 /// The position with this sort key.
-pub fn point_at(key: u64) -> WorldPoint { WorldPoint { x: gather(key >> 1).to_i64(), y: gather(key).to_i64() } }
+pub fn Curve.position(c: Curve, key: u64) -> WorldPoint {
+    if c == .Hilbert { return hilbert_position(key) }
+    WorldPoint { x: gather(key >> 1).to_i64(), y: gather(key).to_i64() }
+}
 
-/// Halfway from `a` to `b`, wrapped onto the world. Tippecanoe halves before it adds, so the
-/// lowest bit does not count: points one unit apart can tie and keep their input order.
-priv fn middle(a: i64, b: i64) -> u64 {
-    ((a / 2 + b / 2) & (TILE_SPAN - 1)).to_u64()
+priv fn hilbert_key(x: u64, y: u64) -> u64 {
+    let at: (u64, u64) = (x, y)
+    let key: u64 = 0
+    for i in 0..32u64 {
+        let side: u64 = 1 << (31 - i)
+        let (east, south) = (at.0 / side, at.1 / side)
+        // The quarters come around: north west, south west, south east, north east.
+        key = (key << 2) | ((3 * east) ^ south)
+        at = turned_quarter((at.0 % side, at.1 % side), side, east, south)
+    }
+    key
+}
+
+priv fn hilbert_position(key: u64) -> WorldPoint {
+    let at: (u64, u64) = (0, 0)
+    for i in 0..32u64 {
+        let side: u64 = 1 << i
+        let quarter: u64 = (key >> (2 * i)) & 3
+        let east: u64 = quarter >> 1
+        let south: u64 = (quarter ^ east) & 1
+        at = turned_quarter(at, side, east, south)
+        at = (at.0 + east * side, at.1 + south * side)
+    }
+    WorldPoint { x: at.0.to_i64(), y: at.1.to_i64() }
+}
+
+/// A position in a quarter that is `side` wide, turned the way the curve goes there. Turning again turns it back.
+priv fn turned_quarter(at: (u64, u64), side: u64, east: u64, south: u64) -> (u64, u64) {
+    if south == 1 { return at }
+    if east == 1 { (side - 1 - at.1, side - 1 - at.0) } else { (at.1, at.0) }
 }
 
 /// Moves bit `i` of a 32-bit value to bit `2i`, leaving room for another value in between.
