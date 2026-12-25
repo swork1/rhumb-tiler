@@ -1,0 +1,109 @@
+/// The table of speed tests.
+namespace bench_compare
+
+@derive(Copy, Eq)
+pub enum Size {
+    Small,
+    Medium,
+    Large,
+}
+
+pub fn Size.parse(name: str) -> Option<Size> {
+    match name {
+        "small" => .Some(.Small),
+        "medium" => .Some(.Medium),
+        "large" => .Some(.Large),
+        _ => .None,
+    }
+}
+
+pub fn Size.name(s: Size) -> str {
+    match s {
+        .Small => "small",
+        .Medium => "medium",
+        .Large => "large",
+    }
+}
+
+/// It fails when our time or memory grows past this multiple of the baseline.
+/// Identical programs were seen to differ by 11% at small and medium, and small tests are the least steady.
+pub fn Size.worse(s: Size) -> f64 {
+    match s {
+        .Small => 1.25,
+        .Medium | .Large => 1.15,
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Program {
+    Tiler,
+    Join,
+    Decode,
+}
+
+pub fn Program.theirs(p: Program) -> str {
+    match p {
+        .Tiler => "tippecanoe",
+        .Join => "tile-join",
+        .Decode => "tippecanoe-decode",
+    }
+}
+
+/// Our app for it, as in `scripts/compat.sh`.
+pub fn Program.ours(p: Program) -> str {
+    match p {
+        .Tiler => "rhumb-tiler",
+        .Join => "rhumb-join",
+        .Decode => "rhumb-decode",
+    }
+}
+
+/// One timed command.
+pub struct SpeedTest {
+    pub name: str,
+    pub program: Program,
+    /// Separated by spaces.
+    pub options: str,
+    /// What kind of features `bench-data` makes up, and the name of the input.
+    pub kind: str,
+    pub input: str,
+    /// How many features, for small, medium, and large.
+    pub counts: [u64; 3],
+    /// Split the input into this many files, in a folder.
+    pub files: Option<u64> = .None,
+    pub out: str = "out.mbtiles",
+}
+
+pub fn SpeedTest.count(t: SpeedTest, size: Size) -> u64 {
+    match size {
+        .Small => t.counts[0],
+        .Medium => t.counts[1],
+        .Large => t.counts[2],
+    }
+}
+
+/// Tests about tile limits say how to meet them. The others turn the limits off with -pk -pf.
+pub fn speed_tests() -> Vec<SpeedTest> {
+    [
+        // Reading input
+        SpeedTest { name: "many-files", program: .Tiler, options: "--base-zoom=8 --generate-ids -l roads -pk -pf", kind: "roads", input: "many", counts: [5_000, 40_000, 200_000], files: .Some(500) },
+        SpeedTest { name: "one-file", program: .Tiler, options: "-z8 -pk -pf", kind: "roads", input: "roads.geojson", counts: [20_000, 150_000, 750_000] },
+        SpeedTest { name: "parallel-lines", program: .Tiler, options: "-z8 -P -pk -pf", kind: "roads", input: "roads.ndjson", counts: [30_000, 250_000, 1_250_000] },
+        SpeedTest { name: "csv", program: .Tiler, options: "-z8 -pk -pf", kind: "points", input: "points.csv", counts: [150_000, 1_500_000, 7_500_000] },
+        // Geometry
+        SpeedTest { name: "dense-points", program: .Tiler, options: "-z12 -P -pk -pf", kind: "points", input: "points.ndjson", counts: [120_000, 800_000, 4_000_000] },
+        SpeedTest { name: "one-zoom-points", program: .Tiler, options: "-z12 -Z12 -P -pk -pf", kind: "points", input: "points.ndjson", counts: [120_000, 800_000, 4_000_000] },
+        SpeedTest { name: "clusters", program: .Tiler, options: "-z12 -P -r1 --cluster-distance=10 --accumulate-attribute=population:sum -pk -pf", kind: "points", input: "points.ndjson", counts: [80_000, 600_000, 3_000_000] },
+        SpeedTest { name: "long-lines", program: .Tiler, options: "-z14 -P -pk -pf", kind: "tracks", input: "tracks.ndjson", counts: [200, 1_800, 9_000] },
+        SpeedTest { name: "huge-polygons", program: .Tiler, options: "-z9 -P -pk -pf", kind: "coasts", input: "coasts.ndjson", counts: [25, 180, 900] },
+        SpeedTest { name: "shared-borders", program: .Tiler, options: "-z12 -P --no-simplification-of-shared-nodes --coalesce-densest-as-needed", kind: "parcels", input: "parcels.ndjson", counts: [8_000, 60_000, 300_000] },
+        SpeedTest { name: "tiny-polygons", program: .Tiler, options: "-z14 -P --drop-densest-as-needed", kind: "buildings", input: "buildings.ndjson", counts: [20_000, 120_000, 600_000] },
+        // Choosing what fits
+        SpeedTest { name: "oversized-tiles", program: .Tiler, options: "-z10 -P -M100000 --drop-smallest-as-needed", kind: "buildings", input: "buildings.ndjson", counts: [100_000, 800_000, 4_000_000] },
+        SpeedTest { name: "many-attributes", program: .Tiler, options: "-z8 -P -x field_1 --drop-densest-as-needed -j {\"*\":[\">\",\"rank\",3]}", kind: "wide", input: "wide.ndjson", counts: [30_000, 250_000, 1_250_000] },
+        SpeedTest { name: "deep-zoom", program: .Tiler, options: "-z17 -P -pk -pf", kind: "roads", input: "roads.ndjson", counts: [1_000, 8_000, 40_000] },
+        // Finished tiles
+        SpeedTest { name: "join", program: .Join, options: "-pk", kind: "roads", input: "roads.mbtiles", counts: [80_000, 600_000, 3_000_000], out: "out.pmtiles" },
+        SpeedTest { name: "decode", program: .Decode, options: "", kind: "roads", input: "roads.mbtiles", counts: [15_000, 120_000, 600_000], out: "out.json" },
+    ]
+}

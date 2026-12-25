@@ -1,0 +1,58 @@
+/// What to time, from the command line.
+namespace bench_compare
+
+pub const USAGE: str = "usage: bench/compare.sh [--size small|medium|large] [--runs N] [--save] [--summary FILE] [TEST...]
+  --size     small takes seconds per test, medium is for speed work, large is for releases
+  --runs     timed runs per program; the fastest one counts (default 3)
+  --save     keep these results as the baseline that later runs on this machine are checked against
+  --summary  add the results to FILE as a Markdown table
+  TEST       names from the table in bench/compare/trials.blood (default: all)
+"
+
+pub struct Request {
+    pub size: Size,
+    pub runs: u64,
+    pub save: bool,
+    pub summary: Option<str>,
+    pub tests: Vec<SpeedTest>,
+}
+
+pub struct Usage {
+    pub problem: str,
+}
+
+pub fn parse_request(args: [str]) -> Request fails { Usage } {
+    let request = Request { size: .Small, runs: 3, save: false, summary: .None, tests: [] }
+    let all = speed_tests()
+    let i: u64 = 0
+    while i < args.len() {
+        match args[i] {
+            "--save" => request.save = true,
+            "--size" => {
+                i += 1
+                request.size = Size.parse(value(args, i)?) ?? fail Usage { problem: "unknown size: ${args[i]}" }
+            }
+            "--runs" => {
+                i += 1
+                request.runs = std.num.parse_u64(value(args, i)?) ?? 0
+                if request.runs == 0 { fail Usage { problem: "--runs must be at least 1" } }
+            }
+            "--summary" => {
+                i += 1
+                request.summary = .Some(value(args, i)?)
+            }
+            name => {
+                let at: u64 = all.find_index({ t => t.name == name }) ?? fail Usage { problem: "unknown test: $name" }
+                request.tests.push(all[at].clone())
+            }
+        }
+        i += 1
+    }
+    if request.tests.len() == 0 { request.tests = move all }
+    request
+}
+
+priv fn value(args: [str], i: u64) -> str fails { Usage } {
+    if i >= args.len() { fail Usage { problem: "${args[i - 1]} needs a value" } }
+    args[i].clone()
+}

@@ -1,0 +1,107 @@
+/// Times our programs against Tippecanoe on large made-up data.
+///
+/// Each test runs both programs in turn, on the same input with the same options. A time counts only if both
+/// made the same tiles. Until a program of ours exists, only Tippecanoe's numbers are shown.
+namespace bench_compare
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let problems = compare(parse_request(std.os.args())?)?
+            for p in problems { std.sys.Stdio.write_out("FAIL $p\n")? }
+            if problems.len() > 0 { 1 } else { 0 }
+        } catch {
+            Usage { problem } => {
+                std.sys.Stdio.eprintln("compare: $problem\n$USAGE")
+                2
+            }
+            Stop { why } => stopped(why)
+            std.sys.IoError { kind, path, .. } => stopped("$path: ${kind.message()}")
+            std.os.Errno { code } => stopped(std.os.Errno { code }.message())
+            mbtiles.Impossible { row } => stopped("a tileset has an impossible tile: $row")
+            std.Malformed { .. } => stopped("a file is not UTF-8")
+            e => stopped("cannot read a tileset: $e")
+        }
+    }
+}
+
+priv fn stopped(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("compare: $why")
+    1
+}
+
+/// Runs the tests and shows them as they finish. Returns what is wrong.
+priv fn compare(request: Request) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed, bsqlite.Error, mbtiles.Impossible, Stop } {
+    let baseline = Baseline.load()?
+    let problems: Vec<str> = []
+    let compared: Vec<Compared> = []
+    std.sys.Stdio.write_out("${heading()}\n")?
+    for trial in request.tests {
+        let files = files_of(made_input(trial, request.size)?)?
+        let their_program: str = upstream(trial.program.theirs())
+        let our_program: str = "$CACHE/bin/${trial.program.ours()}"
+        let ready: bool = std.sys.Fs.exists("apps/${trial.program.ours()}/package.blood")?
+        let their_runs: Vec<Taken> = []
+        let our_runs: Vec<Taken> = []
+        for _ in 0..request.runs {
+            their_runs.push(timed(their_program, trial, files, "$WORK/out/tippecanoe")?)
+            if ready { our_runs.push(timed(our_program, trial, files, "$WORK/out/ours")?) }
+        }
+        let theirs = fastest(their_runs)
+        std.sys.Stdio.write_out("${row(trial.name, "tippecanoe", theirs, "")}\n")?
+        if !ready { continue }
+        let ours = fastest(our_runs)
+        let same: bool = same_output("$WORK/out/tippecanoe/${trial.out}", "$WORK/out/ours/${trial.out}")?
+        let note: str = if same { "${decimals(theirs.seconds / ours.seconds, 2)}x as fast" } else { "WRONG OUTPUT" }
+        std.sys.Stdio.write_out("${row(trial.name, "ours", ours, note)}\n")?
+        if !same {
+            problems.push("${trial.name}: the output differs from Tippecanoe's")
+            continue
+        }
+        compared.push(Compared { trial: trial.clone(), theirs, ours })
+        let now = Kept { trial: trial.name.clone(), size: request.size.name(), time: ours.seconds / theirs.seconds, memory: ours.memory }
+        if request.save {
+            baseline.replace(move now)
+        } else {
+            problems.append_move(baseline.slower(now, request.size.worse()))
+        }
+    }
+    if std.sys.Fs.exists("$WORK/out")? { std.sys.Fs.remove_tree("$WORK/out")? }
+    if request.save { baseline.save()? }
+    if request.summary is .Some(file) && compared.len() > 0 { add_to(file, markdown(compared, setting(request)?))? }
+    problems
+}
+
+priv fn fastest(runs: [Taken]) -> Taken {
+    let best = runs[0]
+    for r in runs {
+        if r.seconds < best.seconds { best = r }
+    }
+    best
+}
+
+priv fn setting(request: Request) -> Setting needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, Stop } {
+    let cpu: str = "unknown CPU"
+    for line in std.sys.Fs.read_text("/proc/cpuinfo")?.lines() {
+        if line.starts_with("model name") {
+            cpu = line.split(":")[1].trim()
+            break
+        }
+    }
+    let version = quiet(upstream("tippecanoe"), ["--version"])?.lines()
+    Setting {
+        size: request.size,
+        runs: request.runs,
+        date: quiet("date", ["-u", "+%Y-%m-%d"])?,
+        ours: quiet("git", ["rev-parse", "--short", "HEAD"])?,
+        theirs: version[0].replace("tippecanoe ", ""),
+        machine: "$cpu, ${quiet("nproc", [])?} threads",
+    }
+}
+
+/// Writes at the end of a file, which may not exist yet.
+priv fn add_to(file: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(file, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, text)?
+}

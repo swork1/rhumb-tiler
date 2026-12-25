@@ -1,0 +1,56 @@
+/// Whether two programs made the same tiles.
+namespace bench_compare
+
+/// True if both files hold the same tiles. Compressed bytes may differ, so it compares what is inside.
+///
+/// Never loads a whole output: Linux adds this program's own peak memory to that of the programs it starts.
+pub fn same_output(a: str, b: str) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, bsqlite.Error, mbtiles.Impossible, Stop } {
+    if a.ends_with(".json") { return same_bytes(a, b)? }
+    if a.ends_with(".mbtiles") && same_tiles(a, b)? { return true }
+    contents(a)? == contents(b)?
+}
+
+const CHUNK: u64 = 1_048_576
+
+fn same_bytes(a: str, b: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let one = std.sys.Fs.open(a, .Read)?
+    defer std.sys.Fs.close_quiet(move one)
+    let two = std.sys.Fs.open(b, .Read)?
+    defer std.sys.Fs.close_quiet(move two)
+    let size: u64 = std.sys.Fs.size(one)?
+    if size != std.sys.Fs.size(two)? { return false }
+    let at: u64 = 0
+    while at < size {
+        let length: u64 = std.num.min(CHUNK, size - at)
+        if std.sys.Fs.read_exact_at(one, at, length)? != std.sys.Fs.read_exact_at(two, at, length)? { return false }
+        at += length
+    }
+    true
+}
+
+fn same_tiles(a: str, b: str) -> bool needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.Impossible } {
+    let one = mbtiles.Reader.open(a)?
+    defer mbtiles.Reader.close(move one)
+    let two = mbtiles.Reader.open(b)?
+    defer mbtiles.Reader.close(move two)
+    let places = one.places()?
+    if places != two.places()? { return false }
+    for place in places {
+        let x = one.tile(place)? ?? return false
+        let y = two.tile(place)? ?? return false
+        if x != y && !same_unpacked(x, y) { return false }
+    }
+    true
+}
+
+/// Two tiles that do not unpack are not the same. Tippecanoe's decoder then says what is wrong.
+fn same_unpacked(a: [u8], b: [u8]) -> bool {
+    let .Some(x) = (try std.compress.gzip.decompress(a, std.u64.MAX)).ok() else { return false }
+    let .Some(y) = (try std.compress.gzip.decompress(b, std.u64.MAX)).ok() else { return false }
+    x == y
+}
+
+/// A digest of everything in a tileset, except what the program says about itself.
+priv fn contents(tileset: str) -> str needs { std.sys.Process } fails { std.sys.IoError, Stop } {
+    quiet("/bin/bash", ["-o", "pipefail", "-c", "\"$0\" -x generator -x generator_options \"$1\" | sha256sum", upstream("tippecanoe-decode"), tileset.clone()])?
+}

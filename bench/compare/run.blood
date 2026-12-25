@@ -1,0 +1,88 @@
+/// Running programs, and what they take.
+namespace bench_compare
+
+/// Why the comparison cannot go on.
+pub struct Stop {
+    pub why: str,
+}
+
+/// What one run took.
+@derive(Copy)
+pub struct Taken {
+    pub seconds: f64,
+    /// Seconds of all threads together.
+    pub cpu: f64,
+    /// The most memory it had at once, in MB.
+    pub memory: f64,
+    /// The size of the output, in millions of bytes.
+    pub size: f64,
+}
+
+/// Where the programs, the made-up data, and the outputs are.
+pub const CACHE: str = ".cache"
+pub const WORK: str = ".cache/bench"
+
+pub fn upstream(name: str) -> str { "$CACHE/tippecanoe/$name" }
+
+/// Runs a command that has to work. Returns what it printed.
+pub fn quiet(program: str, args: [str]) -> str needs { std.sys.Process } fails { std.sys.IoError, Stop } {
+    let command = std.sys.command(program)
+    for a in args { command.args.push(a.clone()) }
+    command.stderr = .MergeStdout
+    let done = std.sys.Process.run_status(command)?
+    if done.status != std.sys.Exit.Code(0) { fail Stop { why: "$program failed:\n${ending(done.stdout)}" } }
+    done.stdout.trim()
+}
+
+/// The last lines, where the reason usually is.
+priv fn ending(text: str) -> str {
+    let from: u64 = if text.len() > 2000 { text.floor_char_boundary(text.len() - 2000) } else { 0 }
+    text[from..text.len()]
+}
+
+/// Runs `program` once in an empty folder, on the files in `inputs`.
+pub fn timed(program: str, trial: SpeedTest, inputs: [str], folder: str) -> Taken needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.os.Errno, Stop } {
+    if std.sys.Fs.exists(folder)? { std.sys.Fs.remove_tree(folder)? }
+    std.sys.Fs.make_dir_all(folder)?
+    let there: str = std.sys.Fs.resolve(folder)?
+    let log: str = "$there/log"
+    let out: str = "$there/${trial.out}"
+    // Both sides get Tippecanoe's name, because it is recorded in the tiles. Bash becomes the program.
+    let command = std.sys.command("/bin/bash")
+    command.args = ["-c", "exec -a \"$0\" \"$@\"", trial.program.theirs(), std.sys.Fs.resolve(program)?]
+    for word in trial.options.split(" ") {
+        if word.len() > 0 { command.args.push(word.clone()) }
+    }
+    if trial.program is .Tiler { command.args.push("-q") }
+    if !(trial.program is .Decode) { command.args.append_move(["-o", trial.out.clone()]) }
+    for i in inputs { command.args.push(std.sys.Fs.resolve(i)?) }
+    command.cwd = there
+    let options = std.sys.SpawnOptions {
+        stdin: .Null,
+        stdout: if trial.program is .Decode { .File { path: out.clone() } } else { .Null },
+        stderr: .File { path: log.clone() },
+        own_group: false,
+        reset_sigpipe: true,
+    }
+    let start: u64 = std.sys.Clock.now()
+    let child = std.sys.spawn_io(command, options)?
+    let pid: u32 = match move std.sys.IoChild.detach(move child) {
+        .Ok(pid) => pid,
+        .Err(e) => {
+            let std.sys.IoDetachError { child: left, .. } = move e
+            std.sys.IoChild.abort(move left)
+            fail Stop { why: "cannot start $program" }
+        }
+    }
+    let (exit, usage) = std.perf.wait4_rusage(pid.to_i32())?
+    let end: u64 = std.sys.Clock.now()
+    if exit != std.sys.Exit.Code(0) {
+        fail Stop { why: "$program failed:\n${ending(std.text.from_utf8_lossy(std.sys.Fs.read(log)?.view_of()))}" }
+    }
+    Taken {
+        seconds: (end - start).to_f64() / 1e9,
+        cpu: (usage.user_ns + usage.sys_ns).to_f64() / 1e9,
+        memory: (usage.peak_rss_bytes ?? 0).to_f64() / 1_048_576.0,
+        size: std.sys.Fs.stat(out)?.len.to_f64() / 1e6,
+    }
+}
