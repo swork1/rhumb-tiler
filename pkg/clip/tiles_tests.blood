@@ -110,3 +110,12 @@ test "lines that meet at a cut are one line" {
     assert p.tile_count() == 2
     for i in 0..2 { assert p.tiles[i].to - p.tiles[i].from == 1 }
 }
+
+test "lines in one place get lost after zoom 0 if each feature is in one tile only" {
+    for (share, z, tiles) in [(geo.Share.Part, 1u8, 1u64), (.Once, 0, 1), (.Once, 1, 0)] {
+        let p = whole([[(100, 100), (100, 100)]])
+        let spare = Pieces.new()
+        p.cut_to_tiles(mut spare, z, geo.Grid { share, ..geo.Grid.standard(z) })
+        assert p.tile_count() == tiles
+    }
+}

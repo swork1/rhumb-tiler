@@ -4,7 +4,7 @@
 /// Every zoom counts features, and is due to keep one each time its interval goes by, starting with the
 /// first. It takes the first feature after that which the zoom above keeps too. On top of that, no layer of a tile loses
 /// its first feature, which `place_features` sees to. A feature that sets its own lowest zoom is counted
-/// too, but stays from that zoom up. Lines and polygons are neither counted nor thinned out.
+/// too, but stays from that zoom up. Lines and polygons are neither counted nor thinned out, unless the options say so.
 namespace build
 
 @derive(Copy)
@@ -19,9 +19,31 @@ pub struct Thinning {
 const SHOWN: u8 = 0x80
 /// Set for a feature that sets its own lowest zoom, which is not thinned out.
 const OWN: u8 = 0x40
-/// Set on the lowest zoom of a line or polygon, which are not thinned out.
+/// Set on the lowest zoom of a line or polygon that is not thinned out because of what it is.
 const LINE: u8 = 0x20
 const ZOOM: u8 = 0x1f
+
+/// Which features are thinned out together with points.
+@derive(Copy)
+pub struct Thinned {
+    pub lines: bool,
+    pub polygons: bool,
+}
+
+/// Has zooms thin out these too. Call this before `thin`.
+pub fn Features.thin_shapes(mut fs: Features, thinned: Thinned) { fs.thinned = thinned }
+
+/// Whether any zoom can thin out lines or polygons.
+fn Features.thins_shapes(fs: Features) -> bool { (fs.thinned.lines || fs.thinned.polygons) && fs.lowest.len() > 0 }
+
+/// Whether features of this kind are thinned out.
+priv fn Features.thins_kind(fs: Features, kind: mvt.GeometryType) -> bool {
+    match kind {
+        .Point => true,
+        .LineString => fs.thinned.lines,
+        .Polygon => fs.thinned.polygons,
+    }
+}
 
 /// Decides the lowest zoom of each feature. Call it once, after `sort`. Without it, every zoom keeps
 /// every feature. Zooms below `range` count too, as they decide which features tiles drop first.
@@ -38,7 +60,7 @@ pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
     }
     for item in fs.items {
         let head: Head = fs.head(item.at)
-        let lowest: u8 = if head.kind() == .LineString || head.kind() == .Polygon { LINE } else { counter.next() }
+        let lowest: u8 = if fs.thins_kind(head.kind()) { counter.next() } else { LINE }
         if head.flags & HAS_MIN != 0 { lowest |= OWN }
         fs.lowest.push(lowest)
     }
@@ -92,7 +114,7 @@ fn Features.starts_itself(fs: Features, rank: u32) -> bool {
     fs.lowest.len() > 0 && fs.lowest[rank.to_u64()] & OWN != 0
 }
 
-/// Whether the feature at `rank` is a line. Only certain when something is thinned out.
+/// Whether the feature at `rank` is a line or polygon that is never thinned out. Only certain when something is thinned out.
 fn Features.is_line(fs: Features, rank: u32) -> bool {
     fs.lowest.len() > 0 && fs.lowest[rank.to_u64()] & LINE != 0
 }

@@ -37,6 +37,11 @@ struct Shape {
 
 /// The tiles of zoom `z` that the box around the polygon made of `rings` reaches. Each holds the rings it draws.
 pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, extras: Extras) -> Vec<Cut> {
+    if grid.only is .None && grid.share == .Once && z > 0 && rings.any(is_dot) {
+        // Tippecanoe loses these at zoom 0 if each feature is in one tile only.
+        let left: Vec<Ring> = [ring.clone() for ring in rings if !is_dot(ring)]
+        return cut_to_zoom(left.view_of(), z, grid, extras)
+    }
     let extent: geo.Box = match bounds(rings) {
         .Some(b) => b,
         .None => return [],
@@ -94,6 +99,9 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, extras: Extras) -> Vec<
     for shape in current { out.push(shape.cut(z)) }
     out
 }
+
+/// Whether a ring is in one place only.
+priv fn is_dot(ring: Ring) -> bool { ring.points.all({ p => p == ring.points[0] }) }
 
 /// What `tile` holds of the `rings` of its parent, which have the box `around` them.
 priv fn held(rings: [Ring], around: geo.Box, tile: geo.TileId, grid: geo.Grid, marks: bool, mut crossings: Vec<geo.WorldPoint>) -> Vec<Ring> {

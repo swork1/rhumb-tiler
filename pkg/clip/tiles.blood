@@ -20,12 +20,33 @@ pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, grid: geo.Gr
         p.finish_tile(tile.x, tile.y, 0, .None)
         return
     }
+    if grid.share == .Once && z > 0 {
+        p.drop_dots(mut spare)
+        if p.lines.len() == 0 { return }
+    }
     p.finish_tile(0, 0, 0, .None)
     for zoom in p.enter(z, grid)..=z {
         spare.clear()
         for i in 0..p.tiles.len() { spare.cut_children(p, p.tiles[i], zoom, grid, zoom < z) }
         std.mem.swap(mut p, mut spare)
     }
+}
+
+/// Leaves out lines that are in one place only. If each feature is in one tile only, Tippecanoe loses them at zoom 0.
+priv fn Pieces.drop_dots(mut p: Pieces, mut spare: Pieces) {
+    if !p.lines.any({ line => p.is_dot(line) }) { return }
+    for line in p.lines {
+        if p.is_dot(line) { continue }
+        spare.start_line()
+        for i in line.from..line.to { spare.add_point(p.points[i], p.kept[i]) }
+    }
+    std.mem.swap(mut p, mut spare)
+    spare.clear()
+}
+
+priv fn Pieces.is_dot(p: Pieces, line: Line) -> bool {
+    let points: [geo.WorldPoint] = p.points.view_of()[line.from..line.to]
+    points.all({ q => q == points[0] })
 }
 
 /// The tiles of zoom `z` that Tippecanoe passes the lines to although they are not near them. `parents` is the

@@ -77,6 +77,7 @@ tests/ne_110m_admin_0_countries/out/-z0_--tiny-polygon-size_50_--order-largest-f
 tests/ne_110m_admin_0_countries/out/-z0_--tiny-polygon-size_50_--simplification_50.json
 tests/ne_110m_admin_0_countries/out/-z1_-yname_--no-simplification-of-shared-nodes.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname.json
+tests/ne_110m_admin_0_countries/out/-z4_-yname_--drop-polygons.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname_--grid-low-zooms_-D8.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname_--no-tiny-polygon-reduction.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname_-S4.json
