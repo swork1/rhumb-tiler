@@ -48,6 +48,7 @@ priv fn Features.empty_for(fs: Features, tile: geo.TileId) -> Features {
     made.drop_rate = fs.drop_rate
     made.shrink = fs.shrink
     made.tolerance = fs.tolerance
+    made.by_area = fs.by_area
     made.keeps_nodes = fs.keeps_nodes
     made.tiny_size = fs.tiny_size
     made.tiny_mode = fs.tiny_mode

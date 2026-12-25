@@ -1,12 +1,22 @@
-/// Leaving out the points that a line hardly needs, by the Douglas-Peucker method: of the points
+/// Leaving out the points that a line hardly needs, usually by the Douglas-Peucker method: of the points
 /// between two that stay, the one farthest from the straight way stays too if it is far enough, and
 /// then the same goes for the points on either side of it.
 ///
 /// The result is the same in both directions, so lines that share a stretch still share it afterwards.
 namespace simplify
 
-/// Scratch space, to use again for the next line.
+/// How to choose the points that stay.
+@derive(Copy)
+pub enum Method {
+    /// By how far they are from the line without them.
+    Distance,
+    /// By how big a triangle they make with the points beside them, at a zoom.
+    Area(u8),
+}
+
+/// Can be used again for the next line.
 pub struct Simplifier {
+    pub method: Method,
     /// Stretches still to look at.
     open: Vec<Stretch>,
 }
@@ -18,7 +28,14 @@ priv struct Stretch {
     to: u64,
 }
 
-pub fn Simplifier.new() -> Simplifier { Simplifier { open: [] } }
+pub fn Simplifier.new(method: Method) -> Simplifier { Simplifier { method, open: [] } }
+
+/// The area of a triangle that is worth as much as a distance of `tolerance`. Tippecanoe found by trying what leaves
+/// about as many points.
+priv fn area_for(tolerance: f64, z: u8) -> f64 {
+    let side: f64 = tolerance * (0.1596 * z.to_f64() + 0.878)
+    if side == 0.0 { 0.0 } else { std.f64.exp(1.002 * std.f64.ln(side * side) + 0.3043) }
+}
 
 /// Marks the points of a line that stay in `kept`, which has one entry for each. Those marked before
 /// and both ends stay. So does any point farther than `tolerance`, in world units, from the line that
@@ -27,6 +44,10 @@ pub fn Simplifier.run(mut s: Simplifier, points: [geo.WorldPoint], tolerance: f6
     if points.len() == 0 { return }
     kept[0] = true
     kept[points.len() - 1] = true
+    if s.method is .Area(z) {
+        keep_by_area(points, area_for(tolerance, z), 0, mut kept)
+        return
+    }
     let from: u64 = 0
     for to in 1..points.len() {
         if !kept[to] { continue }
@@ -113,6 +134,10 @@ pub fn Simplifier.polygon(mut s: Simplifier, points: [geo.WorldPoint], tolerance
     if n < 2 { return }
     kept[0] = true
     kept[n - 1] = true
+    if s.method is .Area(z) {
+        keep_by_area(points, area_for(tolerance, z), retain_in, mut kept)
+        return
+    }
     let retain: u64 = retain_in
     if shared {
         for here in 1..n {

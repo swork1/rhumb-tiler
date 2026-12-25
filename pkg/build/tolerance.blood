@@ -25,6 +25,12 @@ pub fn Features.simplify(mut fs: Features, tolerance: Tolerance) {
     if fs.keeps_nodes && (fs.line_points > 0 || fs.polygon_points > 0) && (tolerance.below is .Some(_) || tolerance.last is .Some(_)) { fs.nodes = .Some(fs.find_nodes()) }
 }
 
+/// Chooses the points that lines keep by how big a triangle they make with those beside them, and not by distance.
+pub fn Features.simplify_by_area(mut fs: Features) { fs.by_area = true }
+
+/// How to choose the points that lines keep at zoom `z`.
+fn Features.method_at(fs: Features, z: u8) -> simplify.Method { if fs.by_area { .Area(z) } else { .Distance } }
+
 /// Whether lines are known to meet at `p`.
 fn Features.is_node(fs: Features, p: geo.WorldPoint) -> bool { if fs.nodes is .Some(n) { n.has(p) } else { false } }
 

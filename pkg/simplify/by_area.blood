@@ -1,0 +1,106 @@
+/// Visvalingam's method: the point that makes the smallest triangle with those beside it goes first, then the one
+/// with the smallest of what is left, and so on.
+///
+/// Of triangles that are the same size, the one at the top of the heap goes, so the heap has to work like
+/// Tippecanoe's for the same points to stay.
+namespace simplify
+
+/// The points of a line that are left, with the smallest triangle on top.
+priv struct Heap {
+    /// Points by their place in the line. None is smaller than the one at half its own place here.
+    order: Vec<u64>,
+    /// For each point: where it is in `order`, twice the area of its triangle, and the points beside it.
+    place: Vec<u64>,
+    area: Vec<f64>,
+    before: Vec<u64>,
+    after: Vec<u64>,
+}
+
+/// Marks the points that stay in `kept`, where some can be marked already. Triangles of up to `area` go, as long as
+/// more than `retain` points are left.
+fn keep_by_area(points: [geo.WorldPoint], area: f64, retain: u64, mut kept: Vec<bool>) {
+    let n: u64 = points.len()
+    if n < 3 { return }
+    let last: u64 = n - 1
+    let h = Heap { order: Vec.with_capacity(n), place: Vec.with_capacity(n), area: Vec.with_capacity(n), before: Vec.with_capacity(n), after: Vec.with_capacity(n) }
+    for i in 0..n {
+        h.order.push(i)
+        h.place.push(i)
+        h.area.push(if i == 0 || i == last { std.f64.INFINITY } else { twice_area(points[i - 1], points[i], points[i + 1]) })
+        h.before.push(std.num.max(i, 1) - 1)
+        h.after.push(i + 1)
+        h.rise(i)
+    }
+    let left: u64 = n
+    while left > retain {
+        let at: u64 = h.order[0]
+        // Both ends are at the bottom until nothing else is left.
+        if h.area[at] > area * 2.0 { break }
+        h.take_top()
+        left -= 1
+        let (a, b) = (h.before[at], h.after[at])
+        h.after[a] = b
+        h.before[b] = a
+        // No triangle counts as smaller than one that is gone already.
+        if a > 0 { h.resize(a, std.num.max(twice_area(points[h.before[a]], points[a], points[b]), h.area[at])) }
+        if b < last { h.resize(b, std.num.max(twice_area(points[a], points[b], points[h.after[b]]), h.area[at])) }
+    }
+    for i in h.order { kept[i] = true }
+}
+
+/// Twice the area of a triangle. As in Tippecanoe, it wraps around for one as big as the world.
+priv fn twice_area(a: geo.WorldPoint, b: geo.WorldPoint, c: geo.WorldPoint) -> f64 {
+    let one: i64 = (b.x - a.x).wrapping_mul(c.y - a.y)
+    one.wrapping_sub((b.y - a.y).wrapping_mul(c.x - a.x)).to_f64().abs()
+}
+
+priv fn Heap.resize(mut h: Heap, point: u64, area: f64) {
+    let smaller: bool = area < h.area[point]
+    h.area[point] = area
+    if smaller { h.rise(h.place[point]) } else { h.sink(h.place[point]) }
+}
+
+priv fn Heap.take_top(mut h: Heap) {
+    let moved: u64 = h.order.pop() ?? return
+    if h.order.len() == 0 { return }
+    h.put(0, moved)
+    h.sink(0)
+}
+
+priv fn Heap.put(mut h: Heap, place: u64, point: u64) {
+    h.order[place] = point
+    h.place[point] = place
+}
+
+/// Moves the point at `from` up past those with bigger triangles.
+priv fn Heap.rise(mut h: Heap, from: u64) {
+    let point: u64 = h.order[from]
+    let i: u64 = from
+    while i > 0 {
+        let above: u64 = h.order[(i - 1) / 2]
+        if h.area[above] <= h.area[point] { break }
+        h.put(i, above)
+        i = (i - 1) / 2
+    }
+    h.put(i, point)
+}
+
+/// Moves the point at `from` down past those with smaller triangles.
+priv fn Heap.sink(mut h: Heap, from: u64) {
+    let point: u64 = h.order[from]
+    let i: u64 = from
+    loop {
+        let next: u64 = i
+        let least: f64 = h.area[point]
+        for child in [i * 2 + 1, i * 2 + 2] {
+            if child < h.order.len() && h.area[h.order[child]] < least {
+                next = child
+                least = h.area[h.order[child]]
+            }
+        }
+        if next == i { break }
+        h.put(i, h.order[next])
+        i = next
+    }
+    h.put(i, point)
+}

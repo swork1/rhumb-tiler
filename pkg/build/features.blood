@@ -38,6 +38,8 @@ pub struct Features {
     /// Which features tiles draw, if not all.
     filter: Option<filter.Filter>,
     tolerance: Tolerance,
+    /// Whether to go by the triangles that points make when lines are simplified, instead of by distance.
+    by_area: bool,
     /// Where lines meet, once they are simplified without losing those places.
     nodes: Option<simplify.Nodes>,
     keeps_nodes: bool,
@@ -109,6 +111,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         multiplier: Multiplier.new(),
         sizes: [],
         tolerance: Tolerance { below: .None, last: .None },
+        by_area: false,
         nodes: .None,
         keeps_nodes: false,
         lowest: [],
