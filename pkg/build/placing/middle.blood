@@ -5,7 +5,6 @@ namespace build
 fn middle(rings: Vec<repair.Ring>) -> geo.WorldPoint {
     let x: f64 = 0.0
     let y: f64 = 0.0
-    // Tippecanoe rounds this down after every ring.
     let total: f64 = 0.0
     for ring in rings {
         if ring.points.len() == 0 { continue }
@@ -13,11 +12,21 @@ fn middle(rings: Vec<repair.Ring>) -> geo.WorldPoint {
         let at: geo.WorldPoint = ring_middle(ring.points.view_of())
         x += at.x.to_f64() * area
         y += at.y.to_f64() * area
-        total = std.f64.trunc(total + area)
+        total = unsigned(total + area)
     }
     if total == 0.0 { return geo.WorldPoint { x: 0, y: 0 } }
     geo.WorldPoint { x: (x / total).to_i64(), y: (y / total).to_i64() }
 }
+
+/// Tippecanoe adds up areas in an unsigned 64-bit number. That drops fractions, and wraps around below 0, which
+/// moves the middle to about the corner of the world. So holes that come first, or are bigger than the rest, do that.
+priv fn unsigned(area: f64) -> f64 {
+    let whole: f64 = std.f64.trunc(area)
+    if whole >= 2.0 * HALF { 0.0 } else if whole >= 0.0 { whole } else if whole <= -HALF { HALF } else { 2.0 * HALF + whole }
+}
+
+/// Half of what such a number can hold.
+const HALF: f64 = 9223372036854775808.0
 
 /// The center of mass of a closed ring, or the average of its points if it has no area. Measuring from
 /// that average keeps the products small.

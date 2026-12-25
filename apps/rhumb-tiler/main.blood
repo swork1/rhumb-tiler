@@ -89,6 +89,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     if move chosen is .Some(f) { features.filter_by(move f) }
     if o.extra_detail is .Some(d) { features.draw_extra(d) }
     if o.may_add_zoom(0) { features.keep_exact() }
+    features.tell_outsides(o.outsides)
     if o.join_jumps { features.join_jumps() }
     if o.keep_nodes { features.keep_nodes() }
     if o.draw_stairs { features.draw_stairs() }

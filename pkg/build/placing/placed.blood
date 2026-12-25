@@ -33,12 +33,12 @@ fn Features.place(mut fs: Features, g: geojson.Geometry) -> Placed {
     if fs.boxes.len() == 0 {
         for part in parts { for at in part { fs.reach.add_kept(at) } }
         if g.kind != .Polygon { return Placed { parts: move parts, rings: [] } }
-        return Placed { parts: [], rings: grid_rings(parts, g.outers, fs.grid) }
+        return Placed { parts: [], rings: grid_rings(parts, g.outers, fs.outsides, fs.grid) }
     }
     let placed: Placed = match g.kind {
         .Point => Placed { parts: fs.points_in_boxes(parts), rings: [] },
         .LineString => Placed { parts: fs.lines_in_boxes(parts), rings: [] },
-        .Polygon => Placed { parts: [], rings: fs.rings_in_boxes(grid_rings(parts, g.outers, fs.grid)) },
+        .Polygon => Placed { parts: [], rings: fs.rings_in_boxes(grid_rings(parts, g.outers, fs.outsides, fs.grid)) },
     }
     for part in placed.parts { for at in part { fs.reach.add_kept(at) } }
     for ring in placed.rings { for at in ring.points { fs.reach.add_kept(fs.grid.from_units(at)) } }
@@ -85,14 +85,4 @@ priv fn Features.rings_in_boxes(fs: Features, rings: Vec<repair.Ring>) -> Vec<re
         left = next
     }
     left
-}
-
-/// The rings that `parts` make, in units of `grid`. `outers` says which of them are outside rings.
-fn grid_rings(parts: Vec<Vec<geo.WorldPoint>>, outers: Vec<bool>, grid: geo.Grid) -> Vec<repair.Ring> {
-    let rings: Vec<repair.Ring> = Vec.with_capacity(parts.len())
-    for i in 0..parts.len() {
-        let outer: bool = i < outers.len() && outers[i]
-        rings.push(repair.Ring { points: repair.fixed([grid.to_units(p) for p in parts[i]], outer), outer })
-    }
-    rings
 }

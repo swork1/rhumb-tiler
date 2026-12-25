@@ -134,6 +134,8 @@ tests/overlap/out/-z0_--coalesce.json
 tests/overture-235/out/-z0.json
 tests/pointlm/out/-z15_-Z15_--drop-smallest-as-needed_-M300.json
 tests/polygon-winding/out/-z0.json
+tests/polygon-winding/out/-z0_--reverse-source-polygon-winding.json
+tests/polygon-winding/out/-z0_--use-source-polygon-winding.json
 tests/single-polygons/out/-Z21_-zg_-D10_-d10.json
 tests/stable/out/-z20_-Z20.json
 tests/stable/out/-z3_-B0.json

@@ -16,7 +16,7 @@ struct Marks {
     /// Its place in input order.
     sequence: u64,
     /// Its area.
-    extent: u64,
+    extent: i64,
     dropped: bool,
 }
 
@@ -52,11 +52,12 @@ fn features_from(command: str, tile: geo.TileId, text: std.bytes.Bytes) -> Retur
 priv fn marks_of(node: std.json.DocNode) -> Marks {
     let .Some(settings) = node.get("tippecanoe") else { return Marks { index: 0, sequence: 0, extent: 0, dropped: false } }
     let dropped: bool = if settings.get("dropped") is .Some(d) { d.as_bool() == .Some(true) } else { false }
-    Marks { index: mark_named(settings, "index"), sequence: mark_named(settings, "sequence"), extent: mark_named(settings, "extent"), dropped }
+    Marks { index: count_of(mark_named(settings, "index")), sequence: count_of(mark_named(settings, "sequence")), extent: whole(mark_named(settings, "extent")), dropped }
 }
 
-priv fn mark_named(settings: std.json.DocNode, name: str) -> u64 {
-    let .Some(member) = settings.get(name) else { return 0 }
-    let number: f64 = member.as_f64() ?? 0.0
-    if !(number > 0.0) { 0 } else if number >= std.u64.MAX.to_f64() { std.u64.MAX } else { number.to_u64() }
+priv fn mark_named(settings: std.json.DocNode, name: str) -> f64 {
+    let .Some(member) = settings.get(name) else { return 0.0 }
+    member.as_f64() ?? 0.0
 }
+
+priv fn count_of(number: f64) -> u64 { if !(number > 0.0) { 0 } else if number >= std.u64.MAX.to_f64() { std.u64.MAX } else { number.to_u64() } }

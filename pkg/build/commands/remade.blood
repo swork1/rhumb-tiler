@@ -23,7 +23,7 @@ fn Features.remade(mut fs: Features, tiles: ZoomTiles, tile: u64) -> Features ne
     let marks: Vec<Marks> = [returned.marks[k.0] for k in kept]
     made.dropped = .Some([m.dropped for m in marks])
     made.name_layers()
-    if fs.shrink.is_smallest() { made.measures = [m.extent for m in marks] } else if fs.shrink.is_densest() { made.measures = made.world_gaps() }
+    if fs.shrink.is_smallest() { made.measures = [at_least_0(m.extent) for m in marks] } else if fs.shrink.is_densest() { made.measures = made.world_gaps() }
     if fs.arrangement.by_size() { made.sizes = [m.extent for m in marks] }
     made.change_with(Commands { before: .None, after: fs.commands.after.clone() })
     made

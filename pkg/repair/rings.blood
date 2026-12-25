@@ -126,15 +126,17 @@ fn round_near(v: f64) -> i64 {
 /// The ring closed, padded to at least four points, wound the way `outer` needs, and rotated to
 /// start at its far point: furthest from the rounded average of its points, then furthest from
 /// that one. Points are in units of the finest grid of the highest zoom.
-pub fn fixed(ring: Vec<geo.WorldPoint>, outer: bool) -> Vec<geo.WorldPoint> {
+pub fn fixed(ring: Vec<geo.WorldPoint>, outer: bool) -> Vec<geo.WorldPoint> { turned(ring, (area_sign(ring.view_of()) > 0) != outer) }
+
+/// The same, but wound the way it comes, or the other way if it is to `reverse`.
+pub fn turned(ring: Vec<geo.WorldPoint>, reverse: bool) -> Vec<geo.WorldPoint> {
     let r: Vec<geo.WorldPoint> = Vec.with_capacity(ring.len() + 4)
     for p in ring { r.push(p) }
     if r.len() == 0 { return r }
     // Rings come open, with the closing point left off; Tippecanoe closes it before rounding.
     r.push(r[0])
     while r.len() < 4 { r.push(r[0]) }
-    let sign: i32 = area_sign(r.view_of())
-    if (sign > 0) != outer { r.reverse() }
+    if reverse { r.reverse() }
     let count: u64 = r.len() - 1
     let sx: i64 = 0
     let sy: i64 = 0
