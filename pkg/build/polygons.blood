@@ -21,6 +21,8 @@ struct Polygons {
     undrawn: Vec<Look>,
     /// Whether tiny polygons are reduced at this zoom.
     reduces: bool,
+    /// Whether polygons are drawn as stairs instead of simplified.
+    stairs: bool,
     /// Only if tiles may drop or merge features.
     raw: RawShapes,
 }
@@ -54,8 +56,10 @@ struct Part {
 /// `tolerance` is in tile units. `reduces` says whether tiny polygons are reduced to squares.
 fn Polygons.new(z: u8, detail: u8, tolerance: Option<f64>, reduces: bool) -> Polygons {
     let in_world: Option<f64> = if tolerance is .Some(t) { .Some(t * unit_at(z, detail)) } else { .None }
-    Polygons { z, detail, tolerance: in_world, packed: std.bytes.Bytes.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], reduces, raw: RawShapes.new() }
+    Polygons { z, detail, tolerance: in_world, packed: std.bytes.Bytes.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], reduces, stairs: false, raw: RawShapes.new() }
 }
+
+priv fn Polygons.simplifies(p: Polygons) -> bool { p.tolerance is .Some(_) && !p.stairs }
 
 /// A tile unit in world units.
 fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64()).to_f64() }
@@ -75,7 +79,7 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
             p.raw.start(tile, rank, c.rings.len())
             for ring in c.rings { p.raw.add(ring.points.view_of(), ring.outer) }
         }
-        let part = Part { tile: c.tile, rank, layer, rings: c.rings.clone(), simplify: p.tolerance is .Some(_), waits: false, reduced: false, merged: false }
+        let part = Part { tile: c.tile, rank, layer, rings: c.rings.clone(), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
         if p.reduces {
             let tiny: Tiny = p.tiny_in(tile)
             part.reduce(features.tiny_size, p.z, p.detail, mut tiny)
@@ -118,7 +122,7 @@ priv fn Part.unseen(part: Part) -> Look { Look { group: Group { tile: tile_key(p
 /// What `tile` holds of a polygon before tiny rings are reduced. It may have no rings.
 fn Polygons.raw_part(p: Polygons, tile: u64, polygon: Candidate, features: Features) -> Part {
     let rings: Vec<repair.Ring> = p.raw.find(tile, polygon.rank)
-    let simplify: bool = p.tolerance is .Some(_)
+    let simplify: bool = p.simplifies()
     Part { tile: tile_id(p.z, tile), rank: polygon.rank, layer: polygon.layer, rings, simplify, waits: simplify && features.keeps_nodes, reduced: false, merged: false }
 }
 
@@ -165,8 +169,9 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
 /// features that are the same, one with nothing left gets a placement too, as for lines.
 fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Placement> {
     let unit: f64 = unit_at(p.z, p.detail)
-    let area: f64 = repair.area(part.rings.view_of()) / (unit * unit)
-    let rings: Vec<repair.Ring> = if part.simplify { p.simplified(part, features) } else { part.rings.clone() }
+    let whole: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { part.rings.clone() }
+    let area: f64 = repair.area(whole.view_of()) / (unit * unit)
+    let rings: Vec<repair.Ring> = if part.simplify { p.simplified(part, features) } else { whole }
     let rounded: Vec<Vec<geo.TilePoint>> = [[geo.local_point(at, p.z, p.detail) for at in ring.points] for ring in rings]
     let drawn: Vec<Vec<geo.TilePoint>> = repair.union(rounded.view_of())
     if drawn.len() == 0 {

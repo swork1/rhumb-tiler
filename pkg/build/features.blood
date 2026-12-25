@@ -48,6 +48,8 @@ pub struct Features {
     /// How small polygons are reduced to squares or dropped, as Tippecanoe does.
     tiny_size: u32,
     tiny_mode: TinyMode,
+    /// Whether zooms below the highest draw lines and polygons as stairs.
+    stairs: bool,
     /// How many points the lines have together.
     line_points: u64,
     /// How many points the polygons have together.
@@ -105,6 +107,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         has_zooms: false,
         tiny_size: 2,
         tiny_mode: .Always,
+        stairs: false,
         line_points: 0,
         polygon_points: 0,
         reach: Reach.new(),

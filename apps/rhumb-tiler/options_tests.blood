@@ -46,6 +46,12 @@ test "limits, input order, and simplification share -p" {
     assert options_of(["--no-simplification-of-shared-nodes", "-o", "o.mbtiles", "in.json"])?.keep_nodes
 }
 
+test "drawing low zooms as stairs is a choice" {
+    assert !options_of(["-o", "o.mbtiles", "in.json"])?.draw_stairs
+    assert options_of(["-aL", "-o", "o.mbtiles", "in.json"])?.draw_stairs
+    assert options_of(["--grid-low-zooms", "-o", "o.mbtiles", "in.json"])?.draw_stairs
+}
+
 test "joining lines across the antimeridian is a choice" {
     assert !options_of(["-o", "o.mbtiles", "in.json"])?.join_jumps
     assert options_of(["-aw", "-o", "o.mbtiles", "in.json"])?.join_jumps

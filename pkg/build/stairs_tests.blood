@@ -1,0 +1,23 @@
+namespace build
+
+/// The stairs between two points, as text.
+fn stairs_text(from: (i64, i64), to: (i64, i64)) -> str {
+    let points: Vec<geo.WorldPoint> = []
+    add_stairs(geo.WorldPoint { x: from.0, y: from.1 }, geo.WorldPoint { x: to.0, y: to.1 }, mut points)
+    let text = ""
+    for p in points { text = "$text${p.x},${p.y} " }
+    text
+}
+
+test "stairs only run along the grid, and are the same in both directions" {
+    assert stairs_text((0, 3), (7, 1)) == "0,3 2,3 2,2 6,2 6,1 7,1 "
+    assert stairs_text((7, 1), (0, 3)) == "7,1 6,1 6,2 2,2 2,3 0,3 "
+    assert stairs_text((0, 5), (-2, 0)) == "0,5 0,4 -1,4 -1,2 -2,2 -2,0 "
+    assert stairs_text((0, 2), (2, 0)) == "0,2 1,2 1,1 2,1 2,0 "
+}
+
+test "a line along the grid has no steps, and one without length is one point" {
+    assert stairs_text((4, 1), (0, 1)) == "4,1 0,1 "
+    assert stairs_text((1, 0), (1, 9)) == "1,0 1,9 "
+    assert stairs_text((1, 1), (1, 1)) == "1,1 "
+}

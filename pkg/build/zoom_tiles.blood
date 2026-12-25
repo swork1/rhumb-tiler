@@ -49,12 +49,15 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     let placements: Vec<Placement> = []
     let points: Vec<geo.WorldPoint> = []
     let spots: Vec<geo.Spot> = []
+    let stairs: bool = features.stairs && z < range.max
     let tolerance: Option<f64> = features.tolerance.at(z, range)
     let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.arrangement.merges)
     looks.strays = features.gaps.wanted
     let lines = Lines.new(z, detail, tolerance, features.grid.share, looks.wanted)
-    let reduces: bool = features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max)
+    lines.stairs = stairs
+    let reduces: bool = !features.stairs && (features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max))
     let polygons = Polygons.new(z, detail, tolerance, reduces)
+    polygons.stairs = stairs
     let thinner = Thinner.new(features.grid)
     let filtered: Filtered = features.filter_at(z)
     // If more points stay than the drop rate allows, each tile chooses them later.

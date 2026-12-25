@@ -9,6 +9,9 @@ struct Lines {
     detail: u8,
     /// In tile units. Without it, every point stays.
     tolerance: Option<f64>,
+    /// Whether lines are drawn as stairs instead of simplified. As in Tippecanoe, features that a
+    /// tile merges because they are the same are still simplified after that.
+    stairs: bool,
     packed: std.bytes.Bytes,
     /// Scratch space.
     pieces: clip.Pieces,
@@ -39,6 +42,7 @@ fn Lines.new(z: u8, detail: u8, tolerance: Option<f64>, share: geo.Share, notes:
         z,
         detail,
         tolerance,
+        stairs: false,
         packed: std.bytes.Bytes.new(),
         pieces: clip.Pieces.new(),
         spare: clip.Pieces.new(),
@@ -70,10 +74,14 @@ fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, edg
     for i in 0..l.pieces.tile_count() {
         let (x, y) = l.pieces.tile_at(i)
         let tile = geo.TileId { z: l.z, x, y }
-        let between: bool = features.keeps_nodes && l.tolerance is .Some(_)
+        let between: bool = features.keeps_nodes && l.tolerance is .Some(_) && !l.stairs
         if merges || !between { l.pieces.draw(i, l.z, l.detail, mut l.drawn) }
         let stays: bool = merges && l.drawn.len() > 0
-        if l.tolerance is .Some(t) { if between { l.simplify_between(i, tile, edges, t) } else { l.simplify(tile, t) } }
+        if l.stairs {
+            l.draw_stairs(tile)
+        } else if l.tolerance is .Some(t) {
+            if between { l.simplify_between(i, tile, edges, t) } else { l.simplify(tile, t) }
+        }
         if l.drawn.len() == 0 && !stays {
             l.undrawn.push(tile_key(tile))
             if l.notes && l.is_taken(i, tile) { l.hollow.push(Hollow { tile: tile_key(tile), rank }) }
@@ -106,6 +114,22 @@ fn Lines.finish(mut l: Lines) {
 fn Lines.is_hollow(l: Lines, tile: u64, rank: u32) -> bool {
     let i: u64 = l.hollow.view_of().partition_point(|h: Hollow| -> bool { h.tile < tile || (h.tile == tile && h.rank < rank) })
     i < l.hollow.len() && l.hollow[i].tile == tile && l.hollow[i].rank == rank
+}
+
+/// Replaces the lines of `drawn` with stairs.
+priv fn Lines.draw_stairs(mut l: Lines, tile: geo.TileId) {
+    let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
+    let unit: i64 = 1 << (32 - l.z - l.detail).to_i64()
+    l.simpler.begin(tile, l.detail)
+    let stairs: Vec<geo.WorldPoint> = []
+    for i in 0..l.drawn.len() {
+        let points: [geo.TilePoint] = l.drawn.points_of(i)
+        stairs.clear()
+        for at in 1..points.len() { add_stairs(in_units(points[at - 1]), in_units(points[at]), mut stairs) }
+        for at in 0..stairs.len() { l.simpler.add(geo.WorldPoint { x: corner.x + stairs[at].x * unit, y: corner.y + stairs[at].y * unit }, at == 0) }
+    }
+    l.simpler.finish()
+    std.mem.swap(mut l.drawn, mut l.simpler)
 }
 
 /// Leaves out points of `drawn` that its lines hardly need.
@@ -155,14 +179,14 @@ fn Lines.merge(mut l: Lines, tile: geo.TileId, rank: u32, others: Vec<u32>, edge
         let more: Vec<repair.Ring> = l.raw.find(tile_key(tile), other)
         if more.any({ r => l.goes_anywhere(r.points.view_of(), tile) }) { lines.append_move(more) }
     }
-    if features.keeps_nodes && l.tolerance is .Some(t) {
+    if features.keeps_nodes && !l.stairs && l.tolerance is .Some(t) {
         l.simplify_merged(lines, tile, edges, features, t)
     } else {
         // Lines that meet end to end become one here, before they are simplified.
         l.drawn.begin(tile, l.detail)
         for line in lines { for i in 0..line.points.len() { l.drawn.add(line.points[i], i == 0) } }
         l.drawn.finish()
-        if l.tolerance is .Some(t) { l.simplify(tile, t) }
+        if l.stairs { l.draw_stairs(tile) } else if l.tolerance is .Some(t) { l.simplify(tile, t) }
     }
     if l.drawn.len() == 0 { .None } else { .Some(l.pack()) }
 }
