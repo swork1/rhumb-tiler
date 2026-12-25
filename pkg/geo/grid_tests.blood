@@ -9,11 +9,11 @@ test "snap rounds to the finest position at the maximum zoom" {
 
 test "a tile without a buffer still holds its edges" {
     let edge = WorldPoint { x: TILE_SPAN / 2, y: 7 }
-    let near: TileBox = Grid { shift: 0, buffer: 0, share: .Part, curve: .Quarters, only: .None }.tiles_near(edge, edge, 1)
+    let near: TileBox = Grid { shift: 0, buffer: 0, share: .Part, curve: .Quarters, only: .None, root: .None }.tiles_near(edge, edge, 1)
     assert near.west == 0 && near.east == 1 && near.north == 0 && near.south == 0
     let past = WorldPoint { x: TILE_SPAN / 2 + 1, y: 7 }
-    assert Grid { shift: 0, buffer: 0, share: .Part, curve: .Quarters, only: .None }.tiles_near(past, past, 1).west == 1
-    assert Grid { shift: 0, buffer: 1, share: .Part, curve: .Quarters, only: .None }.tiles_near(past, past, 1).west == 0
+    assert Grid { shift: 0, buffer: 0, share: .Part, curve: .Quarters, only: .None, root: .None }.tiles_near(past, past, 1).west == 1
+    assert Grid { shift: 0, buffer: 1, share: .Part, curve: .Quarters, only: .None, root: .None }.tiles_near(past, past, 1).west == 0
 }
 
 /// Whether zoom 0 passes a place on to both halves of the world although it is only near the east one. The

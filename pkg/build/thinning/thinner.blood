@@ -103,7 +103,7 @@ fn Thinner.note(mut t: Thinner, mut looks: Looks, points: Vec<geo.WorldPoint>, r
     t.find_nearby(points, z)
     for tile in t.tiles { looks.add(tile, rank) }
     for tile in t.nearby { looks.add(tile, rank) }
-    if looks.strays && z > 0 { for tile in t.strays(points, z) { looks.add_stray(tile_key(tile), rank) } }
+    if looks.strays && z > t.grid.top() { for tile in t.strays(points, z) { looks.add_stray(tile_key(tile), rank) } }
 }
 
 /// The tiles that only get the points passed.
@@ -119,6 +119,7 @@ priv fn Thinner.strays(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) -> Ve
         let parent: geo.TileId = tile_id(z - 1, p.tile)
         let held = geo.Box { min: p.min, max: p.max }
         let passed: geo.Box = held
+        if t.grid.root is .Some(root) && parent == root { passed = t.box_around(points) }
         for a in above { if a.tile == tile_key(parent.parent()) { passed = geo.Box { min: a.min, max: a.max } } }
         t.grid.strays(parent, passed, held, mut out)
     }
@@ -143,6 +144,11 @@ fn Thinner.count_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, rank: u32, 
 fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
     t.nearby.clear()
     if t.grid.only is .Some(_) { return }
+    if t.grid.root is .Some(root) && z == root.z {
+        let around: geo.Box = t.box_around(points)
+        if t.tiles.len() == 0 && t.grid.tiles_near(around.min, around.max, z).holds(root) { t.nearby.push(tile_key(root)) }
+        return
+    }
     if z == 0 {
         if t.tiles.len() == 0 && zoom_0_looks_at(points, t.grid) { t.nearby.push(0) }
         return
@@ -164,6 +170,14 @@ fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
             }
         }
     }
+}
+
+/// The box around the points, once they are rounded.
+priv fn Thinner.box_around(t: Thinner, points: Vec<geo.WorldPoint>) -> geo.Box {
+    let first: geo.WorldPoint = t.grid.snap(points[0])
+    let around = geo.Box { min: first, max: first }
+    for p in points { around.add(t.grid.snap(p)) }
+    around
 }
 
 /// Finds what each tile of zoom `z` draws of a feature. Returns how many points that is, counting one

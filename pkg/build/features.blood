@@ -172,6 +172,10 @@ pub fn Features.shrink_by(mut fs: Features, shrink: Shrink) { fs.shrink = shrink
 /// Sets what tiles hold of features that are in more than one. Call this after `draw_with`.
 pub fn Features.share_by(mut fs: Features, share: geo.Share) { fs.grid.share = share }
 
+/// Leaves out all tiles but `root` and those inside it. As in Tippecanoe, that one is made from whole features
+/// instead of from what its parent holds. Call this once the zooms are known.
+pub fn Features.keep_to(mut fs: Features, root: geo.TileId) { fs.grid.root = .Some(root) }
+
 /// Sets the geographic order. Call this after `draw_with`.
 pub fn Features.go_along(mut fs: Features, curve: geo.Curve) { fs.grid.curve = curve }
 

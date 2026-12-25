@@ -44,20 +44,28 @@ pub fn Grid.spots(g: Grid, points: [WorldPoint], z: u8, mut out: Vec<Spot>) {
     let share: Share = g.share_at(z)
     if share == .Part {
         g.add_parts(points, z, mut out)
+        out.retain({ s => g.covers(s.tile) })
         return
     }
-    g.add_parts(points, 0, mut out)
-    if out.len() == 0 { return }
-    let held: Vec<WorldPoint> = [s.at for s in out]
-    out.clear()
+    let held: Vec<WorldPoint> = []
+    if g.root is .Some(_) {
+        for p in points { held.push(g.snap(p)) }
+    } else {
+        g.add_parts(points, 0, mut out)
+        if out.len() == 0 { return }
+        for s in out { held.push(s.at) }
+        out.clear()
+    }
     for tile in if share == .Once { g.centered(held.view_of(), z) } else { g.touched(held.view_of(), z) } {
-        for at in held { out.push(Spot { tile, at }) }
+        if g.covers(tile) { for at in held { out.push(Spot { tile, at }) } }
     }
 }
 
 /// Adds each point for every tile whose box holds it, buffer and edges included.
 priv fn Grid.add_parts(g: Grid, points: [WorldPoint], z: u8, mut out: Vec<Spot>) {
     for shift in [0i64, TILE_SPAN, -TILE_SPAN] {
+        // Only the tile of zoom 0 makes those copies.
+        if shift != 0 && g.root is .Some(_) { return }
         for p in points {
             let snapped: WorldPoint = g.snap(p)
             let at = WorldPoint { x: snapped.x + shift, y: snapped.y }
