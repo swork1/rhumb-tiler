@@ -77,11 +77,15 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
         let tile: u64 = tile_key(c.tile)
         looks.add_cut(c, rank)
         if look || c.stray { continue }
+        let part = Part { tile: c.tile, rank, layer, rings: c.rings.clone(), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
+        if features.labels.wanted {
+            if p.place_labels(part, features, mut out) && features.keeps_nodes && p.tolerance is .Some(_) { p.edges.add(c.tile, rank, c.crossings.view_of()) }
+            continue
+        }
         if looks.wanted && c.rings.len() > 0 {
             p.raw.start(tile, rank, c.rings.len())
             for ring in c.rings { p.raw.add(ring.points.view_of(), ring.outer) }
         }
-        let part = Part { tile: c.tile, rank, layer, rings: c.rings.clone(), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
         if p.reduces {
             let tiny: Tiny = p.tiny_in(tile)
             part.reduce(features.tiny_size, p.z, p.detail, mut tiny)
@@ -209,7 +213,7 @@ priv fn Polygons.simplified(p: Polygons, part: Part, features: Features) -> Vec<
 
 /// Leaves out the points that `rings` hardly need, but keeps every tile-boundary crossing, and every
 /// node if `at_nodes`.
-priv fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Part, features: Features, tolerance: f64, at_nodes: bool) -> Vec<repair.Ring> {
+fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Part, features: Features, tolerance: f64, at_nodes: bool) -> Vec<repair.Ring> {
     let whole: geo.Box = geo.Box.from_tile(part.tile)
     let corner: geo.WorldPoint = whole.min
     let box = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: whole.max.x - corner.x, y: whole.max.y - corner.y } }

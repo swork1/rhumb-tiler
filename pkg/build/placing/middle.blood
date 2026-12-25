@@ -30,16 +30,18 @@ const HALF: f64 = 9223372036854775808.0
 
 /// The center of mass of a closed ring, or the average of its points if it has no area. Measuring from
 /// that average keeps the products small.
-priv fn ring_middle(points: [geo.WorldPoint]) -> geo.WorldPoint {
-    let average: geo.WorldPoint = average_of(points)
+priv fn ring_middle(points: [geo.WorldPoint]) -> geo.WorldPoint { center_of_mass(points, average_of(points)) }
+
+/// The same with this average.
+fn center_of_mass(points: [geo.WorldPoint], average: geo.WorldPoint) -> geo.WorldPoint {
     let x: f64 = 0.0
     let y: f64 = 0.0
     let twice_area: f64 = 0.0
     for i in 1..points.len() {
-        let ax: f64 = (points[i - 1].x - average.x).to_f64()
-        let ay: f64 = (points[i - 1].y - average.y).to_f64()
-        let bx: f64 = (points[i].x - average.x).to_f64()
-        let by: f64 = (points[i].y - average.y).to_f64()
+        let ax: f64 = in_40_bits(points[i - 1].x - average.x).to_f64()
+        let ay: f64 = in_40_bits(points[i - 1].y - average.y).to_f64()
+        let bx: f64 = in_40_bits(points[i].x - average.x).to_f64()
+        let by: f64 = in_40_bits(points[i].y - average.y).to_f64()
         let cross: f64 = ax * by - bx * ay
         twice_area += cross
         x += (ax + bx) * cross
@@ -49,6 +51,9 @@ priv fn ring_middle(points: [geo.WorldPoint]) -> geo.WorldPoint {
     let factor: f64 = 1.0 / (6.0 * (twice_area * 0.5))
     geo.WorldPoint { x: (average.x.to_f64() + factor * x).to_i64(), y: (average.y.to_f64() + factor * y).to_i64() }
 }
+
+/// What is left of a coordinate where Tippecanoe keeps it, which only has that much room.
+fn in_40_bits(v: i64) -> i64 { (v << 24) >> 24 }
 
 priv fn average_of(points: [geo.WorldPoint]) -> geo.WorldPoint {
     let x: f64 = 0.0

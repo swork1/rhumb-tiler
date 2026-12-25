@@ -59,6 +59,7 @@ pub struct Features {
     stairs: bool,
     /// Whether lines are drawn in one direction, whichever way they come.
     turns_lines: bool,
+    labels: Labels,
     /// How many points the lines have together.
     line_points: u64,
     /// How many points the polygons have together.
@@ -123,6 +124,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         tiny_mode: .Always,
         stairs: false,
         turns_lines: false,
+        labels: Labels.new(),
         line_points: 0,
         polygon_points: 0,
         reach: Reach.new(),
@@ -183,6 +185,7 @@ fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, pl
         .Polygon => polygon_key(placed.rings, fs.grid, fs.shrink.uses_middles()),
     }
     if f.geometry.kind == .Polygon {
+        fs.note_label(at, placed.rings)
         fs.pack_rings(placed.rings)
     } else {
         if !one { mvt.push_varint(mut fs.packed, placed.parts.len()) }
@@ -411,13 +414,14 @@ fn Features.read_points(fs: Features, head: Head, mut out: Vec<geo.WorldPoint>) 
 /// `hidden`. Returns its kind.
 fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64, hidden: [Hidden]) -> mvt.GeometryType {
     let head: Head = fs.head(at)
-    layer.start_feature(head.id, head.kind())
+    let kind: mvt.GeometryType = fs.drawn_kind(head)
+    layer.start_feature(head.id, kind)
     let next: u64 = head.properties
     while next < head.geometry {
         let p: PackedProperty = fs.read_property(mut next)
         if p.shows(hidden) { layer.add_property(p.number, fs.packed.view_of()[p.value.from..p.value.to]) }
     }
-    head.kind()
+    kind
 }
 
 /// A property of a packed feature: the number of its name, and where its value is.

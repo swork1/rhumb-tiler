@@ -1,0 +1,83 @@
+/// Drawing polygons as labels: each tile gets points instead, where the name of the polygon can go. One is at the
+/// best place for it. Others repeat around that one, so that big polygons have labels wherever a map looks. Tiles then
+/// treat them like any points.
+namespace build
+
+struct Labels {
+    wanted: bool,
+    /// Where polygons have theirs, in input order.
+    spots: Vec<LabelSpot>,
+}
+
+/// The label of the feature that is packed at `at`.
+@derive(Copy)
+priv struct LabelSpot {
+    at: u64,
+    key: u64,
+}
+
+fn Labels.new() -> Labels { Labels { wanted: false, spots: [] } }
+
+/// Draws polygons as labels. Call this before adding features.
+pub fn Features.label_polygons(mut fs: Features) { fs.labels.wanted = true }
+
+/// Finds the place for the label of the polygon packed at `at`.
+fn Features.note_label(mut fs: Features, at: u64, rings: Vec<repair.Ring>) {
+    if fs.labels.wanted { fs.labels.spots.push(LabelSpot { at, key: label_key(rings, fs.grid) }) }
+}
+
+/// That place. What a command gave back has none. As in Tippecanoe, its labels go around the corner of the world.
+priv fn Features.label_of(fs: Features, rank: u32) -> geo.WorldPoint {
+    let at: u64 = fs.at(rank)
+    let i: u64 = fs.labels.spots.view_of().partition_point(|s: LabelSpot| -> bool { s.at < at })
+    let has: bool = !fs.is_remade() && i < fs.labels.spots.len() && fs.labels.spots[i].at == at
+    geo.point_at(if has { fs.labels.spots[i].key } else { 0 })
+}
+
+/// What tiles draw a feature as.
+fn Features.drawn_kind(fs: Features, head: Head) -> mvt.GeometryType {
+    if fs.labels.wanted && head.kind() == .Polygon { .Point } else { head.kind() }
+}
+
+/// Adds a placement for each label that a tile has of a polygon. Returns whether there are any.
+fn Polygons.place_labels(mut p: Polygons, part: Part, features: Features, mut out: Vec<Placement>) -> bool {
+    if too_small(part.rings.view_of(), p.z, p.detail) || repair.area(part.rings.view_of()) <= 0.0 { return false }
+    // Only points in line with the ones around them go.
+    let rings: Vec<repair.Ring> = p.simplified_rings(part.rings, part, features, 0.0, false)
+    for i in 0..rings.len() { if rings[i].points.len() > 0 { rings[i].points.push(rings[i].points[0]) } }
+    let labels: Vec<geo.WorldPoint> = LabelShape.new(rings).labels_in(part.tile, features.label_of(part.rank))
+    if labels.len() == 0 { return false }
+    let tile: u64 = tile_key(part.tile)
+    p.raw.add_points(labels, tile, part.rank)
+    for at in labels { out.push(Placement { tile, rank: part.rank, layer: part.layer, at: pack_point(geo.local_point(at, p.z, p.drawn_detail)) }) }
+    true
+}
+
+/// How many tiles there are between labels at zoom `z`.
+priv fn spacing_at(z: u8) -> f64 { if z == 0 { 0.3 } else { 0.3 * std.f64.exp(std.f64.ln(z.to_f64()) * 1.2) } }
+
+/// The labels in `tile`, from its corner, for a polygon that has its own at `center`. They are in columns, of
+/// which every other one is half a step lower, and each only has the first that fits. All but the one at `center`
+/// keep away from the sides.
+fn LabelShape.labels_in(s: LabelShape, tile: geo.TileId, center: geo.WorldPoint) -> Vec<geo.WorldPoint> {
+    let inside: geo.Box = s.around() ?? return []
+    let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
+    let size: f64 = (geo.TILE_SPAN >> tile.z.to_i64()).to_f64()
+    let step: i64 = (spacing_at(tile.z) * size).to_i64()
+    // Everything from here is measured from the corner.
+    let x: i64 = center.x - corner.x
+    let y: i64 = center.y - corner.y
+    let out: Vec<geo.WorldPoint> = []
+    for column in (inside.min.x - x) / step..=(inside.max.x - x) / step {
+        let lower: i64 = if column & 1 == 1 { step / 2 } else { 0 }
+        for row in (inside.min.y - y) / step - 1..=(inside.max.y - y) / step {
+            let at = geo.WorldPoint { x: x + column * step, y: y + row * step + lower }
+            if at.x < inside.min.x || at.x > inside.max.x || at.y < inside.min.y || at.y > inside.max.y { continue }
+            if (column == 0 && row == 0) || s.room(at) > size / 100.0 {
+                out.push(at)
+                break
+            }
+        }
+    }
+    out
+}

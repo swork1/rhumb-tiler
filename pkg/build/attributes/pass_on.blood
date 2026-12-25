@@ -95,7 +95,8 @@ priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, g
     // As in Tippecanoe, an attribute that gets a value goes last, but not in what a command gave back.
     if !fs.is_remade() { own.retain({ p => totals.find_index({ t => t.number == p.number }) is .None }) }
     late = totals.len()
-    layer.start_feature(head.id, head.kind())
+    let kind: mvt.GeometryType = fs.drawn_kind(head)
+    layer.start_feature(head.id, kind)
     for p in own {
         if totals.find_index({ t => t.number == p.number }) is .Some(i) {
             fs.add_total(mut layer, head, totals[i], mut combined)
@@ -108,7 +109,7 @@ priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, g
         late += 1
     }
     for total in totals { if own.find_index({ p => p.number == total.number }) is .None { fs.add_total(mut layer, head, total, mut combined) } }
-    head.kind()
+    kind
 }
 
 /// Adds what `total` comes to as an attribute of the feature that `head` starts.

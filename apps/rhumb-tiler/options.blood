@@ -75,6 +75,8 @@ pub struct Options {
     pub draw_stairs: bool,
     /// Whether lines are drawn in one direction, whichever way they come.
     pub turn_lines: bool,
+    /// Whether polygons are drawn as the points where their labels go.
+    pub label_polygons: bool,
     /// Which rings of polygons are outsides.
     pub outsides: build.Outsides,
     /// Whether small polygons are left as they are instead of being turned into squares or dropped.
@@ -150,6 +152,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         keep_nodes: false,
         draw_stairs: false,
         turn_lines: false,
+        label_polygons: false,
         outsides: .First,
         no_tiny_polygons: false,
         no_tiny_at_max: false,
@@ -275,6 +278,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         // Tippecanoe follows the other one if both are given.
         "reverse-source-polygon-winding" => if o.outsides == .First { o.outsides = .Clockwise },
         "reverse" => o.turn_lines = true,
+        "convert-polygons-to-label-points" => o.label_polygons = true,
         "grid-low-zooms" => o.draw_stairs = true,
         "no-tiny-polygon-reduction" => o.no_tiny_polygons = true,
         "no-tiny-polygon-reduction-at-maximum-zoom" => o.no_tiny_at_max = true,

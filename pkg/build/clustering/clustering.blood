@@ -33,7 +33,7 @@ fn Clustering.gap_at(c: Clustering, z: u8) -> u64 {
 fn Features.shrinks_at(fs: Features, z: u8) -> bool { fs.shrink != .ClusterDensest || z < fs.clustering.end }
 
 /// Whether tiles compare the places of features. Without that, Tippecanoe does not know them once it draws.
-fn Features.uses_places(fs: Features) -> bool { fs.shrink != .Coarser || fs.clustering.distance > 0 || fs.gamma > 0.0 || fs.raises_gamma || fs.multiplies() }
+fn Features.uses_places(fs: Features) -> bool { fs.shrink != .Coarser || fs.clustering.distance > 0 || fs.gamma > 0.0 || fs.raises_gamma || fs.multiplies() || fs.labels.wanted }
 
 /// What the feature that stays says about its cluster.
 const COUNT_NAMES: [str; 4] = ["clustered", "point_count", "sqrt_point_count", "point_count_abbreviated"]

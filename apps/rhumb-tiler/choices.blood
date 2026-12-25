@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_tiler
 
-const CHOICES: [command.Choice; 92] = [
+const CHOICES: [command.Choice; 93] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "z", name: "maximum-zoom", takes_value: true },
     command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
@@ -84,6 +84,7 @@ const CHOICES: [command.Choice; 92] = [
     command.Choice { short: "pw", name: "use-source-polygon-winding", takes_value: false },
     command.Choice { short: "pW", name: "reverse-source-polygon-winding", takes_value: false },
     command.Choice { short: "ar", name: "reverse", takes_value: false },
+    command.Choice { short: "aP", name: "convert-polygons-to-label-points", takes_value: false },
     command.Choice { short: "pt", name: "no-tiny-polygon-reduction", takes_value: false },
     command.Choice { short: "pT", name: "no-tiny-polygon-reduction-at-maximum-zoom", takes_value: false },
     command.Choice { short: "pg", name: "no-tile-stats", takes_value: false },
