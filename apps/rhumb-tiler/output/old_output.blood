@@ -5,10 +5,14 @@ namespace rhumb_tiler
 /// without its journal it could look whole when it is not.
 const DATABASE_FILES: [str; 4] = ["", "-journal", "-wal", "-shm"]
 
-/// The files that are there for the tileset at `path`. SQLite would take any of them as part of a new one.
+/// The same for the files that are there while PMTiles are written.
+const PMTILES_FILES: [str; 3] = ["", pmtiles.write.WAITING, pmtiles.write.UNFINISHED]
+
+/// The files that are there for the tileset at `path`. SQLite would take any of its own as part of a new one.
 fn files_at(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Vec<str> = []
-    for ending in DATABASE_FILES {
+    let endings: [str] = if is_pmtiles(path) { PMTILES_FILES[0..3] } else { DATABASE_FILES[0..4] }
+    for ending in endings {
         let file: str = "$path$ending"
         if std.sys.Fs.exists(file)? { found.push(file) }
     }

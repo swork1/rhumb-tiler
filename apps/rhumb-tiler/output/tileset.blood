@@ -1,0 +1,32 @@
+/// The file that tiles go to. Its name says which format it has.
+namespace rhumb_tiler
+
+/// Whether the tileset at `path` is to be PMTiles instead of MBTiles.
+fn is_pmtiles(path: str) -> bool { path.ends_with(".pmtiles") }
+
+/// What to do next with the tileset being written.
+enum Step {
+    /// Store one tile. Tiles can come in any order, but each only once.
+    Add(build.Packed),
+    /// Take out every tile but the first so many, so that they can be stored again.
+    KeepFirst(u64),
+    /// Store the metadata and save everything.
+    Finish(Vec<mbtiles.Entry>),
+}
+
+fn take_step(mut w: mbtiles.Writer, move step: Step) needs { std.sys.Fs } fails { bsqlite.Error } {
+    match move step {
+        .Add(tile) => w.add_tile(mbtiles.TileRow { z: tile.id.z, x: tile.id.x, y: tile.id.y, data: move tile.data })?,
+        .KeepFirst(count) => w.keep_first(count)?,
+        .Finish(rows) => w.finish(rows.view_of())?,
+    }
+}
+
+/// The same for PMTiles.
+fn take_pmtiles_step(mut w: pmtiles.write.Writer, move step: Step) needs { std.sys.Fs } fails { std.sys.IoError } {
+    match move step {
+        .Add(tile) => w.add_tile(tile.id, tile.data.view_of())?,
+        .KeepFirst(count) => w.keep_first(count)?,
+        .Finish(rows) => w.finish(view_of(rows.view_of()), metadata_json(rows.view_of()))?,
+    }
+}

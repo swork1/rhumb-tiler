@@ -1,0 +1,50 @@
+/// What PMTiles say about the tileset: some of it in the header, and the rest as JSON.
+namespace rhumb_tiler
+
+/// The rows that go in the JSON, in Tippecanoe's order. The others are in the header.
+const JSON_ROWS: [str; 12] = ["name", "format", "type", "description", "version", "attribution", "strategies", "tippecanoe_decisions", "generator", "generator_options", "antimeridian_adjusted_bounds", "json"]
+
+/// The view that the metadata `rows` describe. As in Tippecanoe, places come from their text, which has six decimals.
+fn view_of(rows: [mbtiles.Entry]) -> pmtiles.View {
+    let bounds: Vec<f64> = numbers_in(rows, "bounds")
+    let center: Vec<f64> = numbers_in(rows, "center")
+    pmtiles.View {
+        min_zoom: numbers_in(rows, "minzoom")[0].to_u8(),
+        max_zoom: numbers_in(rows, "maxzoom")[0].to_u8(),
+        west: bounds[0],
+        south: bounds[1],
+        east: bounds[2],
+        north: bounds[3],
+        center_zoom: center[2].to_u8(),
+        center_lon: center[0],
+        center_lat: center[1],
+    }
+}
+
+/// The numbers in the row with this name, which have commas between them.
+priv fn numbers_in(rows: [mbtiles.Entry], name: str) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for r in rows { if r.name == name { for text in r.value.split(",") { out.push((try std.num.parse_f64(text)).ok() ?? 0.0) } } }
+    out
+}
+
+/// The metadata `rows` as one object. What is JSON in a row goes in as it is.
+fn metadata_json(rows: [mbtiles.Entry]) -> str {
+    let out = std.bytes.Bytes.new()
+    for name in JSON_ROWS {
+        for r in rows {
+            if r.name != name { continue }
+            out.push_byte(if out.is_empty() { '{' } else { ',' })
+            if name == "json" {
+                // Its members, without the braces around them.
+                out.push_str(r.value[1..r.value.len() - 1])
+                continue
+            }
+            mvt.push_quoted(mut out, std.bytes.of_str(name))
+            out.push_byte(':')
+            if name == "strategies" || name == "tippecanoe_decisions" { out.push_str(r.value) } else { mvt.push_quoted(mut out, std.bytes.of_str(r.value)) }
+        }
+    }
+    out.push_byte('}')
+    out.into_str() ?? ""
+}

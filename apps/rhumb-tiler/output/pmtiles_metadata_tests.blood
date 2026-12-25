@@ -1,0 +1,15 @@
+namespace rhumb_tiler
+
+fn rows_of(rows: [(str, str)]) -> Vec<mbtiles.Entry> { [mbtiles.Entry { name: r.0.clone(), value: r.1.clone() } for r in rows] }
+
+test "the rows become one object, without those that the header has" {
+    let rows: Vec<mbtiles.Entry> = rows_of([("name", "a \"b\""), ("minzoom", "0"), ("json", "{\"vector_layers\":[],\"tilestats\":{}}"), ("format", "pbf"), ("strategies", "[{}]")])
+    assert metadata_json(rows.view_of()) == "{\"name\":\"a \\\"b\\\"\",\"format\":\"pbf\",\"strategies\":[{}],\"vector_layers\":[],\"tilestats\":{}}"
+}
+
+test "the header gets the zooms and places from the rows" {
+    let rows: Vec<mbtiles.Entry> = rows_of([("minzoom", "2"), ("maxzoom", "5"), ("center", "-0.500000,1.250000,4"), ("bounds", "-1.000000,-2.000000,3.000000,4.000000")])
+    let v: pmtiles.View = view_of(rows.view_of())
+    assert v.min_zoom == 2 && v.max_zoom == 5 && v.center_zoom == 4 && v.center_lon == -0.5 && v.center_lat == 1.25
+    assert [v.west, v.south, v.east, v.north] == [-1.0, -2.0, 3.0, 4.0]
+}
