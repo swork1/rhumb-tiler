@@ -1,0 +1,110 @@
+namespace bench_compare
+
+fn problem(args: [str]) -> str {
+    try {
+        let _ = parse_request(args)?
+        "none"
+    } catch { Usage { problem } => problem }
+}
+
+test "options say what to time" {
+    let r = parse_request(["--size", "medium", "csv", "--runs", "5", "--save", "--summary", "s.md", "join"])?
+    assert r.size == .Medium && r.runs == 5 && r.save && r.summary == .Some("s.md")
+    assert [t.name.clone() for t in r.tests] == ["csv", "join"]
+}
+
+test "without names every test runs, at small, three times" {
+    let r = parse_request([])?
+    assert r.size == .Small && r.runs == 3 && !r.save && r.summary is .None
+    assert r.tests.len() == speed_tests().len()
+}
+
+test "options that make no sense are refused" {
+    assert problem(["--size", "huge"]) == "unknown size: huge"
+    assert problem(["--size"]) == "--size needs a value"
+    assert problem(["--runs", "0"]) == "--runs must be at least 1"
+    assert problem(["--runs", "x"]) == "--runs must be at least 1"
+    assert problem(["--fast"]) == "unknown test: --fast"
+}
+
+test "later results are checked against the baseline" {
+    let b = Baseline { kept: [] }
+    b.replace(Kept { trial: "a", size: "small", time: 9.0, memory: 9.0 })
+    b.replace(Kept { trial: "a", size: "small", time: 0.5, memory: 100.0 })
+    assert b.kept.len() == 1
+    assert b.slower(Kept { trial: "a", size: "small", time: 0.6, memory: 120.0 }, 1.25).len() == 0
+    assert b.slower(Kept { trial: "a", size: "large", time: 5.0, memory: 900.0 }, 1.25).len() == 0
+    assert b.slower(Kept { trial: "a", size: "small", time: 0.7, memory: 130.0 }, 1.25) == [
+        "a: time, in multiples of Tippecanoe's, went from 0.50 to 0.70",
+        "a: memory in MB went from 100.00 to 130.00",
+    ]
+}
+
+test "the baseline is kept in a file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(WORK)?
+        assert Baseline.load()?.kept.len() == 0
+        Baseline { kept: [Kept { trial: "a", size: "small", time: 0.5, memory: 100.25 }] }.save()?
+        assert Baseline.load()?.kept == [Kept { trial: "a", size: "small", time: 0.5, memory: 100.25 }]
+    }
+}
+
+test "files are compared to the last byte" {
+    provide { std.sys.MemFs } {
+        let long: Vec<u8> = []
+        for _ in 0..CHUNK + 2 { long.push(7) }
+        std.sys.Fs.write("/a", long)?
+        std.sys.Fs.write("/b", long)?
+        long[CHUNK + 1] = 8
+        std.sys.Fs.write("/c", long)?
+        std.sys.Fs.write("/d", [7])?
+        assert same_bytes("/a", "/b")?
+        assert !same_bytes("/a", "/c")?
+        assert !same_bytes("/a", "/d")?
+    }
+}
+
+fn write_tiles(path: str, tiles: [Vec<u8>]) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let w = mbtiles.Writer.create(path)?
+    defer mbtiles.Writer.close(move w)
+    for x in 0..tiles.len() { w.add_tile(mbtiles.TileRow { z: 1, x: x.to_u32(), y: 0, data: tiles[x].clone() })? }
+    w.finish([])?
+}
+
+test "tiles are compared by what is packed in them" {
+    provide { std.sys.MemFs } {
+        let text = std.bytes.of_str("a tile a tile a tile a tile")
+        let hard = std.compress.gzip.compress(text)
+        write_tiles("/a.mbtiles", [hard.clone(), hard.clone()])?
+        write_tiles("/b.mbtiles", [hard.clone(), std.compress.gzip.compress_level(text, 1)])?
+        write_tiles("/c.mbtiles", [hard.clone(), std.compress.gzip.compress(std.bytes.of_str("another"))])?
+        write_tiles("/d.mbtiles", [hard.clone()])?
+        assert same_tiles("/a.mbtiles", "/b.mbtiles")?
+        assert !same_tiles("/a.mbtiles", "/c.mbtiles")?
+        assert !same_tiles("/a.mbtiles", "/d.mbtiles")?
+    }
+}
+
+const THEIRS: Taken = Taken { seconds: 10.0, cpu: 40.0, memory: 2_345.6, size: 12.0 }
+const OURS: Taken = Taken { seconds: 2.5, cpu: 20.0, memory: 1_000.0, size: 12.5 }
+
+test "results are lined up in the terminal" {
+    assert heading() == "test             program           time        cpu     memory     output"
+    assert row("csv", "ours", OURS, "4.00x as fast") == "csv              ours            2.50 s     20.0 s    1000 MB    12.5 MB  4.00x as fast"
+}
+
+test "results become a Markdown table" {
+    let all = speed_tests()
+    let at = Setting { size: .Large, runs: 3, date: "2026-01-02", ours: "abc", theirs: "v2", machine: "CPU, 4 threads" }
+    let lines = markdown([Compared { trial: all[3].clone(), theirs: THEIRS, ours: OURS }], at).lines()
+    assert lines[2] == "| csv | 10.0 s | 2.5 s | 4.00 | 2,346 MB | 1,000 MB | 2.35 |"
+    assert lines[6] == "- **Date:** 2026-01-02"
+    assert lines[10] == "- **csv:** 7,500,000 points, `-z8 -pk -pf`"
+}
+
+test "numbers get commas" {
+    assert with_commas(0) == "0"
+    assert with_commas(999) == "999"
+    assert with_commas(1000) == "1,000"
+    assert with_commas(1234567) == "1,234,567"
+}

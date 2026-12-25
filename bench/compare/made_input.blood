@@ -1,0 +1,48 @@
+/// The made-up data that the tests read.
+namespace bench_compare
+
+const GENERATOR: str = ".cache/bin/bench-data"
+
+/// Writes the test's input once and reuses it until the generator changes. Returns its path.
+pub fn made_input(trial: SpeedTest, size: Size) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Stop } {
+    let count: str = "${trial.count(size)}"
+    let data: str = "$WORK/data"
+    let version: str = version_of(std.sys.Fs.read(GENERATOR)?.view_of())
+    let path: str = "$data/$version/$count-${trial.input}"
+    if std.sys.Fs.exists(path)? { return path }
+    std.sys.Fs.make_dir_all("$data/$version")?
+    for old in std.sys.Fs.list(data)? {
+        if old.name != version { std.sys.Fs.remove_tree("$data/${old.name}")? }
+    }
+    // It gets its real name only once it is whole.
+    let part: str = "$data/$version/part-$count-${trial.input}"
+    if std.sys.Fs.exists(part)? { std.sys.Fs.remove_tree(part)? }
+    if trial.input.ends_with(".mbtiles") {
+        let source: str = "$part.ndjson"
+        let _ = quiet(GENERATOR, [trial.kind.clone(), count.clone(), source.clone()])?
+        let _ = quiet(upstream("tippecanoe"), ["-q", "-f", "-z10", "-P", "--drop-densest-as-needed", "-l", trial.kind.clone(), "-o", part.clone(), source.clone()])?
+        std.sys.Fs.remove(source)?
+    } else if trial.files is .Some(files) {
+        let _ = quiet(GENERATOR, [trial.kind.clone(), count.clone(), part.clone(), "$files"])?
+    } else {
+        let _ = quiet(GENERATOR, [trial.kind.clone(), count.clone(), part.clone()])?
+    }
+    std.sys.Fs.rename(part, path)?
+    path
+}
+
+/// Tells one generator from another.
+priv fn version_of(program: [u8]) -> str {
+    let digest = std.hash.blake3(program)
+    let out: str = ""
+    for i in 0..6 { std.text.push_u64_pad_start(mut out, digest[i].to_u64(), 3, std.text.Char('0')) }
+    out
+}
+
+/// The files of an input, in order.
+pub fn files_of(input: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !(std.sys.Fs.stat(input)?.kind is .Dir) { return [input.clone()] }
+    let files = ["$input/${entry.name}" for entry in std.sys.Fs.list(input)?]
+    files.sort()
+    files
+}

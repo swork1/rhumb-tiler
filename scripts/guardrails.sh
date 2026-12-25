@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fast repository checks: file size, folder shape, agent docs, and private data.
+# Fast repository checks: file size, folder shape, agent docs, Python, and private data.
 # Covers tracked and new files, plus commits that are not on origin/main yet.
 # Needs only bash, git, and awk. Usage: scripts/guardrails.sh
 set -euo pipefail
@@ -20,7 +20,7 @@ files() { git -c core.quotePath=false ls-files -co --exclude-standard -- "$@" | 
 all=$(files)
 
 # --- File size ---------------------------------------------------------------
-printf '%s\n' "$all" | { grep -E '\.(blood|c|h|py|sh|js|mjs|ts|css|html)$' || true; } | tr '\n' '\0' |
+printf '%s\n' "$all" | { grep -E '\.(blood|c|h|sh|js|mjs|ts|css|html)$' || true; } | tr '\n' '\0' |
   xargs -0 -r wc -l | awk -v sw=$SRC_WARN -v sm=$SRC_MAX -v tw=$TEST_WARN -v tm=$TEST_MAX '
     { n = $1; f = $0; sub(/^ *[0-9]+ /, "", f) }
     f == "total" { next }
@@ -73,9 +73,25 @@ while IFS= read -r f; do
   case "$f" in
     AGENTS.md | */AGENTS.md | ARCHITECTURE.md)
       while IFS= read -r ref; do report "FAIL $f: \"$ref\" will go stale. Name the file or symbol only."; done \
-        < <(grep -oE '[A-Za-z0-9_./-]+\.(blood|md|sh|py|toml|yml):[0-9]+' "$f" || true) ;;
+        < <(grep -oE '[A-Za-z0-9_./-]+\.(blood|md|sh|toml|yml):[0-9]+' "$f" || true) ;;
   esac
 done < <(files '*.md')
+
+# --- Python ------------------------------------------------------------------
+# Tools are written in Blood, or in Bash when small. Docs and comments may still mention Python.
+# The letter in brackets keeps this file from matching its own patterns.
+printf '%s\n' "$all" | sed 's|^|./|' | tr '\n' '\0' | LC_ALL=C xargs -0 -r awk '
+    FNR == 1 {
+      f = substr(FILENAME, 3); script = f ~ /(\.sh$|^\.githooks\/|^\.github\/(workflows|actions)\/)/ || /^#!/
+      if (f ~ /\.(py|pyw|pyi|ipynb)$/) nextfile
+      if (/^#!.*pytho[n]/) print "FAIL " f ":1: runs Python. Use Blood or Bash."
+    }
+    !script { nextfile }
+    /^[ \t]*#/ { next }
+    /(^|[^A-Za-z0-9_])pytho[n][0-9.]*([^A-Za-z0-9_.]|$)/ { print "FAIL " f ":" FNR ": runs Python. Use Blood or Bash." }' >>"$out"
+while IFS= read -r f; do
+  [ -z "$f" ] || report "FAIL $f: Python file. Write it in Blood, or Bash for a small script."
+done < <(grep -E '\.(py|pyw|pyi|ipynb)$' <<<"$all" || true)
 
 # --- Private data ------------------------------------------------------------
 # Matches are reported by place only, so logs never repeat them.

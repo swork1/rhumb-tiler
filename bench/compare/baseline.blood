@@ -1,0 +1,52 @@
+/// The results that later runs on this machine are checked against.
+namespace bench_compare
+
+const FILE: str = ".cache/bench/baseline.json"
+
+/// What was measured for one test at one size.
+@derive(std.Json, Eq)
+pub struct Kept {
+    pub trial: str,
+    pub size: str,
+    /// In multiples of Tippecanoe's time in the same run, so a busy computer does not look like a slowdown.
+    pub time: f64,
+    /// In MB.
+    pub memory: f64,
+}
+
+pub struct Baseline {
+    pub kept: Vec<Kept>,
+}
+
+pub fn Baseline.load() -> Baseline needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Stop } {
+    if !std.sys.Fs.exists(FILE)? { return Baseline { kept: [] } }
+    let text = std.sys.Fs.read_text(FILE)?
+    let kept = std.json.decode<Vec<Kept>>(text) catch {
+        std.json.Bad { .. } => fail Stop { why: "cannot read $FILE. Delete it, then run again with --save" }
+    }
+    Baseline { kept }
+}
+
+pub fn Baseline.save(b: Baseline) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(FILE, std.bytes.of_str(std.json.encode(b.kept)))?
+}
+
+pub fn Baseline.replace(mut b: Baseline, move now: Kept) {
+    b.kept.retain { k => k.trial != now.trial || k.size != now.size }
+    b.kept.push(move now)
+}
+
+/// What got worse than `worse` times the baseline.
+pub fn Baseline.slower(b: Baseline, now: Kept, worse: f64) -> Vec<str> {
+    let problems: Vec<str> = []
+    for k in b.kept {
+        if k.trial != now.trial || k.size != now.size { continue }
+        if now.time > k.time * worse {
+            problems.push("${now.trial}: time, in multiples of Tippecanoe's, went from ${decimals(k.time, 2)} to ${decimals(now.time, 2)}")
+        }
+        if now.memory > k.memory * worse {
+            problems.push("${now.trial}: memory in MB went from ${decimals(k.memory, 2)} to ${decimals(now.memory, 2)}")
+        }
+    }
+    problems
+}

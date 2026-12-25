@@ -57,6 +57,13 @@ expect "vague folder name" 1 '"common" says nothing' 'mkdir common; touch common
 expect "CLAUDE.md with content" 1 "FAIL CLAUDE.md" 'echo "more rules" >>CLAUDE.md'
 expect "broken link" 1 "broken link to pkg/gone.blood" 'echo "[x](pkg/gone.blood)" >>AGENTS.md'
 expect "line reference" 1 "will go stale" 'echo "pkg/a.blood"":12" >>AGENTS.md'
+expect "Python file" 1 "FAIL pkg/a.py: Python file" 'touch pkg/a.py'
+expect "notebook" 1 "FAIL a b.ipynb: Python file" 'echo "{}" >"a b.ipynb"'
+expect "first line runs Python" 1 "FAIL tool:1: runs Python" 'echo "#!/usr/bin/env pyth""on3" >tool'
+expect "script runs Python" 1 "FAIL a.sh:2: runs Python" 'printf "x\npyth""on3 -c 1\n" >a.sh'
+expect "script without an ending runs Python" 1 "FAIL tool:2: runs Python" 'printf "#!/bin/sh\nx | /usr/bin/pyth""on3.12\n" >tool'
+expect "workflow runs Python" 1 "FAIL .github/workflows/a.yml:1: runs Python" 'mkdir -p .github/workflows; echo "run: pyth""on a" >.github/workflows/a.yml'
+expect "words about Python" 0 "guardrails: ok" 'echo "pyth""on3 x" >x.md; echo "# pyth""on3 x" >a.sh; echo "pyth""onic" >>a.sh'
 # Private samples are joined at run time so this file does not trip the scan itself.
 expect "token" 1 "FAIL x.md:1: looks like a secret" 'echo "ghp""_abcdefghijklmnopqrstuvwx" >x.md'
 expect "Linux home path" 1 "FAIL x.md:1: contains a home" 'echo "/ho""me/someone/x" >x.md'

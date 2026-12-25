@@ -1,0 +1,80 @@
+/// Tables of results, for the terminal and as Markdown.
+namespace bench_compare
+
+/// One test that both sides passed.
+pub struct Compared {
+    pub trial: SpeedTest,
+    pub theirs: Taken,
+    pub ours: Taken,
+}
+
+pub fn decimals(x: f64, places: u64) -> str { std.text.fmt_f64_fixed_ties_even(x, places) }
+
+/// A whole number with commas.
+pub fn with_commas(n: u64) -> str {
+    let digits: str = "$n"
+    let out: str = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+/// Columns of the terminal table: the first two start at the left, the rest end at the right.
+priv fn columns(name: str, who: str, numbers: [str]) -> str {
+    let out: str = ""
+    std.text.push_pad_end(mut out, name, 16, std.text.Char(' '))
+    out.push(" ")
+    std.text.push_pad_end(mut out, who, 11, std.text.Char(' '))
+    for n in numbers {
+        out.push(" ")
+        std.text.push_pad_start(mut out, n, 10, std.text.Char(' '))
+    }
+    out
+}
+
+pub fn heading() -> str { columns("test", "program", ["time", "cpu", "memory", "output"]) }
+
+pub fn row(name: str, who: str, t: Taken, note: str) -> str {
+    let numbers = ["${decimals(t.seconds, 2)} s", "${decimals(t.cpu, 1)} s", "${decimals(t.memory, 0)} MB", "${decimals(t.size, 1)} MB"]
+    "${columns(name, who, numbers)}  $note".trim()
+}
+
+/// Where and how the tests ran.
+pub struct Setting {
+    pub size: Size,
+    pub runs: u64,
+    pub date: str,
+    pub ours: str,
+    pub theirs: str,
+    pub machine: str,
+}
+
+pub fn markdown(results: [Compared], at: Setting) -> str {
+    let lines: Vec<str> = [
+        "| Test | Time, Tippecanoe | Time, Rhumb Tiler | Ratio | Memory, Tippecanoe | Memory, Rhumb Tiler | Ratio |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for r in results {
+        let time: str = "${decimals(r.theirs.seconds, 1)} s | ${decimals(r.ours.seconds, 1)} s | ${decimals(r.theirs.seconds / r.ours.seconds, 2)}"
+        let memory: str = "${megabytes(r.theirs)} | ${megabytes(r.ours)} | ${decimals(r.theirs.memory / r.ours.memory, 2)}"
+        lines.push("| ${r.trial.name} | $time | $memory |")
+    }
+    lines.append_move([
+        "",
+        "Each ratio is Tippecanoe's number divided by Rhumb Tiler's.",
+        "",
+        "- **Date:** ${at.date}",
+        "- **Versions:** Rhumb Tiler ${at.ours}, Tippecanoe ${at.theirs}",
+        "- **Machine:** ${at.machine}",
+        "- **Method:** both programs ran in turn on the same made-up data with the same options, ${at.runs} times each. The fastest run counts, and only if both made the same tiles.",
+    ])
+    for r in results {
+        lines.push("- **${r.trial.name}:** ${with_commas(r.trial.count(at.size))} ${r.trial.kind}, `${r.trial.options}`")
+    }
+    lines.push("")
+    std.text.join(lines, "\n")
+}
+
+priv fn megabytes(t: Taken) -> str { "${with_commas(t.memory.round().to_u64())} MB" }
