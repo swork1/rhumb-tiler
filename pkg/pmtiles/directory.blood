@@ -47,6 +47,39 @@ pub fn pack_directories(entries: [Entry]) -> Directories {
     Directories { root, leaves }
 }
 
+/// The entries of a list that is not compressed any more.
+pub fn read_list(list: [u8]) -> Vec<Entry> fails { Damaged } {
+    let next: u64 = 0
+    let count: u64 = number_in(list, mut next)?
+    // Every entry takes at least four bytes.
+    if count > list.len() / 4 { fail Damaged {} }
+    let entries: Vec<Entry> = Vec.filled(count, Entry { number: 0, run: 0, at: 0, len: 0 })
+    let number: u64 = 0
+    for e in mut entries {
+        number = sum(number, number_in(list, mut next)?)?
+        e.number = number
+    }
+    for e in mut entries { e.run = number_in(list, mut next)? }
+    for e in mut entries { e.len = number_in(list, mut next)? }
+    let after: u64 = 0
+    for e in mut entries {
+        let at: u64 = number_in(list, mut next)?
+        e.at = if at == 0 { after } else { at - 1 }
+        after = sum(e.at, e.len)?
+    }
+    entries
+}
+
+priv fn number_in(list: [u8], mut at: u64) -> u64 fails { Damaged } {
+    mvt.checked_varint(list, mut at, list.len()) catch { mvt.Damaged {} => fail Damaged {} }
+}
+
+/// The sum of numbers from a file, which can be anything.
+pub fn sum(a: u64, b: u64) -> u64 fails { Damaged } {
+    if a > std.u64.MAX - b { fail Damaged {} }
+    a + b
+}
+
 /// One list: how many entries it has, then each field of all of them. Numbers are counted from the entry before, and
 /// a place right after the entry before is 0.
 priv fn packed_list(entries: [Entry]) -> Vec<u8> {

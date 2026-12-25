@@ -1,0 +1,53 @@
+/// What a file says about its tileset, as the rows that MBTiles would have.
+namespace pmtiles.read
+
+pub struct Entry {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct Metadata {
+    /// By name.
+    pub entries: Vec<Entry>,
+    /// Names of members that are left out, because there is no such row and they are not text.
+    pub left_out: Vec<str>,
+}
+
+pub fn Reader.metadata(r: Reader) -> Metadata needs { std.sys.Fs } fails { std.sys.IoError, pmtiles.Damaged } {
+    let v: pmtiles.View = r.header.view
+    let m = Metadata { entries: [], left_out: [] }
+    m.push("minzoom", "${v.min_zoom}")
+    m.push("maxzoom", "${v.max_zoom}")
+    m.push("center", "${degrees(v.center_lon)},${degrees(v.center_lat)},${v.center_zoom}")
+    m.push("bounds", "${degrees(v.west)},${degrees(v.south)},${degrees(v.east)},${degrees(v.north)}")
+    let text: Vec<u8> = r.unpacked(r.header.metadata)?
+    let object: std.json.Value = std.json.Value.parse_bytes(text.view_of()) catch { _ => fail pmtiles.Damaged {} }
+    if object is .Object { keys, .. } { m.push_members(object, keys.view_of()) } else { fail pmtiles.Damaged {} }
+    m.entries.sort_by_key(|e: Entry| e.name.clone())
+    m
+}
+
+priv fn degrees(value: f64) -> str { std.text.fmt_f64_fixed(value, 6) }
+
+priv fn Metadata.push(mut m: Metadata, name: str, value: str) { m.entries.push(Entry { name: name.clone(), value: value.clone() }) }
+
+/// Adds the members of the JSON in the file. MBTiles has two of them together in one row, which is JSON again.
+priv fn Metadata.push_members(mut m: Metadata, object: std.json.Value, names: [str]) {
+    let together: str = ""
+    for name in names {
+        let .Some(value) = object.get_view(name) else { continue }
+        match name {
+            "vector_layers" if value.is_array() => push_member(mut together, name, value),
+            "tilestats" if value.is_object() => push_member(mut together, name, value),
+            "strategies" if value.is_array() => m.push(name, json_text(value)),
+            "tippecanoe_decisions" if value.is_object() => m.push(name, json_text(value)),
+            _ => if value.as_str() is .Some(text) { m.push(name, text) } else { m.left_out.push(name.clone()) },
+        }
+    }
+    if together.len() > 0 { m.push("json", "{$together}") }
+}
+
+priv fn push_member(mut out: str, name: str, value: std.json.Value) {
+    if out.len() > 0 { out.push(",") }
+    out.push("\"$name\":${json_text(value)}")
+}

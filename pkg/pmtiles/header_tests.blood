@@ -15,3 +15,14 @@ test "the header says where everything is" {
     assert places == [3_069_967_296, 4_284_967_295, 1_800_000_000, 850_000_000, 2, 0]
     assert bytes[118] == 7
 }
+
+test "a header can be read back" {
+    let view = View { min_zoom: 1, max_zoom: 9, west: -122.5, south: -1.5, east: 180.0, north: 85.0, center_zoom: 7, center_lon: 0.25, center_lat: -0.5 }
+    let bytes = header(view, Lengths { root: 10, metadata: 20, leaves: 30, tiles: 300 }, Counts { tiles: 7, entries: 6, contents: 5 }, false)
+    let h: Header = read_header(bytes.view_of())?
+    assert [h.root, h.metadata, h.leaves, h.tiles] == [Part { at: 127, len: 10 }, Part { at: 137, len: 20 }, Part { at: 157, len: 30 }, Part { at: 187, len: 300 }]
+    assert h.count == 7 && h.packing == .Gzip && h.tile_packing == .Plain && h.vector
+    assert [h.view.west, h.view.south, h.view.east, h.view.north, h.view.center_lon, h.view.center_lat] == [-122.5, -1.5, 180.0, 85.0, 0.25, -0.5]
+    assert h.view.min_zoom == 1 && h.view.max_zoom == 9 && h.view.center_zoom == 7
+    assert (try read_header(bytes.view_of()[0..126])) is .Err(_)
+}

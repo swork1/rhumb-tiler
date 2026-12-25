@@ -2,33 +2,14 @@ namespace pmtiles
 
 fn unpacked(list: [u8]) -> Vec<u8> { (try std.compress.gzip.decompress(list, std.u64.MAX)).ok() ?? [] }
 
-/// The entries of a list.
-fn entries_in(list: [u8]) -> Vec<Entry> {
-    let bytes: Vec<u8> = unpacked(list)
-    let next: u64 = 0
-    let out: Vec<Entry> = []
-    let number: u64 = 0
-    for _ in 0..mvt.read_varint(bytes.view_of(), mut next) {
-        number += mvt.read_varint(bytes.view_of(), mut next)
-        out.push(Entry { number, run: 0, at: 0, len: 0 })
-    }
-    for e in mut out { e.run = mvt.read_varint(bytes.view_of(), mut next) }
-    for e in mut out { e.len = mvt.read_varint(bytes.view_of(), mut next) }
-    let after: u64 = 0
-    for e in mut out {
-        let at: u64 = mvt.read_varint(bytes.view_of(), mut next)
-        e.at = if at == 0 { after } else { at - 1 }
-        after = e.at + e.len
-    }
-    out
-}
+fn entries_in(list: [u8]) -> Vec<Entry> fails { Damaged } { read_list(unpacked(list).view_of())? }
 
 test "a list has the numbers and places of its tiles, counted from the ones before" {
     let entries: Vec<Entry> = [Entry { number: 1, run: 1, at: 0, len: 5 }, Entry { number: 3, run: 2, at: 5, len: 7 }, Entry { number: 300, run: 1, at: 0, len: 5 }]
     let packed: Directories = pack_directories(entries.view_of())
     assert packed.leaves.len() == 0
     assert unpacked(packed.root.view_of()) == [3, 1, 2, 169, 2, 1, 2, 1, 5, 7, 5, 1, 0, 1]
-    assert entries_in(packed.root.view_of()) == entries
+    assert entries_in(packed.root.view_of())? == entries
 }
 
 test "a list that is too long becomes several" {
@@ -44,11 +25,22 @@ test "a list that is too long becomes several" {
     let packed: Directories = pack_directories(entries.view_of())
     assert packed.root.len() + HEADER_LENGTH <= FIRST_READ
     let found: Vec<Entry> = []
-    for list in entries_in(packed.root.view_of()) {
+    for list in entries_in(packed.root.view_of())? {
         assert list.run == 0
-        let leaf: Vec<Entry> = entries_in(packed.leaves.view_of()[list.at..list.at + list.len])
+        let leaf: Vec<Entry> = entries_in(packed.leaves.view_of()[list.at..list.at + list.len])?
         assert leaf[0].number == list.number
         found.append_move(leaf)
     }
     assert found == entries
+}
+
+test "a list that is cut off or impossible is damaged" {
+    let lists: Vec<Vec<u8>> = [[], [1], [2, 1, 1, 1, 1, 1, 1, 1], [255, 255, 255, 255, 15, 0, 0, 0, 0]]
+    for bytes in lists {
+        assert (try read_list(bytes.view_of())) is .Err(_)
+    }
+    // A place past the largest number.
+    let far = std.bytes.Bytes.new()
+    for n in [1u64, 0, 1, 5, std.u64.MAX] { mvt.push_varint(mut far, n) }
+    assert (try read_list(far.view_of())) is .Err(_)
 }

@@ -43,7 +43,7 @@ fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio } fails { c
                 p.push_tile(o, at, data.view_of())?
             }
             .Folder => decode_folder(o, mut p, path)?
-            .Pmtiles => fail command.unsupported("$path: PMTiles input is")
+            .Pmtiles => decode_pmtiles(o, mut p, path)?
         }
         write_out(mut p)?
     } catch {
@@ -51,6 +51,8 @@ fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio } fails { c
         std.sys.IoError { kind, path: place } => fail command.Stop { status: if place == "<stdout>" { command.CANNOT_WRITE } else { command.CANNOT_OPEN }, message: "$place: ${kind.message()}" }
         folder.BadMetadata { path: file } => fail command.Stop { status: command.BAD_JSON, message: "$file: not an object with only text in it" }
         folder.Impossible { path: file } => fail command.Stop { status: command.IMPOSSIBLE, message: "$file: there is no such tile" }
+        pmtiles.Damaged {} => fail command.Stop { status: command.BAD_DATABASE, message: "$path: this PMTiles file is damaged" }
+        pmtiles.read.Unreadable { what } => fail command.unsupported("$path: a PMTiles file with $what is")
         mbtiles.Impossible { row } => fail command.Stop { status: command.IMPOSSIBLE, message: "$path: impossible tile $row" }
         _ => fail command.Stop { status: command.BAD_DATABASE, message: "$path: could not read the tileset" }
     }
@@ -91,6 +93,25 @@ priv fn decode_folder(o: Options, mut p: Printer, dir: str) needs { std.sys.Fs, 
     let metadata: Vec<mbtiles.Entry> = []
     if rows is .Some(found_rows) { for r in found_rows { metadata.push(mbtiles.Entry { name: r.name.clone(), value: r.value.clone() }) } }
     decode_all(o, mut p, metadata, places, { i => .Some(std.sys.Fs.read(found[i].path)?) })?
+}
+
+priv fn decode_pmtiles(o: Options, mut p: Printer, path: str) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, pmtiles.Damaged, pmtiles.read.Unreadable, std.sys.IoError } {
+    if !o.file.is_valid_utf8() { fail command.unsupported("$path: a file name that is not valid UTF-8 is") }
+    let reader = pmtiles.read.Reader.open(path)?
+    defer pmtiles.read.Reader.close(move reader)
+    if o.tile is .Some(wanted) {
+        decode_one(o, mut p, wanted, { at => match reader.find(geo.TileId { z: at.z, x: at.x, y: at.y })? {
+            .Some(found) => .Some(reader.data(found)?),
+            .None => .None,
+        } })?
+        return
+    }
+    let about: pmtiles.read.Metadata = reader.metadata()?
+    for name in about.left_out { std.sys.Stdio.eprintln("$path: Warning: left out \"$name\" from the metadata, because it is not text") }
+    let found: Vec<pmtiles.read.Found> = reader.tiles()?
+    let places: Vec<mbtiles.Place> = [mbtiles.Place { z: f.tile.z, x: f.tile.x, y: f.tile.y } for f in found]
+    let rows: Vec<mbtiles.Entry> = [mbtiles.Entry { name: e.name.clone(), value: e.value.clone() } for e in about.entries]
+    decode_all(o, mut p, rows, places, { i => .Some(reader.data(found[i])?) })?
 }
 
 /// Writes one tile, which `read` finds. If the tileset does not have it, that is the nearest tile above it.
