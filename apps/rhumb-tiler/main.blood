@@ -86,6 +86,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     features.shrink_by(o.shrink())
     features.cluster_by(o.clustering)
     features.space_out(o.gamma)
+    if o.raise_gamma { features.space_out_as_needed() }
     features.multiply_by(o.multiplier)
     if move chosen is .Some(f) { features.filter_by(move f) }
     if o.extra_detail is .Some(d) { features.draw_extra(d) }
@@ -226,6 +227,9 @@ priv fn tell_reduced(zooms: [Option<LeftOut>]) needs { std.sys.Stdio } {
         let .Some(zoom) = zooms[z] else { continue }
         let count: u64 = zoom.reduced.dropped + zoom.reduced.capped
         if count > 0 { std.sys.Stdio.eprintln("Zoom $z: left features out $count times, counting each tile, to stay within the limits.") }
+        if zoom.reduced.gamma > 0.0 {
+            std.sys.Stdio.eprintln("Zoom $z: left features out ${zoom.reduced.spaced_out} times, counting each tile, because they are close together. Gamma went up to ${std.text.fmt_f64_fixed(zoom.reduced.gamma, 2)} to stay within the limits.")
+        }
         let merged: u64 = zoom.reduced.merged
         if merged > 0 { std.sys.Stdio.eprintln("Zoom $z: merged features into others $merged times, counting each tile, to stay within the limits.") }
     }

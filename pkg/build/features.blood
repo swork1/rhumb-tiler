@@ -16,6 +16,8 @@ pub struct Features {
     clustering: Clustering,
     /// How much features are spaced out.
     gamma: f64,
+    /// Whether tiles that are too big raise it.
+    raises_gamma: bool,
     multiplier: Multiplier,
     /// How big each item is. Empty unless tiles draw features by size.
     sizes: Vec<i64>,
@@ -96,6 +98,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         arrangement: Arrangement.new(),
         clustering: Clustering.new(),
         gamma: 0.0,
+        raises_gamma: false,
         multiplier: Multiplier.new(),
         sizes: [],
         tolerance: Tolerance { below: .None, last: .None },

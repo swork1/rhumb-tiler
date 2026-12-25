@@ -18,7 +18,7 @@ fn combined(values: Vec<Option<mvt.Value>>, method: Method) -> (str, u64) {
     fs.shrink_by(.DropInZoom)
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
-    let tile: Tile = tiles.draw(fs, std.u64.MAX, ANY_ROOM, false)
+    let tile: Tile = tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false)
     fs.count_combined(tile)
     assert tile.len() == 1
     let text: str = if tile.layers[0].combined.len() == 1 { tile.layers[0].combined[0].written.text.clone() } else { "one of them" }
@@ -92,7 +92,7 @@ test "text that was cut short counts in the statistics once it stands for severa
     fs.shrink_by(.DropInZoom)
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
-    fs.count_combined(tiles.draw(fs, std.u64.MAX, ANY_ROOM, false))
+    fs.count_combined(tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false))
     assert stats_in(fs).attributes[0].count == 3
 }
 
@@ -104,7 +104,7 @@ test "numbers combine in four ways under new names, and others do not" {
     fs.shrink_by(.DropInZoom)
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
-    fs.count_combined(tiles.draw(fs, std.u64.MAX, ANY_ROOM, false))
+    fs.count_combined(tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false))
     let shown: str = ""
     for a in stats_in(fs).attributes { if a.name.ends_with(":a") { shown = "$shown ${a.name}=${a.max}" } }
     assert shown == " all:count:a=2.0 all:max:a=7.0 all:min:a=4.0 all:sum:a=11.0"

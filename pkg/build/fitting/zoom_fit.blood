@@ -13,8 +13,8 @@ pub struct ZoomFit {
     pub range: ZoomRange,
     z: u8,
     /// Where this round began to drop features, and the furthest that a tile had to go.
-    after: u64,
-    furthest: u64,
+    after: Squeeze,
+    furthest: Squeeze,
     /// Whether any tile had to drop or merge features.
     drops: bool,
     /// The zoom on coarser grids, each with half the detail of the one before. Made only when needed.
@@ -26,7 +26,7 @@ pub struct ZoomFit {
 
 /// For zoom `z`, one of those in `range`.
 pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
-    ZoomFit { limits, range, z, after: 0, furthest: 0, drops: false, coarser: [], tries: 0, reduced: Reduced.none() }
+    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, coarser: [], tries: 0, reduced: Reduced.none() }
 }
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
@@ -59,7 +59,7 @@ priv fn ZoomFit.fit_remade(mut f: ZoomFit, tile: u64, mut tiles: ZoomTiles, mut 
 
 /// Whether the zoom has to be done again. The tiles from this round are then of no use, even those from
 /// before this turned true.
-pub fn ZoomFit.is_spoiled(f: ZoomFit) -> bool { f.furthest > f.after }
+pub fn ZoomFit.is_spoiled(f: ZoomFit) -> bool { f.furthest.after > f.after.after || f.furthest.gamma > f.after.gamma }
 
 /// Whether features are missing at the highest zoom that another one could show. Call it after the last
 /// tile.
@@ -100,7 +100,7 @@ pub fn ZoomFit.again(mut f: ZoomFit, mut tiles: ZoomTiles) -> bool {
 /// Goes on to the next tile, and tries it until it fits. Returns nothing if there is nothing in it.
 priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
     let start: u64 = tiles.done
-    let after: u64 = f.after
+    let squeeze: Squeeze = f.after
     // The part of its features that a tile keeps, and how much coarser its grid is.
     let share: f64 = 1.0
     let lower: u8 = 0
@@ -111,8 +111,8 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
     loop {
         tiles.done = start
         f.tries += 1
-        let tile: Tile = tiles.draw(features, after, room, choose)
-        if lower > 0 { tile = f.draw_coarser(tile.id, lower, mut features, after, tiles.grids, choose) }
+        let tile: Tile = tiles.draw(features, squeeze, room, choose)
+        if lower > 0 { tile = f.draw_coarser(tile.id, lower, mut features, squeeze, tiles.grids, choose) }
         if tile.len() == 0 { return .None }
         let tally: Tally = tile.tally.clone()
         let count: u64 = tally.estimate(tile.len() + tile.hollow)
@@ -124,7 +124,8 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         let data: Vec<u8> = if too_many || nothing { [] } else { std.compress.gzip.compress(encoded.view_of()) }
         let size: u64 = tally.estimate(data.len())
         if !nothing && (too_many || tally.is_too_large(size)) {
-            if features.shrink != .Coarser && tile.samples is .None {
+            let raised: Option<f64> = if features.raises_gamma { raised_gamma(std.num.max(features.gamma, squeeze.gamma)) } else { .None }
+            if raised is .None && features.shrink != .Coarser && tile.samples is .None {
                 choose = true
                 continue
             }
@@ -136,9 +137,12 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
             f.note_too_big(too_big)
             // As in Tippecanoe, the statistics have the values of this try too.
             features.count_combined(tile)
-            if features.shrinks_at(f.z) && features.shrink.drops(tile.len() + tile.hollow, tile.seen_layers) {
+            if raised is .Some(gamma) {
+                squeeze.gamma = gamma
+                f.raise_gamma(gamma)
+            } else if features.shrinks_at(f.z) && features.shrink.drops(tile.len() + tile.hollow, tile.seen_layers) {
                 share = std.num.min(share * tally.stretched(too_big.limit).to_f64() / too_big.size.to_f64() * features.shrink.margin(!too_many), 0.8)
-                after = f.go_further(tile, features, share, after) ?? fail too_big
+                squeeze.after = f.go_further(tile, features, share, squeeze.after) ?? fail too_big
             } else {
                 if too_many || tiles.grids.detail - lower <= f.limits.min_detail { fail too_big }
                 lower += 1
@@ -163,13 +167,20 @@ priv fn ZoomFit.note_too_big(mut f: ZoomFit, big: TooBig) {
     if big.bytes { f.reduced.bytes = std.num.max(f.reduced.bytes, big.size) } else { f.reduced.features = std.num.max(f.reduced.features, big.size) }
 }
 
+/// Notes that a tile needs this gamma. The rest of the zoom follows.
+priv fn ZoomFit.raise_gamma(mut f: ZoomFit, gamma: f64) {
+    f.drops = true
+    f.furthest.gamma = std.num.max(f.furthest.gamma, gamma)
+    f.reduced.gamma = f.furthest.gamma
+}
+
 /// The score to let features go up to so that about `share` of them stay in `tile`. It is past `after`, or
 /// nothing if no more can go. The rest of the zoom may have to follow.
 priv fn ZoomFit.go_further(mut f: ZoomFit, tile: Tile, features: Features, share: f64, after: u64) -> Option<u64> {
     let .Some(samples) = tile.samples else { return .None }
     let further: u64 = samples.drop_up_to(share, after) ?? return .None
     f.drops = true
-    if features.shrink != .DropInTile { f.furthest = std.num.max(f.furthest, further) }
+    if features.shrink != .DropInTile { f.furthest.after = std.num.max(f.furthest.after, further) }
     .Some(further)
 }
 
@@ -180,9 +191,9 @@ priv fn ZoomFit.room(f: ZoomFit) -> Room {
 }
 
 /// Draws a tile with `lower` less than the usual detail, which is that of `grids`.
-priv fn ZoomFit.draw_coarser(mut f: ZoomFit, id: geo.TileId, lower: u8, mut features: Features, after: u64, grids: Grids, choose: bool) -> Tile {
+priv fn ZoomFit.draw_coarser(mut f: ZoomFit, id: geo.TileId, lower: u8, mut features: Features, squeeze: Squeeze, grids: Grids, choose: bool) -> Tile {
     let i: u64 = lower.to_u64() - 1
     if i == f.coarser.len() { f.coarser.push(place_on(mut features, f.range, f.z, grids.coarser(lower))) }
     if !f.coarser[i].go_to(id) { return Tile.empty(id) }
-    f.coarser[i].draw(features, after, f.room(), choose)
+    f.coarser[i].draw(features, squeeze, f.room(), choose)
 }

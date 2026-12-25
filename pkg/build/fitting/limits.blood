@@ -53,6 +53,17 @@ fn Shrink.margin(s: Shrink, bytes: bool) -> f64 {
     }
 }
 
+/// How far a tile goes to leave features out.
+@derive(Copy)
+struct Squeeze {
+    /// The score that features go up to. If it is 0, all stay.
+    after: u64,
+    /// The gamma to space features out by, if it is more than what the options ask for.
+    gamma: f64,
+}
+
+const NO_SQUEEZE: Squeeze = Squeeze { after: 0, gamma: 0.0 }
+
 pub struct Limits {
     /// The most bytes a compressed tile may take.
     pub bytes: Option<u64>,
@@ -87,6 +98,8 @@ pub struct Reduced {
     pub clustered: u64,
     /// Features left out because others are too close, counted in the same way.
     pub spaced_out: u64,
+    /// The gamma that this took, if a tile raised it, or else 0.
+    pub gamma: f64,
     /// Features thinned out, counted in the same way, if more points stay than the drop rate allows.
     pub thinned_out: u64,
     /// How many more tiny polygons there were than the zoom counted, or fewer if this is negative.
@@ -101,4 +114,4 @@ pub struct Reduced {
     pub features: u64,
 }
 
-fn Reduced.none() -> Reduced { Reduced { dropped: 0, merged: 0, clustered: 0, spaced_out: 0, thinned_out: 0, tiny: 0, capped: 0, coarser: 0, bytes: 0, features: 0 } }
+fn Reduced.none() -> Reduced { Reduced { dropped: 0, merged: 0, clustered: 0, spaced_out: 0, gamma: 0.0, thinned_out: 0, tiny: 0, capped: 0, coarser: 0, bytes: 0, features: 0 } }

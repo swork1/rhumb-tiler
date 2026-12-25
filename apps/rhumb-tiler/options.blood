@@ -36,6 +36,8 @@ pub struct Options {
     pub clustering: build.Clustering,
     /// How much features that are close together are spaced out.
     pub gamma: f64,
+    /// Whether tiles that are too big raise it.
+    pub raise_gamma: bool,
     pub multiplier: build.Multiplier,
     /// Whether only the highest zoom does not cluster.
     pub cluster_below_highest: bool,
@@ -118,6 +120,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         arrangement: build.Arrangement.new(),
         clustering: build.Clustering.new(),
         gamma: 0.0,
+        raise_gamma: false,
         multiplier: build.Multiplier.new(),
         cluster_below_highest: false,
         limit_features: true,
@@ -238,6 +241,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "maximum-tile-features" => o.most_features = parse_count(value, "Max tile features")?,
         "limit-tile-feature-count" => o.layer_cap = parse_cap(value, "Limit tile feature count")?,
         "limit-tile-feature-count-at-maximum-zoom" => o.last_layer_cap = parse_cap(value, "Limit tile feature count at maxzoom")?,
+        "increase-gamma-as-needed" => o.raise_gamma = true,
         "drop-densest-as-needed" => o.drop_densest = true,
         "cluster-distance" => o.clustering.distance = parse_up_to(value, "Cluster distance", name, 255)?,
         "cluster-maxzoom" => if value == "g" {

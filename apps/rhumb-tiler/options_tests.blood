@@ -66,6 +66,12 @@ test "gamma is a choice, from 0 up" {
     assert stop_of(["--gamma=-1", "-o", "o.mbtiles", "in.json"]).status == command.UNSUPPORTED
 }
 
+test "gamma can go up as needed, along with other ways to make tiles smaller" {
+    assert !options_of(["-g2", "-o", "o.mbtiles", "in.json"])?.raise_gamma
+    let o: Options = options_of(["-aGs", "-o", "o.mbtiles", "in.json"])?
+    assert o.raise_gamma && o.shrink() == .DropDensest
+}
+
 test "extra detail is a choice, up to 30" {
     assert options_of(["-o", "o.mbtiles", "in.json"])?.extra_detail is .None
     assert options_of(["--extra-detail", "30", "-o", "o.mbtiles", "in.json"])?.extra_detail == .Some(30)

@@ -16,7 +16,7 @@ fn arranged(features: [geojson.InputFeature], move how: Arrangement, cap: u64) -
     fs.sort(.Input)
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     let tiles = place_features(mut fs, ONLY_0, 0)
-    tiles.draw(fs, 0, Room { features: .None, bytes: .None, cap }, false)
+    tiles.draw(fs, NO_SQUEEZE, Room { features: .None, bytes: .None, cap }, false)
 }
 
 fn ids_in(tile: Tile) -> Vec<u64> { [tile.layers[0].drawn.id_of(i) ?? 0 for i in 0..tile.layers[0].drawn.len()] }

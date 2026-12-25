@@ -3,6 +3,7 @@
 # runs them, and tests/compat/close checks that nothing else is different.
 decode-test
 tests/muni/out/-Z11_-z13_-M10000.json
+tests/muni/out/-Z11_-z13_-M10000_-aG.json
 tests/muni/out/-Z11_-z13_-M10000_-ad.json
 tests/muni/out/-Z11_-z13_-M10000_-pd.json
 tests/muni/out/-Z11_-z13_-M5000_-as.json

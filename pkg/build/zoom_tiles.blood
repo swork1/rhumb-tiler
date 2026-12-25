@@ -180,20 +180,20 @@ fn tile_id(z: u8, tile: u64) -> geo.TileId {
 /// `features` as to `place_features`.
 pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
     if t.done == t.placements.len() { return .None }
-    let tile: Tile = t.draw(features, 0, ANY_ROOM, false)
+    let tile: Tile = t.draw(features, NO_SQUEEZE, ANY_ROOM, false)
     t.note_steps(tile)
     .Some(tile)
 }
 
-/// Draws the tile that comes next, and goes past it. There has to be one. Features go up to the score
-/// `after`. If it is 0, all stay, and the tile only notes what it could drop if it has to `choose` or could
+/// Draws the tile that comes next, and goes past it. There has to be one. Features go as far as
+/// `squeeze` says. If all stay, the tile only notes what it could drop if it has to `choose` or could
 /// have more than there is `room` for.
-fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, room: Room, choose: bool) -> Tile {
+fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile {
     let start: u64 = t.done
     let tile = Tile.empty(tile_id(t.z, t.placements[start].tile))
     t.done = start + t.placements_from(start).len()
     let tile_number: u64 = t.placements[start].tile
-    if after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && features.gamma <= 0.0 && !features.thins_in_tiles() && !room.may_overflow(t.looks.count_in(tile_number)) {
+    if squeeze.after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && features.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !room.may_overflow(t.looks.count_in(tile_number)) {
         tile.passed = t.passed_on(t.placements_from(start), [], [], features)
         t.draw_all(mut tile, t.placements_from(start), features, room.cap)
         tile.tally.room = room
@@ -201,7 +201,7 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, after: u64, room: Room, 
         return tile
     }
     let packed: (u64, u64) = (t.polygons.packed.len(), t.lines.packed.len())
-    let choice: Choice = t.choose(t.placements_from(start).to_vec(), after, room, features)
+    let choice: Choice = t.choose(t.placements_from(start).to_vec(), squeeze, room, features)
     tile.passed = t.passed_on(t.placements_from(start), choice.gone, choice.absent, features)
     tile.hollow = choice.hollow
     tile.clusters = choice.clusters.clone()

@@ -93,7 +93,7 @@ test "in what a command gives back, a value from another feature stays in place,
     let tile: u64 = tiles.cuts.next() ?? fail NotFound {}
     let made: Features = provide { Repeats } { fs.remade(tiles, tile)? }
     let one = place_features(mut made, ONLY_0, 0)
-    let drawn: Tile = one.draw(made, 0, Room { features: .None, bytes: .None, cap: std.u64.MAX }, false)
+    let drawn: Tile = one.draw(made, NO_SQUEEZE, Room { features: .None, bytes: .None, cap: std.u64.MAX }, false)
     let layer: mvt.Layer = drawn.layers[0].drawn
     let names: Vec<str> = made.layers[0].names
     let found: Vec<str> = []
