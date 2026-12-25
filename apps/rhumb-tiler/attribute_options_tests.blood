@@ -19,10 +19,10 @@ test "limits take a number, and any below zero lifts them" {
 test "attributes get types and hold ids" {
     let r = options_of(["-Ta:int", "--attribute-type=b:string", "-pkN", "-aI", "--use-attribute-for-id=osm_id", "-o", "o.mbtiles", "in.json"])?.attributes
     assert r.types.len() == 2 && r.types[0].name == "a" && r.types[0].kind == .Int && r.types[1].kind == .Text
+    assert options_of(["-ai", "-o", "o.mbtiles", "in.json"])?.attributes.numbered && !r.numbered
     assert r.single && r.text_ids && r.id_from == .Some("osm_id")
     assert stop_of(["-Ta", "-o", "o.mbtiles", "in.json"]).message == "-Ta option must be in the form -Tname:type"
     assert stop_of(["-Ta:b:int", "-o", "o.mbtiles", "in.json"]).message == "Attribute type (b:int) must be int, float, string, or bool"
-    assert stop_of(["-ai", "-o", "o.mbtiles", "in.json"]).message == "option -ai is not supported yet"
 }
 
 /// The names and values that `args` set, and the notes about them.

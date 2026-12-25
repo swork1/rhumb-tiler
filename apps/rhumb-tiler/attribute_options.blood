@@ -23,6 +23,7 @@ fn Options.set_about_attributes(mut o: Options, name: str, value: str) fails { c
         "accumulate-numeric-attributes" => o.attributes.numeric = if value == "" { .None } else { .Some(value.clone()) },
         "single-precision" => o.attributes.single = true,
         "use-attribute-for-id" => o.attributes.id_from = .Some(value.clone()),
+        "generate-ids" => o.attributes.numbered = true,
         "convert-stringified-ids-to-numbers" => o.attributes.text_ids = true,
         "maximum-string-attribute-length" => {
             let length: u64 = parse_limit(value, "Maximum string attribute length")?

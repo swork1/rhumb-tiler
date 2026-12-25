@@ -181,6 +181,7 @@ fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, pl
     let id: Option<u64> = fs.pack_properties(f.properties, number.to_u64())
     if id is .None { id = f.id }
     if id is .None && fs.rules.text_ids { id = f.text_id }
+    if id is .None && fs.rules.numbered { id = .Some(fs.items.len() + 1) }
     if f.settings.minzoom is .Some(_) || f.settings.maxzoom is .Some(_) { fs.has_zooms = true }
     let one: bool = placed.parts.len() == 1 && placed.parts[0].len() == 1
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
