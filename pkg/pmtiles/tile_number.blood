@@ -26,3 +26,34 @@ pub fn tile_number(tile: geo.TileId) -> u64 {
     }
     number
 }
+
+/// Highest zoom that a tile can have a number for.
+const HIGHEST_ZOOM: u8 = 31
+
+/// The tile with this number, if there is one.
+pub fn tile_with(number: u64) -> Option<geo.TileId> {
+    let z: u8 = 0
+    let left: u64 = number
+    while left >= 1u64 << (2 * z.to_u64()) {
+        left -= 1u64 << (2 * z.to_u64())
+        if z == HIGHEST_ZOOM { return .None }
+        z += 1
+    }
+    let x: u64 = 0
+    let y: u64 = 0
+    // The other way around than `tile_number`: from the smallest quarter up.
+    for step in 0..z.to_u64() {
+        let side: u64 = 1u64 << step
+        let quarter: u64 = (left >> (2 * step)) & 3
+        let east: bool = quarter >= 2
+        let south: bool = quarter == 1 || quarter == 2
+        if !south {
+            let across: u64 = if east { side - 1 - y } else { y }
+            y = if east { side - 1 - x } else { x }
+            x = across
+        }
+        if east { x += side }
+        if south { y += side }
+    }
+    .Some(geo.TileId { z, x: x.to_u32(), y: y.to_u32() })
+}

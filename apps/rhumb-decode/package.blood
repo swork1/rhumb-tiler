@@ -5,9 +5,12 @@ Package {
     caps: [.Clock, .Env, .Fs, .Stdio]
     deps: [
         Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "folder", caps: [.Fs] },
         Dep { name: "geo", caps: [] },
         Dep { name: "geojson", caps: [] },
         Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
         Dep { name: "mvt", caps: [] },
+        Dep { name: "pmtiles", caps: [] },
+        Dep { name: "pmtiles.read", caps: [.Fs] },
     ]
 }

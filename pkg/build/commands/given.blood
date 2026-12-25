@@ -32,7 +32,7 @@ fn cut_features(features: Features, z: u8, grids: Grids) -> ZoomTiles {
     let filtered: Filtered = features.filter_at(z)
     let raw = RawShapes.new()
     let goes_on: bool = false
-    let thinner = Thinner.new(features.grid)
+    let thinner = Thinner.new(features)
     let points: Vec<geo.WorldPoint> = []
     let spots: Vec<geo.Spot> = []
     let placements: Vec<Placement> = []
@@ -45,7 +45,7 @@ fn cut_features(features: Features, z: u8, grids: Grids) -> ZoomTiles {
         match head.kind() {
             .LineString => {
                 reached = lines.cut(features, head)
-                lines.note(mut looks, rank, features.grid)
+                lines.note(mut looks, rank)
                 if !over { lines.save(rank) }
             }
             .Polygon => {
@@ -58,7 +58,7 @@ fn cut_features(features: Features, z: u8, grids: Grids) -> ZoomTiles {
             .Point => {
                 features.read_points(head, mut points)
                 placements.clear()
-                features.grid.spots(points.view_of(), z, mut spots)
+                features.spots(points.view_of(), z, mut spots)
                 reached = spots.len() > 0
                 place_all(mut placements, spots, rank, 0, 0)
                 thinner.list_tiles(placements, 0)
@@ -137,7 +137,7 @@ fn without_repeats(parts: Vec<repair.Ring>, kind: mvt.GeometryType) -> Vec<repai
 priv fn push_number(mut out: std.bytes.Bytes, name: str, value: str) { if value != "0" { out.push_str(", \"$name\": $value") } }
 
 /// The area of the feature at `rank`, if tiles need to know it.
-priv fn Features.extent_of(fs: Features, rank: u32) -> i64 {
+fn Features.extent_of(fs: Features, rank: u32) -> i64 {
     if fs.sizes.len() > 0 { fs.sizes[rank.to_u64()] } else if fs.shrink.is_smallest() { fs.measures[rank.to_u64()].to_i64() } else { 0 }
 }
 

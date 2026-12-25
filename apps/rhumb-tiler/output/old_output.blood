@@ -19,23 +19,70 @@ fn files_at(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError 
     found
 }
 
-/// Removes all of them.
-fn remove_files_at(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    for file in files_at(path)? { std.sys.Fs.remove(file)? }
+/// Removes an unfinished tileset, and says so if that does not work.
+fn remove_unfinished(path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        for file in files_at(path)? { std.sys.Fs.remove(file)? }
+    } catch {
+        std.sys.IoError { kind, path: file } => std.sys.Stdio.eprintln("An unfinished file is left at $file: ${kind.message()}")
+    }
 }
 
-/// Stops if there are any, unless they may be replaced.
-fn check_output(path: str, force: bool) needs { std.sys.Fs } fails { command.Stop } {
-    let found: Vec<str> = files_at(path) catch {
-        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+/// The same for the metadata and the tiles of the folder at `path`, with the metadata first, because without it a
+/// folder does not look whole.
+priv fn folder_files_at(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, folder.Impossible } {
+    let found: Vec<str> = []
+    if !std.sys.Fs.exists(path)? { return found }
+    if std.sys.Fs.exists(folder.metadata_path(path))? { found.push(folder.metadata_path(path)) }
+    for f in folder.tiles_in(path)? { found.push(f.path.clone()) }
+    found
+}
+
+priv fn Options.old_files(o: Options) -> Vec<str> needs { std.sys.Fs } fails { command.Stop } {
+    try {
+        if o.to_folder { folder_files_at(o.output)? } else { files_at(o.output)? }
+    } catch {
+        std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+        folder.Impossible { path } => fail command.Stop { status: command.IMPOSSIBLE, message: "$path: there is no such tile" }
     }
-    if force || found.len() == 0 { return }
+}
+
+/// Whether tiles are added to an MBTiles file that is there.
+fn Options.adds_to_file(o: Options) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    o.add_to_old && !o.force && !o.to_folder && !is_pmtiles(o.output) && std.sys.Fs.exists(o.output)?
+}
+
+/// Stops if there is anything where the output goes, unless it may be replaced or added to.
+fn check_output(o: Options) needs { std.sys.Fs } fails { command.Stop } {
+    let found: Vec<str> = o.old_files()?
+    if o.force || found.len() == 0 || (o.add_to_old && o.to_folder) { return }
+    if o.add_to_old && found[0] == o.output && !is_pmtiles(o.output) { return }
     fail command.Stop {
         status: command.OUTPUT_EXISTS,
-        message: if found[0] == path {
-            "Tileset \"$path\" already exists. You can use --force if you want to delete the old tileset."
+        message: if o.add_to_old && is_pmtiles(o.output) {
+            "Tileset \"${o.output}\" already exists, and --allow-existing is not supported for PMTiles. You can use --force if you want to delete the old tileset."
+        } else if found[0] == o.output || o.to_folder {
+            "Tileset \"${o.output}\" already exists. You can use --force if you want to delete the old tileset."
         } else {
             "\"${found[0]}\" is left from an old tileset. You can use --force if you want to delete it."
         },
+    }
+}
+
+/// Removes what may be replaced. With both `--force` and `--allow-existing`, a folder keeps its tiles, as in Tippecanoe.
+fn remove_old(o: Options) needs { std.sys.Fs } fails { command.Stop } {
+    if !o.force { return }
+    for file in o.old_files()? {
+        if o.to_folder && o.add_to_old && file != folder.metadata_path(o.output) { continue }
+        std.sys.Fs.remove(file) catch {
+            std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+        }
+    }
+}
+
+/// The same for the tiles that `w` has stored.
+fn take_back(mut w: folder.Writer) needs { std.sys.Fs, std.sys.Stdio } {
+    w.keep_first(0) catch {
+        std.sys.IoError { kind, path } => std.sys.Stdio.eprintln("An unfinished file is left at $path: ${kind.message()}")
     }
 }

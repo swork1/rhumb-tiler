@@ -1,4 +1,4 @@
-/// The file that tiles go to. Its name says which format it has.
+/// The file or folder that tiles go to. The name of a file says which format it has.
 namespace rhumb_tiler
 
 /// Whether the tileset at `path` is to be PMTiles instead of MBTiles.
@@ -14,7 +14,7 @@ enum Step {
     Finish(Vec<mbtiles.Entry>),
 }
 
-fn take_step(mut w: mbtiles.Writer, move step: Step) needs { std.sys.Fs } fails { bsqlite.Error } {
+fn take_step(mut w: mbtiles.Writer, move step: Step) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.AlreadyThere } {
     match move step {
         .Add(tile) => w.add_tile(mbtiles.TileRow { z: tile.id.z, x: tile.id.x, y: tile.id.y, data: move tile.data })?,
         .KeepFirst(count) => w.keep_first(count)?,
@@ -29,4 +29,24 @@ fn take_pmtiles_step(mut w: pmtiles.write.Writer, move step: Step) needs { std.s
         .KeepFirst(count) => w.keep_first(count)?,
         .Finish(rows) => w.finish(view_of(rows.view_of()), metadata_json(rows.view_of()))?,
     }
+}
+
+/// The same for a folder.
+fn take_folder_step(mut w: folder.Writer, move step: Step) needs { std.sys.Fs } fails { std.sys.IoError, folder.AlreadyThere } {
+    match move step {
+        .Add(tile) => w.add_tile(tile.id, tile.data.view_of())?,
+        .KeepFirst(count) => w.keep_first(count)?,
+        .Finish(rows) => w.finish(folder_metadata(rows.view_of()))?,
+    }
+}
+
+/// The metadata rows in the order that Tippecanoe has in a folder.
+const FOLDER_ROWS: [str; 16] = ["name", "description", "version", "minzoom", "maxzoom", "center", "bounds", "antimeridian_adjusted_bounds", "type", "attribution", "strategies", "tippecanoe_decisions", "format", "generator", "generator_options", "json"]
+
+fn folder_metadata(rows: [mbtiles.Entry]) -> Vec<folder.Entry> {
+    let out: Vec<folder.Entry> = []
+    for name in FOLDER_ROWS {
+        for r in rows { if r.name == name { out.push(folder.Entry { name: name.clone(), value: r.value.clone() }) } }
+    }
+    out
 }

@@ -15,7 +15,7 @@ pub fn main() -> u8 {
 fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let o = parse_options(args)?
     for note in o.notes { std.sys.Stdio.eprintln(note) }
-    check_output(o.output, o.force)?
+    check_output(o)?
     let chosen: Option<filter.Filter> = o.filter.read()?
     let features = read_features(o, move chosen)?
     features.arrange_by(o.arrangement.clone())
@@ -23,6 +23,7 @@ fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Env, std.sys.Fs, st
     features.change_with(build.Commands { before: o.prefilter.clone(), after: o.postfilter.clone() })
     if o.guess_from is .Some(least) { guess_maxzoom(mut o, mut features, least)? }
     if o.cluster_below_highest { features.cluster_until(o.maxzoom) }
+    if o.root()? is .Some(root) { features.keep_to(root) }
     let range = build.ZoomRange { min: o.minzoom, max: o.maxzoom }
     guess_thinning(mut o, features)
     features.thin(o.thinning.settled(o.maxzoom), range)
@@ -33,10 +34,8 @@ fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Env, std.sys.Fs, st
     for a in args { words.push(std.text.from_utf8_lossy(a.view_of())) }
     // The old tileset goes only once there is something to replace it with. Another
     // program can have put one there since the first check.
-    check_output(o.output, o.force)?
-    remove_files_at(o.output) catch {
-        std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
-    }
+    check_output(o)?
+    remove_old(o)?
     range = write_tileset(o, mut features, range, words)?
     let missing: build.Missing = features.missing(range)
     if missing.thinned_out > 0 {
@@ -88,8 +87,11 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     features.cluster_by(o.clustering)
     features.space_out(o.gamma)
     features.thin_shapes(o.thinned)
+    features.drop_denser(o.drop_denser)
+    features.fill_holes(o.hole_density)
     if o.raise_gamma { features.space_out_as_needed() }
     if o.show_density { features.show_density() }
+    if o.end_early { features.end_early(o.most_bytes) }
     features.multiply_by(o.multiplier)
     if move chosen is .Some(f) { features.filter_by(move f) }
     if o.extra_detail is .Some(d) { features.draw_extra(d) }
@@ -138,39 +140,35 @@ priv fn read_file(o: Options, input: Input, mut features: build.Features) needs 
     }
 }
 
-/// Writes the tileset, and removes it again if anything goes wrong. Returns its zooms, of which there can
+/// Writes the tileset, and takes out what it wrote if anything goes wrong. Returns its zooms, of which there can
 /// be more than those in `range`.
 priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     try {
         write_tiles(o, mut features, range, words)?
     } catch {
-        command.Stop { status, message } => {
-            fail command.Stop { status, message: remove_partial(o.output, message) }
-        }
-        _ => {
-            let message: str = "${o.output}: could not write the tileset"
-            fail command.Stop { status: command.CANNOT_OPEN, message: remove_partial(o.output, message) }
-        }
+        command.Stop { status, message } => fail command.Stop { status, message: message.clone() }
+        mbtiles.AlreadyThere { at } => fail command.Stop { status: command.BAD_DATABASE, message: "${o.output}: tile ${at.z}/${at.x}/${at.y} is there already. Nothing was added." }
+        mbtiles.NotOurs {} => fail command.Stop { status: command.BAD_DATABASE, message: "${o.output}: --allow-existing can add only to a tileset that this program made. Nothing was added." }
+        folder.AlreadyThere { path } => fail command.Stop { status: command.OUTPUT_EXISTS, message: "Can't write tile to already existing $path" }
+        std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_OPEN, message: "${o.output}: could not write the tileset: $path: ${kind.message()}" }
+        _ => fail command.Stop { status: command.CANNOT_OPEN, message: "${o.output}: could not write the tileset" }
     }
 }
 
-/// Removes an unfinished tileset. Returns `message`, with a note if the file is still there.
-priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
-    try {
-        remove_files_at(path)?
-        message.clone()
-    } catch {
-        std.sys.IoError { kind, .. } => "$message. An unfinished file is left there: ${kind.message()}"
-    }
-}
-
-priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error, std.sys.IoError } {
-    if is_pmtiles(o.output) {
+priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error, std.sys.IoError, mbtiles.AlreadyThere, mbtiles.NotOurs, folder.AlreadyThere } {
+    if o.to_folder {
+        let w = folder.Writer.create(o.output)?
+        errdefer take_back(mut w)
+        write_steps(o, mut features, range, words, { move step => take_folder_step(mut w, move step)? })?
+    } else if is_pmtiles(o.output) {
+        errdefer remove_unfinished(o.output)
         let w = pmtiles.write.Writer.create(o.output, o.compress)?
         defer pmtiles.write.Writer.close(move w)
         write_steps(o, mut features, range, words, { move step => take_pmtiles_step(mut w, move step)? })?
     } else {
-        let w = mbtiles.Writer.create(o.output)?
+        let adds: bool = o.adds_to_file()?
+        errdefer if !adds { remove_unfinished(o.output) }
+        let w = if adds { mbtiles.Writer.extend(o.output)? } else { mbtiles.Writer.create(o.output)? }
         defer mbtiles.Writer.close(move w)
         write_steps(o, mut features, range, words, { move step => take_step(mut w, move step)? })?
     }
@@ -194,7 +192,15 @@ priv fn write_steps(o: Options, mut features: build.Features, range: build.ZoomR
         all = fit.range
         shown = all
         zooms.push(.Some(LeftOut { thinned_out: tiles.thinned_out + fit.reduced.thinned_out, tiny_polygons: tiles.tiny_polygons, reduced: fit.reduced.clone() }))
-        if z == all.max { fullest = tiles.fullest }
+        if z == all.max {
+            tiles.count_past_end(mut features)
+            fullest = tiles.fullest
+        }
+        if tiles.is_past_end(features) {
+            // The map ended in every tile before.
+            shown.max = z - 1
+            break
+        }
         if !tiles.goes_on {
             // Points past the poles reach only the low zooms, and features can set their own highest zoom.
             shown.max = z
@@ -227,7 +233,7 @@ priv fn write_zoom(mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut featu
             count += 1
         }
         if fit.needs_zoom() && o.may_add_zoom((fit.range.max - o.maxzoom).to_u64()) { fit.add_zoom(mut tiles, mut features, o.detail) }
-        if !fit.again(mut tiles) { return }
+        if !fit.again(mut tiles, mut features) { return }
         take(.KeepFirst(before))?
         count = before
     }

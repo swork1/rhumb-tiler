@@ -10,7 +10,7 @@ namespace build
 struct Gaps {
     /// Whether there can be any.
     wanted: bool,
-    /// For each zoom, by tile and then in geographic order. Zoom 0 gets every feature, so it finds none.
+    /// For each zoom, by tile and then in geographic order. The first tile gets every feature, so it finds none.
     zooms: Vec<Vec<Gap>>,
 }
 
@@ -63,7 +63,7 @@ fn Features.find_gaps(mut fs: Features, looks: Looks, z: u8) {
     if !fs.gaps.wanted { return }
     while fs.gaps.zooms.len() <= z.to_u64() {
         let zoom: u8 = fs.gaps.zooms.len().to_u8()
-        let found: Vec<Gap> = if zoom == 0 { [] } else if zoom == z { fs.gaps_at(looks, z) } else { fs.gaps_at(fs.looks_at(zoom), zoom) }
+        let found: Vec<Gap> = if zoom <= fs.grid.top() { [] } else if zoom == z { fs.gaps_at(looks, z) } else { fs.gaps_at(fs.received_at(zoom, false).looks, zoom) }
         fs.gaps.zooms.push(found)
     }
 }
@@ -91,41 +91,6 @@ priv fn Features.gaps_at(fs: Features, looks: Looks, z: u8) -> Vec<Gap> {
         before = item.key
     }
     out
-}
-
-/// What the tiles of zoom `z` get.
-priv fn Features.looks_at(fs: Features, z: u8) -> Looks {
-    let looks = Looks.new(true)
-    looks.strays = true
-    let lines = Lines.new(z, Grids.same(0), .None, fs.grid.share, false)
-    let thinner = Thinner.new(fs.grid)
-    let points: Vec<geo.WorldPoint> = []
-    let spots: Vec<geo.Spot> = []
-    let placements: Vec<Placement> = []
-    for i in 0..fs.items.len() {
-        let rank: u32 = i.to_u32()
-        let head: Head = fs.head(fs.items[i].at)
-        if z > head.zooms.max { continue }
-        match head.kind() {
-            .LineString => {
-                let _ = lines.cut(fs, head)
-                lines.note(mut looks, rank, fs.grid)
-            }
-            .Polygon => {
-                for c in fs.polygon_cuts(head, z, true) { looks.add_cut(c, rank) }
-            }
-            .Point => {
-                fs.read_points(head, mut points)
-                placements.clear()
-                fs.grid.spots(points.view_of(), z, mut spots)
-                place_all(mut placements, spots, rank, 0, 0)
-                thinner.list_tiles(placements, 0)
-                thinner.note(mut looks, points, rank, z)
-            }
-        }
-    }
-    looks.sort()
-    looks
 }
 
 /// How far the shape reaches from the place `before` in geographic order, squared. Distances of a whole

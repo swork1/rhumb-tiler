@@ -1,6 +1,7 @@
 # Tippecanoe tests that depend on the exact compressed size of a tile. We chose to use Blood's own gzip,
 # which gives slightly other sizes than zlib, so these cannot match byte for byte. scripts/compat.sh still
 # runs them, and tests/compat/close checks that nothing else is different.
+decode-pmtiles-test
 decode-test
 tests/muni/out/-Z11_-z13_-M10000.json
 tests/muni/out/-Z11_-z13_-M10000_-aG.json
@@ -20,3 +21,4 @@ tests/ne_110m_admin_1_states_provinces_lines/out/-z5_-M500_--drop-smallest-as-ne
 tests/ne_110m_populated_places/out/-z0_-M10000_--drop-densest-as-needed_--extend-zooms-if-still-dropping-maximum_2.json
 tests/ne_110m_populated_places/out/-z1_-M10000_--coalesce-smallest-as-needed.json
 tests/ne_110m_populated_places/out/-z1_-M10000_--drop-smallest-as-needed.json
+tests/tl_2022_11_tract/out/-z14_-Z12_--coalesce-densest-as-needed_--generate-variable-depth-tile-pyramid_-M25000.json

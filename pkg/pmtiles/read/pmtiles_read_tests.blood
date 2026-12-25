@@ -1,0 +1,94 @@
+namespace pmtiles.read
+
+const VIEW: pmtiles.View = pmtiles.View { min_zoom: 0, max_zoom: 8, west: -180.0, south: -85.051129, east: 180.0, north: 85.0, center_zoom: 3, center_lon: 0.5, center_lat: -0.25 }
+
+/// A file with these entries, where the data of a tile is one byte.
+fn write_file(entries: [pmtiles.Entry], count: u64, metadata: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lists: pmtiles.Directories = pmtiles.pack_directories(entries)
+    let about: Vec<u8> = std.compress.gzip.compress(std.bytes.of_str(metadata))
+    let out = pmtiles.header(VIEW, pmtiles.Lengths { root: lists.root.len(), metadata: about.len(), leaves: lists.leaves.len(), tiles: 256 }, pmtiles.Counts { tiles: count, entries: 0, contents: 0 }, false)
+    for part in [lists.root, about, lists.leaves] { out.push_bytes(part.view_of()) }
+    for b in 0..256u64 { out.push_byte(b.to_u8()) }
+    std.sys.Fs.write("/t.pmtiles", out.into_vec())?
+}
+
+/// The tiles as text, each with its data.
+fn tiles_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, pmtiles.Damaged, Unreadable } {
+    let r = Reader.open("/t.pmtiles")?
+    defer Reader.close(move r)
+    let out: str = ""
+    for f in r.tiles()? { out.push("${f.tile.z}/${f.tile.x}/${f.tile.y}=${r.data(f)?[0]} ") }
+    out
+}
+
+/// The byte that a tile has.
+fn byte_of(z: u8, x: u32, y: u32) -> Option<u8> needs { std.sys.Fs } fails { std.sys.IoError, pmtiles.Damaged, Unreadable } {
+    let r = Reader.open("/t.pmtiles")?
+    defer Reader.close(move r)
+    let found: Found = r.find(geo.TileId { z, x, y })? ?? return .None
+    .Some(r.data(found)?[0])
+}
+
+fn is_damaged() -> bool needs { std.sys.Fs } fails { std.sys.IoError, Unreadable } {
+    let _ = tiles_text() catch { pmtiles.Damaged {} => return true, _ => ? }
+    false
+}
+
+test "tiles come by zoom and column from the south, and a run is several" {
+    provide { std.sys.MemFs } {
+        write_file([pmtiles.Entry { number: 0, run: 1, at: 9, len: 1 }, pmtiles.Entry { number: 2, run: 3, at: 7, len: 1 }], 4, "{}")?
+        assert tiles_text()? == "0/0/0=9 1/0/1=7 1/1/1=7 1/1/0=7 "
+        assert byte_of(1, 1, 0)? == .Some(7)
+        assert byte_of(1, 0, 0)? is .None && byte_of(2, 0, 0)? is .None
+    }
+}
+
+test "tiles are found in lists that the first one names" {
+    provide { std.sys.MemFs } {
+        let entries: Vec<pmtiles.Entry> = []
+        // Places without a pattern, so that the list stays long when compressed.
+        let at: u64 = 1
+        for number in 0..20_000u64 {
+            at = at * 7919 % 100_003
+            entries.push(pmtiles.Entry { number: number * 3, run: 1, at: at % 256, len: 1 })
+        }
+        assert pmtiles.pack_directories(entries.view_of()).leaves.len() > 0
+        write_file(entries.view_of(), 20_000, "{}")?
+        for i in [0u64, 4095, 4096, 19_999] {
+            let t: geo.TileId = pmtiles.tile_with(i * 3) ?? geo.TileId { z: 0, x: 0, y: 0 }
+            assert byte_of(t.z, t.x, t.y)? == .Some(entries[i].at.to_u8())
+        }
+        let r = Reader.open("/t.pmtiles")?
+        defer Reader.close(move r)
+        assert r.tiles()?.len() == 20_000
+    }
+}
+
+test "a file that says impossible things is damaged" {
+    provide { std.sys.MemFs } {
+        // Data past the end, more tiles than the file has, and a number that no tile has.
+        for e in [pmtiles.Entry { number: 0, run: 1, at: 256, len: 1 }, pmtiles.Entry { number: 0, run: 1 << 60, at: 0, len: 1 }, pmtiles.Entry { number: std.u64.MAX - 1, run: 1, at: 0, len: 1 }] {
+            write_file([e], 1, "{}")?
+            assert is_damaged()?
+        }
+    }
+}
+
+test "metadata comes as the rows of MBTiles" {
+    provide { std.sys.MemFs } {
+        write_file([], 0, "{\"tilestats\": {\"a\": [1.50, 0, -3, null, true]}, \"name\": \"n\", \"vector_layers\": [\"\\u00e9\\n\\/\"], \"strategies\": [ {} ], \"other\": 5}")?
+        let r = Reader.open("/t.pmtiles")?
+        defer Reader.close(move r)
+        let m: Metadata = r.metadata()?
+        assert ["${e.name}=${e.value}" for e in m.entries] == [
+            "bounds=-180.000000,-85.051129,180.000000,85.000000",
+            "center=0.500000,-0.250000,3",
+            "json={\"tilestats\":{\"a\":[1.5,0,-3,null,true]},\"vector_layers\":[\"\u{e9}\\u000a/\"]}",
+            "maxzoom=8",
+            "minzoom=0",
+            "name=n",
+            "strategies=[{}]",
+        ]
+        assert m.left_out == ["other"]
+    }
+}

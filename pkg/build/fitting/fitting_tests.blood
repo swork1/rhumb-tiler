@@ -22,7 +22,7 @@ fn rounds_with(mut fs: Features, shrink: Shrink, move limits: Limits) -> (str, R
             let spoiled: str = if fit.is_spoiled() { "spoiled" } else { "" }
             out = "$out${features_in(tile)?}$spoiled"
         }
-        if !fit.again(mut tiles) { return (out, fit.reduced) }
+        if !fit.again(mut tiles, mut fs) { return (out, fit.reduced) }
         out = "$out|"
     }
 }
@@ -181,7 +181,7 @@ fn rounds_with_added_zoom(shrink: Shrink) -> (str, u8) fails { TooBig, BadComman
     loop {
         while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { out = "$out${features_in(tile)?} at ${tiles.grids.detail}" }
         if fit.needs_zoom() { fit.add_zoom(mut tiles, mut fs, detail) }
-        if !fit.again(mut tiles) { return (out, fit.range.max) }
+        if !fit.again(mut tiles, mut fs) { return (out, fit.range.max) }
         out = "$out|"
     }
 }

@@ -45,3 +45,11 @@ test "a tile looks at a dot on its edge although it holds nothing of it" {
     let tiles = place_features(mut fs, ZoomRange { min: 2, max: 2 }, 2)
     for x in [2u32, 3] { assert tiles.looks.ranks_in(tile_key(geo.TileId { z: 2, x, y: 1 })).len() == 1 }
 }
+
+test "the first tile is passed nothing that is not near it, even close to the antimeridian" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 5)
+    let f = box_around(1.0)
+    for p in mut f.geometry.parts[0] { p.lon += 134.5 }
+    fs.add(f, "t")
+    assert !fs.received_at(0, true).looks.seen.any({ s => s.stray })
+}

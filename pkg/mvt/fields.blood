@@ -45,7 +45,7 @@ fn read_field(tile: [u8], mut at: u64, end: u64) -> Field fails { Damaged } {
 }
 
 /// Reads a varint that has to end before `end`.
-fn checked_varint(tile: [u8], mut at: u64, end: u64) -> u64 fails { Damaged } {
+pub fn checked_varint(tile: [u8], mut at: u64, end: u64) -> u64 fails { Damaged } {
     let value: u64 = 0
     let shift: u64 = 0
     while at < end {

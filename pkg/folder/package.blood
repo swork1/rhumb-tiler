@@ -1,0 +1,6 @@
+/// `folder`: reads and writes tilesets that are folders, with a file for each tile at `zoom/column/row.pbf`.
+Package {
+    name: "folder"
+    caps: [.Fs]
+    deps: [Dep { name: "geo" }, Dep { name: "mvt" }]
+}

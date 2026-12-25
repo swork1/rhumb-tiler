@@ -5,6 +5,7 @@ namespace build
 struct Thinner {
     /// As in `Features`.
     grid: geo.Grid,
+    ended: Ended,
     /// Some of the layers of tiles that already have their first feature, each at a place worked out
     /// from the tile. It is there to throw out most features at once, so it does not matter that some
     /// share one.
@@ -42,10 +43,11 @@ struct Drawn {
 
 const BEGUN: u64 = 4096
 
-fn Thinner.new(grid: geo.Grid) -> Thinner {
+fn Thinner.new(features: Features) -> Thinner {
     // No tile has this number.
     Thinner {
-        grid,
+        grid: features.grid,
+        ended: features.depth.ended.clone(),
         begun: Vec.filled(BEGUN, Group { tile: std.u64.MAX, layer: 0 }),
         thinned_out: 0,
         unsure: [],
@@ -103,7 +105,7 @@ fn Thinner.note(mut t: Thinner, mut looks: Looks, points: Vec<geo.WorldPoint>, r
     t.find_nearby(points, z)
     for tile in t.tiles { looks.add(tile, rank) }
     for tile in t.nearby { looks.add(tile, rank) }
-    if looks.strays && z > 0 { for tile in t.strays(points, z) { looks.add_stray(tile_key(tile), rank) } }
+    if looks.strays && z > t.grid.top() { for tile in t.strays(points, z) { looks.add_stray(tile_key(tile), rank) } }
 }
 
 /// The tiles that only get the points passed.
@@ -119,9 +121,11 @@ priv fn Thinner.strays(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) -> Ve
         let parent: geo.TileId = tile_id(z - 1, p.tile)
         let held = geo.Box { min: p.min, max: p.max }
         let passed: geo.Box = held
+        if t.grid.root is .Some(root) && parent == root { passed = t.box_around(points) }
         for a in above { if a.tile == tile_key(parent.parent()) { passed = geo.Box { min: a.min, max: a.max } } }
         t.grid.strays(parent, passed, held, mut out)
     }
+    if !t.ended.is_empty() { out.retain({ tile => !t.ended.is_past(tile) }) }
     out
 }
 
@@ -143,6 +147,11 @@ fn Thinner.count_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, rank: u32, 
 fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
     t.nearby.clear()
     if t.grid.only is .Some(_) { return }
+    if t.grid.root is .Some(root) && z == root.z {
+        let around: geo.Box = t.box_around(points)
+        if t.tiles.len() == 0 && t.grid.tiles_near(around.min, around.max, z).holds(root) { t.nearby.push(tile_key(root)) }
+        return
+    }
     if z == 0 {
         if t.tiles.len() == 0 && zoom_0_looks_at(points, t.grid) { t.nearby.push(0) }
         return
@@ -160,10 +169,18 @@ fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
         for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
             for column in std.num.max(x, near.west)..=std.num.min(x + 1, near.east) {
                 let tile: u64 = (column.to_u64() << 32) | row.to_u64()
-                if !t.tiles.contains(tile) { t.nearby.push(tile) }
+                if !t.tiles.contains(tile) && !t.ended.is_past(tile_id(z, tile)) { t.nearby.push(tile) }
             }
         }
     }
+}
+
+/// The box around the points, once they are rounded.
+priv fn Thinner.box_around(t: Thinner, points: Vec<geo.WorldPoint>) -> geo.Box {
+    let first: geo.WorldPoint = t.grid.snap(points[0])
+    let around = geo.Box { min: first, max: first }
+    for p in points { around.add(t.grid.snap(p)) }
+    around
 }
 
 /// Finds what each tile of zoom `z` draws of a feature. Returns how many points that is, counting one

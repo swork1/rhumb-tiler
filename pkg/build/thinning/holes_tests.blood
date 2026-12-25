@@ -1,0 +1,18 @@
+namespace build
+
+test "a zoom keeps a feature that is far from the latest one it kept" {
+    let holes = Holes.new(4, 2)
+    // A quarter of the world across, and an eighth.
+    assert holes.gaps == [1u64 << 60, 1u64 << 58]
+    // Far from the start for zoom 1, but not for zoom 0.
+    assert holes.fill(2, 1u64 << 59) == 1
+    assert holes.fill(2, (1u64 << 59) + 1) == 2
+    assert holes.fill(1, (1u64 << 60) + 1) == 0
+    // One that every zoom keeps does not count.
+    assert holes.fill(0, 1u64 << 61) == 0 && holes.before[0] == (1u64 << 60) + 1
+}
+
+test "without a density, holes stay" {
+    let holes = Holes.new(0, 2)
+    assert holes.fill(2, 1u64 << 63) == 2
+}

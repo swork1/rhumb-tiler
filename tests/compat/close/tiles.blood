@@ -24,7 +24,7 @@ pub fn limit_problems(tileset: str, limit: u64, output: std.json.Value, tiles: [
 }
 
 /// The tile at the same place, in a sorted list.
-priv fn find(tiles: [Tile], at: Tile) -> Option<Tile> {
+fn find(tiles: [Tile], at: Tile) -> Option<Tile> {
     let low: u64 = 0
     let high: u64 = tiles.len()
     while low < high {
@@ -43,11 +43,11 @@ pub fn tile_differences(ours: std.json.Value, theirs: std.json.Value, rules: Rul
     let b = tiles_of(theirs)?
     let problems: Vec<str> = []
     for tile in b {
-        if find(a, tile) is .None { problems.push("tile ${tile.name()} is only in Tippecanoe's output") }
+        if find(a, tile) is .None && !(rules.ends && ends_before(ours, a, tile)?) { problems.push("tile ${tile.name()} is only in Tippecanoe's output") }
     }
     for tile in a {
         let .Some(other) = find(b, tile) else {
-            problems.push("tile ${tile.name()} is only in our output")
+            if !(rules.ends && ends_before(theirs, b, tile)?) { problems.push("tile ${tile.name()} is only in our output") }
             continue
         }
         let layers: view std.json.Value = layers_of(ours, tile)?
@@ -56,10 +56,11 @@ pub fn tile_differences(ours: std.json.Value, theirs: std.json.Value, rules: Rul
             problems.push("tile ${tile.name()} has other layers")
             continue
         }
+        let one_ends: bool = rules.ends && ends_at(ours, tile)? != ends_at(theirs, other)?
         for i in 0..layers.len() {
             let layer: view std.json.Value = item(layers, i)?
             let name: str = layer_name(layer)?
-            for p in layer_differences(layer, layer_called(their_layers, name)?, rules)? {
+            for p in layer_differences(layer, layer_called(their_layers, name)?, rules, one_ends)? {
                 problems.push("tile ${tile.name()}, layer $name: $p")
             }
         }
@@ -81,12 +82,16 @@ priv fn layer_called(layers: std.json.Value, name: str) -> view std.json.Value f
     fail Odd { what: "layer $name is missing" }
 }
 
-pub fn layer_differences(ours: std.json.Value, theirs: std.json.Value, rules: Rules) -> Vec<str> fails { Odd } {
+/// What differs in a layer. If `one_ends`, the map ends at this tile in only one of the outputs, so that one has a
+/// finer grid and has not merged anything.
+pub fn layer_differences(ours: std.json.Value, theirs: std.json.Value, rules: Rules, one_ends: bool) -> Vec<str> fails { Odd } {
     let extent: u64 = whole(member(ours, "properties")?, "extent")?
     let their_extent: u64 = whole(member(theirs, "properties")?, "extent")?
     let a: view std.json.Value = member(ours, "features")?
     let b: view std.json.Value = member(theirs, "features")?
-    if !FEATURES.allows(a.len().to_f64(), b.len().to_f64()) { return ["${a.len()} features, too far from ${b.len()}"] }
+    if one_ends && rules.merges { return merged_differences(a, b)? }
+    let leeway: Leeway = if rules.ends { FEATURES_LEFT } else { FEATURES }
+    if !leeway.allows(a.len().to_f64(), b.len().to_f64()) { return ["${a.len()} features, too far from ${b.len()}"] }
     if std.num.max(extent, their_extent) > 2 * std.num.min(extent, their_extent) {
         return ["extent $extent is too far from $their_extent"]
     }

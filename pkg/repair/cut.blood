@@ -37,7 +37,7 @@ struct Shape {
 
 /// The tiles of zoom `z` that the box around the polygon made of `rings` reaches. Each holds the rings it draws.
 pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, extras: Extras) -> Vec<Cut> {
-    if grid.only is .None && grid.share == .Once && z > 0 && rings.any(is_dot) {
+    if grid.only is .None && grid.root is .None && grid.share == .Once && z > 0 && rings.any(is_dot) {
         // Tippecanoe loses these at zoom 0 if each feature is in one tile only.
         let left: Vec<Ring> = [ring.clone() for ring in rings if !is_dot(ring)]
         return cut_to_zoom(left.view_of(), z, grid, extras)
@@ -52,7 +52,12 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, extras: Extras) -> Vec<
     let reach0: i64 = grid.reach(0)
     let current: Vec<Shape> = []
     let strays: Vec<geo.TileId> = []
-    let start: u8 = if extent.min.x <= reach0 || extent.max.x >= geo.TILE_SPAN - reach0 {
+    let start: u8 = if grid.root is .Some(root) {
+        // This tile gets the whole polygon, without any copies.
+        let whole = Shape { x: 0, y: 0, rings: copied(rings), crossings: [], passed: extent }
+        if grid.tiles_near(extent.min, extent.max, root.z).holds(root) { current.push(whole.child(extent, root, grid, extras, root.z < z)) }
+        root.z + 1
+    } else if extent.min.x <= reach0 || extent.max.x >= geo.TILE_SPAN - reach0 {
         // Tippecanoe adds a copy shifted a world over to the other side, for each side the polygon
         // comes near, and cuts the whole thing to the one tile of the lowest zoom.
         let both: Vec<Ring> = copied(rings)
@@ -83,13 +88,7 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, extras: Extras) -> Vec<
             let y: i64 = parent.y * 2
             for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
                 for column in std.num.max(x, near.west)..=std.num.min(x + 1, near.east) {
-                    let tile: geo.TileId = geo.TileId { z: zoom, x: column.to_u32(), y: row.to_u32() }
-                    let crossings: Vec<geo.WorldPoint> = []
-                    let child: Vec<Ring> = held(parent.rings.view_of(), parent_box, tile, grid, extras.crossings, mut crossings)
-                    if zoom < z {
-                        for ring in mut child { for i in 0..ring.points.len() { ring.points[i] = grid.snap(ring.points[i]) } }
-                    }
-                    next.push(Shape { x: column, y: row, rings: child, crossings, passed: parent_box })
+                    next.push(parent.child(parent_box, geo.TileId { z: zoom, x: column.to_u32(), y: row.to_u32() }, grid, extras, zoom < z))
                 }
             }
         }
@@ -102,6 +101,16 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, extras: Extras) -> Vec<
 
 /// Whether a ring is in one place only.
 priv fn is_dot(ring: Ring) -> bool { ring.points.all({ p => p == ring.points[0] }) }
+
+/// What `tile` gets of the shape, which has the box `around` it. With `rounds`, positions are rounded to the grid.
+priv fn Shape.child(s: Shape, around: geo.Box, tile: geo.TileId, grid: geo.Grid, extras: Extras, rounds: bool) -> Shape {
+    let crossings: Vec<geo.WorldPoint> = []
+    let rings: Vec<Ring> = held(s.rings.view_of(), around, tile, grid, extras.crossings, mut crossings)
+    if rounds {
+        for ring in mut rings { for i in 0..ring.points.len() { ring.points[i] = grid.snap(ring.points[i]) } }
+    }
+    Shape { x: tile.x.to_i64(), y: tile.y.to_i64(), rings, crossings, passed: around }
+}
 
 /// What `tile` holds of the `rings` of its parent, which have the box `around` them.
 priv fn held(rings: [Ring], around: geo.Box, tile: geo.TileId, grid: geo.Grid, marks: bool, mut crossings: Vec<geo.WorldPoint>) -> Vec<Ring> {

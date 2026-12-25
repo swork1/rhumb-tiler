@@ -46,6 +46,7 @@ test "limits, input order, and simplification share -p" {
     assert options_of(["-pn", "-o", "o.mbtiles", "in.json"])?.keep_nodes
     assert options_of(["-av", "-o", "o.mbtiles", "in.json"])?.simplify_by_area
     assert options_of(["--calculate-feature-density", "-o", "o.mbtiles", "in.json"])?.show_density
+    assert options_of(["-at", "-o", "o.mbtiles", "in.json"])?.end_early
     assert options_of(["-ah", "-aR", "-o", "o.mbtiles", "in.json"])?.hilbert
     assert options_of(["--no-simplification-of-shared-nodes", "-o", "o.mbtiles", "in.json"])?.keep_nodes
 }
@@ -86,6 +87,13 @@ test "gamma is a choice, from 0 up" {
     assert options_of(["-g2.5", "-o", "o.mbtiles", "in.json"])?.gamma == 2.5
     assert stop_of(["--gamma=x", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
     assert stop_of(["--gamma=-1", "-o", "o.mbtiles", "in.json"]).status == command.UNSUPPORTED
+}
+
+test "a share of the features up to 100 percent can be thinned out by density" {
+    assert options_of(["--preserve-point-density-threshold=8", "-o", "o.mbtiles", "in.json"])?.hole_density == 8
+    assert options_of(["--drop-denser=100", "-o", "o.mbtiles", "in.json"])?.drop_denser == 100
+    assert stop_of(["--drop-denser=101", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
+    assert stop_of(["--drop-denser=x", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
 }
 
 test "gamma can go up as needed, along with other ways to make tiles smaller" {

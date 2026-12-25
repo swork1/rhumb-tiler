@@ -2,9 +2,9 @@
 
 # Rhumb Tiler
 
-A command-line program that turns map data into vector tiles: a map cut into small squares, so that a viewer only loads what it shows. It reads GeoJSON and CSV, and writes one map file, in MBTiles or PMTiles.
+A command-line program that turns map data into vector tiles: a map cut into small squares, so that a viewer only loads what it shows. It reads GeoJSON and CSV, and writes MBTiles, PMTiles, or a folder of tiles.
 
-> **Pre-alpha.** Points, lines and polygons work, with most of Tippecanoe's options. A folder of tiles as output does not work yet. `rhumb-decode` and `rhumb-enumerate` read MBTiles, but not PMTiles yet. The program stops with a message at an option it does not support.
+> **Pre-alpha.** Points, lines and polygons work, with most of Tippecanoe's options. Joining tilesets does not work yet, and `rhumb-enumerate` reads only MBTiles. The programs stop with a message at an option they do not support.
 
 <table>
   <tr>
@@ -33,7 +33,7 @@ echo '{"type":"Feature","properties":{"name":"Café"},"geometry":{"type":"Point"
 .cache/bin/rhumb-tiler -o places.pmtiles places.geojson
 ```
 
-For MBTiles, end the name of the map file in `.mbtiles` instead.
+For MBTiles, end the name of the map file in `.mbtiles` instead. For a folder of tiles, use `-e places`.
 
 ## Goals
 

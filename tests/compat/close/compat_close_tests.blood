@@ -18,7 +18,7 @@ fn square(size: u64) -> str {
     "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[$size,0],[$size,$size],[0,$size],[0,0]]]}}"
 }
 
-const EXACT: Rules = Rules { limit: .Some(100), times: 1, merges: false }
+const EXACT: Rules = Rules { limit: .Some(100), times: 1, merges: false, ends: false }
 
 test "the name of a test says how to compare" {
     let plain = Rules.of("tests/a_-M5/out/-z5.json.check.out")
@@ -26,7 +26,8 @@ test "the name of a test says how to compare" {
     let all = Rules.of("tests/a/out/-z1_-Mx_-M500_--retain-points-multiplier_3_--coalesce-densest-as-needed.json.check.out")
     assert all.limit == .Some(500)
     assert all.times == 3
-    assert all.merges
+    assert all.merges && !all.ends
+    assert Rules.of("a/out/-z1_--generate-variable-depth-tile-pyramid_-M5.json").ends
 }
 
 test "compressed sizes may be a little off" {
@@ -45,37 +46,37 @@ test "a few features more or fewer are fine if the rest is the same" {
     let few = layer(4096, [dot(1, "\"a\":1,\"b\":2"), dot(2, "")])?
     let more = layer(4096, [dot(2, ""), dot(1, "\"b\":2,\"a\":1"), dot(3, "")])?
     let other = layer(4096, [dot(1, "\"a\":1,\"b\":3"), dot(2, ""), dot(3, "")])?
-    assert layer_differences(few, more, EXACT)?.len() == 0
-    assert layer_differences(more, few, EXACT)?.len() == 0
-    assert layer_differences(few, other, EXACT)? == ["1 features are not in the larger set"]
+    assert layer_differences(few, more, EXACT, false)?.len() == 0
+    assert layer_differences(more, few, EXACT, false)?.len() == 0
+    assert layer_differences(few, other, EXACT, false)? == ["1 features are not in the larger set"]
 }
 
 test "a feature that is there twice has to be there twice" {
     let twice = layer(4096, [dot(1, ""), dot(1, "")])?
     let once = layer(4096, [dot(1, ""), dot(2, "")])?
-    assert layer_differences(twice, once, EXACT)?.len() == 1
+    assert layer_differences(twice, once, EXACT, false)?.len() == 1
 }
 
 test "too many features fewer is a problem" {
     let many: Vec<str> = []
     for i in 0..6 { many.push(dot(i, "")) }
-    assert layer_differences(layer(4096, [])?, layer(4096, many)?, EXACT)? == ["0 features, too far from 6"]
+    assert layer_differences(layer(4096, [])?, layer(4096, many)?, EXACT, false)? == ["0 features, too far from 6"]
 }
 
 test "on another grid only the coordinates may differ" {
     let fine = layer(4096, [dot(10, "\"a\":1")])?
-    assert layer_differences(fine, layer(2048, [dot(5, "\"a\":1")])?, EXACT)?.len() == 0
-    assert layer_differences(fine, layer(2048, [dot(5, "\"a\":2")])?, EXACT)?.len() == 1
-    assert layer_differences(fine, layer(4096, [dot(5, "\"a\":1")])?, EXACT)?.len() == 1
-    assert layer_differences(fine, layer(1024, [dot(5, "\"a\":1")])?, EXACT)?.len() == 1
+    assert layer_differences(fine, layer(2048, [dot(5, "\"a\":1")])?, EXACT, false)?.len() == 0
+    assert layer_differences(fine, layer(2048, [dot(5, "\"a\":2")])?, EXACT, false)?.len() == 1
+    assert layer_differences(fine, layer(4096, [dot(5, "\"a\":1")])?, EXACT, false)?.len() == 1
+    assert layer_differences(fine, layer(1024, [dot(5, "\"a\":1")])?, EXACT, false)?.len() == 1
 }
 
 test "merged features have to draw the same" {
-    let rules = Rules { limit: .Some(100), times: 1, merges: true }
+    let rules = Rules { limit: .Some(100), times: 1, merges: true, ends: false }
     let a = layer(4096, [dot(1, ""), dot(2, ""), square(1000)])?
-    assert layer_differences(a, layer(4096, [square(1000), dot(2, "\"n\":1"), dot(1, "")])?, rules)?.len() == 0
-    assert layer_differences(a, layer(4096, [square(1000), dot(2, ""), dot(3, "")])?, rules)? == ["other points are drawn"]
-    assert layer_differences(a, layer(4096, [square(1010), dot(2, ""), dot(1, "")])?, rules)?.len() == 1
+    assert layer_differences(a, layer(4096, [square(1000), dot(2, "\"n\":1"), dot(1, "")])?, rules, false)?.len() == 0
+    assert layer_differences(a, layer(4096, [square(1000), dot(2, ""), dot(3, "")])?, rules, false)? == ["other points are drawn"]
+    assert layer_differences(a, layer(4096, [square(1010), dot(2, ""), dot(1, "")])?, rules, false)?.len() == 1
 }
 
 fn grouped(number: u64, first: bool) -> str { dot(1, "\"$GROUP_FIRST\":$first,\"$GROUP_SEQUENCE\":$number") }
@@ -98,11 +99,11 @@ test "groups are small enough and numbered without gaps" {
 }
 
 test "what is only about groups may differ between features" {
-    let rules = Rules { limit: .Some(100), times: 2, merges: false }
+    let rules = Rules { limit: .Some(100), times: 2, merges: false, ends: false }
     let a = layer(4096, [grouped(0, true)])?
     let b = layer(4096, [grouped(1, false)])?
-    assert layer_differences(a, b, rules)?.len() == 0
-    assert layer_differences(a, b, EXACT)?.len() == 1
+    assert layer_differences(a, b, rules, false)?.len() == 0
+    assert layer_differences(a, b, EXACT, false)?.len() == 1
 }
 
 fn metadata(rows: str) -> std.json.Value fails { std.json.Bad } { std.json.Value.parse("{\"properties\":{$rows}}")? }
@@ -111,10 +112,10 @@ test "metadata has to be the same, except for what depends on sizes" {
     let a = metadata("\"name\":\"n\",\"strategies\":\"[{\\\"dropped_as_needed\\\":100,\\\"dropped_by_rate\\\":10},{}]\"")?
     let b = metadata("\"name\":\"n\",\"strategies\":\"[{\\\"dropped_as_needed\\\":110,\\\"dropped_by_rate\\\":13},{}]\"")?
     let c = metadata("\"name\":\"m\",\"more\":\"1\"")?
-    assert metadata_differences(a, a, 1)?.len() == 0
-    assert metadata_differences(a, b, 1)? == ["zoom 0: dropped_by_rate is 10.0, not 13.0"]
-    assert metadata_differences(a, b, 2)?.len() == 0
-    assert metadata_differences(a, c, 1)? == ["metadata row more differs", "metadata row name differs", "strategies list another number of zooms"]
+    assert metadata_differences(a, a, EXACT)?.len() == 0
+    assert metadata_differences(a, b, EXACT)? == ["zoom 0: dropped_by_rate is 10.0, not 13.0"]
+    assert metadata_differences(a, b, Rules { limit: .None, times: 2, merges: false, ends: false })?.len() == 0
+    assert metadata_differences(a, c, EXACT)? == ["metadata row more differs", "metadata row name differs", "strategies list another number of zooms"]
 }
 
 test "tiles have to be within the limit" {
@@ -130,4 +131,32 @@ test "tiles have to be within the limit" {
         let pairs = output(layer(4096, [grouped(0, true), grouped(1, false)])?)?
         assert limit_problems("/t.mbtiles", 2, pairs, tiles_of(pairs)?)?.len() == 0
     }
+}
+
+/// An output with a tile of one square for each place and extent.
+fn map_of(ended: u64, tiles: [(u64, u64, u64, u64)]) -> std.json.Value fails { std.json.Bad } {
+    let list: str = ""
+    for (z, x, y, extent) in tiles {
+        if list.len() > 0 { list.push(",") }
+        list.push("{\"properties\":{\"zoom\":$z,\"x\":$x,\"y\":$y},\"features\":[${layer(extent, [square(1000)])?.encode()}]}")
+    }
+    std.json.Value.parse("{\"properties\":{\"strategies\":\"[{},{\\\"truncated_zooms\\\":$ended}]\"},\"features\":[$list]}")?
+}
+
+test "a tile may be missing only where the map ends early" {
+    let rules = Rules { limit: .Some(100), times: 1, merges: true, ends: true }
+    let ends = map_of(1, [(1, 0, 0, 1 << 29)])?
+    let goes_on = map_of(0, [(1, 0, 0, 4096), (2, 1, 0, 4096)])?
+    let elsewhere = map_of(0, [(1, 0, 0, 4096), (2, 2, 0, 4096)])?
+    assert tile_differences(ends, goes_on, rules)?.len() == 0
+    assert tile_differences(goes_on, ends, rules)?.len() == 0
+    assert tile_differences(ends, elsewhere, rules)? == ["tile 2/2/0 is only in Tippecanoe's output"]
+    assert tile_differences(elsewhere, ends, rules)? == ["tile 2/2/0 is only in our output"]
+}
+
+test "where the map ends early, nothing is inside, and the metadata counts it" {
+    let good = map_of(1, [(1, 0, 0, 1 << 29), (1, 1, 0, 4096), (2, 2, 0, 4096)])?
+    assert ending_problems(good, tiles_of(good)?)?.len() == 0
+    let bad = map_of(2, [(1, 0, 0, 1 << 29), (2, 1, 0, 4096)])?
+    assert ending_problems(bad, tiles_of(bad)?)? == ["tile 2/1/0 is inside one where the map ends", "zoom 1: the map ends at 1 tiles, not 2.0"]
 }

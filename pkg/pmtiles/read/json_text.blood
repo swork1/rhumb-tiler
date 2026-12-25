@@ -1,0 +1,42 @@
+/// Writing JSON with nothing between its parts, the way Tippecanoe does.
+namespace pmtiles.read
+
+fn json_text(value: std.json.Value) -> str {
+    let out = std.bytes.Bytes.new()
+    push_json(mut out, value)
+    out.into_str_lossy()
+}
+
+priv fn push_json(mut out: std.bytes.Bytes, value: std.json.Value) {
+    match value {
+        .Null => out.push_str("null"),
+        .Bool { value: yes } => out.push_str(if yes { "true" } else { "false" }),
+        .Number { value: number } => out.push_str(number_text(number.text)),
+        .Str { value: text } => mvt.push_quoted(mut out, std.bytes.of_str(text)),
+        .List { items } => {
+            out.push_byte('[')
+            for i in 0..items.len() {
+                if i > 0 { out.push_byte(',') }
+                push_json(mut out, items[i])
+            }
+            out.push_byte(']')
+        }
+        .Object { keys, values } => {
+            out.push_byte('{')
+            for i in 0..keys.len() {
+                if i > 0 { out.push_byte(',') }
+                mvt.push_quoted(mut out, std.bytes.of_str(keys[i]))
+                out.push_byte(':')
+                push_json(mut out, values[i])
+            }
+            out.push_byte('}')
+        }
+    }
+}
+
+/// Whole numbers stay as they are, and others get as few digits as they need.
+priv fn number_text(text: str) -> str {
+    if (try std.num.parse_i64(text)).ok() is .Some(n) && n != 0 { return text.clone() }
+    if (try std.num.parse_u64(text)).ok() is .Some(n) && n != 0 { return text.clone() }
+    mvt.float_text((try std.num.parse_f64(text)).ok() ?? 0.0)
+}

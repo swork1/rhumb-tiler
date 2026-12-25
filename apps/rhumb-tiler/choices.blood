@@ -1,13 +1,17 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_tiler
 
-const CHOICES: [command.Choice; 100] = [
+const CHOICES: [command.Choice; 106] = [
     command.Choice { short: "o", name: "output", takes_value: true },
+    command.Choice { short: "e", name: "output-to-directory", takes_value: true },
     command.Choice { short: "z", name: "maximum-zoom", takes_value: true },
     command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
+    command.Choice { short: "R", name: "one-tile", takes_value: true },
     command.Choice { short: "", name: "smallest-maximum-zoom-guess", takes_value: true },
     command.Choice { short: "B", name: "base-zoom", takes_value: true },
     command.Choice { short: "r", name: "drop-rate", takes_value: true },
+    command.Choice { short: "", name: "drop-denser", takes_value: true },
+    command.Choice { short: "", name: "preserve-point-density-threshold", takes_value: true },
     command.Choice { short: "g", name: "gamma", takes_value: true },
     command.Choice { short: "", name: "retain-points-multiplier", takes_value: true },
     command.Choice { short: "", name: "preserve-multiplier-density-threshold", takes_value: true },
@@ -49,6 +53,7 @@ const CHOICES: [command.Choice; 100] = [
     command.Choice { short: "", name: "tile-stats-values-limit", takes_value: true },
     command.Choice { short: "", name: "tile-stats-sample-values-limit", takes_value: true },
     command.Choice { short: "f", name: "force", takes_value: false },
+    command.Choice { short: "F", name: "allow-existing", takes_value: false },
     command.Choice { short: "q", name: "quiet", takes_value: false },
     command.Choice { short: "P", name: "read-parallel", takes_value: false },
     command.Choice { short: "pi", name: "preserve-input-order", takes_value: false },
@@ -66,6 +71,7 @@ const CHOICES: [command.Choice; 100] = [
     command.Choice { short: "al", name: "drop-lines", takes_value: false },
     command.Choice { short: "ap", name: "drop-polygons", takes_value: false },
     command.Choice { short: "", name: "calculate-feature-density", takes_value: false },
+    command.Choice { short: "at", name: "generate-variable-depth-tile-pyramid", takes_value: false },
     command.Choice { short: "aG", name: "increase-gamma-as-needed", takes_value: false },
     command.Choice { short: "ad", name: "drop-fraction-as-needed", takes_value: false },
     command.Choice { short: "as", name: "drop-densest-as-needed", takes_value: false },

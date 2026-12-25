@@ -1,0 +1,34 @@
+namespace build
+
+/// Points in the west that hardly compress.
+priv fn noise(count: u64) -> Vec<(f64, f64)> {
+    let seed: u64 = 1
+    let out: Vec<(f64, f64)> = []
+    for _ in 0..count {
+        seed = seed * 48_271 % 2_147_483_647
+        let lon: f64 = -100.0 + (seed % 80_000).to_f64() / 1000.0
+        seed = seed * 48_271 % 2_147_483_647
+        out.push((lon, -10.0 - (seed % 20_000).to_f64() / 1000.0))
+    }
+    out
+}
+
+test "a tile gets what its parent holds of features near it, in blocks" {
+    let fs = packed([pt(100.0, 10.0), line(1, noise(6000))])
+    fs.sort(.Geographic)
+    let b = Bulk.new(fs, ZoomRange { min: 0, max: 2 }, 1)
+    let west = geo.TileId { z: 1, x: 0, y: 1 }
+    assert !b.is_below(west, fs, BLOCK) && b.is_below(west, fs, 100_000)
+    // A point is less than a block.
+    assert b.is_below(geo.TileId { z: 1, x: 1, y: 0 }, fs, 1)
+}
+
+test "the first tile gets everything, and every byte counts" {
+    let fs = packed([pt(100.0, 10.0), pt(-100.0, -10.0)])
+    fs.sort(.Geographic)
+    let b = Bulk.new(fs, ZoomRange { min: 0, max: 0 }, 0)
+    let first = geo.TileId { z: 0, x: 0, y: 0 }
+    assert b.is_below(first, fs, 120) && !b.is_below(first, fs, 10)
+}
+
+test "the limit on data comes from the one on bytes" { assert most_bulk(500_000) == 722_545 }

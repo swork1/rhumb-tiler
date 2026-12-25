@@ -27,6 +27,10 @@ pub struct Features {
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
     drop_rate: f64,
+    /// How many percent of the items zooms thin out by how close together they are.
+    denser: u64,
+    /// As for `fill_holes`.
+    hole_density: u64,
     /// What tiles do when they are too big, and what that takes to know about each item.
     shrink: Shrink,
     measures: Vec<u64>,
@@ -77,6 +81,7 @@ pub struct Features {
     joins_jumps: bool,
     outsides: Outsides,
     commands: Commands,
+    depth: Depth,
     /// If these are what a command gave back for one tile, whether each one is thinned out there.
     dropped: Option<Vec<bool>>,
     /// The layers of what commands gave back.
@@ -119,6 +124,8 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         keeps_nodes: false,
         lowest: [],
         drop_rate: 1.0,
+        denser: 0,
+        hole_density: 0,
         shrink: .Coarser,
         measures: [],
         gaps: Gaps.new(),
@@ -141,6 +148,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         joins_jumps: false,
         outsides: .First,
         commands: Commands { before: .None, after: .None },
+        depth: Depth.new(),
         dropped: .None,
         returned: [],
         value: std.bytes.Bytes.new(),
@@ -165,6 +173,10 @@ pub fn Features.shrink_by(mut fs: Features, shrink: Shrink) { fs.shrink = shrink
 
 /// Sets what tiles hold of features that are in more than one. Call this after `draw_with`.
 pub fn Features.share_by(mut fs: Features, share: geo.Share) { fs.grid.share = share }
+
+/// Leaves out all tiles but `root` and those inside it. As in Tippecanoe, that one is made from whole features
+/// instead of from what its parent holds. Call this once the zooms are known.
+pub fn Features.keep_to(mut fs: Features, root: geo.TileId) { fs.grid.root = .Some(root) }
 
 /// Sets the geographic order. Call this after `draw_with`.
 pub fn Features.go_along(mut fs: Features, curve: geo.Curve) { fs.grid.curve = curve }
@@ -400,7 +412,9 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
 fn Features.polygon_cuts(fs: Features, head: Head, z: u8, strays: bool) -> Vec<repair.Cut> {
     let raw: Vec<repair.Ring> = []
     fs.read_polygons(head, mut raw)
-    repair.cut_to_zoom(raw.view_of(), z, fs.grid, repair.Extras { crossings: fs.keeps_nodes, strays })
+    let cuts: Vec<repair.Cut> = repair.cut_to_zoom(raw.view_of(), z, fs.grid, repair.Extras { crossings: fs.keeps_nodes, strays })
+    if !fs.depth.ended.is_empty() { cuts.retain({ c => !fs.depth.ended.is_past(c.tile) }) }
+    cuts
 }
 
 /// Replaces `out` with all positions of the feature that `head` starts, or with none if it is not

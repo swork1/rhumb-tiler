@@ -1,0 +1,76 @@
+/// Tiles that are the last of their part of the map. They are drawn so finely that a server can cut the tiles
+/// inside them from what they hold, so nothing inside them is made.
+namespace build
+
+struct Depth {
+    /// The most bytes a tile may take, if parts of the map may end before the highest zoom.
+    most: Option<u64>,
+    ended: Ended,
+}
+
+fn Depth.new() -> Depth { Depth { most: .None, ended: Ended { tiles: [] } } }
+
+/// Lets a part of the map end at any tile that holds all of its features in the finest detail and still takes no
+/// more than `most` bytes. Call this before adding features.
+pub fn Features.end_early(mut fs: Features, most: u64) { fs.depth.most = .Some(most) }
+
+/// The last tiles so far, by zoom, column and row. Zooms come one after the other, so that is the order in which
+/// they are found.
+struct Ended { tiles: Vec<u64> }
+
+/// A number for a tile that sorts by zoom, then column, then row.
+priv fn number_of(tile: geo.TileId) -> u64 { (tile.z.to_u64() << 58) | (tile.x.to_u64() << 29) | tile.y.to_u64() }
+
+fn Ended.add(mut e: Ended, tile: geo.TileId) { e.tiles.push(number_of(tile)) }
+
+/// Forgets those from zoom `z` on, which is done again.
+fn Ended.forget(mut e: Ended, z: u8) {
+    let first: u64 = number_of(geo.TileId { z, x: 0, y: 0 })
+    e.tiles.truncate(e.tiles.view_of().partition_point(|t: u64| -> bool { t < first }))
+}
+
+fn Ended.is_empty(e: Ended) -> bool { e.tiles.len() == 0 }
+
+fn Ended.has(e: Ended, tile: geo.TileId) -> bool {
+    let number: u64 = number_of(tile)
+    let i: u64 = e.tiles.view_of().partition_point(|t: u64| -> bool { t < number })
+    i < e.tiles.len() && e.tiles[i] == number
+}
+
+/// Whether `tile` is inside one of them.
+fn Ended.is_past(e: Ended, tile: geo.TileId) -> bool {
+    if e.is_empty() { return false }
+    let around: geo.TileId = tile
+    while around.z > 0 {
+        around = around.parent()
+        if e.has(around) { return true }
+    }
+    false
+}
+
+/// What the tiles of zoom `z` hold of a feature made of `points`, but for those where the map has ended.
+fn Features.spots(fs: Features, points: [geo.WorldPoint], z: u8, mut out: Vec<geo.Spot>) {
+    fs.grid.spots(points, z, mut out)
+    if !fs.depth.ended.is_empty() { out.retain({ s => !fs.depth.ended.is_past(s.tile) }) }
+}
+
+/// Whether the map has ended everywhere before this zoom.
+pub fn ZoomTiles.is_past_end(t: ZoomTiles, features: Features) -> bool { !features.depth.ended.is_empty() && t.looks.seen.len() == 0 }
+
+/// Lets `fullest` be a tile right inside one where the map ended, if no other takes more than one step. As in
+/// Tippecanoe, those count as one step. Call it after the last tile.
+pub fn ZoomTiles.count_past_end(mut t: ZoomTiles, mut features: Features) {
+    if t.most > 1 || features.depth.ended.is_empty() || t.z == 0 { return }
+    let ended = Ended { tiles: [] }
+    std.mem.swap(mut ended, mut features.depth.ended)
+    let looks: Looks = features.received_at(t.z, false).looks
+    std.mem.swap(mut ended, mut features.depth.ended)
+    for s in looks.seen {
+        let tile: geo.TileId = tile_id(t.z, s.tile)
+        if !features.depth.ended.has(tile.parent()) { continue }
+        if t.fullest is .Some(other) { if tile_key(other) < s.tile { return } }
+        t.most = 1
+        t.fullest = .Some(tile)
+        return
+    }
+}

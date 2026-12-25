@@ -20,12 +20,13 @@ pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, grid: geo.Gr
         p.finish_tile(tile.x, tile.y, 0, .None)
         return
     }
-    if grid.share == .Once && z > 0 {
+    if grid.share == .Once && z > 0 && grid.root is .None {
         p.drop_dots(mut spare)
         if p.lines.len() == 0 { return }
     }
     p.finish_tile(0, 0, 0, .None)
-    for zoom in p.enter(z, grid)..=z {
+    let start: u8 = if grid.root is .Some(root) { p.enter_root(mut spare, root, z, grid) } else { p.enter(z, grid) }
+    for zoom in start..=z {
         spare.clear()
         for i in 0..p.tiles.len() { spare.cut_children(p, p.tiles[i], zoom, grid, zoom < z) }
         std.mem.swap(mut p, mut spare)
@@ -49,11 +50,25 @@ priv fn Pieces.is_dot(p: Pieces, line: Line) -> bool {
     points.all({ q => q == points[0] })
 }
 
+/// Leaves out the tiles of zoom `z` that the lines were cut to, but for those that this `keeps`.
+pub fn Pieces.keep_tiles(mut p: Pieces, z: u8, keeps: (geo.TileId) -> bool) {
+    let kept: u64 = 0
+    for i in 0..p.tiles.len() {
+        let tile: InTile = p.tiles[i]
+        if !keeps(geo.TileId { z, x: tile.x, y: tile.y }) { continue }
+        p.tiles[kept] = tile
+        p.passed[kept] = p.passed[i]
+        kept += 1
+    }
+    p.tiles.truncate(kept)
+    p.passed.truncate(kept)
+}
+
 /// The tiles of zoom `z` that Tippecanoe passes the lines to although they are not near them. `parents` is the
 /// `spare` that `cut_to_tiles` left.
 pub fn Pieces.strays(p: Pieces, parents: Pieces, z: u8, grid: geo.Grid) -> Vec<geo.TileId> {
     let out: Vec<geo.TileId> = []
-    if z == 0 || p.tiles.len() == 0 { return out }
+    if z == grid.top() || p.tiles.len() == 0 { return out }
     if parents.tiles.len() == 0 { grid.strays_of_whole(p.tiles[0].around, z, mut out) }
     for i in 0..parents.tiles.len() {
         let parent: InTile = parents.tiles[i]
@@ -84,6 +99,15 @@ priv fn Pieces.enter(mut p: Pieces, z: u8, grid: geo.Grid) -> u8 {
         zoom -= 1
     }
     0
+}
+
+/// Cuts the lines to `root`, the tile that all others are in. Returns the zoom after it.
+priv fn Pieces.enter_root(mut p: Pieces, mut spare: Pieces, root: geo.TileId, z: u8, grid: geo.Grid) -> u8 {
+    let around: geo.Box = p.tiles[0].around
+    spare.clear()
+    if grid.tiles_near(around.min, around.max, root.z).holds(root) { spare.cut_child(p, p.tiles[0], root, grid, root.z < z) }
+    std.mem.swap(mut p, mut spare)
+    root.z + 1
 }
 
 /// Adds the lines again one world to the east, and then one to the west.
@@ -129,14 +153,18 @@ priv fn Pieces.cut_children(mut p: Pieces, whole: Pieces, parent: InTile, zoom: 
     let y: i64 = parent.y.to_i64() * 2
     for column in std.num.max(x, near.west)..=std.num.min(x + 1, near.east) {
         for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
-            let tile = geo.TileId { z: zoom, x: column.to_u32(), y: row.to_u32() }
-            let from: u64 = p.lines.len()
-            let start: u64 = p.points.len()
-            p.take(whole, parent, tile, grid)
-            if rounds {
-                for i in start..p.points.len() { p.points[i] = grid.snap(p.points[i]) }
-            }
-            p.finish_tile(column.to_u32(), row.to_u32(), from, .Some(parent.around))
+            p.cut_child(whole, parent, geo.TileId { z: zoom, x: column.to_u32(), y: row.to_u32() }, grid, rounds)
         }
     }
+}
+
+/// The same for one of those tiles.
+priv fn Pieces.cut_child(mut p: Pieces, whole: Pieces, parent: InTile, tile: geo.TileId, grid: geo.Grid, rounds: bool) {
+    let from: u64 = p.lines.len()
+    let start: u64 = p.points.len()
+    p.take(whole, parent, tile, grid)
+    if rounds {
+        for i in start..p.points.len() { p.points[i] = grid.snap(p.points[i]) }
+    }
+    p.finish_tile(tile.x, tile.y, from, .Some(parent.around))
 }

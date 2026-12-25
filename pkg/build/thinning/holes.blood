@@ -1,0 +1,45 @@
+/// Holes: a low zoom keeps a feature although the drop rate does not, if it is far from the one that it kept before.
+///
+/// The rule is Tippecanoe's. As there, a feature that every zoom keeps does not count as the one before.
+namespace build
+
+struct Holes {
+    /// For each zoom below the highest, how far is too far in geographic order. Empty if holes stay.
+    gaps: Vec<u64>,
+    /// For each zoom up to the highest, the place in geographic order of the latest feature that it kept.
+    before: Vec<u64>,
+}
+
+/// Has zooms keep a feature if there is no other within one part in `density` of a tile's width. 0 keeps
+/// no more than the drop rate does. Call this before `thin`.
+pub fn Features.fill_holes(mut fs: Features, density: u64) { fs.hole_density = density }
+
+fn Holes.new(density: u64, highest: u8) -> Holes {
+    let gaps: Vec<u64> = []
+    for z in 0..highest { if far_at(density, z) is .Some(gap) { gaps.push(gap) } }
+    Holes { gaps: move gaps, before: Vec.filled(highest.to_u64() + 1, 0) }
+}
+
+/// The lowest zoom of the next feature, which is at `key` and has the zoom `lowest` by the drop rate.
+fn Holes.fill(mut h: Holes, lowest: u8, key: u64) -> u8 {
+    if h.gaps.len() == 0 || lowest == 0 { return lowest }
+    h.keep(lowest, key)
+    for z in 0..std.num.min(lowest, h.gaps.len().to_u8()) {
+        if key - h.before[z.to_u64()] <= h.gaps[z.to_u64()] { continue }
+        h.keep(z, key)
+        return z
+    }
+    lowest
+}
+
+/// Notes that all zooms from `z` up keep the feature at `key`.
+priv fn Holes.keep(mut h: Holes, z: u8, key: u64) { for i in z.to_u64()..h.before.len() { h.before[i] = key } }
+
+/// The steps in geographic order past which a feature is far from the one before at zoom `z`: one part in
+/// `density` of a tile's width. Nothing if that is 0.
+fn far_at(density: u64, z: u8) -> Option<u64> {
+    if density == 0 { return .None }
+    let across: u64 = (geo.TILE_SPAN >> z.to_i64()).to_u64() / density
+    // At zoom 0 with a density of 1, this comes to 0, as in Tippecanoe.
+    .Some(across.wrapping_mul(across))
+}

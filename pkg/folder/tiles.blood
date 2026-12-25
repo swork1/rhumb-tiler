@@ -1,0 +1,64 @@
+/// Finding the tiles in a folder.
+namespace folder
+
+/// Highest zoom whose tile numbers fit in 32 bits.
+const HIGHEST_ZOOM: u64 = 31
+
+/// A file that holds a tile.
+pub struct Found {
+    pub tile: geo.TileId,
+    pub path: str,
+}
+
+/// A file with the name of a tile that cannot exist.
+pub struct Impossible {
+    pub path: str,
+}
+
+/// Where the file of a tile goes.
+pub fn path_of(dir: str, tile: geo.TileId) -> str { "$dir/${tile.z}/${tile.x}/${tile.y}.pbf" }
+
+/// Every tile by zoom, then column, then from south to north, as in MBTiles. Other files are not listed.
+pub fn tiles_in(dir: str) -> Vec<Found> needs { std.sys.Fs } fails { std.sys.IoError, Impossible } {
+    let found: Vec<Found> = []
+    for zoom in std.sys.Fs.list(dir)? {
+        if !is_number(zoom.name) { continue }
+        for column in std.sys.Fs.list("$dir/${zoom.name}")? {
+            if !is_number(column.name) { continue }
+            for file in std.sys.Fs.list("$dir/${zoom.name}/${column.name}")? {
+                let row: str = row_in(file.name) ?? continue
+                let path: str = "$dir/${zoom.name}/${column.name}/${file.name}"
+                let tile: geo.TileId = tile_at(zoom.name, column.name, row) ?? fail Impossible { path }
+                found.push(Found { tile, path: move path })
+            }
+        }
+    }
+    found.sort_by_key(|f: Found| place_of(f.tile))
+    found
+}
+
+/// What tiles are sorted by.
+fn place_of(t: geo.TileId) -> (u8, u32, u32) { (t.z, t.x, std.u32.MAX - t.y) }
+
+/// The row that a file name starts with, if it is one of a tile.
+priv fn row_in(name: str) -> Option<str> {
+    for ending in [".pbf", ".mvt"] {
+        if name.len() <= ending.len() || !name.ends_with(ending) { continue }
+        let row: str = name[0..name.len() - ending.len()]
+        return if is_number(row) { .Some(row.clone()) } else { .None }
+    }
+    .None
+}
+
+priv fn is_number(name: str) -> bool {
+    for i in 0..name.len() { if name.byte(i) < '0' || name.byte(i) > '9' { return false } }
+    name.len() > 0
+}
+
+priv fn tile_at(zoom: str, column: str, row: str) -> Option<geo.TileId> {
+    let z: u64 = (try std.num.parse_u64(zoom)).ok() ?? return .None
+    let x: u64 = (try std.num.parse_u64(column)).ok() ?? return .None
+    let y: u64 = (try std.num.parse_u64(row)).ok() ?? return .None
+    if z > HIGHEST_ZOOM || x >> z != 0 || y >> z != 0 { return .None }
+    .Some(geo.TileId { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() })
+}

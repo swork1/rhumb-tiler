@@ -1,0 +1,14 @@
+namespace rhumb_tiler
+
+test "one tile sets both zooms, and later options can change them" {
+    let o = options_of(["-R5/17/11", "-o", "o.mbtiles", "in.json"])?
+    assert o.minzoom == 5 && o.maxzoom == 5
+    assert o.root()? == .Some(geo.TileId { z: 5, x: 17, y: 11 })
+    let more = options_of(["-R5/17/11", "-z7", "-o", "o.mbtiles", "in.json"])?
+    assert more.maxzoom == 7 && more.root()? == .Some(geo.TileId { z: 5, x: 17, y: 11 })
+    assert options_of(["-R0/0/0", "-o", "o.mbtiles", "in.json"])?.root()? is .None
+}
+
+test "one tile has to be a zoom, a column and a row that exist" {
+    for text in ["-R5", "-R5/1", "-R5/a/1", "-R5/32/1", "-R5/1/32", "-R0/0/1"] { assert stop_of([text.clone(), "-o", "o.mbtiles", "in.json"]).status == command.USAGE }
+}

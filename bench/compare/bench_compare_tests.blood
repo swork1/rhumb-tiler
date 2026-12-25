@@ -64,7 +64,7 @@ test "files are compared to the last byte" {
     }
 }
 
-fn write_tiles(path: str, tiles: [Vec<u8>]) needs { std.sys.Fs } fails { bsqlite.Error } {
+fn write_tiles(path: str, tiles: [Vec<u8>]) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.AlreadyThere } {
     let w = mbtiles.Writer.create(path)?
     defer mbtiles.Writer.close(move w)
     for x in 0..tiles.len() { w.add_tile(mbtiles.TileRow { z: 1, x: x.to_u32(), y: 0, data: tiles[x].clone() })? }
