@@ -10,7 +10,7 @@ namespace build
 struct Gaps {
     /// Whether there can be any.
     wanted: bool,
-    /// For each zoom, by tile and then in geographic order. Zoom 0 gets every feature, so it finds none.
+    /// For each zoom, by tile and then in geographic order. The first tile gets every feature, so it finds none.
     zooms: Vec<Vec<Gap>>,
 }
 
@@ -63,7 +63,7 @@ fn Features.find_gaps(mut fs: Features, looks: Looks, z: u8) {
     if !fs.gaps.wanted { return }
     while fs.gaps.zooms.len() <= z.to_u64() {
         let zoom: u8 = fs.gaps.zooms.len().to_u8()
-        let found: Vec<Gap> = if zoom == 0 { [] } else if zoom == z { fs.gaps_at(looks, z) } else { fs.gaps_at(fs.looks_at(zoom), zoom) }
+        let found: Vec<Gap> = if zoom <= fs.grid.top() { [] } else if zoom == z { fs.gaps_at(looks, z) } else { fs.gaps_at(fs.looks_at(zoom), zoom) }
         fs.gaps.zooms.push(found)
     }
 }

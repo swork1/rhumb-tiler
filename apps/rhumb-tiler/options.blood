@@ -10,6 +10,8 @@ pub struct Options {
     pub description: Option<str>,
     pub attribution: Option<str>,
     pub minzoom: u8,
+    /// The tile to make at `minzoom`, if not all.
+    pub one_tile: Option<Place>,
     pub maxzoom: u8,
     /// The lowest that the highest zoom may be, if that is to be guessed.
     pub guess_from: Option<u8>,
@@ -122,6 +124,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         description: .None,
         attribution: .None,
         minzoom: 0,
+        one_tile: .None,
         maxzoom: 14,
         guess_from: .None,
         most_added: 0,
@@ -224,6 +227,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         }
         "extend-zooms-if-still-dropping" => o.add_any = true,
         "extend-zooms-if-still-dropping-maximum" => o.most_added = parse_count(value, "Maximum number by which to extend zooms")?,
+        "one-tile" => o.set_one_tile(value)?,
         "minimum-zoom" => o.minzoom = parse_zoom(value, "Minzoom")?,
         "base-zoom" => o.thinning.set_base(value)?,
         "preserve-point-density-threshold" => o.hole_density = parse_count(value, "Preserve point density threshold")?,
@@ -470,4 +474,5 @@ fn Options.check(mut o: Options) fails { command.Stop } {
     if o.minzoom > o.maxzoom {
         fail command.Stop { status: command.USAGE, message: "Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}" }
     }
+    let _ = o.root()?
 }

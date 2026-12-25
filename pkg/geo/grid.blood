@@ -14,6 +14,8 @@ pub struct Grid {
     pub curve: Curve,
     /// The one tile that holds all of every feature, if they are cut already.
     pub only: Option<TileId>,
+    /// The tile that all others are in, if not the one of zoom 0. It gets every feature whole.
+    pub root: Option<TileId>,
 }
 
 /// The buffer of a tile unless asked for another.
@@ -39,6 +41,17 @@ pub fn Grid.from_units(g: Grid, p: WorldPoint) -> WorldPoint { WorldPoint { x: p
 
 /// Width of the buffer at zoom `z` in world units. It is a whole number at every zoom.
 pub fn Grid.reach(g: Grid, z: u8) -> i64 { (TILE_SPAN >> z.to_i64()) * g.buffer.to_i64() / 256 }
+
+/// The zoom of the tile that all others are in.
+pub fn Grid.top(g: Grid) -> u8 { if g.root is .Some(root) { root.z } else { 0 } }
+
+/// Whether `tile` is the one that all others are in, or one of those.
+pub fn Grid.covers(g: Grid, tile: TileId) -> bool {
+    let .Some(root) = g.root else { return true }
+    if tile.z < root.z { return false }
+    let steps: u8 = tile.z - root.z
+    tile.x >> steps.to_u32() == root.x && tile.y >> steps.to_u32() == root.y
+}
 
 /// Columns and rows of tiles, ends included. Empty if an end comes before its start.
 @derive(Copy)

@@ -28,6 +28,6 @@ priv fn Features.width_of(fs: Features, points: [geo.WorldPoint]) -> i64 {
     let around = geo.Box { min: points[0], max: points[0] }
     for p in points { around.add(p) }
     let reach: i64 = fs.grid.reach(0)
-    let across: i64 = if around.min.x <= reach || around.max.x >= geo.TILE_SPAN - reach { geo.TILE_SPAN } else { around.max.x - around.min.x }
+    let across: i64 = if fs.grid.root is .None && (around.min.x <= reach || around.max.x >= geo.TILE_SPAN - reach) { geo.TILE_SPAN } else { around.max.x - around.min.x }
     std.num.max(across, around.max.y - around.min.y)
 }
