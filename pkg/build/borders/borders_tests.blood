@@ -1,0 +1,58 @@
+namespace build
+
+/// A ring through these points, which comes back to the first one.
+fn border(points: [(i64, i64)]) -> Vec<geo.WorldPoint> {
+    let ring: Vec<geo.WorldPoint> = [geo.WorldPoint { x: p.0, y: p.1 } for p in points]
+    ring.push(ring[0])
+    ring
+}
+
+fn corner_at(x: i64, y: i64) -> geo.WorldPoint { geo.WorldPoint { x, y } }
+
+/// Two squares side by side, with a point in the middle of the side that they share. The second goes the other way
+/// around if it `turns`.
+fn neighbors(turns: bool) -> Vec<Vec<geo.WorldPoint>> {
+    let right: Vec<geo.WorldPoint> = border([(10, 0), (20, 0), (20, 10), (10, 10), (11, 5)])
+    if turns { right.reverse() }
+    [border([(0, 0), (10, 0), (11, 5), (10, 10), (0, 10)]), right]
+}
+
+test "corners are where a border starts or stops being shared" {
+    for turns in [false, true] {
+        let corners = corners_of(neighbors(turns))
+        assert corners.points == [corner_at(10, 0), corner_at(10, 10)]
+        assert corners.has(corner_at(10, 10)) && !corners.has(corner_at(11, 5))
+    }
+}
+
+test "a shared border is one stretch, whichever way polygons go along it" {
+    for turns in [false, true] {
+        let rings = neighbors(turns)
+        let corners = corners_of(rings)
+        let s = Stretches.new()
+        let steps: Vec<Vec<Step>> = [s.add_ring(ring, corners) for ring in rings]
+        assert s.lines.len() == 3 && steps[0].len() == 2 && steps[1].len() == 2
+        // Every ring comes back with the points that it had.
+        for i in 0..2u64 {
+            let ring = s.ring_of(steps[i])
+            assert ring.len() == 5 && rings[i].all({ p => ring.contains(p) })
+        }
+    }
+}
+
+test "the same ring twice has no corners, and starts at its top" {
+    let one = border([(10, 10), (0, 10), (0, 0), (10, 0)])
+    let other = border([(0, 0), (0, 10), (10, 10), (10, 0)])
+    other.reverse()
+    let corners = corners_of([one.clone(), other.clone()])
+    assert corners.points.len() == 0
+    let s = Stretches.new()
+    let steps: Vec<Step> = s.add_ring(one, corners)
+    assert steps.len() == 1 && s.ring_of(steps)[0] == corner_at(0, 0)
+    assert s.add_ring(other, corners)[0].stretch == 0
+}
+
+test "a ring that stays in one place has no steps" {
+    let s = Stretches.new()
+    assert s.add_ring([corner_at(5, 5)], corners_of([[corner_at(5, 5)]])).len() == 0
+}

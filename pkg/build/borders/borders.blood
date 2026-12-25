@@ -1,0 +1,67 @@
+/// Simplifying borders that polygons share only once, so that no gaps or overlaps come up between them. That
+/// takes all polygons that a layer of a tile draws.
+namespace build
+
+/// Simplifies shared borders the same way in every polygon. Call this before adding features.
+pub fn Features.share_borders(mut fs: Features) { fs.shares_borders = true }
+
+/// Draws `parts` in order, those of each layer of a tile together. Returns a placement, if anything is left, for each.
+fn Polygons.drawn_together(mut p: Polygons, mut parts: Vec<Part>, features: Features) -> Vec<Option<Placement>> {
+    parts.sort_by { (a: Part, b: Part) -> std.Ordering =>
+        tile_key(a.tile).cmp(tile_key(b.tile)).then(a.layer.cmp(b.layer)).then(a.rank.cmp(b.rank))
+    }
+    let out: Vec<Option<Placement>> = []
+    let from: u64 = 0
+    while from < parts.len() {
+        let to: u64 = from
+        while to < parts.len() && parts[to].tile == parts[from].tile && parts[to].layer == parts[from].layer { to += 1 }
+        p.simplify_together(mut parts, from, to, features)
+        for i in from..to { out.push(p.drawn(parts[i], features)) }
+        from = to
+    }
+    out
+}
+
+/// Simplifies the parts at `from` up to `to`, which are in one layer of one tile.
+priv fn Polygons.simplify_together(p: Polygons, mut parts: Vec<Part>, from: u64, to: u64, features: Features) {
+    let rings: Vec<Vec<geo.WorldPoint>> = []
+    for i in from..to { for ring in parts[i].rings { if ring.points.len() > 0 { rings.push(closed_ring(ring.points)) } } }
+    let corners: Corners = corners_of(rings)
+    let stretches = Stretches.new()
+    let steps: Vec<Vec<Step>> = [stretches.add_ring(ring, corners) for ring in rings]
+    if p.simplifies() { p.simplify_lines(mut stretches.lines, parts[from].tile, features) }
+    let next: u64 = 0
+    for i in from..to {
+        let simpler: Vec<repair.Ring> = []
+        for ring in parts[i].rings {
+            if ring.points.len() == 0 { continue }
+            // A ring that stays in one place has no steps, and goes.
+            if steps[next].len() > 0 { simpler.push(repair.Ring { points: stretches.ring_of(steps[next]), outer: ring.outer }) }
+            next += 1
+        }
+        parts[i].rings = simpler
+        parts[i].simplify = false
+    }
+}
+
+/// The ring with its closing point, and without points that repeat the one before.
+priv fn closed_ring(points: Vec<geo.WorldPoint>) -> Vec<geo.WorldPoint> {
+    let out: Vec<geo.WorldPoint> = [points[0]]
+    for p in points { if p != out[out.len() - 1] { out.push(p) } }
+    if out[out.len() - 1] != out[0] { out.push(out[0]) }
+    out
+}
+
+/// Leaves out the points that `lines` in `tile` hardly need, but keeps their ends and crossings, and four points of
+/// each.
+priv fn Polygons.simplify_lines(p: Polygons, mut lines: Vec<Vec<geo.WorldPoint>>, tile: geo.TileId, features: Features) {
+    let outline = clip.Outline.new(features.grid.share)
+    let simplifier = simplify.Simplifier.new()
+    let box: geo.Box = box_from_corner(tile)
+    for i in 0..lines.len() {
+        clip.ring_outline(lines[i].view_of(), box, mut outline)
+        simplifier.polygon(outline.points.view_of(), p.tolerance ?? 0.0, 4, features.keeps_nodes, mut outline.kept)
+        lines[i].clear()
+        for at in 0..outline.points.len() { if outline.kept[at] { lines[i].push(outline.points[at]) } }
+    }
+}

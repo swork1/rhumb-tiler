@@ -114,6 +114,9 @@ Where tiles drop the densest features, `pkg/build/placing/middle.blood` finds th
 Tippecanoe does, which follows the center of mass in Turf. `pkg/build/labeling/` starts from the same
 center, and follows Tippecanoe's steps for finding a better place for a label and repeating it.
 
+`pkg/build/borders/` cuts shared borders into stretches at the same places as Tippecanoe, so that they are
+simplified in the same way.
+
 `pkg/build/guessing/` uses Tippecanoe's formulas, and the numbers in them, to choose the highest zoom,
 the base zoom, and the drop rate.
 

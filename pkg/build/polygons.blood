@@ -17,7 +17,8 @@ struct Polygons {
     /// How many features this zoom reduced as tiny polygons.
     tiny_polygons: u64,
     edges: EdgeNodes,
-    /// Parts with a point that may be an edge node of another polygon, until all of those are known.
+    /// Parts with a point that may be an edge node of another polygon, until all of those are known. If borders are
+    /// shared, all parts.
     waiting: Vec<Part>,
     /// Tiles that looked at a polygon without drawing any of it.
     undrawn: Vec<Look>,
@@ -61,7 +62,7 @@ fn Polygons.new(z: u8, grids: Grids, tolerance: Option<f64>, reduces: bool) -> P
     Polygons { z, detail: grids.detail, drawn_detail: grids.drawn, tolerance: in_world, packed: std.bytes.Bytes.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], reduces, stairs: false, raw: RawShapes.new() }
 }
 
-priv fn Polygons.simplifies(p: Polygons) -> bool { p.tolerance is .Some(_) && !p.stairs }
+fn Polygons.simplifies(p: Polygons) -> bool { p.tolerance is .Some(_) && !p.stairs }
 
 /// A tile unit in world units.
 fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64()).to_f64() }
@@ -100,7 +101,7 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
             p.edges.add(c.tile, rank, c.crossings.view_of())
             part.waits = part.simplify && part.may_share(c.crossings.view_of())
         }
-        if part.waits {
+        if part.waits || features.shares_borders {
             p.waiting.push(part)
         } else if p.drawn(part, features) is .Some(placement) {
             out.push(placement)
@@ -120,6 +121,11 @@ fn Polygons.finish(mut p: Polygons, features: Features, mut out: Vec<Placement>)
     p.raw.sort()
     let parts: Vec<Part> = []
     std.mem.swap(mut parts, mut p.waiting)
+    if features.shares_borders {
+        let drawn: Vec<Option<Placement>> = p.drawn_together(mut parts, features)
+        for i in 0..parts.len() { if drawn[i] is .Some(placement) { out.push(placement) } else { p.undrawn.push(parts[i].unseen()) } }
+        return
+    }
     for part in parts { if p.drawn(part, features) is .Some(placement) { out.push(placement) } else { p.undrawn.push(part.unseen()) } }
 }
 
@@ -214,9 +220,8 @@ priv fn Polygons.simplified(p: Polygons, part: Part, features: Features) -> Vec<
 /// Leaves out the points that `rings` hardly need, but keeps every tile-boundary crossing, and every
 /// node if `at_nodes`.
 fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Part, features: Features, tolerance: f64, at_nodes: bool) -> Vec<repair.Ring> {
-    let whole: geo.Box = geo.Box.from_tile(part.tile)
-    let corner: geo.WorldPoint = whole.min
-    let box = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: whole.max.x - corner.x, y: whole.max.y - corner.y } }
+    let corner: geo.WorldPoint = geo.Box.from_tile(part.tile).min
+    let box: geo.Box = box_from_corner(part.tile)
     let out: Vec<repair.Ring> = Vec.with_capacity(rings.len())
     let left: u64 = 0
     let outline = clip.Outline.new(features.grid.share)
@@ -244,6 +249,12 @@ fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Part, f
     }
     // Rings with no area left still count when something has to stand in for the polygon.
     if left < 3 { rings.clone() } else { out }
+}
+
+/// The box of a tile, measured from its corner.
+fn box_from_corner(tile: geo.TileId) -> geo.Box {
+    let size: i64 = geo.TILE_SPAN >> tile.z.to_i64()
+    geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: size, y: size } }
 }
 
 /// Packs the rings of one tile. Returns where they start.

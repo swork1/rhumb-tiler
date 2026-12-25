@@ -97,6 +97,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     if o.keep_nodes { features.keep_nodes() }
     if o.draw_stairs { features.draw_stairs() }
     if o.turn_lines { features.turn_lines() }
+    if o.share_borders { features.share_borders() }
     if o.label_polygons { features.label_polygons() }
     for input in o.inputs {
         features.describe_layer(input.layer, input.description)

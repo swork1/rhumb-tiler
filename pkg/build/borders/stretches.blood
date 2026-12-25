@@ -1,0 +1,78 @@
+/// The stretches of border between corners. Each is kept once, however many polygons it belongs to and whichever
+/// way they go along it.
+namespace build
+
+struct Stretches {
+    lines: Vec<Vec<geo.WorldPoint>>,
+    /// Where to look for a stretch: the ones with the same `mixed` points.
+    by_points: std.Map<u64, Vec<u64>>,
+}
+
+/// One step of a ring: a whole stretch, maybe backward.
+@derive(Copy)
+struct Step {
+    stretch: u64,
+    back: bool,
+}
+
+fn Stretches.new() -> Stretches { Stretches { lines: [], by_points: std.Map.new() } }
+
+/// Takes in a closed ring, and returns its steps. The ring then starts at a corner, or at its first point from the
+/// top if it has none. As in Tippecanoe, that is the last corner that it comes to.
+fn Stretches.add_ring(mut s: Stretches, ring: Vec<geo.WorldPoint>, corners: Corners) -> Vec<Step> {
+    let is_corner: Vec<bool> = [corners.has(p) for p in ring]
+    let start: u64 = 0
+    for i in 1..ring.len() { if is_corner[i] { start = i } }
+    if start == 0 {
+        for i in 1..ring.len() { if repair.earlier(ring[i], ring[start]) { start = i } }
+        is_corner[start] = true
+    }
+    let steps: Vec<Step> = []
+    let line: Vec<geo.WorldPoint> = [ring[start]]
+    let around: u64 = ring.len() - 1
+    for i in 1..=around {
+        let at: u64 = if i == around { start } else { (start + i) % around }
+        line.push(ring[at])
+        if !is_corner[at] { continue }
+        steps.push(s.add(line))
+        line = [ring[at]]
+    }
+    steps
+}
+
+priv fn Stretches.add(mut s: Stretches, line: Vec<geo.WorldPoint>) -> Step {
+    let key: u64 = 0
+    for p in line { key = key.wrapping_add(mixed(p)) }
+    let like: Vec<u64> = s.by_points.get_cloned(key) ?? []
+    for i in like {
+        if s.lines[i] == line { return Step { stretch: i, back: false } }
+        if is_backward(s.lines[i], line) { return Step { stretch: i, back: true } }
+    }
+    let added: u64 = s.lines.len()
+    like.push(added)
+    s.by_points.insert(key, like)
+    s.lines.push(line.clone())
+    Step { stretch: added, back: false }
+}
+
+/// A number for a point. Those of a line add up to the same in both directions.
+priv fn mixed(p: geo.WorldPoint) -> u64 {
+    let m: u64 = (p.x.to_u64() ^ p.y.to_u64().wrapping_mul(0x9e3779b97f4a7c15)).wrapping_mul(0xd6e8feb86659fd93)
+    (m ^ (m >> 32)).wrapping_mul(0xd6e8feb86659fd93)
+}
+
+priv fn is_backward(a: Vec<geo.WorldPoint>, b: Vec<geo.WorldPoint>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[b.len() - 1 - i] { return false } }
+    true
+}
+
+/// The ring that `steps` go around, without its closing point.
+fn Stretches.ring_of(s: Stretches, steps: Vec<Step>) -> Vec<geo.WorldPoint> {
+    let ring: Vec<geo.WorldPoint> = []
+    for step in steps {
+        let line: Vec<geo.WorldPoint> = s.lines[step.stretch]
+        for i in 0..line.len() - 1 { ring.push(line[if step.back { line.len() - 1 - i } else { i }]) }
+    }
+    ring
+}
