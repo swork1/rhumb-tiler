@@ -4,7 +4,7 @@ fn with_value(move value: mvt.Value) -> geojson.InputFeature {
     geojson.InputFeature {
         id: .None,
         geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]], outers: [] },
-        properties: [geojson.Property { key: "a", value: .Some(move value) }],
+        properties: [geojson.Property { key: "a", value: .Some(move value), written: .None }],
         text_id: .None,
         settings: geojson.Settings.none(),
     }

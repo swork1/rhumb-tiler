@@ -7,7 +7,7 @@ Package {
     deps: [
         Dep { name: "command", caps: [.Env, .Stdio] },
         Dep { name: "csv", caps: [] },
-        Dep { name: "csv.read", caps: [.Fs] },
+        Dep { name: "csv.read", caps: [.Fs, .Stdio] },
         Dep { name: "geojson", caps: [] },
         Dep { name: "geojson.read", caps: [.Fs, .Stdio] },
         Dep { name: "mvt", caps: [] },

@@ -1,0 +1,38 @@
+namespace rhumb_tiler
+
+fn fields(line: str) -> Vec<csv.Field> fails { csv.Problem } { csv.split(std.bytes.of_str(line))? }
+
+/// The point in `row` under these column names, as its position and attributes.
+fn point_in(args: [str], header: str, row: str) -> str fails { command.Stop, csv.Problem } {
+    let table = PointTable.find(fields(header)?, options_of(args)?) ?? return "no columns"
+    let f = table.point(fields(row)?) ?? return "no position"
+    let out: str = "${mvt.float_text(f.geometry.parts[0][0].lon)} ${mvt.float_text(f.geometry.parts[0][0].lat)}"
+    for p in f.properties {
+        let value: str = match p.value {
+            .Some(.String(s)) => "'$s'",
+            .Some(v) => mvt.float_text(v.number() ?? 0.0),
+            .None => "null",
+        }
+        out = "$out ${p.key}=$value"
+    }
+    out
+}
+
+test "columns for the position go by their names, and the last one counts" {
+    assert point_in(["-oo"], "X,y,a", "1.5,2,3")? == "1.5 2 a=3"
+    assert point_in(["-oo"], "Start Longitude,LATITUDE", "1,2")? == "1 2"
+    assert point_in(["-oo"], "lat,lng,lat", "1,2,3")? == "2 3 lat=1"
+    assert point_in(["-oo"], "\u{feff}lat,lon", "1,2")? == "2 1"
+    assert point_in(["-oo"], "flat,lon", "1,2")? == "no columns"
+}
+
+test "a position can be in quotes, but has to be a number" {
+    assert point_in(["-oo"], "lat,lon", "\" 1 \",+2e1")? == "20 1"
+    for row in ["1,", "1,\"\"", "NA,2", "1,2E"] { assert point_in(["-oo"], "lat,lon", row)? == "no position" }
+}
+
+test "a column is a number if it is written like one in JSON" {
+    assert point_in(["-oo"], "a,b,c,lat,lon", "-1.50,007,\"5\",1,2")? == "2 1 a=-1.5 b='007' c=5"
+    assert point_in(["-oo"], "a,b,lat,lon", ",\"\",1,2")? == "2 1 a='' b=''"
+    assert point_in(["-oo", "-pe"], "a,b,lat,lon", "\"\",,1,2")? == "2 1 a=null b=null"
+}

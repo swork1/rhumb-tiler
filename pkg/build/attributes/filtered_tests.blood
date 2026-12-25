@@ -10,7 +10,7 @@ fn filtered(values: [Option<i64>], expression: str, zooms: ZoomRange, methods: V
         let f = pt(10.0 + i.to_f64(), 20.0)
         f.id = .Some(i)
         let value: Option<mvt.Value> = if values[i] is .Some(v) { .Some(.Int(v)) } else { .None }
-        f.properties.push(geojson.Property { key: "a", value })
+        f.properties.push(geojson.Property { key: "a", value, written: .None })
         fs.add(f, "t")
     }
     fs.sort(.Geographic)

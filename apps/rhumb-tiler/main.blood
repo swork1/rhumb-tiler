@@ -100,6 +100,10 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
 priv fn read_file(o: Options, input: Input, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let path: str = if input.is_standard() { "standard input" } else { input.file.to_str_lossy() }
     try {
+        if input.is_csv() {
+            read_csv(o, input, path, mut features)?
+            return
+        }
         let reader = if input.is_standard() { geojson.read.Reader.standard_input() } else { geojson.read.Reader.open(input.file)? }
         defer geojson.read.Reader.close(move reader)
         let more: bool = true
@@ -116,6 +120,8 @@ priv fn read_file(o: Options, input: Input, mut features: build.Features) needs 
     } catch {
         std.sys.IoError { kind, .. } => fail command.Stop { status: command.NO_FEATURES, message: "$path: ${kind.message()}" }
         geojson.Broken { line, problem } => fail broken(path, geojson.Broken { line, problem })
+        csv.Broken { line, problem } => fail command.Stop { status: command.BAD_CSV, message: csv.Broken { line, problem }.message(path) }
+        command.Stop { status, message } => fail command.Stop { status, message }
     }
 }
 

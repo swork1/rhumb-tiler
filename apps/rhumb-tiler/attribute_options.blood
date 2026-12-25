@@ -65,7 +65,7 @@ priv fn Options.set_attribute(mut o: Options, text: str) fails { command.Stop } 
     let key: str = text[0..colon].clone()
     let value: str = text[colon + 1..text.len()].clone()
     if value == "" || (value.byte(0) != '-' && (value.byte(0) < '0' || value.byte(0) > '9')) {
-        o.attributes.set_value(geojson.Property { key, value: .Some(.String(value)) })
+        o.attributes.set_value(geojson.Property { key, value: .Some(.String(value)), written: .None })
         return
     }
     let number: mvt.Value = build.number_from(value)
@@ -73,7 +73,7 @@ priv fn Options.set_attribute(mut o: Options, text: str) fails { command.Stop } 
         let shown: str = mvt.float_text(number.number() ?? 0.0)
         o.notes.push("--set-attribute $text: \"$value\" becomes the number $shown. To set text, write it as JSON: {\"$key\":\"$value\"}")
     }
-    o.attributes.set_value(geojson.Property { key, value: .Some(number) })
+    o.attributes.set_value(geojson.Property { key, value: .Some(number), written: .None })
 }
 
 /// The first value for a name counts.

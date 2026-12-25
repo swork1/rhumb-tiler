@@ -4,6 +4,8 @@ namespace rhumb_tiler
 pub struct Options {
     pub output: str,
     pub inputs: Vec<Input>,
+    /// Whether empty CSV columns count as null.
+    pub skip_empty: bool,
     pub name: Option<str>,
     pub description: Option<str>,
     pub attribution: Option<str>,
@@ -84,6 +86,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
     let o = Options {
         output: "",
         inputs: [],
+        skip_empty: false,
         name: .None,
         description: .None,
         attribution: .None,
@@ -128,7 +131,11 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         no_tiny_at_max: false,
         tiny_size: 2,
         thinning: ThinningOptions.new(),
-        attributes: build.AttributeRules.new(),
+        attributes: build.AttributeRules {
+            // As in Tippecanoe, an attribute without a name holds the ID. Tables often number their rows like that.
+            id_from: .Some(""),
+            ..build.AttributeRules.new()
+        },
         filter: .None,
         prefilter: .None,
         postfilter: .None,
@@ -197,6 +204,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "projection" => o.projection = parse_projection(value)?,
         "force" => o.force = true,
         "quiet" => o.quiet = true,
+        "empty-csv-columns-are-null" => o.skip_empty = true,
         // This gives the same tiles.
         "read-parallel" => {}
         // Tippecanoe has stopped splitting polygons, and takes this option without doing anything.

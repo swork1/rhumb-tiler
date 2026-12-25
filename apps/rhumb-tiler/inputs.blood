@@ -8,11 +8,19 @@ pub struct Input {
     pub layer: str,
     /// What the metadata says about the layer.
     pub description: str,
+    /// Empty means that the name of the file tells.
+    pub format: str,
 }
 
-fn Input.of(file: std.path.OsPath) -> Input { Input { file: file.clone(), layer: "", description: "" } }
+fn Input.of(file: std.path.OsPath) -> Input { Input { file: file.clone(), layer: "", description: "", format: "" } }
 
 fn Input.is_standard(i: Input) -> bool { i.file.view_of().len() == 0 }
+
+/// Whether it is CSV. A name of only ".csv" does not tell, as in Tippecanoe.
+fn Input.is_csv(i: Input) -> bool {
+    let file: [u8] = i.file.view_of()
+    i.format == "csv" || (file.len() > 4 && std.bytes.ends_with(file, std.bytes.of_str(".csv").view_of()))
+}
 
 /// Reads the value of `-L`: "name:file", or a JSON object. The file name does not have to be valid UTF-8.
 fn parse_named_layer(value: [u8]) -> Input fails { command.Stop } {
@@ -24,6 +32,7 @@ fn parse_named_layer(value: [u8]) -> Input fails { command.Stop } {
         file: std.path.OsPath.from_bytes(value[colon + 1..value.len()]),
         layer: std.text.from_utf8_lossy(value[0..colon]),
         description: "",
+        format: "",
     }
 }
 
@@ -34,11 +43,12 @@ priv fn parse_described(value: [u8]) -> Input fails { command.Stop } {
     let members: Vec<geojson.Property> = parse_object(text, "-L")?
     let file: str = text_of(members, "file") ?? fail command.Stop { status: command.BAD_JSON, message: "-L$text: requires \"file\": filename" }
     let format: str = text_of(members, "format") ?? ""
-    if format == "csv" || format == "fgb" || format == "geobuf" { fail command.unsupported("reading the format \"$format\" is") }
+    if format == "fgb" || format == "geobuf" { fail command.unsupported("reading the format \"$format\" is") }
     Input {
         file: std.path.OsPath.from_str(file),
         layer: text_of(members, "layer") ?? "",
         description: text_of(members, "description") ?? "",
+        format,
     }
 }
 

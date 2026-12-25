@@ -211,7 +211,7 @@ priv fn Features.pack_attribute(mut fs: Features, property: geojson.Property, pl
         if use.wanted && fs.filter is .Some(_) { fs.pack_null(number) }
         return
     }
-    if use.kind is .None && !use.holds_id && !fs.rules.single {
+    if use.kind is .None && !use.holds_id && !fs.rules.single && property.written is .None {
         if property.value is .Some(value) {
             fs.layers[layer].attributes[number].add(value)
             fs.pack_property(number, value)
@@ -219,7 +219,7 @@ priv fn Features.pack_attribute(mut fs: Features, property: geojson.Property, pl
         return
     }
     let w: Written = match property.value {
-        .Some(value) => as_written(value),
+        .Some(value) => if property.written is .Some(text) { Written { value: value.clone(), text: text.clone() } } else { as_written(value) },
         .None => as_written(.String("null")),
     }
     if use.kind is .Some(kind) { w = convert(w.text, kind) }
