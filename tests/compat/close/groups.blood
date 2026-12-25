@@ -52,6 +52,7 @@ priv fn groups_fit(features: std.json.Value, times: u64) -> bool fails { Odd } {
 }
 
 /// The features in a tile, and the groups that they are in.
+@derive(Copy)
 pub struct Counted {
     pub features: u64,
     pub groups: u64,

@@ -22,6 +22,7 @@ pub struct Odd {
 }
 
 /// What the name of a test says about how to compare its output.
+@derive(Copy)
 pub struct Rules {
     /// The largest size of a tile in bytes. Without one, only compressed sizes may differ.
     pub limit: Option<u64>,
@@ -104,7 +105,7 @@ pub fn main() -> u8 {
             std.json.Bad { .. } => stopped(args[0], "an output is not JSON")
             std.Malformed { .. } => stopped(args[0], "an output is not UTF-8")
             mbtiles.Impossible { row } => stopped(args[0], "the tileset has an impossible tile: $row")
-            _ => stopped(args[0], "cannot read the tileset")
+            e => stopped(args[0], "cannot read the tileset: $e")
         }
     }
 }
