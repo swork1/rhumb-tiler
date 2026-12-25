@@ -164,7 +164,7 @@ fn place_all(mut out: Vec<Placement>, spots: Vec<geo.Spot>, rank: u32, layer: u3
     for s in spots { out.push(Placement { tile: tile_key(s.tile), rank, layer, at: pack_point(geo.local(s.at, s.tile, detail)) }) }
 }
 
-priv fn pack_point(p: geo.TilePoint) -> u64 { (p.x.to_u32().to_u64() << 32) | p.y.to_u32().to_u64() }
+fn pack_point(p: geo.TilePoint) -> u64 { (p.x.to_u32().to_u64() << 32) | p.y.to_u32().to_u64() }
 
 priv fn unpack_point(at: u64) -> geo.TilePoint {
     geo.TilePoint { x: (at >> 32).to_u32().to_i32(), y: (at & 0xffffffff).to_u32().to_i32() }

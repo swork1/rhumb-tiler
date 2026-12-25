@@ -1,0 +1,48 @@
+namespace build
+
+/// A closed ring through these points.
+fn label_ring(points: [(i64, i64)]) -> repair.Ring {
+    let ring: Vec<geo.WorldPoint> = [geo.WorldPoint { x: p.0, y: p.1 } for p in points]
+    ring.push(ring[0])
+    repair.Ring { points: ring, outer: true }
+}
+
+/// Where the label of a polygon with these rings goes.
+fn label_spot(rings: Vec<repair.Ring>) -> (i64, i64) {
+    let grid: geo.Grid = Features.new(AttributeRules.new(), .Degrees, 20).grid
+    let at: geo.WorldPoint = geo.point_at(label_key(rings, grid))
+    (at.x, at.y)
+}
+
+test "a label goes to the center of mass of the biggest ring" {
+    assert label_spot([label_ring([(0, 0), (10, 0), (10, 10), (0, 10)]), label_ring([(1000, 1000), (3000, 1000), (3000, 2000), (1000, 2000)])]) == (2000, 1500)
+}
+
+test "a label stays inside of a polygon that bends around its center" {
+    let bend = label_ring([(0, 0), (1000, 0), (1000, 1000), (900, 1000), (900, 100), (0, 100)])
+    let (x, y) = label_spot([bend.clone()])
+    assert LabelShape.new([bend]).room(geo.WorldPoint { x, y }) > 40.0
+}
+
+test "a label keeps out of holes" {
+    let hole = label_ring([(300, 300), (300, 700), (700, 700), (700, 300)])
+    let whole = label_ring([(0, 0), (1000, 0), (1000, 1000), (0, 1000)])
+    let shape = LabelShape.new([whole, hole])
+    assert shape.room(geo.WorldPoint { x: 500, y: 500 }) == 0.0
+    assert shape.room(geo.WorldPoint { x: 100, y: 500 }) == 100.0
+}
+
+test "a polygon without any area has no place for a label" {
+    assert label_key([label_ring([(0, 0), (1000, 0)])], geo.Grid.standard(5)) == 0
+}
+
+test "labels repeat over a big polygon, but not in a small one" {
+    let tile = geo.TileId { z: 1, x: 0, y: 0 }
+    let half: i64 = geo.TILE_SPAN / 2
+    let center = geo.WorldPoint { x: half / 2, y: half / 2 }
+    let big = LabelShape.new([label_ring([(0, 0), (half, 0), (half, half), (0, half)])])
+    let small = LabelShape.new([label_ring([(half / 2 - 9, half / 2 - 9), (half / 2 + 9, half / 2 - 9), (half / 2 + 9, half / 2 + 9), (half / 2 - 9, half / 2 + 9)])])
+    // Steps are 0.3 tiles wide, so that columns are at 0.2, 0.5 and 0.8.
+    assert big.labels_in(tile, center).len() == 3
+    assert small.labels_in(tile, center) == [center]
+}

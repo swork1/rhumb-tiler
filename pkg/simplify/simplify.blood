@@ -101,6 +101,9 @@ priv fn Way.distance(w: Way, p: geo.WorldPoint) -> f64 {
     std.f64.floor(std.f64.sqrt(across_x * across_x + across_y * across_y) * 16.0 + 0.5) / 16.0
 }
 
+/// The distance from `p` to the nearest place between two points, to a 16th of a unit.
+pub fn distance(p: geo.WorldPoint, from: geo.WorldPoint, to: geo.WorldPoint) -> f64 { Way.new(from, to).distance(p) }
+
 /// Simplifies a closed polygon ring, with `retain` points to keep regardless of distance, as
 /// Tippecanoe does for polygons. `points` includes the repeated closing point at the end. `kept`
 /// marks the points that must stay: endpoints, boundary crossings and shared nodes. When `shared`

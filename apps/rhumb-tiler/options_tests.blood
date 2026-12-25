@@ -46,6 +46,12 @@ test "limits, input order, and simplification share -p" {
     assert options_of(["--no-simplification-of-shared-nodes", "-o", "o.mbtiles", "in.json"])?.keep_nodes
 }
 
+test "drawing polygons as labels is a choice" {
+    assert !options_of(["-ap", "-o", "o.mbtiles", "in.json"])?.label_polygons
+    assert options_of(["-aP", "-o", "o.mbtiles", "in.json"])?.label_polygons
+    assert options_of(["--convert-polygons-to-label-points", "-o", "o.mbtiles", "in.json"])?.label_polygons
+}
+
 test "turning lines around is a choice" {
     assert !options_of(["--reverse-source-polygon-winding", "-o", "o.mbtiles", "in.json"])?.turn_lines
     assert options_of(["-ar", "-o", "o.mbtiles", "in.json"])?.turn_lines

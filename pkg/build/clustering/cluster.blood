@@ -36,6 +36,10 @@ fn cluster_at(clusters: Vec<Cluster>, rank: u32) -> Option<Cluster> {
 /// Where the only point is that `tile` has of the feature at `rank`, in world units from the corner of the
 /// tile. Nothing if there are more, or none.
 fn ZoomTiles.only_point(t: ZoomTiles, rank: u32, tile: u64, features: Features) -> Option<geo.WorldPoint> {
+    if features.labels.wanted && features.head(features.at(rank)).kind() == .Polygon {
+        let labels: Vec<repair.Ring> = t.polygons.raw.find(tile, rank)
+        return if labels.len() == 1 && labels[0].points.len() == 1 { .Some(labels[0].points[0]) } else { .None }
+    }
     let points: Vec<geo.WorldPoint> = []
     features.read_points(features.head(features.at(rank)), mut points)
     let corner: geo.WorldPoint = geo.Box.from_tile(tile_id(t.z, tile)).min

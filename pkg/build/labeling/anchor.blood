@@ -1,0 +1,120 @@
+/// The place for the label of a polygon. As in Tippecanoe, that is the center of mass of its biggest ring, unless
+/// it is outside or too near a side. Then the first place with enough room is taken, or else the one with the most:
+/// of places halfway between points on two sides, then of those on finer and finer grids.
+namespace build
+
+/// How many places between points to try.
+const MOST_TRIES: u64 = 50
+
+/// The place as a number that sorts in geographic order, or 0 if `rings`, which are as in `Placed`, have no area.
+fn label_key(rings: Vec<repair.Ring>, grid: geo.Grid) -> u64 {
+    let shape = LabelShape.new(rings)
+    let biggest: u64 = 0
+    let area: f64 = 0.0
+    for i in 0..shape.areas.len() {
+        if shape.areas[i] <= area { continue }
+        biggest = i
+        area = std.f64.trunc(shape.areas[i])
+    }
+    if area <= 0.0 || shape.rings[biggest].len() < 2 { return 0 }
+    geo.point_key(grid.from_units(shape.anchor(shape.rings[biggest], std.f64.sqrt(area / std.f64.PI) / 5.0)))
+}
+
+/// The best place so far.
+@derive(Copy)
+struct Anchor {
+    at: geo.WorldPoint,
+    room: f64,
+}
+
+/// Takes `at` instead if it has more room.
+priv fn Anchor.offer(mut a: Anchor, shape: LabelShape, at: geo.WorldPoint) {
+    let room: f64 = shape.room(at)
+    if room > a.room { a = Anchor { at, room } }
+}
+
+/// The place for the label if its `ring` is the biggest, and `enough` is the room it should have.
+priv fn LabelShape.anchor(s: LabelShape, ring: Vec<geo.WorldPoint>, enough: f64) -> geo.WorldPoint {
+    let average: geo.WorldPoint = whole_average(ring)
+    let center: geo.WorldPoint = center_of_mass(ring.view_of(), average)
+    let best = Anchor { at: center, room: s.room(center) }
+    if best.room >= enough { return best.at }
+    let tries: Vec<Halfway> = s.gaps(2.0 * enough)
+    for i in 0..std.num.min(tries.len(), MOST_TRIES) {
+        best.offer(s, tries[i].middle)
+        if best.room > enough { break }
+    }
+    if best.room >= enough { return best.at }
+    s.try_grids(ring, enough, mut best)
+    best.offer(s, average)
+    best.at
+}
+
+/// The average of the points of a closed ring, in whole units. Tippecanoe divides without a sign, which puts the
+/// average of a ring west of the world somewhere else. The center is then less exact.
+priv fn whole_average(ring: Vec<geo.WorldPoint>) -> geo.WorldPoint {
+    let x: i64 = 0
+    let y: i64 = 0
+    for i in 1..ring.len() {
+        x += ring[i].x
+        y += ring[i].y
+    }
+    let count: u64 = ring.len() - 1
+    geo.WorldPoint { x: in_40_bits((x.to_u64() / count).to_i64()), y: in_40_bits((y.to_u64() / count).to_i64()) }
+}
+
+/// The way between two points that come after one another in some direction. They are often on two sides of the
+/// polygon.
+@derive(Copy)
+priv struct Halfway {
+    middle: geo.WorldPoint,
+    length: f64,
+}
+
+/// The gaps longer than `least`, longest first, in four directions: from the top, from the left and from two corners.
+priv fn LabelShape.gaps(s: LabelShape, least: f64) -> Vec<Halfway> {
+    let points: Vec<geo.WorldPoint> = []
+    for ring in s.rings { for i in 1..ring.len() { points.push(ring[i]) } }
+    let gaps: Vec<Halfway> = []
+    for direction in 0..4u64 {
+        points.sort_by { (a: geo.WorldPoint, b: geo.WorldPoint) -> std.Ordering =>
+            let one: (i64, i64) = order_from(direction, a)
+            let two: (i64, i64) = order_from(direction, b)
+            one.0.cmp(two.0).then(one.1.cmp(two.1))
+        }
+        for i in 1..points.len() {
+            let a: geo.WorldPoint = points[i - 1]
+            let b: geo.WorldPoint = points[i]
+            let length: f64 = distance(a, b)
+            if length > least { gaps.push(Halfway { middle: geo.WorldPoint { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, length }) }
+        }
+    }
+    gaps.sort_by { (a: Halfway, b: Halfway) -> std.Ordering => if a.length > b.length { .Less } else if a.length < b.length { .Greater } else { .Equal } }
+    gaps
+}
+
+/// What to sort a point by, looking from one of four directions.
+priv fn order_from(direction: u64, p: geo.WorldPoint) -> (i64, i64) {
+    match direction {
+        0 => (p.y, p.x),
+        1 => (p.x, p.y),
+        2 => (p.x - p.y, p.x + p.y),
+        _ => (p.x + p.y, p.x - p.y),
+    }
+}
+
+/// Offers `best` the places on grids over the box around `ring`, until one has `enough` room.
+priv fn LabelShape.try_grids(s: LabelShape, ring: Vec<geo.WorldPoint>, enough: f64, mut best: Anchor) {
+    let box = geo.Box { min: ring[0], max: ring[0] }
+    for p in ring { box.add(p) }
+    let wide: i64 = box.max.x - box.min.x
+    let tall: i64 = box.max.y - box.min.y
+    let steps: i64 = 2
+    while steps < 32 && wide > 2 * steps && tall > 2 * steps {
+        for x in 1..steps {
+            for y in 1..steps { best.offer(s, geo.WorldPoint { x: box.min.x + x * wide / steps, y: box.min.y + y * tall / steps }) }
+        }
+        if best.room > enough { return }
+        steps *= 2
+    }
+}

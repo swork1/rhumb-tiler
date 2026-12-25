@@ -21,7 +21,7 @@ pub fn Features.multiply_by(mut fs: Features, multiplier: Multiplier) { fs.multi
 fn Features.multiplies(fs: Features) -> bool { fs.multiplier.is_any() }
 
 /// Whether each tile chooses which points to thin out, instead of the zoom.
-fn Features.thins_in_tiles(fs: Features) -> bool { fs.multiplies() || fs.dropped is .Some(_) || fs.thins_shapes() }
+fn Features.thins_in_tiles(fs: Features) -> bool { fs.multiplies() || fs.dropped is .Some(_) || fs.thins_shapes() || fs.labels.wanted }
 
 fn Multiplier.is_any(m: Multiplier) -> bool { m.times > 1 || m.density > 0 }
 

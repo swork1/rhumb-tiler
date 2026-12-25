@@ -20,7 +20,7 @@ fn ZoomTiles.sort_values(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, f
         let values: Vec<SortValue> = []
         for k in 0..by.len() {
             values.push(if by[k].by is .Size {
-                .Number(size_of(members[i].rank, drawn.kind_of(i), points, features).to_f64())
+                .Number(size_of(members[i].rank, features.head(features.at(members[i].rank)).kind(), points, features).to_f64())
             } else if keys[k] is .Some(key) {
                 value_of(drawn, i, key)
             } else {
