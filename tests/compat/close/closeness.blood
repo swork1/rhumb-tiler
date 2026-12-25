@@ -1,0 +1,68 @@
+/// How far off a number may be, and the outputs that may differ in nothing else.
+namespace compat_close
+
+/// How far a number may be from Tippecanoe's: a share of it, or a few for a small one.
+@derive(Copy)
+pub struct Leeway {
+    pub few: f64,
+    pub share: f64,
+}
+
+pub const BYTES: Leeway = Leeway { few: 32.0, share: 0.10 }
+/// Features go in steps, and a slightly smaller tile can stop a whole step earlier. Where that took 14%, our
+/// tiles were the same as Tippecanoe's with a limit 1% lower.
+pub const FEATURES: Leeway = Leeway { few: 5.0, share: 0.15 }
+/// How many times more or fewer a zoom may have drawn a tile again on a coarser grid.
+pub const REDRAWN: Leeway = Leeway { few: 2.0, share: 0.10 }
+
+pub fn Leeway.allows(l: Leeway, ours: f64, theirs: f64) -> bool {
+    let most: f64 = l.share * theirs
+    (ours - theirs).abs() <= (if most > l.few { most } else { l.few })
+}
+
+const SIZE_MARK: str = "\"bytes\": "
+
+/// What differs besides the compressed sizes of tiles.
+pub fn text_differences(actual: str, expected: str) -> Vec<str> {
+    let ours = actual.lines()
+    let theirs = expected.lines()
+    if ours.len() != theirs.len() { return ["one output has more lines than the other"] }
+    let sizes: Vec<u64> = []
+    let their_sizes: Vec<u64> = []
+    for i in 0..ours.len() {
+        if without_sizes(ours[i], mut sizes) != without_sizes(theirs[i], mut their_sizes) {
+            return ["line ${i + 1} differs in more than compressed sizes:\n  ${start_of(ours[i])}\n  ${start_of(theirs[i])}"]
+        }
+    }
+    let problems: Vec<str> = []
+    for i in 0..sizes.len() {
+        if !BYTES.allows(sizes[i].to_f64(), their_sizes[i].to_f64()) {
+            problems.push("a tile takes ${sizes[i]} bytes, too far from ${their_sizes[i]}")
+        }
+    }
+    problems
+}
+
+/// The line with `_` for every size, which goes into `sizes`.
+priv fn without_sizes(line: str, mut sizes: Vec<u64>) -> str {
+    let out: str = ""
+    let from: u64 = 0
+    while (try line.find_from(SIZE_MARK, from)).ok() is .Some(at) {
+        let start: u64 = at + SIZE_MARK.len()
+        let end: u64 = digits_end(line, start)
+        out.push(line[from..start])
+        // A number too long to read stays in the text, so that it still has to be the same.
+        if (try std.num.parse_u64(line[start..end])).ok() is .Some(size) {
+            sizes.push(size)
+            out.push("_")
+        } else {
+            out.push(line[start..end])
+        }
+        from = end
+    }
+    out.push(line[from..line.len()])
+    out
+}
+
+/// Enough of a line to recognize it.
+priv fn start_of(line: str) -> str { line[0..line.floor_char_boundary(std.num.min(line.len(), 300))] }

@@ -1,0 +1,158 @@
+/// Comparing the tiles of two outputs.
+namespace compat_close
+
+/// The tiles in the file `tileset` that take more than `limit` bytes for each group of features.
+pub fn limit_problems(tileset: str, limit: u64, output: std.json.Value, tiles: [Tile]) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, bsqlite.Error, mbtiles.Impossible, Odd } {
+    if !std.sys.Fs.exists(tileset)? { return ["$tileset is not there to check its tiles"] }
+    let problems: Vec<str> = []
+    let reader = mbtiles.Reader.open(tileset)?
+    defer mbtiles.Reader.close(move reader)
+    let places = reader.places()?
+    if places.len() != tiles.len() { problems.push("the tileset has ${places.len()} tiles, not ${tiles.len()}") }
+    for place in places {
+        let at = Tile { z: place.z.to_u64(), x: place.x.to_u64(), y: place.y.to_u64(), index: 0 }
+        let .Some(tile) = find(tiles, at) else {
+            problems.push("tile ${at.name()} is only in the tileset")
+            continue
+        }
+        let size: u64 = (reader.tile(place)? ?? []).len()
+        let counted = count_groups(layers_of(output, tile)?)?
+        let most: u64 = if counted.groups > 0 { limit * counted.features / counted.groups } else { limit }
+        if size > most { problems.push("tile ${at.name()} takes $size bytes, over the limit of $most") }
+    }
+    problems
+}
+
+/// The tile at the same place, in a sorted list.
+priv fn find(tiles: [Tile], at: Tile) -> Option<Tile> {
+    let low: u64 = 0
+    let high: u64 = tiles.len()
+    while low < high {
+        let middle: u64 = low + (high - low) / 2
+        match tiles[middle].order(at) {
+            .Equal => return .Some(tiles[middle]),
+            .Less => low = middle + 1,
+            .Greater => high = middle,
+        }
+    }
+    .None
+}
+
+pub fn tile_differences(ours: std.json.Value, theirs: std.json.Value, rules: Rules) -> Vec<str> fails { Odd } {
+    let a = tiles_of(ours)?
+    let b = tiles_of(theirs)?
+    let problems: Vec<str> = []
+    for tile in b {
+        if find(a, tile) is .None { problems.push("tile ${tile.name()} is only in Tippecanoe's output") }
+    }
+    for tile in a {
+        let .Some(other) = find(b, tile) else {
+            problems.push("tile ${tile.name()} is only in our output")
+            continue
+        }
+        let layers: view std.json.Value = layers_of(ours, tile)?
+        let their_layers: view std.json.Value = layers_of(theirs, other)?
+        if layer_names(layers)? != layer_names(their_layers)? {
+            problems.push("tile ${tile.name()} has other layers")
+            continue
+        }
+        for i in 0..layers.len() {
+            let layer: view std.json.Value = item(layers, i)?
+            let name: str = layer_name(layer)?
+            for p in layer_differences(layer, layer_called(their_layers, name)?, rules)? {
+                problems.push("tile ${tile.name()}, layer $name: $p")
+            }
+        }
+    }
+    problems
+}
+
+priv fn layer_names(layers: std.json.Value) -> Vec<str> fails { Odd } {
+    let names: Vec<str> = []
+    for i in 0..layers.len() { names.push(layer_name(item(layers, i)?)?) }
+    names.sort()
+    names
+}
+
+priv fn layer_called(layers: std.json.Value, name: str) -> view std.json.Value from { layers } fails { Odd } {
+    for i in 0..layers.len() {
+        if layer_name(item(layers, i)?)? == name { return item(layers, i)? }
+    }
+    fail Odd { what: "layer $name is missing" }
+}
+
+pub fn layer_differences(ours: std.json.Value, theirs: std.json.Value, rules: Rules) -> Vec<str> fails { Odd } {
+    let extent: u64 = whole(member(ours, "properties")?, "extent")?
+    let their_extent: u64 = whole(member(theirs, "properties")?, "extent")?
+    let a: view std.json.Value = member(ours, "features")?
+    let b: view std.json.Value = member(theirs, "features")?
+    if !FEATURES.allows(a.len().to_f64(), b.len().to_f64()) { return ["${a.len()} features, too far from ${b.len()}"] }
+    if std.num.max(extent, their_extent) > 2 * std.num.min(extent, their_extent) {
+        return ["extent $extent is too far from $their_extent"]
+    }
+    if rules.merges { return merged_differences(a, b)? }
+    // On another grid, only the coordinates may be different.
+    let how = Written { shapes: extent == their_extent, groups: rules.times == 1 }
+    let missing: u64 = if a.len() <= b.len() { not_in(a, b, how)? } else { not_in(b, a, how)? }
+    if missing > 0 { ["$missing features are not in the larger set"] } else { [] }
+}
+
+/// What to compare of a feature.
+@derive(Copy)
+pub struct Written {
+    /// Whole shapes, or only what kind of shape it is.
+    pub shapes: bool,
+    /// The attributes about groups too.
+    pub groups: bool,
+}
+
+/// How many features of `fewer` are not in `more`. One that is there twice has to be there twice in both.
+priv fn not_in(fewer: std.json.Value, more: std.json.Value, how: Written) -> u64 fails { Odd } {
+    let left = Map.new<str, u64>()
+    for i in 0..more.len() {
+        let text: str = feature_text(item(more, i)?, how)?
+        let before: u64 = left.get(text) ?? 0
+        left.insert(move text, before + 1)
+    }
+    let missing: u64 = 0
+    for i in 0..fewer.len() {
+        let text: str = feature_text(item(fewer, i)?, how)?
+        let before: u64 = left.get(text) ?? 0
+        if before == 0 { missing += 1 } else { left.insert(move text, before - 1) }
+    }
+    missing
+}
+
+/// A feature as text that is the same for the same feature, whatever the order of its attributes.
+priv fn feature_text(feature: std.json.Value, how: Written) -> str fails { Odd } {
+    let out: str = ""
+    for name in names_in(feature, feature)? {
+        let value: view std.json.Value = member(feature, name)?
+        out.push("$name:")
+        match name {
+            "geometry" if !how.shapes => out.push(member(value, "type")?.encode()),
+            "properties" => {
+                for attribute in names_in(value, value)? {
+                    if !how.groups && about_groups(attribute) { continue }
+                    out.push(std.json.encode(attribute))
+                    out.push(member(value, attribute)?.encode())
+                }
+            }
+            _ => push_sorted(mut out, value)?,
+        }
+        out.push("\n")
+    }
+    out
+}
+
+/// Writes a value with the names in every object in order.
+priv fn push_sorted(mut out: str, value: std.json.Value) fails { Odd } {
+    if !value.is_object() {
+        out.push(value.encode())
+        return
+    }
+    for name in names_in(value, value)? {
+        out.push(std.json.encode(name))
+        push_sorted(mut out, member(value, name)?)?
+    }
+}

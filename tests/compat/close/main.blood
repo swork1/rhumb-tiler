@@ -1,0 +1,116 @@
+/// `compat-close ACTUAL EXPECTED`: compares two outputs that may differ only because we compress tiles with
+/// Blood's gzip, not zlib. `scripts/compat.sh` uses it in place of `cmp` for the tests in
+/// `tests/compat/blood-compression.txt`.
+///
+/// Compressed sizes may be a little off. Where a test limits the size of tiles (-M), every tile has to be
+/// within the limit, and the tiles, layers, and metadata have to be the same. A tile may keep a few features
+/// more or fewer, but then the smaller set has to be a part of the larger one. Where features are merged
+/// (--coalesce-), which ones are can differ too, but together they have to draw the same: every point, and the
+/// same area.
+///
+/// With --retain-points-multiplier, a tile may take as many times the limit as it has features for each group.
+/// Which feature leads a group, and the numbers of the features, can then differ too, but each tile has to
+/// have groups that are small enough and numbers without gaps.
+namespace compat_close
+
+/// How many problems are shown.
+const SHOWN: u64 = 20
+
+/// An output that is not what `tippecanoe-decode` prints.
+pub struct Odd {
+    pub what: str,
+}
+
+/// What the name of a test says about how to compare its output.
+@derive(Copy)
+pub struct Rules {
+    /// The largest size of a tile in bytes. Without one, only compressed sizes may differ.
+    pub limit: Option<u64>,
+    /// How many features a group has at most, which is also how many times the limit a tile may take.
+    pub times: u64,
+    pub merges: bool,
+}
+
+pub fn Rules.of(path: str) -> Rules {
+    let name: str = path[last_slash(path)..path.len()]
+    Rules {
+        limit: number_after(name, "_-M"),
+        times: number_after(path, "--retain-points-multiplier_") ?? 1,
+        merges: path.contains("--coalesce-"),
+    }
+}
+
+priv fn last_slash(path: str) -> u64 {
+    let after: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) == '/' { after = i + 1 }
+    }
+    after
+}
+
+/// The first number that comes right after `mark`.
+priv fn number_after(text: str, mark: str) -> Option<u64> {
+    let from: u64 = 0
+    loop {
+        let at: u64 = text.find_from(mark, from) catch { NotFound {} => return .None }
+        let start: u64 = at + mark.len()
+        let end: u64 = digits_end(text, start)
+        if end > start { return (try std.num.parse_u64(text[start..end])).ok() }
+        from = start
+    }
+}
+
+/// Where the digits that start at `at` end.
+fn digits_end(text: str, at: u64) -> u64 {
+    let end: u64 = at
+    while end < text.len() && text.byte(end) >= '0' && text.byte(end) <= '9' { end += 1 }
+    end
+}
+
+/// Everything that may not differ but does.
+fn problems_between(path: str, expected_path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, bsqlite.Error, mbtiles.Impossible, Odd } {
+    let actual: str = std.sys.Fs.read_text(path)?
+    let expected: str = std.sys.Fs.read_text(expected_path)?
+    let rules = Rules.of(path)
+    let .Some(limit) = rules.limit else { return text_differences(actual, expected) }
+    let ours = std.json.Value.parse(actual)?
+    let theirs = std.json.Value.parse(expected)?
+    let tiles = tiles_of(ours)?
+    let problems = limit_problems(tileset_of(path), limit, ours, tiles)?
+    problems.append_move(metadata_differences(ours, theirs, rules.times)?)
+    if rules.times > 1 { problems.append_move(group_problems(ours, tiles, rules.times)?) }
+    problems.append_move(tile_differences(ours, theirs, rules)?)
+    problems
+}
+
+/// The tileset that an output was read from.
+priv fn tileset_of(path: str) -> str {
+    if path.ends_with(".out") { "${path[0..path.len() - 4]}.mbtiles" } else { path.clone() }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("usage: compat-close ACTUAL EXPECTED")
+            return 2
+        }
+        try {
+            let problems = problems_between(args[0], args[1])?
+            for i in 0..std.num.min(problems.len(), SHOWN) { std.sys.Stdio.write_out("${args[0]}: ${problems[i]}\n")? }
+            if problems.len() > 0 { 1 } else { 0 }
+        } catch {
+            Odd { what } => stopped(args[0], what)
+            std.sys.IoError { kind, .. } => stopped(args[0], kind.message())
+            std.json.Bad { .. } => stopped(args[0], "an output is not JSON")
+            std.Malformed { .. } => stopped(args[0], "an output is not UTF-8")
+            mbtiles.Impossible { row } => stopped(args[0], "the tileset has an impossible tile: $row")
+            e => stopped(args[0], "cannot read the tileset: $e")
+        }
+    }
+}
+
+priv fn stopped(path: str, why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("compat-close: $path: $why")
+    1
+}

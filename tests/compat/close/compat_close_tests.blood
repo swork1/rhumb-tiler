@@ -1,0 +1,133 @@
+namespace compat_close
+
+/// A layer of points, one for each text in `features`.
+fn layer(extent: u64, features: [str]) -> std.json.Value fails { std.json.Bad } {
+    let list: str = ""
+    for f in features {
+        if list.len() > 0 { list.push(",") }
+        list.push(f)
+    }
+    std.json.Value.parse("{\"properties\":{\"layer\":\"a\",\"extent\":$extent},\"features\":[$list]}")?
+}
+
+fn dot(x: u64, properties: str) -> str {
+    "{\"type\":\"Feature\",\"properties\":{$properties},\"geometry\":{\"type\":\"Point\",\"coordinates\":[$x,1]}}"
+}
+
+fn square(size: u64) -> str {
+    "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[$size,0],[$size,$size],[0,$size],[0,0]]]}}"
+}
+
+const EXACT: Rules = Rules { limit: .Some(100), times: 1, merges: false }
+
+test "the name of a test says how to compare" {
+    let plain = Rules.of("tests/a_-M5/out/-z5.json.check.out")
+    assert plain.limit is .None && plain.times == 1 && !plain.merges
+    let all = Rules.of("tests/a/out/-z1_-Mx_-M500_--retain-points-multiplier_3_--coalesce-densest-as-needed.json.check.out")
+    assert all.limit == .Some(500)
+    assert all.times == 3
+    assert all.merges
+}
+
+test "compressed sizes may be a little off" {
+    assert text_differences("{\"bytes\": 1000}\nb\n", "{\"bytes\": 1090}\nb\n").len() == 0
+    assert text_differences("\"bytes\": 10, \"bytes\": 60", "\"bytes\": 40, \"bytes\": 60").len() == 0
+    assert text_differences("\"bytes\": 1000", "\"bytes\": 1200") == ["a tile takes 1000 bytes, too far from 1200"]
+}
+
+test "nothing else in the text may differ" {
+    assert text_differences("a\nb", "a").len() == 1
+    assert text_differences("a\nb", "a\nc") == ["line 2 differs in more than compressed sizes:\n  b\n  c"]
+    assert text_differences("\"bytes\": 7", "\"bytes\": x").len() == 1
+}
+
+test "a few features more or fewer are fine if the rest is the same" {
+    let few = layer(4096, [dot(1, "\"a\":1,\"b\":2"), dot(2, "")])?
+    let more = layer(4096, [dot(2, ""), dot(1, "\"b\":2,\"a\":1"), dot(3, "")])?
+    let other = layer(4096, [dot(1, "\"a\":1,\"b\":3"), dot(2, ""), dot(3, "")])?
+    assert layer_differences(few, more, EXACT)?.len() == 0
+    assert layer_differences(more, few, EXACT)?.len() == 0
+    assert layer_differences(few, other, EXACT)? == ["1 features are not in the larger set"]
+}
+
+test "a feature that is there twice has to be there twice" {
+    let twice = layer(4096, [dot(1, ""), dot(1, "")])?
+    let once = layer(4096, [dot(1, ""), dot(2, "")])?
+    assert layer_differences(twice, once, EXACT)?.len() == 1
+}
+
+test "too many features fewer is a problem" {
+    let many: Vec<str> = []
+    for i in 0..6 { many.push(dot(i, "")) }
+    assert layer_differences(layer(4096, [])?, layer(4096, many)?, EXACT)? == ["0 features, too far from 6"]
+}
+
+test "on another grid only the coordinates may differ" {
+    let fine = layer(4096, [dot(10, "\"a\":1")])?
+    assert layer_differences(fine, layer(2048, [dot(5, "\"a\":1")])?, EXACT)?.len() == 0
+    assert layer_differences(fine, layer(2048, [dot(5, "\"a\":2")])?, EXACT)?.len() == 1
+    assert layer_differences(fine, layer(4096, [dot(5, "\"a\":1")])?, EXACT)?.len() == 1
+    assert layer_differences(fine, layer(1024, [dot(5, "\"a\":1")])?, EXACT)?.len() == 1
+}
+
+test "merged features have to draw the same" {
+    let rules = Rules { limit: .Some(100), times: 1, merges: true }
+    let a = layer(4096, [dot(1, ""), dot(2, ""), square(1000)])?
+    assert layer_differences(a, layer(4096, [square(1000), dot(2, "\"n\":1"), dot(1, "")])?, rules)?.len() == 0
+    assert layer_differences(a, layer(4096, [square(1000), dot(2, ""), dot(3, "")])?, rules)? == ["other points are drawn"]
+    assert layer_differences(a, layer(4096, [square(1010), dot(2, ""), dot(1, "")])?, rules)?.len() == 1
+}
+
+fn grouped(number: u64, first: bool) -> str { dot(1, "\"$GROUP_FIRST\":$first,\"$GROUP_SEQUENCE\":$number") }
+
+fn output(tile_layer: std.json.Value) -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse("{\"properties\":{},\"features\":[{\"properties\":{\"zoom\":0,\"x\":0,\"y\":0},\"features\":[${tile_layer.encode()}]}]}")?
+}
+
+fn count_group_problems(features: [str], times: u64) -> u64 fails { std.json.Bad, Odd } {
+    let out = output(layer(4096, features)?)?
+    group_problems(out, tiles_of(out)?, times)?.len()
+}
+
+test "groups are small enough and numbered without gaps" {
+    assert count_group_problems([grouped(1, true), grouped(0, false), grouped(2, true)], 2)? == 0
+    assert count_group_problems([grouped(0, true), grouped(2, false)], 2)? == 1
+    assert count_group_problems([grouped(0, false), grouped(1, true)], 2)? == 1
+    assert count_group_problems([grouped(0, true), grouped(1, false), grouped(2, false)], 2)? == 1
+    assert count_group_problems([dot(1, "")], 2)? == 2
+}
+
+test "what is only about groups may differ between features" {
+    let rules = Rules { limit: .Some(100), times: 2, merges: false }
+    let a = layer(4096, [grouped(0, true)])?
+    let b = layer(4096, [grouped(1, false)])?
+    assert layer_differences(a, b, rules)?.len() == 0
+    assert layer_differences(a, b, EXACT)?.len() == 1
+}
+
+fn metadata(rows: str) -> std.json.Value fails { std.json.Bad } { std.json.Value.parse("{\"properties\":{$rows}}")? }
+
+test "metadata has to be the same, except for what depends on sizes" {
+    let a = metadata("\"name\":\"n\",\"strategies\":\"[{\\\"dropped_as_needed\\\":100,\\\"dropped_by_rate\\\":10},{}]\"")?
+    let b = metadata("\"name\":\"n\",\"strategies\":\"[{\\\"dropped_as_needed\\\":110,\\\"dropped_by_rate\\\":13},{}]\"")?
+    let c = metadata("\"name\":\"m\",\"more\":\"1\"")?
+    assert metadata_differences(a, a, 1)?.len() == 0
+    assert metadata_differences(a, b, 1)? == ["zoom 0: dropped_by_rate is 10.0, not 13.0"]
+    assert metadata_differences(a, b, 2)?.len() == 0
+    assert metadata_differences(a, c, 1)? == ["metadata row more differs", "metadata row name differs", "strategies list another number of zooms"]
+}
+
+test "tiles have to be within the limit" {
+    provide { std.sys.MemFs } {
+        let w = mbtiles.Writer.create("/t.mbtiles")?
+        defer mbtiles.Writer.close(move w)
+        w.add_tile(mbtiles.TileRow { z: 0, x: 0, y: 0, data: [1, 2, 3, 4] })?
+        w.finish([])?
+        let plain = output(layer(4096, [dot(1, "")])?)?
+        assert limit_problems("/t.mbtiles", 4, plain, tiles_of(plain)?)?.len() == 0
+        assert limit_problems("/t.mbtiles", 3, plain, tiles_of(plain)?)? == ["tile 0/0/0 takes 4 bytes, over the limit of 3"]
+        assert limit_problems("/none.mbtiles", 3, plain, tiles_of(plain)?)?.len() == 1
+        let pairs = output(layer(4096, [grouped(0, true), grouped(1, false)])?)?
+        assert limit_problems("/t.mbtiles", 2, pairs, tiles_of(pairs)?)?.len() == 0
+    }
+}

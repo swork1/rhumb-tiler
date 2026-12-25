@@ -1,0 +1,57 @@
+/// Comparing the metadata of two tilesets.
+namespace compat_close
+
+/// What the numbers about each zoom may differ by, if they may. With groups, a feature that is dropped takes
+/// those in its group along, and those count as thinned out.
+priv fn leeway_for(name: str, times: u64) -> Option<Leeway> {
+    match name {
+        "tile_size_desired" => .Some(BYTES),
+        "dropped_as_needed" | "coalesced_as_needed" => .Some(FEATURES),
+        "dropped_by_rate" if times > 1 => .Some(FEATURES),
+        "detail_reduced" => .Some(REDRAWN),
+        _ => .None,
+    }
+}
+
+pub fn metadata_differences(ours: std.json.Value, theirs: std.json.Value, times: u64) -> Vec<str> fails { Odd, std.json.Bad } {
+    let a: view std.json.Value = member(ours, "properties")?
+    let b: view std.json.Value = member(theirs, "properties")?
+    let problems: Vec<str> = []
+    for name in names_in(a, b)? {
+        if name != "strategies" && !same_member(a, b, name) { problems.push("metadata row $name differs") }
+    }
+    let zooms = strategies(a)?
+    let their_zooms = strategies(b)?
+    let count: u64 = zooms.len()
+    if count != their_zooms.len() { problems.push("strategies list another number of zooms") }
+    for zoom in 0..std.num.min(count, their_zooms.len()) {
+        let x: view std.json.Value = item(zooms, zoom)?
+        let y: view std.json.Value = item(their_zooms, zoom)?
+        for name in names_in(x, y)? {
+            let mine: f64 = number_or_0(x, name)?
+            let other: f64 = number_or_0(y, name)?
+            if mine == other { continue }
+            if leeway_for(name, times) is .Some(leeway) && leeway.allows(mine, other) { continue }
+            problems.push("zoom $zoom: $name is $mine, not $other")
+        }
+    }
+    problems
+}
+
+/// What was done at each zoom to make tiles fit. It is stored as text.
+priv fn strategies(rows: std.json.Value) -> std.json.Value fails { Odd, std.json.Bad } {
+    let .Some(stored) = rows.get_view("strategies") else { return std.json.Value.parse("[]")? }
+    let .Some(text) = stored.as_str() else { fail Odd { what: "strategies is not text" } }
+    std.json.Value.parse(text)?
+}
+
+priv fn number_or_0(zoom: std.json.Value, name: str) -> f64 fails { Odd } {
+    let .Some(found) = zoom.get_view(name) else { return 0.0 }
+    found.as_f64() ?? fail Odd { what: "strategies: $name is not a number" }
+}
+
+priv fn same_member(a: std.json.Value, b: std.json.Value, name: str) -> bool {
+    let .Some(x) = a.get_view(name) else { return false }
+    let .Some(y) = b.get_view(name) else { return false }
+    x == y
+}
