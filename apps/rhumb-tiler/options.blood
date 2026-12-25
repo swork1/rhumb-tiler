@@ -63,6 +63,8 @@ pub struct Options {
     pub last_simplification: Option<f64>,
     /// Whether to keep every point where lines meet.
     pub keep_nodes: bool,
+    /// Whether zooms below the highest draw lines and polygons as stairs.
+    pub draw_stairs: bool,
     /// Whether small polygons are left as they are instead of being turned into squares or dropped.
     pub no_tiny_polygons: bool,
     /// Whether that applies only at the highest zoom.
@@ -130,6 +132,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         simplification: 1.0,
         last_simplification: .None,
         keep_nodes: false,
+        draw_stairs: false,
         no_tiny_polygons: false,
         no_tiny_at_max: false,
         tiny_size: 2,
@@ -245,6 +248,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "no-line-simplification" => o.simplify = false,
         "simplify-only-low-zooms" => o.simplify_last = false,
         "no-simplification-of-shared-nodes" => o.keep_nodes = true,
+        "grid-low-zooms" => o.draw_stairs = true,
         "no-tiny-polygon-reduction" => o.no_tiny_polygons = true,
         "no-tiny-polygon-reduction-at-maximum-zoom" => o.no_tiny_at_max = true,
         "tiny-polygon-size" => o.tiny_size = parse_tiny_size(value)?,

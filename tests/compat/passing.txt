@@ -25,6 +25,8 @@ tests/empty-linestring/out/-ac.json
 tests/epsg-3857/out/-yNAME_-z5_-sEPSG%3a3857.json
 tests/feature-filter/out/-z0_-Jtests%2ffeature-filter%2ffilter.json
 tests/geometry/out/-z3.json
+tests/grid-aligned/out/-z11_-D7_--grid-low-zooms.json
+tests/grid-unaligned/out/-z11_-D7_--grid-low-zooms.json
 tests/high-longitude/out/-z1.json
 tests/highzoom/out/-z30.json
 tests/id/out/-Z11.json
@@ -72,6 +74,7 @@ tests/ne_110m_admin_0_countries/out/-z0_--tiny-polygon-size_50_--order-largest-f
 tests/ne_110m_admin_0_countries/out/-z0_--tiny-polygon-size_50_--simplification_50.json
 tests/ne_110m_admin_0_countries/out/-z1_-yname_--no-simplification-of-shared-nodes.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname.json
+tests/ne_110m_admin_0_countries/out/-z4_-yname_--grid-low-zooms_-D8.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname_--no-tiny-polygon-reduction.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname_-S4.json
 tests/ne_110m_admin_0_countries/out/-z4_-yname_-S4_--simplification-at-maximum-zoom_2.json

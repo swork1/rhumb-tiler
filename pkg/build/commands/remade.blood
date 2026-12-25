@@ -45,6 +45,7 @@ priv fn Features.empty_for(fs: Features, tile: geo.TileId) -> Features {
     made.keeps_nodes = fs.keeps_nodes
     made.tiny_size = fs.tiny_size
     made.tiny_mode = fs.tiny_mode
+    made.stairs = fs.stairs
     made
 }
 

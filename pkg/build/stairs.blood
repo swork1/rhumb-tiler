@@ -1,0 +1,56 @@
+/// Drawing lines and polygons as stairs, for data in squares: below the highest zoom, their edges then only run
+/// along the grid of the tile. A square of the data either fills whole units or disappears, so that no seams or
+/// slivers show.
+namespace build
+
+/// Draws lines and polygons as stairs below the highest zoom, instead of simplifying them. Tiny polygons are
+/// then not reduced to squares at any zoom. Call this before adding features.
+pub fn Features.draw_stairs(mut fs: Features) { fs.stairs = true }
+
+/// Adds the points of the stairs from `from` to `to`, both included, or only one if they are the same. Points
+/// are in units of the grid. Stairs are the same in both directions: they are worked out from the south.
+fn add_stairs(from: geo.WorldPoint, to: geo.WorldPoint, mut out: Vec<geo.WorldPoint>) {
+    let (a, b) = if from.y < to.y { (to, from) } else { (from, to) }
+    let stairs: Vec<geo.WorldPoint> = [a]
+    let east: i64 = if a.x < b.x { 1 } else { -1 }
+    let wide: i64 = (b.x - a.x) * east
+    let tall: i64 = a.y - b.y
+    let long: i64 = std.num.max(wide, tall)
+    let short: i64 = std.num.min(wide, tall)
+    for step in 0..short {
+        // The step sideways comes with this unit of the long way.
+        let along: i64 = (step * long + long / 2) / short + 1
+        if wide > tall {
+            stairs.push(geo.WorldPoint { x: a.x + along * east, y: a.y - step })
+            stairs.push(geo.WorldPoint { x: a.x + along * east, y: a.y - step - 1 })
+        } else {
+            if along > 1 { stairs.push(geo.WorldPoint { x: a.x + step * east, y: a.y - along + 1 }) }
+            stairs.push(geo.WorldPoint { x: a.x + (step + 1) * east, y: a.y - along + 1 })
+        }
+    }
+    if stairs[stairs.len() - 1] != b { stairs.push(b) }
+    if from.y < to.y { stairs.reverse() }
+    for p in stairs { out.push(p) }
+}
+
+/// The rings of a polygon as stairs, in the units they come in, which are world units from the corner of a tile
+/// of zoom `z`. Like Tippecanoe's, they have each point of the polygon twice, which matters where something has
+/// to stand in for them.
+fn stair_rings(rings: Vec<repair.Ring>, z: u8, detail: u8) -> Vec<repair.Ring> {
+    let unit: i64 = 1 << (32 - z - detail).to_i64()
+    let out: Vec<repair.Ring> = Vec.with_capacity(rings.len())
+    for ring in rings {
+        let corners: Vec<geo.WorldPoint> = [in_units(geo.local_point(p, z, detail)) for p in ring.points]
+        let points: Vec<geo.WorldPoint> = []
+        if corners.len() > 0 {
+            points.push(corners[0])
+            for i in 0..corners.len() { add_stairs(corners[i], corners[(i + 1) % corners.len()], mut points) }
+            // Rings come without their closing point.
+            points.truncate(points.len() - 1)
+        }
+        out.push(repair.Ring { points: [geo.WorldPoint { x: p.x * unit, y: p.y * unit } for p in points], outer: ring.outer })
+    }
+    out
+}
+
+fn in_units(p: geo.TilePoint) -> geo.WorldPoint { geo.WorldPoint { x: p.x.to_i64(), y: p.y.to_i64() } }
