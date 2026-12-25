@@ -13,7 +13,7 @@ fn ZoomTiles.tidied(t: ZoomTiles, parts: Vec<Vec<geo.TilePoint>>, kind: mvt.Geom
         }
         .LineString => {
             let whole: Vec<Vec<geo.TilePoint>> = connected(parts)
-            let .Some(tolerance) = t.lines.tolerance else { return whole }
+            let .Some(tolerance) = t.lines.merged_tolerance else { return whole }
             let edges: Option<EdgeNodes> = if features.keeps_nodes { .Some(t.polygons.edges.without(tile_key(tile), [])) } else { .None }
             // As in Tippecanoe, tile units count as zoom 32.
             let method: simplify.Method = features.method_at(32)

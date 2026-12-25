@@ -12,6 +12,10 @@ pub const BYTES: Leeway = Leeway { few: 32.0, share: 0.10 }
 /// Features go in steps, and a slightly smaller tile can stop a whole step earlier. Where that took 14%, our
 /// tiles were the same as Tippecanoe's with a limit 1% lower.
 pub const FEATURES: Leeway = Leeway { few: 5.0, share: 0.15 }
+/// The same where the map can end early, for a tile and for how many a zoom merged. There, a zoom merges only in the
+/// tiles that did not end the map, so there are few, and a step more or less counts for more.
+pub const FEATURES_LEFT: Leeway = Leeway { few: 5.0, share: 0.35 }
+pub const MERGED: Leeway = Leeway { few: 5.0, share: 0.50 }
 /// How many times more or fewer a zoom may have drawn a tile again on a coarser grid.
 pub const REDRAWN: Leeway = Leeway { few: 2.0, share: 0.10 }
 

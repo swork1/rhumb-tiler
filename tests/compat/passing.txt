@@ -128,6 +128,7 @@ tests/ne_110m_populated_places/out/-z0_-C.%2ftests%2ffilter%2fnull.json
 tests/ne_110m_populated_places/out/-z0_-r1_-yNAME_-ySOV0NAME_-yELEVATION_-YNAME%3aCity_-YSOV0NAME%3aCountry.json
 tests/ne_110m_populated_places/out/-z0_-r2_-B3_-yNAME_--retain-points-multiplier_3_--order-by_NAME.json
 tests/ne_110m_populated_places/out/-z0_-r2_-B3_-yNAME_--retain-points-multiplier_3_--preserve-input-order.json
+tests/ne_110m_populated_places/out/-z20_-r1_--generate-variable-depth-tile-pyramid_--limit-tile-feature-count_50.json
 tests/ne_110m_populated_places/out/-z3_-K20_-r1_-yNAME_-k2.json
 tests/ne_110m_populated_places/out/-z3_-b0_--accumulate-numeric-attributes_numnum_--set-attribute_accum%3a1_--set-attribute_accum2%3a1_--accumulate-attribute_accum%3asum_--retain-points-multiplier_3.json
 tests/ne_110m_populated_places/out/-z3_-r1_--limit-tile-feature-count_3.json

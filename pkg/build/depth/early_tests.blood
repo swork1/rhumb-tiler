@@ -1,0 +1,49 @@
+namespace build
+
+const TO_3: ZoomRange = ZoomRange { min: 0, max: 3 }
+
+/// The tiles of every zoom, as "zoom/column/row:features", for features where the map may end early. Tiles can have
+/// `most` features.
+fn pyramid(mut fs: Features, most: u64) -> str fails { TooBig, BadCommand } {
+    fs.end_early(500_000)
+    fs.sort(.Geographic)
+    let out: str = ""
+    for z in 0u8..=3 {
+        let tiles = place_features(mut fs, TO_3, z)
+        if tiles.is_past_end(fs) { return "$out end" }
+        let fit = ZoomFit.new(Limits { features: .Some(most), ..FREE }, TO_3, z)
+        loop {
+            while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(t) { out = "$out ${t.id.z}/${t.id.x}/${t.id.y}:${features_in(t)?}" }
+            if !fit.again(mut tiles, mut fs) { break }
+            out = "$out again"
+        }
+    }
+    out
+}
+
+test "the map ends at a tile that holds everything" { assert pyramid(mut packed([pt(10.0, 10.0), pt(-10.0, 10.0)]), 9)? == " 0/0/0:2 end" }
+
+test "the map only ends where all features fit" {
+    // Three features in the northeast, close together, and one in the southwest.
+    let fs = packed([pt(100.0, 10.0), pt(100.1, 10.0), pt(100.2, 10.0), pt(-100.0, -10.0)])
+    fs.shrink_by(.DropInTile)
+    let text: str = pyramid(mut fs, 2)?
+    assert text.starts_with(" 0/0/0:") && text.contains(" 1/0/1:1") && text.contains(" 3/6/3:") && !text.contains(" 2/0/")
+}
+
+test "the map does not end where a feature is thinned out" {
+    let fs = packed([pt(10.0, 10.0), pt(10.1, 10.0), pt(10.2, 10.0)])
+    fs.thin(Thinning { base: 2, rate: 3.0 }, TO_3)
+    assert pyramid(mut fs, 9)? == " 0/0/0:1 1/1/0:1 2/2/1:3 end"
+}
+
+test "a tile right inside one where the map ended can be the fullest" {
+    let fs = packed([pt(100.0, 10.0)])
+    fs.end_early(500_000)
+    fs.sort(.Geographic)
+    fs.depth.ended.add(geo.TileId { z: 1, x: 1, y: 0 })
+    let tiles = place_features(mut fs, ZoomRange { min: 0, max: 2 }, 2)
+    assert tiles.is_past_end(fs) && tiles.placements.len() == 0
+    tiles.count_past_end(mut fs)
+    assert tiles.fullest == .Some(geo.TileId { z: 2, x: 3, y: 1 })
+}

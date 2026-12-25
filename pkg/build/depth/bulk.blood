@@ -1,0 +1,154 @@
+/// About how much data Tippecanoe passes to each tile of a zoom. It goes by that to tell whether a tile can fit in the
+/// finest detail, before it tries. Those are compressed bytes in its temporary files, so this packs the same
+/// things in the same order, and is a little off.
+namespace build
+
+struct Bulk {
+    z: u8,
+    /// The features that each tile gets. None for the first tile, which gets all.
+    looks: Looks,
+    /// What tiles of the zoom before hold. All that a parent holds of a feature goes to each child that the feature is near.
+    parents: RawShapes,
+    /// Tiles of the zoom before with a feature that this zoom thins out, in order.
+    thinned: Vec<u64>,
+    gaps: Vec<u64>,
+    /// Where the first feature in the input starts.
+    first: geo.WorldPoint,
+}
+
+/// Data comes out of the compressor in blocks of about this many bytes, and the last one is not counted.
+const BLOCK: u64 = 20_000
+
+/// The most data that a tile which may take `most` bytes gets if it can be the last. The numbers come from
+/// Tippecanoe.
+fn most_bulk(most: u64) -> u64 { ((most.to_f64() * 0.9 + 33600.0) / 0.6693).to_u64() }
+
+fn Bulk.new(features: Features, range: ZoomRange, z: u8) -> Bulk {
+    let b = Bulk { z, looks: Looks.new(true), parents: RawShapes.new(), thinned: [], gaps: features.world_gaps(), first: features.first_place() }
+    if z == features.grid.top() { return b }
+    b.looks = features.received_at(z, false).looks
+    let before: Received = features.received_at(z - 1, true)
+    if z > range.min && features.commands.before is .None && features.thins_at(z) { b.thinned = features.tiles_with_thinned(before.looks, z) }
+    b.parents = move before.held
+    b
+}
+
+/// The tiles of the zoom before `z` that look at a feature which `z` thins out, even at one that sets its own lowest zoom.
+priv fn Features.tiles_with_thinned(fs: Features, looks: Looks, z: u8) -> Vec<u64> {
+    let filtered: Filtered = fs.filter_at(z - 1)
+    let out: Vec<u64> = []
+    for s in looks.seen {
+        if s.stray || fs.lowest[s.rank.to_u64()] & ZOOM <= z || filtered.leaves_out(s.rank.to_u64()) { continue }
+        if fs.head(fs.items[s.rank.to_u64()].at).zooms.min >= z { continue }
+        if out.len() == 0 || out[out.len() - 1] != s.tile { out.push(s.tile) }
+    }
+    out
+}
+
+/// Whether `tile` gets less than `most` bytes, and its parent no feature that is thinned out here.
+fn Bulk.is_below(b: Bulk, tile: geo.TileId, features: Features, most: u64) -> bool {
+    let packed = std.bytes.Bytes.new()
+    if tile.z == features.grid.top() {
+        // This is not compressed, so only its length counts.
+        let total: u64 = 0
+        let shape = Shape.new()
+        for rank in 0..features.items.len() {
+            packed.clear()
+            b.push_feature(mut packed, features, rank.to_u32(), shape.parts_of(features, features.head(features.items[rank].at)))
+            total += packed.len()
+            if total >= most { return false }
+        }
+        return true
+    }
+    let key: u64 = tile_key(tile)
+    let parent: u64 = tile_key(tile.parent())
+    let t: u64 = b.thinned.view_of().partition_point(|other: u64| -> bool { other < parent })
+    if t < b.thinned.len() && b.thinned[t] == parent { return false }
+    let i: u64 = b.looks.seen.view_of().partition_point(|s: Seen| -> bool { s.tile < key })
+    while i < b.looks.seen.len() && b.looks.seen[i].tile == key {
+        let rank: u32 = b.looks.seen[i].rank
+        b.push_feature(mut packed, features, rank, b.parents.find(parent, rank))
+        i += 1
+    }
+    packed.len() < most || std.compress.gzip.compress(packed.view_of()).len() / BLOCK * BLOCK < most
+}
+
+/// Packs what goes to a tile with the feature at `rank`, of which its parent holds `parts`.
+priv fn Bulk.push_feature(b: Bulk, mut out: std.bytes.Bytes, features: Features, rank: u32, parts: Vec<repair.Ring>) {
+    let item: Item = features.items[rank.to_u64()]
+    let head: Head = features.head(item.at)
+    let kind: mvt.GeometryType = head.kind()
+    out.push_byte(mvt.geometry_code(kind).to_u8())
+    mvt.push_varint(mut out, (head.layer.to_u64() << 8) | 32)
+    // About how many features come before it in the input.
+    mvt.push_varint(mut out, item.at * features.items.len() / features.packed.len() * 2)
+    if head.id is .Some(id) { mvt.push_varint(mut out, id) }
+    out.push_byte(0)
+    let last: geo.WorldPoint = b.first
+    for part in parts {
+        for i in 0..part.points.len() { push_step(mut out, i == 0 || kind == .Point, part.points[i], mut last, features.grid) }
+        if kind == .Polygon && part.points.len() > 0 { push_step(mut out, false, part.points[0], mut last, features.grid) }
+    }
+    out.push_byte(0)
+    if features.goes_by_places() {
+        mvt.push_varint(mut out, item.key)
+        // Tippecanoe works this out in the first tile.
+        mvt.push_varint(mut out, if b.z == features.grid.top() { 0 } else { b.gaps[rank.to_u64()] })
+    }
+    let extent: i64 = features.extent_of(rank)
+    if extent != 0 { mvt.push_varint(mut out, mvt.zigzag(extent)) }
+    let next: u64 = head.properties
+    while next < head.geometry {
+        let p: PackedProperty = features.read_property(mut next)
+        // Tippecanoe has the places of the name and the value in a list of all of them.
+        mvt.push_varint(mut out, p.number * 32)
+        mvt.push_varint(mut out, place_in_list(features.packed.view_of()[p.value.from..p.value.to], features.packed.len()))
+    }
+    out.push_byte(if features.lowest.len() > 0 { features.lowest[rank.to_u64()] & ZOOM } else { 0 })
+}
+
+/// Whether any option needs to know how close features are. Without one, Tippecanoe leaves out their places on the curve.
+priv fn Features.goes_by_places(fs: Features) -> bool {
+    !(fs.shrink is .Coarser) || fs.raises_gamma || fs.gamma > 0.0 || fs.shows_density || fs.labels.wanted || fs.clustering.distance > 0 || fs.multiplier.times > 1 || fs.multiplier.density > 0
+}
+
+/// A place in a list of `length` bytes that is always the same for the same value.
+priv fn place_in_list(value: [u8], length: u64) -> u64 { std.crypto.siphash13(0, 0, value) % length }
+
+/// Packs a step to `at` from `last`.
+priv fn push_step(mut out: std.bytes.Bytes, starts: bool, at: geo.WorldPoint, mut last: geo.WorldPoint, grid: geo.Grid) {
+    let to: geo.WorldPoint = grid.to_units(at)
+    let from: geo.WorldPoint = grid.to_units(last)
+    out.push_byte(if starts { 1 } else { 2 })
+    mvt.push_varint(mut out, mvt.zigzag(to.x - from.x))
+    mvt.push_varint(mut out, mvt.zigzag(to.y - from.y))
+    last = at
+}
+
+/// Where the first feature in the input starts.
+priv fn Features.first_place(fs: Features) -> geo.WorldPoint {
+    let shape = Shape.new()
+    for item in fs.items {
+        if item.at != 0 { continue }
+        for part in shape.parts_of(fs, fs.head(0)) { if part.points.len() > 0 { return part.points[0] } }
+    }
+    geo.WorldPoint { x: 0, y: 0 }
+}
+
+/// The feature that `head` starts, whole.
+priv fn Shape.parts_of(mut s: Shape, fs: Features, head: Head) -> Vec<repair.Ring> {
+    match head.kind() {
+        .Point => {
+            fs.read_points(head, mut s.points)
+            [repair.Ring { points: s.points.clone(), outer: false }]
+        }
+        .LineString => {
+            fs.read_lines(head, mut s.lines)
+            [repair.Ring { points: s.lines.points_of(i).to_vec(), outer: false } for i in 0..s.lines.len()]
+        }
+        .Polygon => {
+            fs.read_polygons(head, mut s.rings)
+            s.rings.clone()
+        }
+    }
+}

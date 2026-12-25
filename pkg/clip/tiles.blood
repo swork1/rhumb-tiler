@@ -50,6 +50,20 @@ priv fn Pieces.is_dot(p: Pieces, line: Line) -> bool {
     points.all({ q => q == points[0] })
 }
 
+/// Leaves out the tiles of zoom `z` that the lines were cut to, but for those that this `keeps`.
+pub fn Pieces.keep_tiles(mut p: Pieces, z: u8, keeps: (geo.TileId) -> bool) {
+    let kept: u64 = 0
+    for i in 0..p.tiles.len() {
+        let tile: InTile = p.tiles[i]
+        if !keeps(geo.TileId { z, x: tile.x, y: tile.y }) { continue }
+        p.tiles[kept] = tile
+        p.passed[kept] = p.passed[i]
+        kept += 1
+    }
+    p.tiles.truncate(kept)
+    p.passed.truncate(kept)
+}
+
 /// The tiles of zoom `z` that Tippecanoe passes the lines to although they are not near them. `parents` is the
 /// `spare` that `cut_to_tiles` left.
 pub fn Pieces.strays(p: Pieces, parents: Pieces, z: u8, grid: geo.Grid) -> Vec<geo.TileId> {

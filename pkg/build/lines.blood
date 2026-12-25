@@ -11,6 +11,8 @@ struct Lines {
     drawn_detail: u8,
     /// In tile units. Without it, every point stays.
     tolerance: Option<f64>,
+    /// The same for lines that are merged once they are drawn, which lose points even if others do not.
+    merged_tolerance: Option<f64>,
     /// Whether lines are drawn as stairs instead of simplified. As in Tippecanoe, features that a
     /// tile merges because they are the same are still simplified after that.
     stairs: bool,
@@ -24,6 +26,9 @@ struct Lines {
     simplifier: simplify.Simplifier,
     /// The tiles near the latest feature that draw none of it.
     undrawn: Vec<u64>,
+    /// The tiles that the feature cut last is only passed to. Empty unless this `wants_strays`.
+    strays: Vec<geo.TileId>,
+    wants_strays: bool,
     /// Only if tiles may merge features.
     raw: RawShapes,
     /// Whether to note `hollow` lines.
@@ -46,7 +51,8 @@ fn Lines.new(z: u8, grids: Grids, tolerance: Option<f64>, share: geo.Share, note
         z,
         detail: grids.detail,
         drawn_detail: grids.drawn,
-        tolerance,
+        tolerance: if grids.whole { .None } else { tolerance },
+        merged_tolerance: tolerance,
         stairs: false,
         packed: std.bytes.Bytes.new(),
         pieces: clip.Pieces.new(),
@@ -56,6 +62,8 @@ fn Lines.new(z: u8, grids: Grids, tolerance: Option<f64>, share: geo.Share, note
         outline: clip.Outline.new(share),
         simplifier: simplify.Simplifier.new(.Distance),
         undrawn: [],
+        strays: [],
+        wants_strays: false,
         raw: RawShapes.new(),
         notes,
         hollow: [],
@@ -78,6 +86,12 @@ fn Lines.turn(mut l: Lines, curve: geo.Curve) {
 fn Lines.cut(mut l: Lines, features: Features, head: Head) -> bool {
     features.read_lines(head, mut l.pieces)
     l.pieces.cut_to_tiles(mut l.spare, l.z, features.grid)
+    if l.wants_strays { l.strays = l.pieces.strays(l.spare, l.z, features.grid) }
+    let ended: Ended = features.depth.ended.clone()
+    if !ended.is_empty() {
+        l.pieces.keep_tiles(l.z, { tile => !ended.is_past(tile) })
+        l.strays.retain({ tile => !ended.is_past(tile) })
+    }
     l.pieces.is_anywhere()
 }
 
@@ -268,9 +282,9 @@ fn Lines.look(l: Lines, mut thinner: Thinner, rank: u32, layer: u32) {
 }
 
 /// Notes the tiles near the feature cut last, even if they draw none of it, and those that it is only
-/// passed to if `looks` wants strays.
-fn Lines.note(l: Lines, mut looks: Looks, rank: u32, grid: geo.Grid) {
-    if looks.strays { for tile in l.pieces.strays(l.spare, l.z, grid) { looks.add_stray(tile_key(tile), rank) } }
+/// passed to if this `wants_strays`.
+fn Lines.note(l: Lines, mut looks: Looks, rank: u32) {
+    for tile in l.strays { looks.add_stray(tile_key(tile), rank) }
     for i in 0..l.pieces.tile_count() {
         let (x, y) = l.pieces.tile_at(i)
         looks.add(tile_key(geo.TileId { z: l.z, x, y }), rank)

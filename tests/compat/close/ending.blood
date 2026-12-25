@@ -1,0 +1,42 @@
+/// Tiles where the map ends early, with --generate-variable-depth-tile-pyramid. They are drawn in the finest detail,
+/// and no tile is inside them. A tile ends the map if it fits in the limit that way, so when sizes differ a little,
+/// other tiles can end it.
+namespace compat_close
+
+/// How much detail a zoom and its finest grid have together, as powers of two.
+const FINEST: u64 = 30
+
+/// Whether the map ends at `tile`.
+pub fn ends_at(output: std.json.Value, tile: Tile) -> bool fails { Odd } {
+    let layers: view std.json.Value = layers_of(output, tile)?
+    layers.len() > 0 && tile.z < FINEST && whole(member(item(layers, 0)?, "properties")?, "extent")? == 1u64 << (FINEST - tile.z)
+}
+
+/// Whether the map ends before `tile` in an output, which has these tiles.
+pub fn ends_before(output: std.json.Value, tiles: [Tile], tile: Tile) -> bool fails { Odd } {
+    let at = tile
+    while at.z > 0 {
+        at = Tile { z: at.z - 1, x: at.x / 2, y: at.y / 2, index: 0 }
+        if find(tiles, at) is .Some(around) { return ends_at(output, around)? }
+    }
+    false
+}
+
+/// What is wrong with the ends of the map in our output: a tile that is inside one of them, or another number of
+/// them than the metadata says.
+pub fn ending_problems(output: std.json.Value, tiles: [Tile]) -> Vec<str> fails { Odd, std.json.Bad } {
+    let problems: Vec<str> = []
+    let counts: Vec<u64> = []
+    for tile in tiles {
+        if ends_before(output, tiles, tile)? { problems.push("tile ${tile.name()} is inside one where the map ends") }
+        while counts.len() <= tile.z { counts.push(0) }
+        if ends_at(output, tile)? { counts[tile.z] += 1 }
+    }
+    let zooms = strategies(member(output, "properties")?)?
+    for z in 0..std.num.max(counts.len(), zooms.len()) {
+        let count: u64 = if z < counts.len() { counts[z] } else { 0 }
+        let said: f64 = if z < zooms.len() { number_or_0(item(zooms, z)?, "truncated_zooms")? } else { 0.0 }
+        if said != count.to_f64() { problems.push("zoom $z: the map ends at $count tiles, not $said") }
+    }
+    problems
+}

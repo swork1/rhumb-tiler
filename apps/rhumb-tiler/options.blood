@@ -48,6 +48,8 @@ pub struct Options {
     pub raise_gamma: bool,
     /// Whether tiles say how dense features are.
     pub show_density: bool,
+    /// Whether parts of the map can end before the highest zoom.
+    pub end_early: bool,
     pub multiplier: build.Multiplier,
     /// Whether only the highest zoom does not cluster.
     pub cluster_below_highest: bool,
@@ -147,6 +149,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         hole_density: 0,
         raise_gamma: false,
         show_density: false,
+        end_early: false,
         multiplier: build.Multiplier.new(),
         cluster_below_highest: false,
         limit_features: true,
@@ -280,6 +283,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "drop-polygons" => o.thinned.polygons = true,
         "increase-gamma-as-needed" => o.raise_gamma = true,
         "calculate-feature-density" => o.show_density = true,
+        "generate-variable-depth-tile-pyramid" => o.end_early = true,
         "drop-densest-as-needed" => o.drop_densest = true,
         "cluster-distance" => o.clustering.distance = parse_up_to(value, "Cluster distance", name, 255)?,
         "cluster-maxzoom" => if value == "g" {

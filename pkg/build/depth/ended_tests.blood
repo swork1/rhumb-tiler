@@ -1,0 +1,12 @@
+namespace build
+
+test "tiles inside one where the map ended are past the end, but not that one" {
+    let ended = Ended { tiles: [] }
+    ended.add(geo.TileId { z: 1, x: 1, y: 0 })
+    ended.add(geo.TileId { z: 2, x: 0, y: 3 })
+    assert ended.is_past(geo.TileId { z: 2, x: 3, y: 1 }) && ended.is_past(geo.TileId { z: 5, x: 16, y: 15 })
+    assert !ended.is_past(geo.TileId { z: 1, x: 1, y: 0 }) && !ended.is_past(geo.TileId { z: 2, x: 1, y: 0 })
+    // Zoom 2 is done again.
+    ended.forget(2)
+    assert !ended.is_past(geo.TileId { z: 3, x: 0, y: 7 }) && ended.is_past(geo.TileId { z: 2, x: 2, y: 0 })
+}

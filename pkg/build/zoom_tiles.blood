@@ -51,16 +51,17 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     let spots: Vec<geo.Spot> = []
     let stairs: bool = features.stairs && z < range.max
     let tolerance: Option<f64> = features.tolerance.at(z, range)
-    let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.arrangement.merges)
+    let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.arrangement.merges || features.depth.most is .Some(_))
     looks.strays = features.gaps.wanted
     let lines = Lines.new(z, grids, tolerance, features.grid.share, looks.wanted)
-    lines.stairs = stairs
+    lines.wants_strays = looks.strays
+    lines.stairs = stairs && !grids.whole
     lines.simplifier.method = features.method_at(z)
-    if features.turns_lines { lines.turn(features.grid.curve) }
+    if features.turns_lines && !grids.whole { lines.turn(features.grid.curve) }
     let reduces: bool = !features.stairs && (features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max))
     let polygons = Polygons.new(z, grids, tolerance, reduces)
     polygons.stairs = stairs
-    let thinner = Thinner.new(features.grid)
+    let thinner = Thinner.new(features)
     let filtered: Filtered = features.filter_at(z)
     // If more points stay than the drop rate allows, each tile chooses them later.
     let thins: bool = !features.thins_in_tiles() && features.thins_at(z)
@@ -78,7 +79,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
             if z > head.zooms.max { continue }
             // A tile can look at a line that no tile holds a part of.
             if lines.cut(features, head) && z < head.zooms.max { goes_on = true }
-            lines.note(mut looks, rank.to_u32(), features.grid)
+            lines.note(mut looks, rank.to_u32())
             if !over {
                 lines.place(mut placements, rank.to_u32(), layer, polygons.edges, features)
                 if features.shrink.merges() { lines.save(rank.to_u32()) }
@@ -88,7 +89,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
         }
         if head.kind() == .Polygon { continue }
         features.read_points(head, mut points)
-        features.grid.spots(points.view_of(), z, mut spots)
+        features.spots(points.view_of(), z, mut spots)
         place_all(mut placements, spots, rank.to_u32(), layer, grids.drawn)
         // What this zoom could draw, the next one can too, even if the feature starts at a higher zoom.
         if placements.len() > start && z < head.zooms.max { goes_on = true }
@@ -242,6 +243,11 @@ fn ZoomTiles.go_to(mut t: ZoomTiles, id: geo.TileId) -> bool {
     let tile: u64 = tile_key(id)
     t.done = t.placements.view_of().partition_point(|p: Placement| -> bool { p.tile < tile })
     t.done < t.placements.len() && t.placements[t.done].tile == tile
+}
+
+/// Draws a tile, even one that draws nothing.
+fn ZoomTiles.draw_at(mut t: ZoomTiles, id: geo.TileId, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile {
+    if t.go_to(id) { t.draw(features, squeeze, room, choose) } else { t.draw_from(tile_key(id), [], features, squeeze, room, choose) }
 }
 
 /// Keeps `fullest` up to date. Call it with each tile once it is finished.

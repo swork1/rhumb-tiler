@@ -1,0 +1,53 @@
+/// What the tiles of a zoom get before anything is left out: every feature whose box reaches them, whichever
+/// zooms it sets for itself.
+namespace build
+
+struct Received {
+    looks: Looks,
+    /// The part of each feature that each tile holds. Empty unless it was asked for.
+    held: RawShapes,
+}
+
+/// What the tiles of zoom `z` get, and also what they hold of it if this `holds` that.
+fn Features.received_at(fs: Features, z: u8, holds: bool) -> Received {
+    let looks = Looks.new(true)
+    looks.strays = true
+    let held = RawShapes.new()
+    let lines = Lines.new(z, Grids.same(0), .None, fs.grid.share, false)
+    lines.wants_strays = true
+    let thinner = Thinner.new(fs)
+    let points: Vec<geo.WorldPoint> = []
+    let spots: Vec<geo.Spot> = []
+    let placements: Vec<Placement> = []
+    for i in 0..fs.items.len() {
+        let rank: u32 = i.to_u32()
+        let head: Head = fs.head(fs.items[i].at)
+        if z > head.zooms.max { continue }
+        match head.kind() {
+            .LineString => {
+                let _ = lines.cut(fs, head)
+                lines.note(mut looks, rank)
+                if holds { lines.save(rank) }
+            }
+            .Polygon => {
+                for c in fs.polygon_cuts(head, z, true) {
+                    looks.add_cut(c, rank)
+                    if holds && c.reached { held.add_cut(c, rank) }
+                }
+            }
+            .Point => {
+                fs.read_points(head, mut points)
+                placements.clear()
+                fs.spots(points.view_of(), z, mut spots)
+                place_all(mut placements, spots, rank, 0, 0)
+                thinner.list_tiles(placements, 0)
+                thinner.note(mut looks, points, rank, z)
+                if holds { for tile in thinner.tiles { held.add_points([s.at for s in spots if tile_key(s.tile) == tile], tile, rank) } }
+            }
+        }
+    }
+    looks.sort()
+    held.append(lines.raw)
+    held.sort()
+    Received { looks: move looks, held: move held }
+}
