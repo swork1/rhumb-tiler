@@ -38,6 +38,8 @@ pub struct Options {
     pub thinned: build.Thinned,
     /// How much features that are close together are spaced out.
     pub gamma: f64,
+    /// How many percent of the features to thin out by how close together they are.
+    pub drop_denser: u64,
     /// Whether tiles that are too big raise it.
     pub raise_gamma: bool,
     /// Whether tiles say how dense features are.
@@ -136,6 +138,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         clustering: build.Clustering.new(),
         thinned: build.Thinned { lines: false, polygons: false },
         gamma: 0.0,
+        drop_denser: 0,
         raise_gamma: false,
         show_density: false,
         multiplier: build.Multiplier.new(),
@@ -220,6 +223,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "extend-zooms-if-still-dropping-maximum" => o.most_added = parse_count(value, "Maximum number by which to extend zooms")?,
         "minimum-zoom" => o.minzoom = parse_zoom(value, "Minzoom")?,
         "base-zoom" => o.thinning.set_base(value)?,
+        "drop-denser" => o.drop_denser = parse_percent(value)?,
         "gamma" => o.gamma = parse_gamma(value)?,
         "drop-rate" => o.thinning.set_rate(value)?,
         "limit-base-zoom-to-maximum-zoom" => o.thinning.past_highest = false,
@@ -349,6 +353,14 @@ priv fn parse_simplification(text: str, name: str) -> f64 fails { command.Stop }
     }
     if !(scale > 0.0) { fail command.Stop { status: command.USAGE, message: "--$name must be > 0" } }
     scale
+}
+
+priv fn parse_percent(text: str) -> u64 fails { command.Stop } {
+    let percent: i64 = std.num.parse_i64(text) catch {
+        _ => fail command.Stop { status: command.USAGE, message: "--drop-denser must be a number (got $text)" }
+    }
+    if percent < 0 || percent > 100 { fail command.Stop { status: command.USAGE, message: "--drop-denser can be at most 100" } }
+    percent.to_u64()
 }
 
 priv fn parse_gamma(text: str) -> f64 fails { command.Stop } {

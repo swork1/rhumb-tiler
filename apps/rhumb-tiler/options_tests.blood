@@ -88,6 +88,12 @@ test "gamma is a choice, from 0 up" {
     assert stop_of(["--gamma=-1", "-o", "o.mbtiles", "in.json"]).status == command.UNSUPPORTED
 }
 
+test "a share of the features up to 100 percent can be thinned out by density" {
+    assert options_of(["--drop-denser=100", "-o", "o.mbtiles", "in.json"])?.drop_denser == 100
+    assert stop_of(["--drop-denser=101", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
+    assert stop_of(["--drop-denser=x", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
+}
+
 test "gamma can go up as needed, along with other ways to make tiles smaller" {
     assert !options_of(["-g2", "-o", "o.mbtiles", "in.json"])?.raise_gamma
     let o: Options = options_of(["-aGs", "-o", "o.mbtiles", "in.json"])?

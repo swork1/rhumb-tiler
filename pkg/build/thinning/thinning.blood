@@ -54,16 +54,25 @@ pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
     let counter = Counter.new(thinning, range.max)
     if counter.intervals.len() == 0 { return }
     fs.lowest.reserve(fs.items.len())
-    if !fs.has_zooms && fs.line_points == 0 && fs.polygon_points == 0 {
+    if fs.denser == 0 && !fs.has_zooms && fs.line_points == 0 && fs.polygon_points == 0 {
         for _ in 0..fs.items.len() { fs.lowest.push(counter.next()) }
         return
     }
-    for item in fs.items {
-        let head: Head = fs.head(item.at)
-        let lowest: u8 = if fs.thins_kind(head.kind()) { counter.next() } else { LINE }
+    let denser: Vec<u64> = []
+    for rank in 0..fs.items.len() {
+        let head: Head = fs.head(fs.items[rank].at)
+        let lowest: u8 = 0
+        if !fs.thins_kind(head.kind()) {
+            lowest = LINE
+        } else if fs.is_denser(fs.items[rank].key) {
+            denser.push(rank)
+        } else {
+            lowest = counter.next()
+        }
         if head.flags & HAS_MIN != 0 { lowest |= OWN }
         fs.lowest.push(lowest)
     }
+    fs.thin_denser(denser, thinning)
 }
 
 /// Counts features in geographic order, and says which zooms keep each one. A feature that no zoom

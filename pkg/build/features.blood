@@ -27,6 +27,8 @@ pub struct Features {
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
     drop_rate: f64,
+    /// How many percent of the items zooms thin out by how close together they are.
+    denser: u64,
     /// What tiles do when they are too big, and what that takes to know about each item.
     shrink: Shrink,
     measures: Vec<u64>,
@@ -119,6 +121,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         keeps_nodes: false,
         lowest: [],
         drop_rate: 1.0,
+        denser: 0,
         shrink: .Coarser,
         measures: [],
         gaps: Gaps.new(),
