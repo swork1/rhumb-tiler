@@ -1,0 +1,21 @@
+namespace pmtiles
+
+fn number_at(z: u8, x: u32, y: u32) -> u64 { tile_number(geo.TileId { z, x, y }) }
+
+test "tiles are numbered from zoom 0 up, along the curve" {
+    assert number_at(0, 0, 0) == 0
+    assert [number_at(1, 0, 0), number_at(1, 0, 1), number_at(1, 1, 1), number_at(1, 1, 0)] == [1, 2, 3, 4]
+    assert number_at(2, 0, 0) == 5
+    // The example in the specification.
+    assert number_at(12, 3423, 1763) == 19078479
+}
+
+test "each tile is next to the one before, and none comes twice" {
+    let places: Vec<(u64, (i64, i64))> = []
+    for x in 0u32..16 { for y in 0u32..16 { places.push((number_at(4, x, y), (x.to_i64(), y.to_i64()))) } }
+    places.sort_by_key(|p| p.0)
+    for i in 1..places.len() {
+        let (a, b) = (places[i - 1], places[i])
+        assert b.0 == a.0 + 1 && (a.1.0 - b.1.0).abs() + (a.1.1 - b.1.1).abs() == 1
+    }
+}

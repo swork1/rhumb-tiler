@@ -1,0 +1,64 @@
+/// The start of the file, which says where everything else is.
+namespace pmtiles
+
+pub const HEADER_LENGTH: u64 = 127
+
+/// What a map viewer shows at first, and how far it can go. Places are in degrees.
+@derive(Copy)
+pub struct View {
+    pub min_zoom: u8,
+    pub max_zoom: u8,
+    pub west: f64,
+    pub south: f64,
+    pub east: f64,
+    pub north: f64,
+    pub center_zoom: u8,
+    pub center_lon: f64,
+    pub center_lat: f64,
+}
+
+/// How long each part of the file is, in the order that they come after the header.
+@derive(Copy)
+pub struct Lengths {
+    pub root: u64,
+    pub metadata: u64,
+    pub leaves: u64,
+    pub tiles: u64,
+}
+
+@derive(Copy)
+pub struct Counts {
+    pub tiles: u64,
+    pub entries: u64,
+    /// Tiles with the same data count once.
+    pub contents: u64,
+}
+
+/// `mvt` tiles, and gzip for them and everything else that is compressed.
+const TILES_ARE_MVT: u8 = 1
+const GZIP: u8 = 2
+
+/// The header of a file with its tiles in order of number.
+pub fn header(view: View, lengths: Lengths, counts: Counts) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("PMTiles")
+    out.push_byte(3)
+    let at: u64 = HEADER_LENGTH
+    for length in [lengths.root, lengths.metadata, lengths.leaves, lengths.tiles] {
+        out.push_u64_le(at)
+        out.push_u64_le(length)
+        at += length
+    }
+    for count in [counts.tiles, counts.entries, counts.contents] { out.push_u64_le(count) }
+    out.push_bytes([1, GZIP, GZIP, TILES_ARE_MVT, view.min_zoom, view.max_zoom])
+    for degrees in [view.west, view.south, view.east, view.north] { push_degrees(mut out, degrees) }
+    out.push_byte(view.center_zoom)
+    push_degrees(mut out, view.center_lon)
+    push_degrees(mut out, view.center_lat)
+    out
+}
+
+/// Adds a place in ten millionths of a degree. As in Tippecanoe, the rest is cut off.
+priv fn push_degrees(mut out: std.bytes.Bytes, degrees: f64) {
+    out.push_u32_le(((degrees * 10_000_000.0).to_i64() & 0xffffffff).to_u32())
+}

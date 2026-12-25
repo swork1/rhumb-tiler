@@ -1,0 +1,143 @@
+/// Writing PMTiles files. Tiles have to be in order of number in the file, but come in another order, so they wait
+/// in a file of their own. The real one gets its name once it is whole.
+namespace pmtiles.write
+
+/// How much to write at a time.
+const PIECE: u64 = 1_048_576
+
+/// What the names of the files end in that are only there until the end: the one where tiles wait, and the real one.
+pub const WAITING: str = ".tmp"
+pub const UNFINISHED: str = ".unfinished"
+
+/// A tile that waits.
+@derive(Copy)
+priv struct Waiting {
+    number: u64,
+    at: u64,
+    len: u64,
+    /// Tiles with the same data have the same one.
+    digest: Digest,
+}
+
+@derive(Copy, Eq, Hash)
+priv struct Digest {
+    first: u64,
+    last: u64,
+}
+
+/// A PMTiles file being written. `close` it on every path, or the compiler objects.
+pub linear struct Writer {
+    path: str,
+    waiting: std.os.Fd,
+    tiles: Vec<Waiting>,
+    /// Data that is not in the file of tiles yet, and where it goes.
+    pending: std.bytes.Bytes,
+    at: u64,
+}
+
+/// Starts a file that will be at `path`. None of the files that it takes may be there yet.
+pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { std.sys.IoError } {
+    Writer { path: path.clone(), waiting: std.sys.Fs.open("$path$WAITING", .ReadWriteCreateNew)?, tiles: [], pending: std.bytes.Bytes.new(), at: 0 }
+}
+
+/// Stores one tile, compressed with gzip. Tiles can come in any order, but each only once.
+pub fn Writer.add_tile(mut w: Writer, tile: geo.TileId, data: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let digest: [u8; 64] = std.crypto.blake2b_512(data)
+    let bytes: [u8] = digest[0..16]
+    w.tiles.push(Waiting {
+        number: pmtiles.tile_number(tile),
+        at: w.at + w.pending.len(),
+        len: data.len(),
+        digest: Digest { first: std.bytes.load_u64_le(bytes, 0), last: std.bytes.load_u64_le(bytes, 8) },
+    })
+    w.pending.push_bytes(data)
+    if w.pending.len() >= PIECE { w.flush()? }
+}
+
+priv fn Writer.flush(mut w: Writer) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_all_at(w.waiting, w.at, w.pending.view_of())?
+    w.at += w.pending.len()
+    w.pending.clear()
+}
+
+/// Takes out every tile but the first `count`, so that they can be stored again.
+pub fn Writer.keep_first(mut w: Writer, count: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if count >= w.tiles.len() { return }
+    w.flush()?
+    w.at = w.tiles[count].at
+    w.tiles.truncate(count)
+}
+
+/// Puts the file together and gives it its name. `metadata` is JSON. Call it once, after the last tile.
+pub fn Writer.finish(mut w: Writer, view: pmtiles.View, metadata: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    w.flush()?
+    w.tiles.sort_by_key(|t| t.number)
+    // The data to take, in order, and where each tile finds its own.
+    let taken: Vec<Waiting> = []
+    let places: std.Map<Digest, u64> = std.Map.new()
+    let entries: Vec<pmtiles.Entry> = []
+    let end: u64 = 0
+    for t in w.tiles {
+        let known: Option<u64> = places.get_cloned(t.digest)
+        let at: u64 = known ?? end
+        if known is .None {
+            places.insert(t.digest, at)
+            taken.push(t)
+            end += t.len
+        }
+        let last: u64 = entries.len()
+        if last > 0 && entries[last - 1].at == at && entries[last - 1].len == t.len && entries[last - 1].number + entries[last - 1].run == t.number {
+            entries[last - 1].run += 1
+        } else {
+            entries.push(pmtiles.Entry { number: t.number, run: 1, at, len: t.len })
+        }
+    }
+    let lists: pmtiles.Directories = pmtiles.pack_directories(entries.view_of())
+    let about: Vec<u8> = std.compress.gzip.compress(std.bytes.of_str(metadata))
+    let lengths = pmtiles.Lengths { root: lists.root.len(), metadata: about.len(), leaves: lists.leaves.len(), tiles: end }
+    let start = pmtiles.header(view, lengths, pmtiles.Counts { tiles: w.tiles.len(), entries: entries.len(), contents: taken.len() })
+    for part in [lists.root, about, lists.leaves] { start.push_bytes(part.view_of()) }
+    w.assemble(mut start, taken)?
+    std.sys.Fs.remove("${w.path}$WAITING")?
+    std.sys.Fs.rename("${w.path}$UNFINISHED", w.path)?
+}
+
+/// Writes the real file: `start`, and then the data of the tiles that are `taken`.
+priv fn Writer.assemble(w: Writer, mut start: std.bytes.Bytes, taken: Vec<Waiting>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file: std.os.Fd = std.sys.Fs.open("${w.path}$UNFINISHED", .ReadWriteCreateNew)?
+    defer std.sys.Fs.close_quiet(move file)
+    let at: u64 = 0
+    for t in taken {
+        read_all_at(w.waiting, t.at, t.len, mut start)?
+        if start.len() < PIECE { continue }
+        write_all_at(file, at, start.view_of())?
+        at += start.len()
+        start.clear()
+    }
+    write_all_at(file, at, start.view_of())?
+    // Without this, a power cut could leave the name on a file without its data.
+    std.sys.Fs.sync(file, .Ordered)?
+}
+
+/// Ends the writing. Unless `finish` succeeded, there is no file at the path, but those that end in `WAITING` and
+/// `UNFINISHED` can still be there.
+pub fn Writer.close(move w: Writer) needs { std.sys.Fs } {
+    let Writer { waiting, .. } = move w
+    std.sys.Fs.close_quiet(move waiting)
+}
+
+priv fn write_all_at(file: std.os.Fd, at: u64, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let done: u64 = 0
+    while done < bytes.len() { done += std.sys.Fs.write_at(file, at + done, bytes[done..bytes.len()])? }
+}
+
+/// Adds `len` bytes of the file to `out`.
+priv fn read_all_at(file: std.os.Fd, at: u64, len: u64, mut out: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let done: u64 = 0
+    while done < len {
+        let more: u64 = std.sys.Fs.read_at(file, at + done, len - done, mut out)?
+        // Someone else made the file shorter.
+        if more == 0 { fail std.sys.IoError { kind: .UnexpectedEof, path: "" } }
+        done += more
+    }
+}

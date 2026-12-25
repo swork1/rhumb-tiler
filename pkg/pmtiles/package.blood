@@ -1,0 +1,6 @@
+/// `pmtiles`: the PMTiles file format, version 3.
+Package {
+    name: "pmtiles"
+    caps: []
+    deps: [Dep { name: "geo" }, Dep { name: "mvt" }]
+}
