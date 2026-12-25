@@ -17,8 +17,7 @@ struct Choice {
     clusters: Vec<Cluster>,
     /// How many of those are too close to another one.
     spaced_out: u64,
-    /// How many of those are thinned out, and all that the tile takes in, if more points stay than the drop
-    /// rate allows.
+    /// How many of those are thinned out, and all that the tile takes in, if tiles choose what to thin out.
     thinned_out: u64,
     taken: Vec<Taken>,
     /// How many joined a group instead of being dropped.
@@ -55,6 +54,8 @@ priv struct Chooser {
     tile: u64,
     shrink: Shrink,
     multiplier: Multiplier,
+    /// Whether to note what the tile takes in.
+    notes_taken: bool,
     /// Whether the zoom left it to the tile to thin out points.
     thins: bool,
     /// The score that features go up to.
@@ -97,6 +98,7 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, squeeze: Squee
         tile: placements[0].tile,
         shrink: features.shrink,
         multiplier: features.multiplier,
+        notes_taken: features.multiplies() || features.thins_shapes(),
         thins: features.thins_in_tiles(),
         after,
         latest: Vec.filled(features.layers.len() * 3, .None),
@@ -130,7 +132,8 @@ fn ZoomTiles.choose(mut t: ZoomTiles, placements: Vec<Placement>, squeeze: Squee
         let candidate: Candidate = candidates[i]
         seen[candidate.layer.to_u64()] = true
         if candidate.standing != .Kept {
-            if !c.thins_out(candidate) { c.keep_extra(candidate, t.reaches(candidate, c.tile, features)) }
+            if c.thins_out(candidate) { continue }
+            if candidate.kind == .Point { c.keep_extra(candidate, t.reaches(candidate, c.tile, features)) } else { t.keep(mut c, candidate, features) }
             continue
         }
         c.drops_rest = false
@@ -208,7 +211,7 @@ priv fn Chooser.take(mut c: Chooser, candidate: Candidate) -> bool {
     let leads: bool = candidate.standing == .Kept || c.sizes[layer] == 0
     if c.tally.take(!leads) {
         if leads { c.sizes[layer] = 1 } else if candidate.standing != .Fills { c.sizes[layer] += 1 }
-        if c.multiplier.is_any() { c.taken.push(Taken { rank: candidate.rank, layer: candidate.layer, leads, sequence: 0 }) }
+        if c.notes_taken { c.taken.push(Taken { rank: candidate.rank, layer: candidate.layer, leads, sequence: 0 }) }
         return true
     }
     c.absent.push(candidate.rank)

@@ -120,3 +120,29 @@ test "a polygon that a tile looks at but does not draw takes the place of the fi
     fs.thin(Thinning { base: 40, rate: 2.5 }, zooms(0, 4))
     assert place_features(mut fs, zooms(0, 4), 0).thinned_out == 1
 }
+
+/// How many features zoom 0 has of three points, three lines and three squares, and how many it thins out.
+fn thinned_shapes(thinned: Thinned) -> (u64, u64) fails { TooBig, BadCommand } {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 1)
+    for i in 0..3u64 {
+        let west: f64 = i.to_f64() * 40.0
+        fs.add(pt(west, 10.0), "t")
+        fs.add(line(1, [(west, 10.0), (west + 9.0, 10.0)]), "t")
+        fs.add(square_at(west, 10.0, 9.0), "t")
+    }
+    fs.sort(.Geographic)
+    fs.thin_shapes(thinned)
+    fs.thin(Thinning { base: 1, rate: 100.0 }, zooms(0, 1))
+    let tiles = place_features(mut fs, zooms(0, 1), 0)
+    let fit = ZoomFit.new(FREE.clone(), zooms(0, 1), 0)
+    let count: u64 = 0
+    while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { count += features_in(tile)? }
+    (count, tiles.thinned_out + fit.reduced.thinned_out)
+}
+
+test "lines and polygons are thinned out only if asked, and one of each kind stays" {
+    assert thinned_shapes(Thinned { lines: false, polygons: false })? == (7, 2)
+    assert thinned_shapes(Thinned { lines: true, polygons: false })? == (5, 4)
+    assert thinned_shapes(Thinned { lines: false, polygons: true })? == (5, 4)
+    assert thinned_shapes(Thinned { lines: true, polygons: true })? == (3, 6)
+}

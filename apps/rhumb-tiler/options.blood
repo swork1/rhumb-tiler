@@ -34,6 +34,8 @@ pub struct Options {
     pub order: build.DrawOrder,
     pub arrangement: build.Arrangement,
     pub clustering: build.Clustering,
+    /// Whether lines and polygons are thinned out like points.
+    pub thinned: build.Thinned,
     /// How much features that are close together are spaced out.
     pub gamma: f64,
     /// Whether tiles that are too big raise it.
@@ -119,6 +121,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         order: .Geographic,
         arrangement: build.Arrangement.new(),
         clustering: build.Clustering.new(),
+        thinned: build.Thinned { lines: false, polygons: false },
         gamma: 0.0,
         raise_gamma: false,
         multiplier: build.Multiplier.new(),
@@ -241,6 +244,8 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "maximum-tile-features" => o.most_features = parse_count(value, "Max tile features")?,
         "limit-tile-feature-count" => o.layer_cap = parse_cap(value, "Limit tile feature count")?,
         "limit-tile-feature-count-at-maximum-zoom" => o.last_layer_cap = parse_cap(value, "Limit tile feature count at maxzoom")?,
+        "drop-lines" => o.thinned.lines = true,
+        "drop-polygons" => o.thinned.polygons = true,
         "increase-gamma-as-needed" => o.raise_gamma = true,
         "drop-densest-as-needed" => o.drop_densest = true,
         "cluster-distance" => o.clustering.distance = parse_up_to(value, "Cluster distance", name, 255)?,

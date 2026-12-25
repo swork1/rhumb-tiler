@@ -86,6 +86,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     features.shrink_by(o.shrink())
     features.cluster_by(o.clustering)
     features.space_out(o.gamma)
+    features.thin_shapes(o.thinned)
     if o.raise_gamma { features.space_out_as_needed() }
     features.multiply_by(o.multiplier)
     if move chosen is .Some(f) { features.filter_by(move f) }

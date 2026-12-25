@@ -12,7 +12,7 @@ struct Combined {
 
 /// The features that pass values on, sorted by the one that gets them. `placements` are all that the tile
 /// would draw, `gone` what it dropped or merged of them, in order, and `absent` everything that it left out.
-/// Lines and polygons are never thinned out, so points are the only others that can go.
+/// If tiles do not choose what to thin out, points are the only others that can go.
 fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, absent: Vec<u32>, features: Features) -> Vec<Fate> {
     if !features.rules.combines() { return [] }
     let out: Vec<Fate> = gone.clone()

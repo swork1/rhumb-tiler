@@ -72,6 +72,12 @@ test "gamma can go up as needed, along with other ways to make tiles smaller" {
     assert o.raise_gamma && o.shrink() == .DropDensest
 }
 
+test "lines and polygons are thinned out only if that is a choice" {
+    let o: Options = options_of(["-al", "-o", "o.mbtiles", "in.json"])?
+    assert o.thinned.lines && !o.thinned.polygons
+    assert options_of(["--drop-polygons", "-o", "o.mbtiles", "in.json"])?.thinned.polygons
+}
+
 test "extra detail is a choice, up to 30" {
     assert options_of(["-o", "o.mbtiles", "in.json"])?.extra_detail is .None
     assert options_of(["--extra-detail", "30", "-o", "o.mbtiles", "in.json"])?.extra_detail == .Some(30)
