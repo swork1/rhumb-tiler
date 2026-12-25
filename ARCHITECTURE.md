@@ -27,7 +27,7 @@ pkg/geo    coordinates, tile math, and geometry types
 | --- | --- |
 | A command-line flag | `apps/<tool>/`. `scripts/compat.sh` lists the tool names. The code that reads options and stops with a message is in `pkg/command/` |
 | An input format | `pkg/<format>/`, such as `pkg/geojson/`, which also writes the GeoJSON of `rhumb-decode` and of commands. `pkg/csv/` only knows rows and columns; what they mean is up to each app |
-| An output format | `pkg/<format>/`, such as `pkg/mbtiles/`. `pkg/pmtiles/` only knows the format, and `pkg/pmtiles/write/` makes the files |
+| An output format | `pkg/<format>/`, such as `pkg/mbtiles/`. `pkg/pmtiles/` only knows the format, and `pkg/pmtiles/write/` makes the files. `pkg/folder/` reads and writes folders of tiles |
 | A change to one geometry step | `pkg/clip/`, `pkg/repair/`, `pkg/simplify/`, or `pkg/drop/` |
 | Filter expressions | `pkg/filter/` |
 | Commands that change features before tiles are drawn (`-C`), or tiles after that (`-c`) | What they get and what comes of it is in `pkg/build/commands/`. `apps/rhumb-tiler/` starts the processes, through the service `build.Shell` |

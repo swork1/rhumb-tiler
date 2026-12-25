@@ -1,0 +1,68 @@
+namespace folder
+
+fn tile(z: u8, x: u32, y: u32) -> geo.TileId { geo.TileId { z, x, y } }
+
+fn names_in(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, Impossible } {
+    [f.path.clone() for f in tiles_in(dir)?]
+}
+
+fn impossible_in(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = tiles_in(dir) catch { Impossible { path } => return path, _ => ? }
+    ""
+}
+
+fn is_there(mut w: Writer, tile: geo.TileId) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    w.add_tile(tile, [2]) catch { AlreadyThere { .. } => return true, _ => ? }
+    false
+}
+
+fn is_bad(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = metadata_in(dir) catch { BadMetadata { .. } => return true, _ => ? }
+    false
+}
+
+test "tiles come by zoom and column, and from the south" {
+    provide { std.sys.MemFs } {
+        let w = Writer.create("/a/t")?
+        for t in [tile(1, 1, 0), tile(1, 0, 0), tile(1, 0, 1), tile(0, 0, 0)] { w.add_tile(t, [7])? }
+        std.sys.Fs.write("/a/t/1/1/1.mvt", [8])?
+        for other in ["1/1/2.png", "1/1/.pbf", "1/1/a.pbf", "notes.txt"] { std.sys.Fs.write("/a/t/$other", [])? }
+        assert names_in("/a/t")? == ["/a/t/0/0/0.pbf", "/a/t/1/0/1.pbf", "/a/t/1/0/0.pbf", "/a/t/1/1/1.mvt", "/a/t/1/1/0.pbf"]
+        assert std.sys.Fs.read("/a/t/1/1/0.pbf")? == [7]
+        std.sys.Fs.write("/a/t/1/1/2.pbf", [])?
+        assert impossible_in("/a/t")? == "/a/t/1/1/2.pbf"
+    }
+}
+
+test "a tile that is there is never replaced, and only new ones are taken out" {
+    provide { std.sys.MemFs } {
+        let old = Writer.create("/t")?
+        old.add_tile(tile(0, 0, 0), [1])?
+        let w = Writer.create("/t")?
+        assert is_there(mut w, tile(0, 0, 0))?
+        for x in 0u32..2 { w.add_tile(tile(1, x, 0), [3])? }
+        w.keep_first(1)?
+        w.add_tile(tile(1, 1, 1), [4])?
+        assert names_in("/t")? == ["/t/0/0/0.pbf", "/t/1/0/0.pbf", "/t/1/1/1.pbf"]
+        w.keep_first(0)?
+        assert names_in("/t")? == ["/t/0/0/0.pbf"]
+        assert std.sys.Fs.read("/t/0/0/0.pbf")? == [1]
+    }
+}
+
+test "metadata can be read back, and stays if it is there" {
+    provide { std.sys.MemFs } {
+        let w = Writer.create("/t")?
+        assert metadata_in("/t")? is .None
+        w.finish([Entry { name: "name", value: "a \"b\"\n\\" }, Entry { name: "format", value: "pbf" }])?
+        assert std.sys.Fs.read_text("/t/metadata.json")? == "{\n\"name\": \"a \\\"b\\\"\\u000a\\\\\",\n\"format\": \"pbf\"\n}\n"
+        w.finish([])?
+        let found: Vec<Entry> = metadata_in("/t")? ?? []
+        assert [e.name.clone() for e in found] == ["format", "name"]
+        assert found[1].value == "a \"b\"\n\\"
+        for bad in ["[]", "{\"a\":1}", "{"] {
+            std.sys.Fs.write("/t/metadata.json", [b for b in std.bytes.of_str(bad)])?
+            assert is_bad("/t")?
+        }
+    }
+}

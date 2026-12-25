@@ -1,0 +1,46 @@
+/// The file `metadata.json` in a folder of tiles. It is one object with text in every member.
+namespace folder
+
+/// One member.
+pub struct Entry {
+    pub name: str,
+    pub value: str,
+}
+
+/// The metadata is not an object with only text in it.
+pub struct BadMetadata {
+    pub path: str,
+}
+
+pub fn metadata_path(dir: str) -> str { "$dir/metadata.json" }
+
+/// The metadata by name, or nothing if there is none.
+pub fn metadata_in(dir: str) -> Option<Vec<Entry>> needs { std.sys.Fs } fails { std.sys.IoError, BadMetadata } {
+    let path: str = metadata_path(dir)
+    if !std.sys.Fs.exists(path)? { return .None }
+    let object: std.json.Value = std.json.Value.parse_bytes(std.sys.Fs.read(path)?.view_of()) catch { _ => fail BadMetadata { path } }
+    let entries: Vec<Entry> = []
+    match object {
+        .Object { keys, .. } => for name in keys.view_of() {
+            let .Some(value) = object.get_view(name) else { fail BadMetadata { path } }
+            entries.push(Entry { name: name.clone(), value: value.as_str() ?? fail BadMetadata { path } })
+        },
+        _ => fail BadMetadata { path },
+    }
+    entries.sort_by_key(|e: Entry| e.name.clone())
+    .Some(move entries)
+}
+
+/// The text of the file with these members, in this order, one to a line.
+fn metadata_text(entries: [Entry]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    for i in 0..entries.len() {
+        out.push_str(if i > 0 { ",\n" } else { "\n" })
+        mvt.push_quoted(mut out, std.bytes.of_str(entries[i].name))
+        out.push_str(": ")
+        mvt.push_quoted(mut out, std.bytes.of_str(entries[i].value))
+    }
+    out.push_str("\n}\n")
+    out
+}
