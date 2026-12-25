@@ -10,10 +10,10 @@ struct Combined {
     written: Written,
 }
 
-/// The features that pass values on, sorted by the one that gets them. `placements` are all that the tile
+/// The features that pass values on, sorted by the one that gets them. `placements` are all that `at`
 /// would draw, `gone` what it dropped or merged of them, in order, and `absent` everything that it left out.
 /// If tiles do not choose what to thin out, points are the only others that can go.
-fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, absent: Vec<u32>, features: Features) -> Vec<Fate> {
+fn ZoomTiles.passed_on(t: ZoomTiles, at: u64, placements: [Placement], gone: Vec<Fate>, absent: Vec<u32>, features: Features) -> Vec<Fate> {
     if !features.rules.combines() { return [] }
     let out: Vec<Fate> = gone.clone()
     if features.thins_in_tiles() {
@@ -28,7 +28,7 @@ fn ZoomTiles.passed_on(t: ZoomTiles, placements: [Placement], gone: Vec<Fate>, a
     let latest: Vec<Option<u32>> = Vec.filled(features.layers.len(), .None)
     let begun: Vec<bool> = Vec.filled(features.layers.len(), false)
     let next: u64 = 0
-    for rank in t.looks.ranks_in(placements[0].tile) {
+    for rank in t.looks.ranks_in(at) {
         let head: Head = features.head(features.items[rank.to_u64()].at)
         if t.passes_over(rank, head) { continue }
         let layer: u64 = head.layer.to_u64()

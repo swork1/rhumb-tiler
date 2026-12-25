@@ -95,6 +95,7 @@ fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -
         // Even one that the tile has nothing of can be the first of its layer.
         let dropped: bool = standings.next(head.layer.to_u64(), item.key, features.lowest_of(rank)) == .ThinnedOut
         let parts: Vec<repair.Ring> = t.cuts.raw.find(tile, rank)
+        if features.grid.share == .Once && head.kind() != .Point { parts = without_repeats(parts, head.kind()) }
         if parts.len() == 0 { continue }
         if !dropped && features.lowest.len() > 0 { features.mark_shown(rank) }
         geojson.push_start(mut out, head.id)
@@ -109,6 +110,25 @@ fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -
         out.push_str(" }, \"geometry\": {")
         geojson.push_geometry(mut out, mvt.geometry_code(head.kind()), steps_of(parts, head.kind()), geojson.InWorld.whole(features.projection))
         out.push_str(" } }\n")
+    }
+    out
+}
+
+/// Lines or rings without points that repeat the one before. Those in one place only go, and lines that meet end to
+/// end become one. Tippecanoe does this if each feature is in one tile only.
+fn without_repeats(parts: Vec<repair.Ring>, kind: mvt.GeometryType) -> Vec<repair.Ring> {
+    let out: Vec<repair.Ring> = []
+    for part in parts {
+        let points: Vec<geo.WorldPoint> = part.points.clone()
+        points.dedup()
+        if kind == .Polygon && points.len() > 1 && points[0] == points[points.len() - 1] { points.truncate(points.len() - 1) }
+        if points.len() < 2 { continue }
+        let last: u64 = out.len()
+        if kind == .LineString && last > 0 && out[last - 1].points[out[last - 1].points.len() - 1] == points[0] {
+            for i in 1..points.len() { out[last - 1].points.push(points[i]) }
+        } else {
+            out.push(repair.Ring { points, outer: part.outer })
+        }
     }
     out
 }
