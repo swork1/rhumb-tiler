@@ -1,0 +1,123 @@
+/// Writing a tileset without caring which kind it is.
+namespace tileset
+
+/// A tileset being written. End it with `finish` or `give_up`, or the compiler objects.
+pub linear struct Writer {
+    output: Output,
+    /// Whether it adds to a file that was there before.
+    adds: bool,
+    // Only one of these has anything in it.
+    databases: Vec<mbtiles.Writer>,
+    archives: Vec<pmtiles.write.Writer>,
+    folders: Vec<folder.Writer>,
+}
+
+/// What to do next with the tileset.
+priv enum Step {
+    Start,
+    Add(geo.TileId, Vec<u8>),
+    KeepFirst(u64),
+    Finish(Vec<mbtiles.Entry>),
+}
+
+/// Starts writing where `output` says, with tiles that are `compressed` with gzip or not. Call its `check` and
+/// `clear` first.
+pub fn Writer.create(output: Output, compressed: bool) -> Writer needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    let w = Writer { output: output.clone(), adds: false, databases: [], archives: [], folders: [] }
+    errdefer Writer.give_up(move w)
+    w.take(.Start, compressed)?
+    w
+}
+
+/// Stores one tile. Tiles can come in any order, but each only once.
+pub fn Writer.add_tile(mut w: Writer, id: geo.TileId, move data: Vec<u8>) needs { std.sys.Fs } fails { command.Stop } { w.take(.Add(id, move data), true)? }
+
+/// Takes out every tile but the first `count`, so that they can be stored again.
+pub fn Writer.keep_first(mut w: Writer, count: u64) needs { std.sys.Fs } fails { command.Stop } { w.take(.KeepFirst(count), true)? }
+
+/// Stores the metadata and saves everything. Call it once, after the last tile, and then `close`.
+pub fn Writer.finish(mut w: Writer, move rows: Vec<mbtiles.Entry>) needs { std.sys.Fs } fails { command.Stop } { w.take(.Finish(move rows), true)? }
+
+/// Takes a step, or says what is wrong.
+priv fn Writer.take(mut w: Writer, move step: Step, compressed: bool) needs { std.sys.Fs } fails { command.Stop } {
+    let path: str = w.output.path.clone()
+    try {
+        if step is .Start { w.start(compressed)? }
+        else if w.databases.len() > 0 { to_database(mut w.databases[0], move step)? }
+        else if w.archives.len() > 0 { to_archive(mut w.archives[0], move step)? }
+        else if w.folders.len() > 0 { to_folder(mut w.folders[0], move step)? }
+    } catch {
+        mbtiles.AlreadyThere { at } => fail command.Stop { status: command.BAD_DATABASE, message: "$path: tile ${at.z}/${at.x}/${at.y} is there already. Nothing was added." }
+        mbtiles.NotOurs {} => fail command.Stop { status: command.BAD_DATABASE, message: "$path: --allow-existing can add only to a tileset that this program made. Nothing was added." }
+        folder.AlreadyThere { path: file } => fail command.Stop { status: command.OUTPUT_EXISTS, message: "Can't write tile to already existing $file" }
+        std.sys.IoError { kind, path: file } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: could not write the tileset: $file: ${kind.message()}" }
+        _ => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: could not write the tileset" }
+    }
+}
+
+priv fn Writer.start(mut w: Writer, compressed: bool) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.NotOurs, std.sys.IoError } {
+    w.adds = w.output.adds_to_file()?
+    if w.output.folder {
+        w.folders.push(folder.Writer.create(w.output.path)?)
+    } else if w.output.is_pmtiles() {
+        w.archives.push(pmtiles.write.Writer.create(w.output.path, compressed)?)
+    } else {
+        w.databases.push(if w.adds { mbtiles.Writer.extend(w.output.path)? } else { mbtiles.Writer.create(w.output.path)? })
+    }
+}
+
+priv fn to_database(mut d: mbtiles.Writer, move step: Step) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.AlreadyThere } {
+    match move step {
+        .Start => {}
+        .Add(id, data) => d.add_tile(mbtiles.TileRow { z: id.z, x: id.x, y: id.y, data: move data })?,
+        .KeepFirst(count) => d.keep_first(count)?,
+        .Finish(rows) => d.finish(rows.view_of())?,
+    }
+}
+
+priv fn to_archive(mut a: pmtiles.write.Writer, move step: Step) needs { std.sys.Fs } fails { std.sys.IoError } {
+    match move step {
+        .Start => {}
+        .Add(id, data) => a.add_tile(id, data.view_of())?,
+        .KeepFirst(count) => a.keep_first(count)?,
+        .Finish(rows) => a.finish(view_of(rows.view_of()), metadata_json(rows.view_of()))?,
+    }
+}
+
+priv fn to_folder(mut f: folder.Writer, move step: Step) needs { std.sys.Fs } fails { std.sys.IoError, folder.AlreadyThere } {
+    match move step {
+        .Start => {}
+        .Add(id, data) => f.add_tile(id, data.view_of())?,
+        .KeepFirst(count) => f.keep_first(count)?,
+        .Finish(rows) => f.finish(folder_metadata(rows.view_of()))?,
+    }
+}
+
+/// Ends the writing after `finish`.
+pub fn Writer.close(move w: Writer) needs { std.sys.Fs } {
+    let Writer { databases, archives, .. } = move w
+    for d in move databases { mbtiles.Writer.close(move d) }
+    for a in move archives { pmtiles.write.Writer.close(move a) }
+}
+
+/// Ends the writing, and takes out everything it wrote.
+pub fn Writer.give_up(move w: Writer) needs { std.sys.Fs, std.sys.Stdio } {
+    let output: Output = w.output.clone()
+    let adds: bool = w.adds
+    try {
+        if w.folders.len() > 0 { w.folders[0].keep_first(0)? }
+    } catch {
+        std.sys.IoError { kind, path } => tell_left(path, kind)
+    }
+    Writer.close(move w)
+    // A database that tiles were added to is as it was.
+    if output.folder || adds { return }
+    try {
+        for file in output.files()? { std.sys.Fs.remove(file)? }
+    } catch {
+        std.sys.IoError { kind, path } => tell_left(path, kind)
+        folder.Impossible { path } => std.sys.Stdio.eprintln("An unfinished file is left at $path")
+    }
+}
+
+priv fn tell_left(path: str, kind: std.sys.IoKind) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("An unfinished file is left at $path: ${kind.message()}") }

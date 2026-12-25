@@ -18,7 +18,7 @@ const CHOICES: [command.Choice; 11] = [
 pub struct Options {
     pub file: std.path.OsPath,
     /// The one tile to decode. Without it, every tile is decoded.
-    pub tile: Option<mbtiles.Place>,
+    pub tile: Option<geo.TileId>,
     pub minzoom: u8,
     pub maxzoom: u8,
     pub coordinates: Coordinates,
@@ -109,14 +109,14 @@ priv fn Options.set(mut o: Options, name: str, value: std.bytes.Bytes) fails { c
     }
 }
 
-priv fn place_of(zoom: str, column: str, row: str) -> mbtiles.Place fails { command.Stop } {
+priv fn place_of(zoom: str, column: str, row: str) -> geo.TileId fails { command.Stop } {
     let z: u64 = parse_number(zoom, "Zoom")?
     let x: u64 = parse_number(column, "Column")?
     let y: u64 = parse_number(row, "Row")?
     if z > 31 || x >> z != 0 || y >> z != 0 {
         fail command.Stop { status: command.IMPOSSIBLE, message: "Impossible tile $z/$x/$y" }
     }
-    mbtiles.Place { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() }
+    geo.TileId { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() }
 }
 
 priv fn parse_number(text: str, what: str) -> u64 fails { command.Stop } {

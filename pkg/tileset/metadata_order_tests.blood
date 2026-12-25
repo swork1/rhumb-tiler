@@ -1,4 +1,4 @@
-namespace rhumb_tiler
+namespace tileset
 
 fn rows_of(rows: [(str, str)]) -> Vec<mbtiles.Entry> { [mbtiles.Entry { name: r.0.clone(), value: r.1.clone() } for r in rows] }
 

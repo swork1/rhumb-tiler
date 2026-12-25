@@ -1,0 +1,80 @@
+/// Where a new tileset goes, and what is already there: an old tileset, and files that a crash can leave next to one.
+namespace tileset
+
+/// What SQLite adds to the name of a database for the files that belong to it. The database is first, because
+/// without its journal it could look whole when it is not.
+const DATABASE_FILES: [str; 4] = ["", "-journal", "-wal", "-shm"]
+
+/// The same for the files that are there while PMTiles are written.
+const PMTILES_FILES: [str; 3] = ["", pmtiles.write.WAITING, pmtiles.write.UNFINISHED]
+
+pub struct Output {
+    /// A file or a folder. The name of a file says which format it has.
+    pub path: str,
+    pub folder: bool,
+    /// Whether what is there may be replaced, with `--force`.
+    pub replace: bool,
+    /// Whether tiles may be added to those that are there, with `--allow-existing`.
+    pub add: bool,
+}
+
+/// Whether the file is to be PMTiles instead of MBTiles.
+fn Output.is_pmtiles(o: Output) -> bool { !o.folder && o.path.ends_with(".pmtiles") }
+
+/// The files that are there. SQLite would take any of its own as part of a new tileset. In a folder, the metadata
+/// is first, because without it a folder does not look whole.
+fn Output.files(o: Output) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, folder.Impossible } {
+    let found: Vec<str> = []
+    if o.folder {
+        if !std.sys.Fs.exists(o.path)? { return found }
+        if std.sys.Fs.exists(folder.metadata_path(o.path))? { found.push(folder.metadata_path(o.path)) }
+        for f in folder.tiles_in(o.path)? { found.push(f.path.clone()) }
+        return found
+    }
+    let endings: [str] = if o.is_pmtiles() { PMTILES_FILES[0..3] } else { DATABASE_FILES[0..4] }
+    for ending in endings {
+        let file: str = "${o.path}$ending"
+        if std.sys.Fs.exists(file)? { found.push(file) }
+    }
+    found
+}
+
+priv fn Output.old_files(o: Output) -> Vec<str> needs { std.sys.Fs } fails { command.Stop } {
+    try {
+        o.files()?
+    } catch {
+        std.sys.IoError { kind, path } => fail cannot_open(path, kind)
+        folder.Impossible { path } => fail command.Stop { status: command.IMPOSSIBLE, message: "$path: there is no such tile" }
+    }
+}
+
+/// Whether tiles are added to an MBTiles file that is there.
+fn Output.adds_to_file(o: Output) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    o.add && !o.replace && !o.folder && !o.is_pmtiles() && std.sys.Fs.exists(o.path)?
+}
+
+/// Stops if there is anything where the tileset goes, unless it may be replaced or added to.
+pub fn Output.check(o: Output) needs { std.sys.Fs } fails { command.Stop } {
+    let found: Vec<str> = o.old_files()?
+    if o.replace || found.len() == 0 || (o.add && o.folder) { return }
+    if o.add && found[0] == o.path && !o.is_pmtiles() { return }
+    fail command.Stop {
+        status: command.OUTPUT_EXISTS,
+        message: if o.add && o.is_pmtiles() {
+            "Tileset \"${o.path}\" already exists, and --allow-existing is not supported for PMTiles. You can use --force if you want to delete the old tileset."
+        } else if found[0] == o.path || o.folder {
+            "Tileset \"${o.path}\" already exists. You can use --force if you want to delete the old tileset."
+        } else {
+            "\"${found[0]}\" is left from an old tileset. You can use --force if you want to delete it."
+        },
+    }
+}
+
+/// Removes what may be replaced. With both `--force` and `--allow-existing`, a folder keeps its tiles, as in Tippecanoe.
+pub fn Output.clear(o: Output) needs { std.sys.Fs } fails { command.Stop } {
+    if !o.replace { return }
+    for file in o.old_files()? {
+        if o.folder && o.add && file != folder.metadata_path(o.path) { continue }
+        std.sys.Fs.remove(file) catch { std.sys.IoError { kind, path } => fail cannot_open(path, kind) }
+    }
+}

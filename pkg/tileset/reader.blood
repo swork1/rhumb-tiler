@@ -1,0 +1,168 @@
+/// Reading a tileset without caring which kind it is.
+namespace tileset
+
+@derive(Copy, Eq)
+pub enum Kind { Mbtiles, Pmtiles, Folder }
+
+/// Which kind of tileset is at `file`, by how it starts, or nothing if it is something else. An empty file is a
+/// database without any tables.
+pub fn kind_of(file: std.path.OsPath) -> Option<Kind> needs { std.sys.Fs } fails { command.Stop } {
+    try {
+        if std.sys.Fs.stat_follow_os(file)?.kind == .Dir { return .Some(.Folder) }
+        let fd = std.sys.Fs.open_os(file, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let start = std.bytes.Bytes.new()
+        let _ = std.sys.Fs.read_at(fd, 0, 16, mut start)?
+        if start.len() == 0 || start.view_of() == b"SQLite format 3\0" { return .Some(.Mbtiles) }
+        if start.len() >= 7 && start.view_range(0, 7) == b"PMTiles" { return .Some(.Pmtiles) }
+        .None
+    } catch {
+        std.sys.IoError { kind, path } => fail cannot_open(path, kind)
+    }
+}
+
+fn cannot_open(path: str, kind: std.sys.IoKind) -> command.Stop {
+    command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+}
+
+/// A tileset being read. `close` it on every path, or the compiler objects.
+pub linear struct Reader {
+    pub path: str,
+    // Only one of these has anything in it.
+    databases: Vec<mbtiles.Reader>,
+    archives: Vec<pmtiles.read.Reader>,
+    folders: Vec<str>,
+    /// Where the tiles are, once `tiles` has looked for them.
+    parts: Vec<pmtiles.read.Found>,
+    files: Vec<folder.Found>,
+    places: Vec<geo.TileId>,
+}
+
+/// Opens the tileset at `file`, which is of this kind.
+pub fn Reader.open(file: std.path.OsPath, kind: Kind) -> Reader needs { std.sys.Fs } fails { command.Stop } {
+    let path: str = file.to_str_lossy()
+    if !file.is_valid_utf8() { fail command.unsupported("$path: a file name that is not valid UTF-8 is") }
+    let r = Reader { path, databases: [], archives: [], folders: [], parts: [], files: [], places: [] }
+    errdefer Reader.close(move r)
+    let _ = r.get(.Open(kind))?
+    r
+}
+
+pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
+    let Reader { databases, archives, .. } = move r
+    for d in move databases { mbtiles.Reader.close(move d) }
+    for a in move archives { pmtiles.read.Reader.close(move a) }
+}
+
+/// Every tile by zoom, then column, then from south to north.
+pub fn Reader.tiles(mut r: Reader) -> Vec<geo.TileId> needs { std.sys.Fs } fails { command.Stop } {
+    let _ = r.get(.Tiles)?
+    r.places.clone()
+}
+
+/// The data of the tile at `i` in the list from `tiles`, which has to come first, as it is stored. Nothing if the
+/// tileset names the tile but has no data for it.
+pub fn Reader.data(mut r: Reader, i: u64) -> Option<Vec<u8>> needs { std.sys.Fs } fails { command.Stop } { r.get(.Listed(i))?.data }
+
+/// The data of one tile, or nothing if the tileset does not have it. This does not need `tiles`.
+pub fn Reader.tile(mut r: Reader, at: geo.TileId) -> Option<Vec<u8>> needs { std.sys.Fs } fails { command.Stop } { r.get(.Tile(at))?.data }
+
+pub struct Metadata {
+    /// By name.
+    pub rows: Vec<mbtiles.Entry>,
+    /// What to tell the user about it.
+    pub notes: Vec<str>,
+}
+
+pub fn Reader.metadata(mut r: Reader) -> Metadata needs { std.sys.Fs } fails { command.Stop } { r.get(.Metadata)?.metadata }
+
+/// What to get from a tileset.
+@derive(Copy)
+priv enum Want {
+    Open(Kind),
+    Tiles,
+    /// The data of a tile in the list.
+    Listed(u64),
+    Tile(geo.TileId),
+    Metadata,
+}
+
+priv struct Got {
+    data: Option<Vec<u8>>,
+    metadata: Metadata,
+}
+
+/// Gets something, or says what is wrong.
+priv fn Reader.get(mut r: Reader, want: Want) -> Got needs { std.sys.Fs } fails { command.Stop } {
+    let path: str = r.path.clone()
+    let got = Got { data: .None, metadata: Metadata { rows: [], notes: [] } }
+    try {
+        if want is .Open(kind) { r.start(kind)? }
+        if r.databases.len() > 0 { from_database(mut r.databases[0], want, mut r.places, mut got)? }
+        for a in r.archives { from_archive(a, want, mut r.parts, mut r.places, mut got)? }
+        if r.folders.len() > 0 { from_folder(r.folders[0], want, mut r.files, mut r.places, mut got)? }
+        got
+    } catch {
+        std.sys.IoError { kind, path: place } => fail cannot_open(place, kind)
+        folder.BadMetadata { path: file } => fail command.Stop { status: command.BAD_JSON, message: "$file: not an object with only text in it" }
+        folder.Impossible { path: file } => fail command.Stop { status: command.IMPOSSIBLE, message: "$file: there is no such tile" }
+        mbtiles.Impossible { row } => fail command.Stop { status: command.IMPOSSIBLE, message: "$path: impossible tile $row" }
+        pmtiles.Damaged {} => fail command.Stop { status: command.BAD_DATABASE, message: "$path: this PMTiles file is damaged" }
+        pmtiles.read.Unreadable { what } => fail command.unsupported("$path: a PMTiles file with $what is")
+        _ => fail command.Stop { status: command.BAD_DATABASE, message: "$path: could not read the tileset" }
+    }
+}
+
+priv fn Reader.start(mut r: Reader, kind: Kind) needs { std.sys.Fs } fails { bsqlite.Error, pmtiles.Damaged, pmtiles.read.Unreadable, std.sys.IoError } {
+    match kind {
+        .Mbtiles => r.databases.push(mbtiles.Reader.open(r.path)?),
+        .Pmtiles => r.archives.push(pmtiles.read.Reader.open(r.path)?),
+        .Folder => r.folders.push(r.path.clone()),
+    }
+}
+
+priv fn from_database(mut d: mbtiles.Reader, want: Want, mut places: Vec<geo.TileId>, mut got: Got) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.Impossible, std.Malformed } {
+    match want {
+        .Open(_) => {}
+        .Tiles => places = [geo.TileId { z: p.z, x: p.x, y: p.y } for p in d.places()?],
+        .Listed(i) => got.data = d.tile(mbtiles.Place { z: places[i].z, x: places[i].x, y: places[i].y })?,
+        .Tile(at) => got.data = d.tile(mbtiles.Place { z: at.z, x: at.x, y: at.y })?,
+        .Metadata => got.metadata.rows = d.metadata()?,
+    }
+}
+
+priv fn from_archive(a: pmtiles.read.Reader, want: Want, mut parts: Vec<pmtiles.read.Found>, mut places: Vec<geo.TileId>, mut got: Got) needs { std.sys.Fs } fails { std.sys.IoError, pmtiles.Damaged } {
+    match want {
+        .Open(_) => {}
+        .Tiles => {
+            parts = a.tiles()?
+            places = [p.tile for p in parts]
+        }
+        .Listed(i) => got.data = .Some(a.data(parts[i])?),
+        .Tile(at) => if a.find(at)? is .Some(found) { got.data = .Some(a.data(found)?) },
+        .Metadata => {
+            let about: pmtiles.read.Metadata = a.metadata()?
+            got.metadata.rows = [mbtiles.Entry { name: e.name.clone(), value: e.value.clone() } for e in about.entries]
+            got.metadata.notes = ["Warning: left out \"$name\" from the metadata, because it is not text" for name in about.left_out]
+        }
+    }
+}
+
+/// If two files are for the same tile, both are listed, and the first one is the tile.
+priv fn from_folder(dir: str, want: Want, mut files: Vec<folder.Found>, mut places: Vec<geo.TileId>, mut got: Got) needs { std.sys.Fs } fails { std.sys.IoError, folder.BadMetadata, folder.Impossible } {
+    match want {
+        .Open(_) => {}
+        .Tiles => {
+            files = folder.tiles_in(dir)?
+            places = [f.tile for f in files]
+        }
+        .Listed(i) => got.data = .Some(std.sys.Fs.read(files[i].path)?),
+        .Tile(at) => for f in folder.tiles_in(dir)? {
+            if f.tile == at && got.data is .None { got.data = .Some(std.sys.Fs.read(f.path)?) }
+        },
+        .Metadata => match folder.metadata_in(dir)? {
+            .Some(rows) => got.metadata.rows = [mbtiles.Entry { name: e.name.clone(), value: e.value.clone() } for e in rows],
+            .None => got.metadata.notes.push("Warning: there is no metadata.json"),
+        },
+    }
+}

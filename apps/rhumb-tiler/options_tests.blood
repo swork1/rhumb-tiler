@@ -24,16 +24,16 @@ fn stop_of(args: [str]) -> command.Stop {
 
 test "short flags take values joined on or after a space" {
     let o = options_of(["-q", "-a@", "-f", "-o", "out.mbtiles", "-z0", "in.json"])?
-    assert o.output == "out.mbtiles" && o.force
+    assert o.output.path == "out.mbtiles" && o.output.replace
     assert o.minzoom == 0 && o.maxzoom == 0
     assert o.inputs.len() == 1 && o.inputs[0].file.to_str_lossy() == "in.json"
     let joined = options_of(["-qfz", "3", "-Z3", "-oout.mbtiles", "in.json"])?
-    assert joined.force && joined.maxzoom == 3 && joined.output == "out.mbtiles"
+    assert joined.output.replace && joined.maxzoom == 3 && joined.output.path == "out.mbtiles"
 }
 
 test "long flags take values after an equals sign or a space" {
     let o = options_of(["--output=o.mbtiles", "--maximum-zoom", "4", "--minimum-zoom=4", "--name=a=b", "in.json"])?
-    assert o.output == "o.mbtiles" && o.maxzoom == 4
+    assert o.output.path == "o.mbtiles" && o.maxzoom == 4
     assert (o.name ?? "") == "a=b"
 }
 

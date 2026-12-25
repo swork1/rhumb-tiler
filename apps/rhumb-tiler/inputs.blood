@@ -69,7 +69,7 @@ fn Options.settle_inputs(mut o: Options, files: Vec<std.path.OsPath>, name: Opti
     let standard: Vec<Input> = [i.clone() for i in o.inputs if i.is_standard()]
     if standard.len() > 1 { fail command.Stop { status: command.CANNOT_OPEN, message: "standard input can be read only once" } }
     for i in 0..o.inputs.len() {
-        let file: std.path.OsPath = if o.inputs[i].is_standard() { std.path.OsPath.from_str(o.name ?? o.output) } else { o.inputs[i].file.clone() }
+        let file: std.path.OsPath = if o.inputs[i].is_standard() { std.path.OsPath.from_str(o.name ?? o.output.path) } else { o.inputs[i].file.clone() }
         if name is .Some(n) { o.inputs[i].layer = n.clone() }
         if o.inputs[i].layer == "" { o.inputs[i].layer = layer_name(file, i) }
     }
