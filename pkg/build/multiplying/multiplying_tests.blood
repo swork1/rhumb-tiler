@@ -7,7 +7,7 @@ fn multiplied(multiplier: Multiplier, order: DrawOrder) -> (Tile, Features) {
     fs.sort(order)
     fs.thin(Thinning { base: 1, rate: 10.0 }, ONLY_0)
     let tiles = place_features(mut fs, ONLY_0, 0)
-    (tiles.draw(fs, 0, ANY_ROOM, false), fs)
+    (tiles.draw(fs, NO_SQUEEZE, ANY_ROOM, false), fs)
 }
 
 /// The names of what each feature has, in short.

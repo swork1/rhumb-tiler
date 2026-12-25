@@ -21,6 +21,17 @@ struct Spacing {
 /// Sets how much features are spaced out. 0 leaves out none, and more leaves out more. Call this before `sort`.
 pub fn Features.space_out(mut fs: Features, gamma: f64) { fs.gamma = gamma }
 
+/// Has tiles that are too big raise that until they fit. Call this before `sort`.
+pub fn Features.space_out_as_needed(mut fs: Features) { fs.raises_gamma = true }
+
+/// Tiles do not raise gamma any more from here on, as in Tippecanoe.
+const HIGH_GAMMA: f64 = 10.0
+
+/// The next higher gamma for a tile that `gamma` leaves too big, or nothing if that is high enough.
+fn raised_gamma(gamma: f64) -> Option<f64> {
+    if gamma < 1.0 { .Some(1.0) } else if gamma < HIGH_GAMMA { .Some(gamma * 1.25) } else { .None }
+}
+
 /// For one tile of zoom `z`, with no features yet.
 fn Spacing.new(gamma: f64, z: u8) -> Spacing { Spacing { gamma, pixel: (1i64 << (48 - 2 * z).to_i64()).to_f64(), before: 0, closest: 0.0 } }
 

@@ -8,7 +8,7 @@ fn squeezed(inputs: [geojson.InputFeature], shrink: Shrink) -> Tile {
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     fs.sort(.Input)
     let tiles = place_features(mut fs, ONLY_0, 0)
-    tiles.draw(fs, std.u64.MAX, ANY_ROOM, false)
+    tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false)
 }
 
 /// The points of one part of a feature, in tile units.

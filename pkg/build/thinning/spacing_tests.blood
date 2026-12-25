@@ -19,3 +19,13 @@ test "features at the same place are never far enough apart" {
     let places: Vec<f64> = [10.0, 10.0, 10.0, 11.0]
     assert spaced(1.0, places.view_of()) == [10.0, 11.0]
 }
+
+test "gamma goes up from 1 by a quarter at a time, until it is at least 10" {
+    let steps: Vec<f64> = []
+    let gamma: f64 = 0.0
+    while raised_gamma(gamma) is .Some(next) {
+        gamma = next
+        steps.push(next)
+    }
+    assert steps.len() == 12 && steps[0] == 1.0 && steps[1] == 1.25 && steps[11] > 10.0
+}

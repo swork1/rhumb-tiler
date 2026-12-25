@@ -49,6 +49,15 @@ test "a tile with too many features drops some, and then the zoom is done again"
     assert reduced.dropped == 20 && reduced.features == 40
 }
 
+test "a tile with too many features spaces them out before it does anything else" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
+    for lon in [1.0f64, 1.0, 1.0, 1.0, 90.0] { fs.add(pt(lon, 1.0), "t") }
+    fs.space_out_as_needed()
+    let (text, reduced) = rounds_with(mut fs, .DropInZoom, Limits { features: .Some(2), ..FREE })?
+    assert text == "2spoiled|2"
+    assert reduced.spaced_out == 3 && reduced.gamma == 1.0 && reduced.dropped == 0
+}
+
 test "dropping in one tile does not concern the rest of the zoom" {
     let (text, reduced) = rounds_with(mut row_of(40), .DropInTile, Limits { features: .Some(20), ..FREE })?
     assert text == "20" && reduced.dropped == 20
@@ -179,7 +188,7 @@ test "a point that comes once the tile is full cannot stand for others" {
     fs.shrink_by(.DropInZoom)
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
-    let tile: Tile = tiles.draw(fs, std.u64.MAX, Room { features: .Some(0), ..ANY_ROOM }, false)
+    let tile: Tile = tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, Room { features: .Some(0), ..ANY_ROOM }, false)
     assert tile.len() == 1 && tile.tally.skipped == 3 && tile.gone == 2
 }
 
