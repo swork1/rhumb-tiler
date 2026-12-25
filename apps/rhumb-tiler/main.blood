@@ -88,6 +88,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     features.cluster_by(o.clustering)
     features.space_out(o.gamma)
     features.thin_shapes(o.thinned)
+    features.drop_denser(o.drop_denser)
     if o.raise_gamma { features.space_out_as_needed() }
     if o.show_density { features.show_density() }
     features.multiply_by(o.multiplier)

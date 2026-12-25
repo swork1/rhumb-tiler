@@ -1,0 +1,33 @@
+/// Dropping denser features first: some of the features are not thinned out evenly. Low zooms keep those of
+/// them that are farthest from the one before instead.
+///
+/// The rule is Tippecanoe's. Which features these are depends on the last two digits of their place in
+/// geographic order, so they are spread at random.
+namespace build
+
+/// Has zooms thin out this many percent of the features by how close together they are. Call this before `thin`.
+pub fn Features.drop_denser(mut fs: Features, percent: u64) { fs.denser = percent }
+
+/// Whether the feature at this place in geographic order is one of those.
+fn Features.is_denser(fs: Features, key: u64) -> bool { key % 100 < fs.denser }
+
+/// Decides the lowest zooms of the features at `ranks`, which are in geographic order. Each zoom keeps as many as
+/// the drop rate allows, and the base zoom all of them.
+fn Features.thin_denser(mut fs: Features, ranks: Vec<u64>, thinning: Thinning) {
+    let gaps: Vec<(u64, u64)> = []
+    let before: u64 = 0
+    for rank in ranks {
+        gaps.push((fs.items[rank].key - before, rank))
+        before = fs.items[rank].key
+    }
+    // Those with the same gap stay in order.
+    gaps.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => b.0.cmp(a.0) }
+    let z: u32 = 0
+    for i in 0..gaps.len() {
+        while z < thinning.base && i >= room_at(z, gaps.len(), thinning) { z += 1 }
+        fs.lowest[gaps[i].1] |= std.num.min(z, ZOOM.to_u32()).to_u8()
+    }
+}
+
+/// How many of `count` features zoom `z` keeps.
+priv fn room_at(z: u32, count: u64, thinning: Thinning) -> u64 { (count.to_f64() * (1.0 / interval(thinning.rate, thinning.base - z))).to_u64() }
