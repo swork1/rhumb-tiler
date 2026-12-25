@@ -55,6 +55,8 @@ pub struct Features {
     reach: Reach,
     /// What all of the input is cut to, in world units.
     boxes: Vec<geo.Box>,
+    /// Whether lines and rings that jump to the other side of the world are joined.
+    joins_jumps: bool,
     commands: Commands,
     /// If these are what a command gave back for one tile, whether each one is thinned out there.
     dropped: Option<Vec<bool>>,
@@ -107,6 +109,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         polygon_points: 0,
         reach: Reach.new(),
         boxes: [],
+        joins_jumps: false,
         commands: Commands { before: .None, after: .None },
         dropped: .None,
         returned: [],

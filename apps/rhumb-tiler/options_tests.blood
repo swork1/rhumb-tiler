@@ -46,6 +46,12 @@ test "limits, input order, and simplification share -p" {
     assert options_of(["--no-simplification-of-shared-nodes", "-o", "o.mbtiles", "in.json"])?.keep_nodes
 }
 
+test "joining lines across the antimeridian is a choice" {
+    assert !options_of(["-o", "o.mbtiles", "in.json"])?.join_jumps
+    assert options_of(["-aw", "-o", "o.mbtiles", "in.json"])?.join_jumps
+    assert options_of(["--detect-longitude-wraparound", "-o", "o.mbtiles", "in.json"])?.join_jumps
+}
+
 test "tiles have usual limits, which can be changed or lifted" {
     let plain = options_of(["-o", "o.mbtiles", "in.json"])?.limits()
     assert plain.bytes == .Some(500_000) && plain.features == .Some(200_000)
