@@ -8,7 +8,7 @@ Read only what the task needs.
 
 - **Where code goes:** [ARCHITECTURE.md](ARCHITECTURE.md). Read it before adding a file or package.
 - **Writing Blood:** the [Blood skill](https://github.com/anomalyco/blood/blob/v0.0.19/skills/blood/SKILL.md), [style guide](https://github.com/anomalyco/blood/blob/v0.0.19/docs/blood-style.md), and [compiler errors and fixes](https://github.com/anomalyco/blood/blob/v0.0.19/skills/blood/references/traps.md). Offline: `blood guide`.
-- **Commands:** `scripts/setup-blood.sh` installs the compiler as `.cache/bin/blood`. `scripts/check.sh` runs every check. `scripts/compat.sh` runs Tippecanoe's tests against our programs. `bench/compare.py` times them on large made-up data, and [benchmark.yml](.github/workflows/benchmark.yml) runs it on GitHub weekly or by hand.
+- **Commands:** `scripts/setup-blood.sh` installs the compiler as `.cache/bin/blood`. `scripts/check.sh` runs every check. `scripts/compat.sh` runs Tippecanoe's tests against our programs. `bench/compare.py` times them on large made-up data, and [benchmark.yml](.github/workflows/benchmark.yml) runs it on GitHub, only by hand.
 - **Finding code:** `blood map` and `blood show`. Do not write file or function lists into docs.
 - **Merging:** [pull-requests.yml](.github/workflows/pull-requests.yml).
 
