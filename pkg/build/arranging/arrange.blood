@@ -26,7 +26,8 @@ fn ZoomTiles.arrange(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, featu
     let list: Vec<u64> = [i for i in 0..drawn.len()]
     // Input order comes back after merging.
     if features.order == .Input { list.sort_by_key(|i| members[i].rank) }
-    let same: Vec<std.bytes.Bytes> = if how.groups || how.merges { [sameness(drawn, i, members[i].late, features.layers[place].names) for i in 0..drawn.len()] } else { [] }
+    // As in Tippecanoe, all attributes that a command gave back count as late ones.
+    let same: Vec<std.bytes.Bytes> = if how.groups || how.merges { [sameness(drawn, i, if features.is_remade() { drawn.property_count(i) } else { members[i].late }, features.layers[place].names) for i in 0..drawn.len()] } else { [] }
     if how.groups {
         list.sort_by { (a: u64, b: u64) -> std.Ordering =>
             std.bytes.cmp(same[a].view_of(), same[b].view_of())

@@ -74,3 +74,34 @@ test "features that a command marks as dropped go, but not the first of a layer 
     assert before_drawing("$dropped\n$dropped\n$POINT\n$unmarked\n$unmarked")? == "b:2 unknown:2 | b:1| unknown:0"
     assert before_drawing("")? == ""
 }
+
+/// A point that a command gives back, `pixels` along in geographic order at zoom 0.
+fn spot_with(properties: str, pixels: u64) -> str {
+    "{\"type\":\"Feature\",\"tippecanoe\":{\"index\":${pixels << 48}},\"properties\":{$properties},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}"
+}
+
+test "in what a command gives back, a value from another feature stays in place, and the most attributes go last" {
+    // The second is where the first is, so it goes and passes its value on.
+    let text: str = "${spot_with("\"a\":1,\"b\":2", 1)}\n${spot_with("\"a\":3", 1)}\n${spot_with("\"b\":9", 3)}"
+    let fs = Features.new(AttributeRules { methods: [MethodRule { name: "a", method: .Sum }], ..AttributeRules.new() }, .Degrees, 0)
+    fs.add(pt(1.0, 2.0), "t")
+    fs.arrange_by(Arrangement { groups: true, merges: false, by: [] })
+    fs.space_out(1.0)
+    fs.sort(.Geographic)
+    fs.change_with(Commands { before: .Some(text), after: .None })
+    let tiles = place_features(mut fs, ONLY_0, 0)
+    let tile: u64 = tiles.cuts.next() ?? fail NotFound {}
+    let made: Features = provide { Repeats } { fs.remade(tiles, tile)? }
+    let one = place_features(mut made, ONLY_0, 0)
+    let drawn: Tile = one.draw(made, 0, Room { features: .None, bytes: .None, cap: std.u64.MAX }, false)
+    let layer: mvt.Layer = drawn.layers[0].drawn
+    let names: Vec<str> = made.layers[0].names
+    let found: Vec<str> = []
+    for i in 0..layer.len() {
+        for j in 0..layer.property_count(i) {
+            let (key, at) = layer.property(i, j)
+            found.push("$i ${names[key]}=${text_in(layer.property_values(), at)}")
+        }
+    }
+    assert found == ["0 b=9", "1 a=4", "1 b=2"]
+}
