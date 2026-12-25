@@ -3,7 +3,7 @@ namespace build
 /// The place of a polygon in a tileset that ends at `maxzoom`.
 fn key_of(rings: Vec<Vec<geojson.LonLat>>, outers: Vec<bool>, maxzoom: u8) -> u64 {
     let grid = geo.Grid.standard(maxzoom)
-    polygon_key(grid_rings([[geo.project(p.lon, p.lat) for p in ring] for ring in rings], outers, grid), grid, false)
+    polygon_key(grid_rings([[geo.project(p.lon, p.lat) for p in ring] for ring in rings], outers, .First, grid), grid, false)
 }
 
 fn square(lon0: f64, lat0: f64, lon1: f64, lat1: f64) -> Vec<geojson.LonLat> {
@@ -77,4 +77,18 @@ test "the middle of a polygon is its center of mass, less its holes" {
     assert middle([square.clone()]) == geo.WorldPoint { x: 45, y: 45 }
     let hole = ring_of([(0, 0), (0, 90), (30, 90), (30, 0), (0, 0)], false)
     assert middle([square, hole]) == geo.WorldPoint { x: 60, y: 45 }
+}
+
+test "a hole that comes first moves the middle to the corner of the world, as in Tippecanoe" {
+    let grid = geo.Grid.standard(0)
+    let outer = repair.Ring { points: placed_square(10.0, 20.0), outer: true }
+    let hole = repair.Ring { points: placed_square(13.0, 17.0), outer: false }
+    hole.points.reverse()
+    assert polygon_key([outer.clone(), hole.clone()], grid, true) != 0
+    assert polygon_key([hole, outer], grid, true) == 0
+}
+
+/// A closed square in units of the grid, turned like an outside.
+fn placed_square(from: f64, to: f64) -> Vec<geo.WorldPoint> {
+    repair.fixed([geo.Grid.standard(0).to_units(geo.project(p.lon, p.lat)) for p in square(from, from, to, to)], true)
 }

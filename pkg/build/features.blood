@@ -16,7 +16,7 @@ pub struct Features {
     clustering: Clustering,
     multiplier: Multiplier,
     /// How big each item is. Empty unless tiles draw features by size.
-    sizes: Vec<u64>,
+    sizes: Vec<i64>,
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8>,
     drop_rate: f64,
@@ -61,6 +61,7 @@ pub struct Features {
     boxes: Vec<geo.Box>,
     /// Whether lines and rings that jump to the other side of the world are joined.
     joins_jumps: bool,
+    outsides: Outsides,
     commands: Commands,
     /// If these are what a command gave back for one tile, whether each one is thinned out there.
     dropped: Option<Vec<bool>>,
@@ -116,6 +117,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         reach: Reach.new(),
         boxes: [],
         joins_jumps: false,
+        outsides: .First,
         commands: Commands { before: .None, after: .None },
         dropped: .None,
         returned: [],

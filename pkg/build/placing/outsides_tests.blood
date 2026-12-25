@@ -1,0 +1,19 @@
+namespace build
+
+/// Which of two rings are outsides: one that goes around counterclockwise on the map, and one clockwise.
+fn outsides_by(by: Outsides) -> (bool, bool) {
+    let north: i64 = 1 << 30
+    let south: i64 = 1 << 31
+    let ring: Vec<geo.WorldPoint> = [geo.WorldPoint { x: 0, y: south }, geo.WorldPoint { x: south, y: south }, geo.WorldPoint { x: south, y: north }]
+    let back: Vec<geo.WorldPoint> = ring.clone()
+    back.reverse()
+    let rings: Vec<repair.Ring> = grid_rings([back, ring], [true, false], by, geo.Grid.standard(0))
+    for r in rings { assert (repair.area_sign(r.points.view_of()) > 0) == r.outer }
+    (rings[1].outer, rings[0].outer)
+}
+
+test "outsides come first, or go around one way" {
+    assert outsides_by(.First) == (false, true)
+    assert outsides_by(.Counterclockwise) == (true, false)
+    assert outsides_by(.Clockwise) == (false, true)
+}

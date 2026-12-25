@@ -4,15 +4,16 @@ namespace build
 
 /// Measures every feature, if that is needed to choose. Features have to be in geographic order.
 fn Features.measure(mut fs: Features) {
-    fs.measures = if fs.shrink.is_densest() { fs.world_gaps() } else if fs.shrink.is_smallest() { fs.areas() } else { [] }
+    fs.measures = if fs.shrink.is_densest() { fs.world_gaps() } else if fs.shrink.is_smallest() { [at_least_0(a) for a in fs.areas()] } else { [] }
     fs.sizes = if fs.arrangement.by_size() { fs.areas() } else { [] }
     fs.gaps.wanted = fs.shrink.is_densest() && fs.can_part()
 }
 
 /// The area of each feature. A line counts as a circle that it goes across. Points get 0 here, because
-/// theirs depends on the tile.
-priv fn Features.areas(fs: Features) -> Vec<u64> {
-    let areas: Vec<u64> = Vec.with_capacity(fs.items.len())
+/// theirs depends on the tile. As in Tippecanoe, a polygon with holes that are bigger than it is has an
+/// area below 0.
+fn Features.areas(fs: Features) -> Vec<i64> {
+    let areas: Vec<i64> = Vec.with_capacity(fs.items.len())
     let shape = Shape.new()
     for item in fs.items {
         let head: Head = fs.head(item.at)
@@ -45,19 +46,21 @@ priv fn length(lines: clip.Pieces) -> f64 {
 /// The area of a circle this far across.
 priv fn circle(across: f64) -> f64 { std.f64.PI * (across / 2.0) * (across / 2.0) }
 
-/// The most an area can be, as in Tippecanoe.
-const LARGEST: u64 = 0x7fffffffffffffff
+/// The most an area can be, above or below 0, as in Tippecanoe.
+const LARGEST: i64 = std.i64.MAX
 
-priv fn whole(area: f64) -> u64 {
-    if area <= 0.0 { 0 } else if area >= LARGEST.to_f64() { LARGEST } else { area.to_u64() }
+fn whole(area: f64) -> i64 {
+    if area >= LARGEST.to_f64() { LARGEST } else if area <= -LARGEST.to_f64() { -LARGEST } else { area.to_i64() }
 }
+
+fn at_least_0(area: i64) -> u64 { std.num.max(area, 0).to_u64() }
 
 /// The area that a point stands for: that of a circle with half the distance to the point before it in
 /// the tile, about. `key` and `before` are their places in geographic order.
 fn point_area(key: u64, before: u64) -> u64 {
     if before >= key { return 1 }
     let radius: f64 = std.f64.sqrt((key - before).to_f64()) / 4.0
-    std.num.max(whole(std.f64.PI * radius * radius), 1)
+    std.num.max(at_least_0(whole(std.f64.PI * radius * radius)), 1)
 }
 
 /// Scratch space to read a feature of any kind.

@@ -1,0 +1,33 @@
+/// Telling which rings of a polygon are outsides, and which are holes.
+namespace build
+
+@derive(Copy, Eq)
+pub enum Outsides {
+    /// The first ring of each polygon, as in GeoJSON.
+    First,
+    /// Every ring that goes around counterclockwise in the input.
+    Counterclockwise,
+    /// Every ring that goes around clockwise in the input.
+    Clockwise,
+}
+
+/// Sets which rings are outsides. Call this before adding features.
+pub fn Features.tell_outsides(mut fs: Features, by: Outsides) { fs.outsides = by }
+
+/// The rings that `parts` make, in units of `grid`. `firsts` says which of them come first in a polygon.
+fn grid_rings(parts: Vec<Vec<geo.WorldPoint>>, firsts: Vec<bool>, by: Outsides, grid: geo.Grid) -> Vec<repair.Ring> {
+    let rings: Vec<repair.Ring> = Vec.with_capacity(parts.len())
+    for i in 0..parts.len() {
+        let given: Vec<geo.WorldPoint> = [grid.to_units(p) for p in parts[i]]
+        if by == .First {
+            let outer: bool = i < firsts.len() && firsts[i]
+            rings.push(repair.Ring { points: repair.fixed(given, outer), outer })
+        } else {
+            // Rows count from the north, so what goes around counterclockwise on a map has to be reversed.
+            let points: Vec<geo.WorldPoint> = repair.turned(given, by == .Counterclockwise)
+            let outer: bool = repair.area_sign(points.view_of()) > 0
+            rings.push(repair.Ring { points, outer })
+        }
+    }
+    rings
+}

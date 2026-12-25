@@ -101,9 +101,9 @@ fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -
         out.push_str(", \"tippecanoe\": { \"layer\": ")
         mvt.push_quoted(mut out, std.bytes.of_str(features.layers[features.places[head.layer.to_u64()].to_u64()].name))
         out.push_str(if dropped { ", \"dropped\": true" } else { ", \"dropped\": false" })
-        if features.uses_places() { push_number(mut out, "index", item.key) }
-        push_number(mut out, "sequence", t.cuts.sequence[rank.to_u64()].to_u64())
-        push_number(mut out, "extent", features.extent_of(rank))
+        if features.uses_places() { push_number(mut out, "index", "${item.key}") }
+        push_number(mut out, "sequence", "${t.cuts.sequence[rank.to_u64()]}")
+        push_number(mut out, "extent", "${features.extent_of(rank)}")
         out.push_str(" }, \"properties\": {")
         features.push_properties(mut out, head, t.filtered.hidden_from(rank))
         out.push_str(" }, \"geometry\": {")
@@ -114,11 +114,11 @@ fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -
 }
 
 /// As in Tippecanoe, 0 is the same as nothing.
-priv fn push_number(mut out: std.bytes.Bytes, name: str, value: u64) { if value != 0 { out.push_str(", \"$name\": $value") } }
+priv fn push_number(mut out: std.bytes.Bytes, name: str, value: str) { if value != "0" { out.push_str(", \"$name\": $value") } }
 
 /// The area of the feature at `rank`, if tiles need to know it.
-priv fn Features.extent_of(fs: Features, rank: u32) -> u64 {
-    if fs.shrink.is_smallest() { fs.measures[rank.to_u64()] } else if fs.sizes.len() > 0 { fs.sizes[rank.to_u64()] } else { 0 }
+priv fn Features.extent_of(fs: Features, rank: u32) -> i64 {
+    if fs.sizes.len() > 0 { fs.sizes[rank.to_u64()] } else if fs.shrink.is_smallest() { fs.measures[rank.to_u64()].to_i64() } else { 0 }
 }
 
 priv fn Features.push_properties(fs: Features, mut out: std.bytes.Bytes, head: Head, hidden: [Hidden]) {

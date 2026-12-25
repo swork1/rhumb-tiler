@@ -34,11 +34,11 @@ fn ZoomTiles.sort_values(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, f
 
 /// Points are all as big, unless tiles cluster features, or drop or merge them when they are too big. That is how it is in
 /// Tippecanoe, which only then knows how far each is from the one before.
-priv fn size_of(rank: u32, kind: mvt.GeometryType, points: Vec<(u32, u64)>, features: Features) -> u64 {
+priv fn size_of(rank: u32, kind: mvt.GeometryType, points: Vec<(u32, u64)>, features: Features) -> i64 {
     if kind != .Point { return features.sizes[rank.to_u64()] }
     if points.len() == 0 { return 1 }
     let i: u64 = points.view_of().partition_point(|p: (u32, u64)| -> bool { p.0 < rank })
-    points[i].1
+    points[i].1.to_i64()
 }
 
 /// The points that `tile` looked at, in order, each with the area it stands for.
