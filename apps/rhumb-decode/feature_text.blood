@@ -2,7 +2,7 @@
 namespace rhumb_decode
 
 /// Writes the feature that was read last.
-fn Printer.push_feature(mut p: Printer, o: Options, tile: [u8], layer: mvt.StoredLayer, at: mbtiles.Place) fails { command.Stop } {
+fn Printer.push_feature(mut p: Printer, o: Options, tile: [u8], layer: mvt.StoredLayer, at: geo.TileId) fails { command.Stop } {
     geojson.push_start(mut p.text, p.feature.id)
     if o.shape == .Lines {
         p.text.push_str(", \"tippecanoe\": { \"layer\": ")
@@ -52,7 +52,7 @@ priv struct Grid {
     world: geojson.InWorld,
 }
 
-priv fn Grid.of(o: Options, extent: u32, at: mbtiles.Place) -> Grid {
+priv fn Grid.of(o: Options, extent: u32, at: geo.TileId) -> Grid {
     let tile = geo.TileId { z: at.z, x: at.x, y: at.y }
     Grid { coordinates: o.coordinates, extent: extent.to_f64(), world: geojson.InWorld.of(o.projection, tile, extent) }
 }

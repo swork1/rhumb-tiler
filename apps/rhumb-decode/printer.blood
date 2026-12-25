@@ -16,7 +16,7 @@ pub fn Printer.new() -> Printer {
 }
 
 /// Reads the layers of a tile and writes them.
-pub fn Printer.push_tile(mut p: Printer, o: Options, at: mbtiles.Place, data: [u8]) fails { command.Stop } {
+pub fn Printer.push_tile(mut p: Printer, o: Options, at: geo.TileId, data: [u8]) fails { command.Stop } {
     let name: str = "${at.z}/${at.x}/${at.y}"
     let packed: bool = is_packed(data)
     let unpacked: Vec<u8> = []
@@ -44,7 +44,7 @@ priv fn unpack(data: [u8]) -> Vec<u8> fails { std.compress.gzip.Error, std.compr
 }
 
 /// Writes the features of a tile: in collections, or one to a line.
-priv fn Printer.push_layers(mut p: Printer, o: Options, tile: [u8], layers: [mvt.StoredLayer], at: mbtiles.Place, packed: bool) fails { command.Stop, mvt.Damaged } {
+priv fn Printer.push_layers(mut p: Printer, o: Options, tile: [u8], layers: [mvt.StoredLayer], at: geo.TileId, packed: bool) fails { command.Stop, mvt.Damaged } {
     let nested: bool = o.shape == .Nested
     if nested {
         p.text.push_str("{ \"type\": \"FeatureCollection\", \"properties\": { \"zoom\": ${at.z}, \"x\": ${at.x}, \"y\": ${at.y}")
@@ -89,7 +89,7 @@ fn contains(names: [std.bytes.Bytes], name: [u8]) -> bool {
 }
 
 /// Writes how many features of each kind a tile has.
-priv fn Printer.push_stats(mut p: Printer, tile: [u8], layers: [mvt.StoredLayer], at: mbtiles.Place, size: u64, packed: bool) fails { mvt.Damaged } {
+priv fn Printer.push_stats(mut p: Printer, tile: [u8], layers: [mvt.StoredLayer], at: geo.TileId, size: u64, packed: bool) fails { mvt.Damaged } {
     p.text.push_str("{ \"zoom\": ${at.z}, \"x\": ${at.x}, \"y\": ${at.y}, \"bytes\": $size, \"compressed\": $packed, \"layers\": {")
     for i in 0..layers.len() {
         let counts: [u64; 4] = [0, 0, 0, 0]

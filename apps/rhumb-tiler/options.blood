@@ -2,9 +2,7 @@
 namespace rhumb_tiler
 
 pub struct Options {
-    pub output: str,
-    /// Whether that is a folder, with a file for each tile.
-    pub to_folder: bool,
+    pub output: tileset.Output,
     pub inputs: Vec<Input>,
     /// Whether empty CSV columns count as null.
     pub skip_empty: bool,
@@ -33,9 +31,6 @@ pub struct Options {
     /// Whether tiles hold whole features, and whether only one tile of each zoom does.
     pub whole_features: bool,
     pub no_copies: bool,
-    pub force: bool,
-    /// Whether to add to a tileset that is there.
-    pub add_to_old: bool,
     pub quiet: bool,
     pub order: build.DrawOrder,
     pub arrangement: build.Arrangement,
@@ -123,8 +118,7 @@ const HIGHEST_ZOOM: u8 = 24
 /// Reads the arguments after the program name.
 pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } {
     let o = Options {
-        output: "",
-        to_folder: false,
+        output: tileset.Output { path: "", folder: false, replace: false, add: false },
         inputs: [],
         skip_empty: false,
         name: .None,
@@ -143,8 +137,6 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         join_jumps: false,
         whole_features: false,
         no_copies: false,
-        force: false,
-        add_to_old: false,
         quiet: false,
         order: .Geographic,
         arrangement: build.Arrangement.new(),
@@ -228,9 +220,9 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
 fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
     match name {
         "output" | "output-to-directory" => {
-            if o.output != "" { fail command.Stop { status: command.USAGE, message: "Can't specify both ${o.output} and $value as output" } }
-            o.output = value.clone()
-            o.to_folder = name == "output-to-directory"
+            if o.output.path != "" { fail command.Stop { status: command.USAGE, message: "Can't specify both ${o.output.path} and $value as output" } }
+            o.output.path = value.clone()
+            o.output.folder = name == "output-to-directory"
         }
         "maximum-zoom" => if value == "g" { o.guess_from = .Some(o.guess_from ?? 0) } else { o.maxzoom = parse_zoom(value, "Maxzoom")? },
         "smallest-maximum-zoom-guess" => {
@@ -271,8 +263,8 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "prefilter" => o.prefilter = .Some(value.clone()),
         "postfilter" => o.postfilter = .Some(value.clone()),
         "projection" => o.projection = parse_projection(value)?,
-        "force" => o.force = true,
-        "allow-existing" => o.add_to_old = true,
+        "force" => o.output.replace = true,
+        "allow-existing" => o.output.add = true,
         "quiet" => o.quiet = true,
         "empty-csv-columns-are-null" => o.skip_empty = true,
         // These give the same tiles.
@@ -467,7 +459,7 @@ pub fn Options.default_thinning(o: Options, highest: u8) -> bool {
 
 /// Checks the options against each other, and stops at combinations that would give wrong tiles.
 fn Options.check(mut o: Options) fails { command.Stop } {
-    if o.output == "" { fail command.Stop { status: command.USAGE, message: "must specify -o out.mbtiles or -e directory" } }
+    if o.output.path == "" { fail command.Stop { status: command.USAGE, message: "must specify -o out.mbtiles or -e directory" } }
     if o.guess_from is .None && o.thinning.rate is .FromSpacing {
         fail command.Stop { status: command.USAGE, message: "Can't use -rp without either -zg or --smallest-maximum-zoom-guess" }
     }

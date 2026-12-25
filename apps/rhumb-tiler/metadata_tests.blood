@@ -1,0 +1,11 @@
+namespace rhumb_tiler
+
+test "tiny polygons that the limits took do not count, and merged ones count with clustered ones" {
+    let reduced = build.Reduced { dropped: 3, merged: 10, clustered: 1, spaced_out: 7, gamma: 0.0, thinned_out: 0, tiny: -1, capped: 0, coarser: 4, ended: 8, bytes: 5, features: 6 }
+    assert counts_of(LeftOut { thinned_out: 1, tiny_polygons: 3, reduced }) == [1, 7, 3, 11, 4, 2, 5, 6, 8]
+}
+
+test "decisions name the base zoom and drop rate" {
+    assert decisions(build.Thinning { base: 4, rate: 2.123456789 }, 1) == "{\"basezoom\":4,\"droprate\":2.123456789,\"retain_points_multiplier\":1}"
+    assert decisions(build.Thinning { base: 14, rate: 1.0 }, 3) == "{\"basezoom\":14,\"droprate\":1,\"retain_points_multiplier\":3}"
+}

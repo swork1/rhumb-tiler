@@ -1,0 +1,6 @@
+namespace summary
+
+test "every zoom is listed in Tippecanoe's order, if any left something out" {
+    assert (left_out_text([[1, 0, 3, 0, 4, 2, 5, 6, 8], [0; 9], [0; 9]]) ?? "") == "[{\"dropped_by_rate\":1,\"dropped_as_needed\":3,\"detail_reduced\":4,\"tiny_polygons\":2,\"tile_size_desired\":5,\"feature_count_desired\":6,\"truncated_zooms\":8},{},{}]"
+    assert left_out_text([[0; 9], [0; 9]]) == .None
+}

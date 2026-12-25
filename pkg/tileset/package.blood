@@ -1,0 +1,16 @@
+/// `tileset`: reads and writes tilesets of every kind: MBTiles, PMTiles, and folders.
+Package {
+    name: "tileset"
+    caps: [.Clock, .Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "folder", caps: [.Fs] },
+        Dep { name: "geo", caps: [] },
+        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "mvt", caps: [] },
+        Dep { name: "pmtiles", caps: [] },
+        Dep { name: "pmtiles.read", caps: [.Fs] },
+        Dep { name: "pmtiles.write", caps: [.Fs] },
+        Dep { name: "summary", caps: [] },
+    ]
+}

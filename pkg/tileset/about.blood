@@ -1,0 +1,41 @@
+/// The rows of metadata that every tileset has.
+namespace tileset
+
+/// What a program says about the tileset it made.
+pub struct About {
+    pub name: str,
+    pub description: str,
+    pub attribution: Option<str>,
+    pub summary: summary.Summary,
+    /// What each zoom left out, as `summary.left_out_text` writes it.
+    pub strategies: Option<str>,
+    /// How low zooms were thinned out, as JSON, unless that is as usual.
+    pub decisions: Option<str>,
+    pub generator: str,
+    /// The command lines that it was made with.
+    pub commands: str,
+}
+
+pub fn About.rows(a: About) -> Vec<mbtiles.Entry> {
+    let rows: Vec<mbtiles.Entry> = [
+        row("name", a.name),
+        row("description", a.description),
+        row("version", "2"),
+        row("minzoom", "${a.summary.minzoom}"),
+        row("maxzoom", "${a.summary.maxzoom}"),
+        row("center", summary.center_text(a.summary.center)),
+        row("bounds", summary.bounds_text(a.summary.bounds)),
+        row("antimeridian_adjusted_bounds", summary.bounds_text(a.summary.adjusted)),
+        row("type", "overlay"),
+        row("format", "pbf"),
+        row("json", summary.json(a.summary)),
+        row("generator", a.generator),
+        row("generator_options", a.commands),
+    ]
+    for (name, value) in [("attribution", a.attribution.clone()), ("strategies", a.strategies.clone()), ("tippecanoe_decisions", a.decisions.clone())] {
+        if value is .Some(text) { rows.push(row(name, text)) }
+    }
+    rows
+}
+
+priv fn row(name: str, value: str) -> mbtiles.Entry { mbtiles.Entry { name: name.clone(), value: value.clone() } }

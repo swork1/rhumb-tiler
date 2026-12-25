@@ -15,7 +15,7 @@ pub fn main() -> u8 {
 fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let o = parse_options(args)?
     for note in o.notes { std.sys.Stdio.eprintln(note) }
-    check_output(o)?
+    o.output.check()?
     let chosen: Option<filter.Filter> = o.filter.read()?
     let features = read_features(o, move chosen)?
     features.arrange_by(o.arrangement.clone())
@@ -34,8 +34,8 @@ fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Env, std.sys.Fs, st
     for a in args { words.push(std.text.from_utf8_lossy(a.view_of())) }
     // The old tileset goes only once there is something to replace it with. Another
     // program can have put one there since the first check.
-    check_output(o)?
-    remove_old(o)?
+    o.output.check()?
+    o.output.clear()?
     range = write_tileset(o, mut features, range, words)?
     let missing: build.Missing = features.missing(range)
     if missing.thinned_out > 0 {
@@ -143,39 +143,15 @@ priv fn read_file(o: Options, input: Input, mut features: build.Features) needs 
 /// Writes the tileset, and takes out what it wrote if anything goes wrong. Returns its zooms, of which there can
 /// be more than those in `range`.
 priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
-    try {
-        write_tiles(o, mut features, range, words)?
-    } catch {
-        command.Stop { status, message } => fail command.Stop { status, message: message.clone() }
-        mbtiles.AlreadyThere { at } => fail command.Stop { status: command.BAD_DATABASE, message: "${o.output}: tile ${at.z}/${at.x}/${at.y} is there already. Nothing was added." }
-        mbtiles.NotOurs {} => fail command.Stop { status: command.BAD_DATABASE, message: "${o.output}: --allow-existing can add only to a tileset that this program made. Nothing was added." }
-        folder.AlreadyThere { path } => fail command.Stop { status: command.OUTPUT_EXISTS, message: "Can't write tile to already existing $path" }
-        std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_OPEN, message: "${o.output}: could not write the tileset: $path: ${kind.message()}" }
-        _ => fail command.Stop { status: command.CANNOT_OPEN, message: "${o.output}: could not write the tileset" }
-    }
+    let w = tileset.Writer.create(o.output, o.compress)?
+    errdefer tileset.Writer.give_up(move w)
+    let zooms: build.ZoomRange = write_zooms(o, mut features, range, words, mut w)?
+    tileset.Writer.close(move w)
+    zooms
 }
 
-priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error, std.sys.IoError, mbtiles.AlreadyThere, mbtiles.NotOurs, folder.AlreadyThere } {
-    if o.to_folder {
-        let w = folder.Writer.create(o.output)?
-        errdefer take_back(mut w)
-        write_steps(o, mut features, range, words, { move step => take_folder_step(mut w, move step)? })?
-    } else if is_pmtiles(o.output) {
-        errdefer remove_unfinished(o.output)
-        let w = pmtiles.write.Writer.create(o.output, o.compress)?
-        defer pmtiles.write.Writer.close(move w)
-        write_steps(o, mut features, range, words, { move step => take_pmtiles_step(mut w, move step)? })?
-    } else {
-        let adds: bool = o.adds_to_file()?
-        errdefer if !adds { remove_unfinished(o.output) }
-        let w = if adds { mbtiles.Writer.extend(o.output)? } else { mbtiles.Writer.create(o.output)? }
-        defer mbtiles.Writer.close(move w)
-        write_steps(o, mut features, range, words, { move step => take_step(mut w, move step)? })?
-    }
-}
-
-/// Writes every zoom, and then the metadata, by taking each `step`.
-priv fn write_steps(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str], take: (move Step) -> () fails E) -> build.ZoomRange needs { build.Shell, std.sys.Stdio } fails { command.Stop, E } {
+/// Writes every zoom, and then the metadata.
+priv fn write_zooms(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str], mut w: tileset.Writer) -> build.ZoomRange needs { build.Shell, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let fullest: Option<geo.TileId> = .None
     let all: build.ZoomRange = range
     let shown: build.ZoomRange = range
@@ -188,7 +164,7 @@ priv fn write_steps(o: Options, mut features: build.Features, range: build.ZoomR
         }
         let tiles = build.place_features(mut features, all, z)
         let fit = build.ZoomFit.new(o.limits(), all, z)
-        write_zoom(mut fit, mut tiles, mut features, o, mut count, take)?
+        write_zoom(mut fit, mut tiles, mut features, o, mut count, mut w)?
         all = fit.range
         shown = all
         zooms.push(.Some(LeftOut { thinned_out: tiles.thinned_out + fit.reduced.thinned_out, tiny_polygons: tiles.tiny_polygons, reduced: fit.reduced.clone() }))
@@ -209,7 +185,7 @@ priv fn write_steps(o: Options, mut features: build.Features, range: build.ZoomR
         z += 1
     }
     while zooms.len() <= all.max.to_u64() { zooms.push(.None) }
-    take(.Finish(metadata_rows(o, build.summarize(features, fullest, shown), zooms, words)))?
+    w.finish(metadata_rows(o, build.summarize(features, fullest, shown), zooms, words))?
     tell_reduced(zooms)
     if shown.max > range.max && !o.quiet {
         std.sys.Stdio.eprintln("Added zooms up to ${shown.max}, because tiles at zoom ${range.max} left out or merged features.")
@@ -219,7 +195,7 @@ priv fn write_steps(o: Options, mut features: build.Features, range: build.ZoomR
 
 /// Writes one zoom. If a later tile needs more features dropped, the zoom starts over. The highest zoom can
 /// add another one after it. `count` is how many tiles there are.
-priv fn write_zoom(mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut features: build.Features, o: Options, mut count: u64, take: (move Step) -> () fails E) needs { build.Shell } fails { command.Stop, E } {
+priv fn write_zoom(mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut features: build.Features, o: Options, mut count: u64, mut w: tileset.Writer) needs { build.Shell, std.sys.Fs } fails { command.Stop } {
     let before: u64 = count
     loop {
         loop {
@@ -229,12 +205,12 @@ priv fn write_zoom(mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut featu
             }
             let .Some(tile) = next else { break }
             if fit.is_spoiled() { continue }
-            take(.Add(move tile))?
+            w.add_tile(tile.id, move tile.data)?
             count += 1
         }
         if fit.needs_zoom() && o.may_add_zoom((fit.range.max - o.maxzoom).to_u64()) { fit.add_zoom(mut tiles, mut features, o.detail) }
         if !fit.again(mut tiles, mut features) { return }
-        take(.KeepFirst(before))?
+        w.keep_first(before)?
         count = before
     }
 }

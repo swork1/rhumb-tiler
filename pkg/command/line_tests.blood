@@ -1,0 +1,11 @@
+namespace command
+
+test "plain words are not quoted" {
+    assert command_line(["./tippecanoe", "-a@", "-z0", "tests/a_b/in.json", "x%y,z:1"]) == "./tippecanoe -a@ -z0 tests/a_b/in.json x%y,z:1"
+}
+
+test "other words are quoted for a shell" {
+    assert command_line(["a b", "--name=x", "$1"]) == "'a b' '--name=x' '$1'"
+    assert command_line(["A 'b'"]) == "'A '\"'\"'b'\"'\"''"
+    assert command_line(["-n", "", "x"]) == "-n  x"
+}

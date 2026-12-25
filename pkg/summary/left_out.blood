@@ -1,0 +1,18 @@
+/// What each zoom left out or drew with less in it.
+namespace summary
+
+/// The names that Tippecanoe has for the reasons, in its order.
+pub const REASONS: [str; 9] = ["dropped_by_rate", "dropped_by_gamma", "dropped_as_needed", "coalesced_as_needed", "detail_reduced", "tiny_polygons", "tile_size_desired", "feature_count_desired", "truncated_zooms"]
+
+/// How often each of the `REASONS` applied, for each zoom from 0 up. Nothing if no zoom left anything out.
+pub fn left_out_text(zooms: [[u64; 9]]) -> Option<str> {
+    let any: bool = false
+    let texts: Vec<str> = []
+    for zoom in zooms {
+        let counts: Vec<str> = []
+        for i in 0..zoom.len() { if zoom[i] > 0 { counts.push("\"${REASONS[i]}\":${zoom[i]}") } }
+        if counts.len() > 0 { any = true }
+        texts.push("{${std.text.join(counts, ",")}}")
+    }
+    if any { .Some("[${std.text.join(texts, ",")}]") } else { .None }
+}

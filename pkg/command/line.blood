@@ -1,0 +1,37 @@
+/// Writing a command line down.
+namespace command
+
+/// Joins words so that a shell would split them the same way, quoting only those that need it. An
+/// empty word leaves two spaces, as Tippecanoe does.
+pub fn command_line(words: [str]) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..words.len() {
+        if i > 0 { out.push_byte(' ') }
+        push_word(mut out, words[i])
+    }
+    out.into_str() ?? ""
+}
+
+priv fn push_word(mut out: std.bytes.Bytes, word: str) {
+    let plain: bool = true
+    for i in 0..word.len() {
+        if !is_plain(word.byte(i)) { plain = false }
+    }
+    if plain {
+        out.push_str(word)
+        return
+    }
+    out.push_byte(39)
+    for i in 0..word.len() {
+        // A quote ends the quoted text, stands in double quotes, and starts it again.
+        if word.byte(i) == 39 { out.push_str("'\"'\"'") } else { out.push_byte(word.byte(i)) }
+    }
+    out.push_byte(39)
+}
+
+priv fn is_plain(c: u8) -> bool {
+    match c {
+        '%' | ',' | '-' | '.' | '/' | ':' | '@' | '_' => true,
+        _ => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'),
+    }
+}

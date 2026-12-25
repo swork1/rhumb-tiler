@@ -1,0 +1,48 @@
+/// The metadata of the tileset.
+namespace rhumb_tiler
+
+/// What one zoom left out or drew with less in it.
+pub struct LeftOut {
+    pub thinned_out: u64,
+    pub tiny_polygons: u64,
+    pub reduced: build.Reduced,
+}
+
+/// The rows for one tileset. `zooms` says what each zoom from 0 up left out. `words` is the command line, program
+/// name first.
+pub fn metadata_rows(o: Options, move described: summary.Summary, zooms: [Option<LeftOut>], words: [str]) -> Vec<mbtiles.Entry> {
+    let name: str = o.name ?? o.output.path
+    let decisions: Option<str> = if o.default_thinning(described.maxzoom) { .None } else { .Some(decisions(o.thinning.settled(o.maxzoom), o.multiplier.times)) }
+    let counts: Vec<[u64; 9]> = []
+    for z in zooms { counts.push(if z is .Some(left) { counts_of(left) } else { [0; 9] }) }
+    tileset.About {
+        description: (o.description ?? name).clone(),
+        name: name.clone(),
+        attribution: o.attribution.clone(),
+        summary: move described,
+        strategies: summary.left_out_text(counts),
+        decisions,
+        generator: "rhumb-tiler",
+        commands: command.command_line(words),
+    }.rows()
+}
+
+/// The counts in the order of `summary.REASONS`.
+fn counts_of(z: LeftOut) -> [u64; 9] {
+    [
+        z.thinned_out,
+        z.reduced.spaced_out,
+        z.reduced.dropped,
+        z.reduced.merged + z.reduced.clustered,
+        z.reduced.coarser,
+        (z.tiny_polygons.to_i64() + z.reduced.tiny).to_u64(),
+        z.reduced.bytes,
+        z.reduced.features,
+        z.reduced.ended,
+    ]
+}
+
+/// How low zooms were thinned out.
+fn decisions(t: build.Thinning, multiplier: u64) -> str {
+    "{\"basezoom\":${t.base},\"droprate\":${mvt.float_text(t.rate)},\"retain_points_multiplier\":$multiplier}"
+}

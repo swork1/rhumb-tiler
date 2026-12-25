@@ -1,7 +1,7 @@
-/// What PMTiles say about the tileset: some of it in the header, and the rest as JSON.
-namespace rhumb_tiler
+/// How the metadata is stored in the kinds of tilesets that have no table for it.
+namespace tileset
 
-/// The rows that go in the JSON, in Tippecanoe's order. The others are in the header.
+/// The rows that go in the JSON of PMTiles, in Tippecanoe's order. The others are in the header.
 const JSON_ROWS: [str; 12] = ["name", "format", "type", "description", "version", "attribution", "strategies", "tippecanoe_decisions", "generator", "generator_options", "antimeridian_adjusted_bounds", "json"]
 
 /// The view that the metadata `rows` describe. As in Tippecanoe, places come from their text, which has six decimals.
@@ -47,4 +47,15 @@ fn metadata_json(rows: [mbtiles.Entry]) -> str {
     }
     out.push_byte('}')
     out.into_str() ?? ""
+}
+
+/// The metadata rows in the order that Tippecanoe has in a folder.
+const FOLDER_ROWS: [str; 16] = ["name", "description", "version", "minzoom", "maxzoom", "center", "bounds", "antimeridian_adjusted_bounds", "type", "attribution", "strategies", "tippecanoe_decisions", "format", "generator", "generator_options", "json"]
+
+fn folder_metadata(rows: [mbtiles.Entry]) -> Vec<folder.Entry> {
+    let out: Vec<folder.Entry> = []
+    for name in FOLDER_ROWS {
+        for r in rows { if r.name == name { out.push(folder.Entry { name: name.clone(), value: r.value.clone() }) } }
+    }
+    out
 }
