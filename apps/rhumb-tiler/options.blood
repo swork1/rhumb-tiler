@@ -46,6 +46,8 @@ pub struct Options {
     /// How big a tile may be. The first two say whether it may be bigger.
     pub limit_features: bool,
     pub limit_size: bool,
+    /// Whether to compress tiles.
+    pub compress: bool,
     pub most_features: u64,
     pub most_bytes: u64,
     /// The most features in each layer of a tile, and at the highest zoom.
@@ -134,6 +136,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         cluster_below_highest: false,
         limit_features: true,
         limit_size: true,
+        compress: true,
         most_features: 200_000,
         most_bytes: 500_000,
         layer_cap: .None,
@@ -274,6 +277,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "force-feature-limit" => o.drop_in_tile = true,
         "no-feature-limit" => o.limit_features = false,
         "no-tile-size-limit" => o.limit_size = false,
+        "no-tile-compression" => o.compress = false,
         "no-line-simplification" => o.simplify = false,
         "simplify-only-low-zooms" => o.simplify_last = false,
         "no-simplification-of-shared-nodes" => o.keep_nodes = true,
@@ -397,6 +401,7 @@ pub fn Options.shrink(o: Options) -> build.Shrink {
 /// How big tiles may be.
 pub fn Options.limits(o: Options) -> build.Limits {
     build.Limits {
+        compress: o.compress,
         bytes: if o.limit_size { .Some(o.most_bytes) } else { .None },
         features: if o.limit_features { .Some(o.most_features) } else { .None },
         min_detail: o.min_detail,

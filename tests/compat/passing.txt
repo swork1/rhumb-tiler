@@ -138,6 +138,7 @@ tests/onefeature-point/out/--smallest-maximum-zoom-guess_3.json
 tests/overflow/out/-z0.json
 tests/overlap/out/-z0.json
 tests/overlap/out/-z0_--coalesce.json
+tests/overlap/out/-z0_-pC.json
 tests/overture-235/out/-z0.json
 tests/pointlm/out/-z15_-Z15_--drop-smallest-as-needed_-M300.json
 tests/polygon-winding/out/-z0.json

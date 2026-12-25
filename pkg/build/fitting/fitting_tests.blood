@@ -1,6 +1,6 @@
 namespace build
 
-const FREE: Limits = Limits { bytes: .None, features: .None, min_detail: 7, cap: .None, last_cap: .None }
+const FREE: Limits = Limits { compress: true, bytes: .None, features: .None, min_detail: 7, cap: .None, last_cap: .None }
 
 const ONLY_0: ZoomRange = ZoomRange { min: 0, max: 0 }
 

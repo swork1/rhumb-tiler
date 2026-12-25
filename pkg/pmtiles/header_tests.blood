@@ -2,13 +2,14 @@ namespace pmtiles
 
 test "the header says where everything is" {
     let view = View { min_zoom: 1, max_zoom: 9, west: -122.5, south: -1.00000019, east: 180.0, north: 85.0, center_zoom: 7, center_lon: 0.0000002, center_lat: 0.0 }
-    let h = header(view, Lengths { root: 10, metadata: 20, leaves: 0, tiles: 300 }, Counts { tiles: 7, entries: 6, contents: 5 })
+    let h = header(view, Lengths { root: 10, metadata: 20, leaves: 0, tiles: 300 }, Counts { tiles: 7, entries: 6, contents: 5 }, true)
     assert h.len() == HEADER_LENGTH
     let bytes: [u8] = h.view_of()
     assert bytes[0..8] == [80, 77, 84, 105, 108, 101, 115, 3]
     let numbers: Vec<u64> = [std.bytes.load_u64_le(bytes, 8 + i * 8) for i in 0..11u64]
     assert numbers == [127, 10, 137, 20, 157, 0, 157, 300, 7, 6, 5]
     assert bytes[96..102] == [1, 2, 2, 1, 1, 9]
+    assert header(view, Lengths { root: 0, metadata: 0, leaves: 0, tiles: 0 }, Counts { tiles: 0, entries: 0, contents: 0 }, false).view_of()[98] == 1
     let places: Vec<u32> = [std.bytes.load_u32_le(bytes, at) for at in [102u64, 106, 110, 114, 119, 123]]
     // Below 0, they count down from 2^32.
     assert places == [3_069_967_296, 4_284_967_295, 1_800_000_000, 850_000_000, 2, 0]

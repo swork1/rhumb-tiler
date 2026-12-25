@@ -163,7 +163,7 @@ priv fn remove_partial(path: str, message: str) -> str needs { std.sys.Fs } {
 
 priv fn write_tiles(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Fs, std.sys.Stdio } fails { command.Stop, bsqlite.Error, std.sys.IoError } {
     if is_pmtiles(o.output) {
-        let w = pmtiles.write.Writer.create(o.output)?
+        let w = pmtiles.write.Writer.create(o.output, o.compress)?
         defer pmtiles.write.Writer.close(move w)
         write_steps(o, mut features, range, words, { move step => take_pmtiles_step(mut w, move step)? })?
     } else {

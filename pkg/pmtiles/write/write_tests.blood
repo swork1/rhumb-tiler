@@ -6,7 +6,7 @@ fn at_zoom_1(x: u32, y: u32) -> geo.TileId { geo.TileId { z: 1, x, y } }
 
 /// Writes some tiles, and finishes the file or not.
 fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let w = Writer.create("/t.pmtiles")?
+    let w = Writer.create("/t.pmtiles", true)?
     defer Writer.close(move w)
     w.add_tile(geo.TileId { z: 0, x: 0, y: 0 }, [9, 9])?
     w.add_tile(at_zoom_1(1, 0), [7])?

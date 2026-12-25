@@ -65,7 +65,9 @@ struct Squeeze {
 const NO_SQUEEZE: Squeeze = Squeeze { after: 0, gamma: 0.0 }
 
 pub struct Limits {
-    /// The most bytes a compressed tile may take.
+    /// Whether to compress tiles with gzip.
+    pub compress: bool,
+    /// The most bytes a tile may take, after compression if there is any.
     pub bytes: Option<u64>,
     /// The most features a tile may have.
     pub features: Option<u64>,

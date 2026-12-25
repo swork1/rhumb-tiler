@@ -28,6 +28,8 @@ priv struct Digest {
 /// A PMTiles file being written. `close` it on every path, or the compiler objects.
 pub linear struct Writer {
     path: str,
+    /// Whether the tiles are compressed.
+    compressed: bool,
     waiting: std.os.Fd,
     tiles: Vec<Waiting>,
     /// Data that is not in the file of tiles yet, and where it goes.
@@ -35,12 +37,13 @@ pub linear struct Writer {
     at: u64,
 }
 
-/// Starts a file that will be at `path`. None of the files that it takes may be there yet.
-pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { std.sys.IoError } {
-    Writer { path: path.clone(), waiting: std.sys.Fs.open("$path$WAITING", .ReadWriteCreateNew)?, tiles: [], pending: std.bytes.Bytes.new(), at: 0 }
+/// Starts a file that will be at `path`, with tiles that are `compressed` with gzip or not. None of the files that it
+/// takes may be there yet.
+pub fn Writer.create(path: str, compressed: bool) -> Writer needs { std.sys.Fs } fails { std.sys.IoError } {
+    Writer { path: path.clone(), compressed, waiting: std.sys.Fs.open("$path$WAITING", .ReadWriteCreateNew)?, tiles: [], pending: std.bytes.Bytes.new(), at: 0 }
 }
 
-/// Stores one tile, compressed with gzip. Tiles can come in any order, but each only once.
+/// Stores one tile. Tiles can come in any order, but each only once.
 pub fn Writer.add_tile(mut w: Writer, tile: geo.TileId, data: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
     let digest: [u8; 64] = std.crypto.blake2b_512(data)
     let bytes: [u8] = digest[0..16]
@@ -95,7 +98,7 @@ pub fn Writer.finish(mut w: Writer, view: pmtiles.View, metadata: str) needs { s
     let lists: pmtiles.Directories = pmtiles.pack_directories(entries.view_of())
     let about: Vec<u8> = std.compress.gzip.compress(std.bytes.of_str(metadata))
     let lengths = pmtiles.Lengths { root: lists.root.len(), metadata: about.len(), leaves: lists.leaves.len(), tiles: end }
-    let start = pmtiles.header(view, lengths, pmtiles.Counts { tiles: w.tiles.len(), entries: entries.len(), contents: taken.len() })
+    let start = pmtiles.header(view, lengths, pmtiles.Counts { tiles: w.tiles.len(), entries: entries.len(), contents: taken.len() }, w.compressed)
     for part in [lists.root, about, lists.leaves] { start.push_bytes(part.view_of()) }
     w.assemble(mut start, taken)?
     std.sys.Fs.remove("${w.path}$WAITING")?
