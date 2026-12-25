@@ -73,6 +73,8 @@ pub struct Options {
     pub keep_nodes: bool,
     /// Whether zooms below the highest draw lines and polygons as stairs.
     pub draw_stairs: bool,
+    /// Whether lines are drawn in one direction, whichever way they come.
+    pub turn_lines: bool,
     /// Which rings of polygons are outsides.
     pub outsides: build.Outsides,
     /// Whether small polygons are left as they are instead of being turned into squares or dropped.
@@ -147,6 +149,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         last_simplification: .None,
         keep_nodes: false,
         draw_stairs: false,
+        turn_lines: false,
         outsides: .First,
         no_tiny_polygons: false,
         no_tiny_at_max: false,
@@ -271,7 +274,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "use-source-polygon-winding" => o.outsides = .Counterclockwise,
         // Tippecanoe follows the other one if both are given.
         "reverse-source-polygon-winding" => if o.outsides == .First { o.outsides = .Clockwise },
-        "reverse" => fail command.unsupported("option --reverse is"),
+        "reverse" => o.turn_lines = true,
         "grid-low-zooms" => o.draw_stairs = true,
         "no-tiny-polygon-reduction" => o.no_tiny_polygons = true,
         "no-tiny-polygon-reduction-at-maximum-zoom" => o.no_tiny_at_max = true,

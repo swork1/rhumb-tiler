@@ -55,6 +55,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     looks.strays = features.gaps.wanted
     let lines = Lines.new(z, grids, tolerance, features.grid.share, looks.wanted)
     lines.stairs = stairs
+    if features.turns_lines { lines.turn() }
     let reduces: bool = !features.stairs && (features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max))
     let polygons = Polygons.new(z, grids, tolerance, reduces)
     polygons.stairs = stairs

@@ -57,6 +57,8 @@ pub struct Features {
     tiny_mode: TinyMode,
     /// Whether zooms below the highest draw lines and polygons as stairs.
     stairs: bool,
+    /// Whether lines are drawn in one direction, whichever way they come.
+    turns_lines: bool,
     /// How many points the lines have together.
     line_points: u64,
     /// How many points the polygons have together.
@@ -120,6 +122,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         tiny_size: 2,
         tiny_mode: .Always,
         stairs: false,
+        turns_lines: false,
         line_points: 0,
         polygon_points: 0,
         reach: Reach.new(),

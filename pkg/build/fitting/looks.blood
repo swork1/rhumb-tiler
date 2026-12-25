@@ -70,7 +70,7 @@ struct Candidate {
     group: u64,
     /// Whether the tile takes in any of it.
     drawn: bool,
-    /// Whether it does so without drawing it.
+    /// Whether it does so without drawing it, and still counts it.
     hollow: bool,
     standing: Standing,
 }
@@ -106,7 +106,7 @@ fn ZoomTiles.candidates(t: ZoomTiles, placements: [Placement], features: Feature
         let number: u64 = head.layer.to_u64()
         let standing: Standing = features.standing_given(rank) ?? standings.next(number, item.key, features.lowest_of(rank))
         let layer: u32 = features.places[head.layer.to_u64()]
-        out.push(Candidate { rank, key: item.key, score, kind, layer, group: number * 3 + kind_slot(kind), drawn: is_drawn, hollow, standing })
+        out.push(Candidate { rank, key: item.key, score, kind, layer, group: number * 3 + kind_slot(kind), drawn: is_drawn, hollow: hollow && t.lines.counts(placements[0].tile, rank), standing })
     }
     out
 }
