@@ -59,6 +59,13 @@ test "which rings are outsides is a choice, and following the source wins" {
     assert options_of(["-pWw", "-o", "o.mbtiles", "in.json"])?.outsides == .Counterclockwise
 }
 
+test "gamma is a choice, from 0 up" {
+    assert options_of(["-o", "o.mbtiles", "in.json"])?.gamma == 0.0
+    assert options_of(["-g2.5", "-o", "o.mbtiles", "in.json"])?.gamma == 2.5
+    assert stop_of(["--gamma=x", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
+    assert stop_of(["--gamma=-1", "-o", "o.mbtiles", "in.json"]).status == command.UNSUPPORTED
+}
+
 test "extra detail is a choice, up to 30" {
     assert options_of(["-o", "o.mbtiles", "in.json"])?.extra_detail is .None
     assert options_of(["--extra-detail", "30", "-o", "o.mbtiles", "in.json"])?.extra_detail == .Some(30)

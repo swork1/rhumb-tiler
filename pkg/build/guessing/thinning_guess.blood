@@ -19,7 +19,7 @@ pub struct ThinningGoal {
 
 /// Works out what `goal` leaves open. The features have to be sorted.
 pub fn Features.guess_thinning(fs: Features, goal: ThinningGoal, maxzoom: u8) -> Thinning {
-    let fullest: Vec<u64> = fs.fullest_counts()
+    let fullest: Vec<u64> = if fs.gamma > 0.0 { fs.fullest_spaced_out() } else { fs.fullest_counts() }
     if goal.base is .Some(base) { return Thinning { base, rate: goal.rate ?? rate_up_to(base, fullest, goal.room) } }
     let base: u32 = roomy_zoom(fullest, goal.room)
     if base <= maxzoom.to_u32() || !goal.past_highest {
@@ -44,6 +44,27 @@ fn Features.fullest_counts(fs: Features) -> Vec<u64> {
             first[z] = i
             z -= 1
         }
+    }
+    fullest
+}
+
+/// The same, without the features that tiles leave out to space the others out.
+priv fn Features.fullest_spaced_out(fs: Features) -> Vec<u64> {
+    let fullest: Vec<u64> = Vec.with_capacity(geo.MAX_ZOOM.to_u64() + 1)
+    for z in 0..=geo.MAX_ZOOM {
+        let most: u64 = 0
+        let count: u64 = 0
+        let spacing = Spacing.new(fs.gamma, z)
+        for i in 0..fs.items.len() {
+            let key: u64 = fs.items[i].key
+            if z > 0 && i > 0 && (fs.items[i - 1].key ^ key) >> (64 - 2 * z) != 0 {
+                count = 0
+                spacing = Spacing.new(fs.gamma, z)
+            }
+            if !spacing.is_crowded(key) { count += 1 }
+            most = std.num.max(most, count)
+        }
+        fullest.push(most)
     }
     fullest
 }

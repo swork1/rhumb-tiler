@@ -1,0 +1,45 @@
+/// Spacing out: where features are closer together than about a pixel, a tile leaves some of them out. The
+/// closer they are, the more it leaves out.
+///
+/// The rule is Tippecanoe's gamma. Distances are steps in geographic order, in pixels of 256 to a tile. A
+/// feature less than 1 after the one before goes. From then on, features go until one is far enough
+/// away that its distance, to the power of gamma, is at least that of the first one that went. All distances are from
+/// the latest feature that stayed.
+namespace build
+
+@derive(Copy)
+struct Spacing {
+    gamma: f64,
+    /// The steps in geographic order that one pixel has.
+    pixel: f64,
+    /// The latest feature that stayed.
+    before: u64,
+    /// How far from it the first one that went was, or 0 if none did.
+    closest: f64,
+}
+
+/// Sets how much features are spaced out. 0 leaves out none, and more leaves out more. Call this before `sort`.
+pub fn Features.space_out(mut fs: Features, gamma: f64) { fs.gamma = gamma }
+
+/// For one tile of zoom `z`, with no features yet.
+fn Spacing.new(gamma: f64, z: u8) -> Spacing { Spacing { gamma, pixel: (1i64 << (48 - 2 * z).to_i64()).to_f64(), before: 0, closest: 0.0 } }
+
+/// Whether the next feature is too close. Its place in geographic order is `key`.
+fn Spacing.is_crowded(mut s: Spacing, key: u64) -> bool {
+    if s.gamma <= 0.0 { return false }
+    if key >= s.before {
+        let distance: f64 = (key - s.before).to_f64() / s.pixel
+        if distance == 0.0 { return true }
+        if s.closest == 0.0 {
+            if distance < 1.0 {
+                s.closest = distance
+                return true
+            }
+        } else if std.f64.exp(std.f64.ln(distance) * s.gamma) < s.closest {
+            return true
+        }
+    }
+    s.closest = 0.0
+    s.before = key
+    false
+}

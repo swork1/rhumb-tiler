@@ -51,11 +51,13 @@ tests/multilayer/out/-ltogether_-z3.json
 tests/multilayer/out/-nseparate_-z3.json
 tests/multilinestring/out/-z1.json
 tests/muni/out/-Z11_-z11.json
+tests/muni/out/-Z11_-z11_-g2.json
 tests/muni/out/-Z11_-z13_-B15.json
 tests/muni/out/-Z11_-z13_-Bf2000.json
 tests/muni/out/-Z11_-z13_-O100_--cluster-densest-as-needed.json
 tests/muni/out/-Z11_-z13_-rf2000.json
 tests/muni/out/-Z11_-z13_-rf2000_-Bg.json
+tests/muni/out/-Z11_-z13_-rf2000_-g2.json
 tests/muni/out/-r1_-K20.json
 tests/muni/out/-z0_--coalesce_--reorder.json
 tests/muni/out/-z11_--retain-points-multiplier_2_--extend-zooms-if-still-dropping.json

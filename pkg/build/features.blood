@@ -14,6 +14,8 @@ pub struct Features {
     order: DrawOrder,
     arrangement: Arrangement,
     clustering: Clustering,
+    /// How much features are spaced out.
+    gamma: f64,
     multiplier: Multiplier,
     /// How big each item is. Empty unless tiles draw features by size.
     sizes: Vec<i64>,
@@ -93,6 +95,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         order: .Geographic,
         arrangement: Arrangement.new(),
         clustering: Clustering.new(),
+        gamma: 0.0,
         multiplier: Multiplier.new(),
         sizes: [],
         tolerance: Tolerance { below: .None, last: .None },
