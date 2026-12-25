@@ -2,14 +2,14 @@ namespace geo
 
 fn key_at(lon: f64, lat: f64) -> u64 {
     let p = project(lon, lat)
-    order_key(p, p)
+    Curve.Quarters.key_between(p, p)
 }
 
 /// Whether two keys name the same place, give or take rounding in the projection.
 fn same_place(a: u64, b: u64) -> bool { a >> 8 == b >> 8 }
 
 fn key_between(lon0: f64, lon1: f64) -> u64 {
-    order_key(project(lon0, 10.0), project(lon1, 10.0))
+    Curve.Quarters.key_between(project(lon0, 10.0), project(lon1, 10.0))
 }
 
 test "west sorts before east, then north before south" {
@@ -22,8 +22,8 @@ test "the lowest bit of a position does not count" {
     let even = WorldPoint { x: 1000, y: 2000 }
     let odd = WorldPoint { x: 1001, y: 2001 }
     let next = WorldPoint { x: 1002, y: 2000 }
-    assert order_key(even, even) == order_key(odd, odd)
-    assert order_key(even, even) < order_key(next, next)
+    assert Curve.Quarters.key_between(even, even) == Curve.Quarters.key_between(odd, odd)
+    assert Curve.Quarters.key_between(even, even) < Curve.Quarters.key_between(next, next)
 }
 
 test "several points sort by the middle of their box" {
@@ -40,13 +40,27 @@ test "longitudes wrap for one turn, then stop" {
 test "a single position keeps its lowest bit" {
     let odd = WorldPoint { x: 1001, y: 2001 }
     let even = WorldPoint { x: 1000, y: 2000 }
-    assert point_key(odd) != point_key(even)
-    assert point_key(odd) > point_key(even)
-    assert point_key(WorldPoint { x: -1, y: -1 }) == point_key(WorldPoint { x: TILE_SPAN - 1, y: TILE_SPAN - 1 })
+    assert Curve.Quarters.key(odd) != Curve.Quarters.key(even)
+    assert Curve.Quarters.key(odd) > Curve.Quarters.key(even)
+    assert Curve.Quarters.key(WorldPoint { x: -1, y: -1 }) == Curve.Quarters.key(WorldPoint { x: TILE_SPAN - 1, y: TILE_SPAN - 1 })
 }
 
 test "a key leads back to its position" {
-    for p in [WorldPoint { x: 0, y: 0 }, WorldPoint { x: 1001, y: 2000 }, WorldPoint { x: TILE_SPAN - 1, y: 5 }] {
-        assert point_at(point_key(p)) == p
+    for c in [Curve.Quarters, Curve.Hilbert] {
+        for p in [WorldPoint { x: 0, y: 0 }, WorldPoint { x: 1001, y: 2000 }, WorldPoint { x: TILE_SPAN - 1, y: 5 }, WorldPoint { x: 7, y: TILE_SPAN - 1 }] {
+            assert c.position(c.key(p)) == p
+        }
+    }
+}
+
+test "Hilbert's curve starts at the top left, ends at the top right, and never jumps" {
+    let c: Curve = .Hilbert
+    assert c.key(WorldPoint { x: 0, y: 0 }) == 0 && c.key(WorldPoint { x: TILE_SPAN - 1, y: 0 }) == std.u64.MAX
+    let quarter: u64 = 1 << 62
+    for start in [0u64, quarter - 20, 2 * quarter - 20, 3 * quarter - 20] {
+        for key in start..start + 40 {
+            let (a, b) = (c.position(key), c.position(key + 1))
+            assert (a.x - b.x).abs() + (a.y - b.y).abs() == 1
+        }
     }
 }

@@ -42,7 +42,7 @@ fn Features.world_gaps(fs: Features) -> Vec<u64> {
             continue
         }
         shape.read(fs, fs.head(item.at))
-        gaps.push(shape.gap_from(before))
+        gaps.push(shape.gap_from(before, fs.grid.curve))
         before = item.key
     }
     gaps
@@ -85,7 +85,7 @@ priv fn Features.gaps_at(fs: Features, looks: Looks, z: u8) -> Vec<Gap> {
                 out.push(Gap { tile, rank: seen.rank, squared })
             } else if item.key != before {
                 shape.read_in(fs, fs.head(item.at), parent)
-                out.push(Gap { tile, rank: seen.rank, squared: shape.gap_from(before) })
+                out.push(Gap { tile, rank: seen.rank, squared: shape.gap_from(before, fs.grid.curve) })
             }
         }
         before = item.key
@@ -130,8 +130,8 @@ priv fn Features.looks_at(fs: Features, z: u8) -> Looks {
 
 /// How far the shape reaches from the place `before` in geographic order, squared. Distances of a whole
 /// world start again from 0, as in Tippecanoe.
-priv fn Shape.gap_from(s: Shape, before: u64) -> u64 {
-    let from: geo.WorldPoint = geo.point_at(before)
+priv fn Shape.gap_from(s: Shape, before: u64, curve: geo.Curve) -> u64 {
+    let from: geo.WorldPoint = curve.position(before)
     let gap: u64 = 0
     for p in s.points {
         let dx: u64 = std.num.max(p.x - from.x, from.x - p.x).to_u64()

@@ -23,6 +23,8 @@ pub struct Tile {
     spaced_out: u64,
     /// Which features stand for others, in order of rank.
     clusters: Vec<Cluster>,
+    /// How dense its features are, in order of rank, if tiles say that.
+    densities: Vec<Density>,
     /// How many were thinned out, and what was taken in. Only known if more points stay than the drop rate allows.
     thinned_out: u64,
     taken: Vec<Taken>,
@@ -39,7 +41,7 @@ pub struct Tile {
     seen_layers: u64,
 }
 
-fn Tile.empty(id: geo.TileId) -> Tile { Tile { id, layers: [], capped: 0, hollow: 0, gone: 0, clustered: 0, spaced_out: 0, clusters: [], thinned_out: 0, taken: [], tiny: 0, passed: [], unseen: [], tally: Tally.new(ANY_ROOM), samples: .None, seen_layers: 0 } }
+fn Tile.empty(id: geo.TileId) -> Tile { Tile { id, layers: [], capped: 0, hollow: 0, gone: 0, clustered: 0, spaced_out: 0, clusters: [], densities: [], thinned_out: 0, taken: [], tiny: 0, passed: [], unseen: [], tally: Tally.new(ANY_ROOM), samples: .None, seen_layers: 0 } }
 
 /// One layer of a tile. `place` is where the layer comes in the tileset.
 struct TileLayer {

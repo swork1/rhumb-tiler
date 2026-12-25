@@ -9,7 +9,7 @@ namespace build
 /// The sort key of a polygon made of `rings`, which are as in `Placed`.
 fn polygon_key(rings: Vec<repair.Ring>, grid: geo.Grid, by_middle: bool) -> u64 {
     let at: geo.WorldPoint = if by_middle { middle(rings) } else { chosen_point(rings) ?? return 0 }
-    geo.point_key(grid.from_units(at))
+    grid.curve.key(grid.from_units(at))
 }
 
 /// The point whose place in the list is the sum of all coordinates modulo how many there are.

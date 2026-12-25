@@ -19,6 +19,8 @@ struct LayerBuild {
     numeric_numbers: Vec<Vec<u64>>,
     /// The numbers of `GROUP_NAMES`, if there are groups.
     group_numbers: Vec<u64>,
+    /// The number of `DENSITY_NAME`, if tiles say how dense features are.
+    density_number: Option<u64>,
 }
 
 fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
@@ -33,6 +35,7 @@ fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
         count_numbers: [],
         numeric_numbers: [],
         group_numbers: [],
+        density_number: .None,
     }
 }
 

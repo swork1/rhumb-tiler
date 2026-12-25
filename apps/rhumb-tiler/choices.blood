@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_tiler
 
-const CHOICES: [command.Choice; 97] = [
+const CHOICES: [command.Choice; 100] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "z", name: "maximum-zoom", takes_value: true },
     command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
@@ -53,6 +53,8 @@ const CHOICES: [command.Choice; 97] = [
     command.Choice { short: "P", name: "read-parallel", takes_value: false },
     command.Choice { short: "pi", name: "preserve-input-order", takes_value: false },
     command.Choice { short: "ao", name: "reorder", takes_value: false },
+    command.Choice { short: "ah", name: "hilbert", takes_value: false },
+    command.Choice { short: "aR", name: "prefer-radix-sort", takes_value: false },
     command.Choice { short: "ac", name: "coalesce", takes_value: false },
     command.Choice { short: "", name: "order-by", takes_value: true },
     command.Choice { short: "", name: "order-descending-by", takes_value: true },
@@ -63,6 +65,7 @@ const CHOICES: [command.Choice; 97] = [
     command.Choice { short: "pC", name: "no-tile-compression", takes_value: false },
     command.Choice { short: "al", name: "drop-lines", takes_value: false },
     command.Choice { short: "ap", name: "drop-polygons", takes_value: false },
+    command.Choice { short: "", name: "calculate-feature-density", takes_value: false },
     command.Choice { short: "aG", name: "increase-gamma-as-needed", takes_value: false },
     command.Choice { short: "ad", name: "drop-fraction-as-needed", takes_value: false },
     command.Choice { short: "as", name: "drop-densest-as-needed", takes_value: false },

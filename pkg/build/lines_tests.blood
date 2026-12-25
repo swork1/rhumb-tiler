@@ -26,7 +26,7 @@ test "a line sorts by one of its points, which all of them decide" {
     let parts: Vec<Vec<geo.WorldPoint>> = [[geo.project(-180.0, 0.0), geo.project(0.0, 0.0)], [geo.project(90.0, 0.0)]]
     // 0 + 2048, 2048 + 2048, and 3072 + 2048 come to 11264, which leaves 2 over.
     let third: geo.WorldPoint = geo.project(90.0, 0.0)
-    assert fs.line_key(parts) == geo.order_key(third, third)
+    assert fs.line_key(parts) == geo.Curve.Quarters.key_between(third, third)
 }
 
 test "a dot is counted but not drawn, and the zooms go on" {

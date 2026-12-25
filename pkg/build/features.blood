@@ -18,6 +18,8 @@ pub struct Features {
     gamma: f64,
     /// Whether tiles that are too big raise it.
     raises_gamma: bool,
+    /// Whether tiles say how dense features are.
+    shows_density: bool,
     thinned: Thinned,
     multiplier: Multiplier,
     /// How big each item is. Empty unless tiles draw features by size.
@@ -107,6 +109,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         clustering: Clustering.new(),
         gamma: 0.0,
         raises_gamma: false,
+        shows_density: false,
         thinned: Thinned { lines: false, polygons: false },
         multiplier: Multiplier.new(),
         sizes: [],
@@ -163,6 +166,9 @@ pub fn Features.shrink_by(mut fs: Features, shrink: Shrink) { fs.shrink = shrink
 /// Sets what tiles hold of features that are in more than one. Call this after `draw_with`.
 pub fn Features.share_by(mut fs: Features, share: geo.Share) { fs.grid.share = share }
 
+/// Sets the geographic order. Call this after `draw_with`.
+pub fn Features.go_along(mut fs: Features, curve: geo.Curve) { fs.grid.curve = curve }
+
 /// Adds a feature after those already there, in `layer` unless it names its own. One without any
 /// positions, or outside the boxes that the input is cut to, is ignored.
 pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
@@ -187,7 +193,7 @@ fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, pl
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
     let key: u64 = match f.geometry.kind {
-        .Point => points_key(placed.parts),
+        .Point => points_key(placed.parts, fs.grid.curve),
         .LineString => fs.line_key(placed.parts),
         .Polygon => polygon_key(placed.rings, fs.grid, fs.shrink.uses_middles()),
     }
@@ -316,7 +322,7 @@ priv fn Features.pack_positions(mut fs: Features, points: [geo.WorldPoint], mut 
 }
 
 /// The place of points in geographic order: that of the box around them.
-priv fn points_key(parts: Vec<Vec<geo.WorldPoint>>) -> u64 {
+priv fn points_key(parts: Vec<Vec<geo.WorldPoint>>, curve: geo.Curve) -> u64 {
     let around: Option<geo.Box> = .None
     for part in parts {
         for at in part {
@@ -325,7 +331,7 @@ priv fn points_key(parts: Vec<Vec<geo.WorldPoint>>) -> u64 {
             around = .Some(box)
         }
     }
-    if around is .Some(b) { geo.order_key(b.min, b.max) } else { 0 }
+    if around is .Some(b) { curve.key_between(b.min, b.max) } else { 0 }
 }
 
 /// The place of a line in geographic order: that of one of its positions. Which one depends on all of
@@ -344,7 +350,7 @@ fn Features.line_key(mut fs: Features, parts: Vec<Vec<geo.WorldPoint>>) -> u64 {
     let sum: u64 = 0
     for at in points { sum = sum.wrapping_add((at.x / unit).to_u64()).wrapping_add((at.y / unit).to_u64()) }
     let at: geo.WorldPoint = points[sum % points.len()]
-    geo.point_key(at)
+    fs.grid.curve.key(at)
 }
 
 /// Replaces `out` with the lines of the feature that `head` starts, rounded and with nodes marked. If

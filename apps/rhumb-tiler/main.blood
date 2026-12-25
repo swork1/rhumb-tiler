@@ -82,12 +82,14 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     let features = build.Features.new(o.attributes.clone(), o.projection, o.maxzoom)
     features.draw_with(o.detail, o.buffer, o.maxzoom)
     features.share_by(o.share())
+    if o.hilbert { features.go_along(.Hilbert) }
     for b in o.clip_boxes { features.cut_to(b.west, b.south, b.east, b.north) }
     features.shrink_by(o.shrink())
     features.cluster_by(o.clustering)
     features.space_out(o.gamma)
     features.thin_shapes(o.thinned)
     if o.raise_gamma { features.space_out_as_needed() }
+    if o.show_density { features.show_density() }
     features.multiply_by(o.multiplier)
     if move chosen is .Some(f) { features.filter_by(move f) }
     if o.extra_detail is .Some(d) { features.draw_extra(d) }

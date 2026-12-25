@@ -44,6 +44,7 @@ priv fn Features.empty_for(fs: Features, tile: geo.TileId) -> Features {
     made.clustering = fs.clustering
     made.gamma = fs.gamma
     made.raises_gamma = fs.raises_gamma
+    made.shows_density = fs.shows_density
     made.multiplier = fs.multiplier
     made.drop_rate = fs.drop_rate
     made.shrink = fs.shrink

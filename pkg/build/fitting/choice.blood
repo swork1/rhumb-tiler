@@ -15,6 +15,7 @@ struct Choice {
     /// How many of those are clustered because they are close together, and all clusters in order.
     clustered: u64,
     clusters: Vec<Cluster>,
+    densities: Vec<Density>,
     /// How many of those are too close to another one.
     spaced_out: u64,
     /// How many of those are thinned out, and all that the tile takes in, if tiles choose what to thin out.
@@ -70,6 +71,7 @@ priv struct Chooser {
     clusters_any: bool,
     /// Every feature that stayed, if any can be clustered.
     clusters: Vec<Cluster>,
+    densities: Densities,
     /// How many features the latest group of each layer has. The first feature of a layer starts one.
     sizes: Vec<u64>,
     /// Whether the feature that led the latest group went, so that the rest of it goes too.
@@ -107,6 +109,7 @@ fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squ
         before: 0,
         clusters_any: features.clustering.gap_at(t.z) > 0 || features.shrink == .ClusterDensest,
         clusters: [],
+        densities: Densities.new(features.shows_density, t.z),
         sizes: Vec.filled(features.layers.len(), 0),
         drops_rest: false,
         thinned_out: 0,
@@ -172,7 +175,7 @@ fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squ
     }
     drawn.sort_by { (a: (Placement, u32), b: (Placement, u32)) -> std.Ordering => compare_drawn(a, b, features) }
     features.count_sequences(mut c.taken)
-    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), clustered, clusters: c.clusters.clone(), spaced_out, thinned_out: c.thinned_out, taken: c.taken.clone(), joined: c.joined, absent: c.absent.clone(), tiny: c.tiny.count, hollow: c.hollow, tally: c.tally.clone(), samples: move samples, layers: count_true(seen) }
+    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), clustered, clusters: c.clusters.clone(), densities: c.densities.found.clone(), spaced_out, thinned_out: c.thinned_out, taken: c.taken.clone(), joined: c.joined, absent: c.absent.clone(), tiny: c.tiny.count, hollow: c.hollow, tally: c.tally.clone(), samples: move samples, layers: count_true(seen) }
 }
 
 /// By layer, then in the order to draw, then a feature before those that are merged into it.
@@ -211,6 +214,7 @@ priv fn Chooser.take(mut c: Chooser, candidate: Candidate) -> bool {
     let leads: bool = candidate.standing == .Kept || c.sizes[layer] == 0
     if c.tally.take(!leads) {
         if leads { c.sizes[layer] = 1 } else if candidate.standing != .Fills { c.sizes[layer] += 1 }
+        c.densities.note(candidate.rank)
         if c.notes_taken { c.taken.push(Taken { rank: candidate.rank, layer: candidate.layer, leads, sequence: 0 }) }
         return true
     }
@@ -227,6 +231,7 @@ priv fn Chooser.go_past(mut c: Chooser, candidate: Candidate) {
 
 /// Keeps a point although the drop rate does not. Nothing makes it go again.
 priv fn Chooser.keep_extra(mut c: Chooser, candidate: Candidate, reaches: bool) {
+    c.densities.go_past(candidate.key)
     c.go_past(candidate)
     if !reaches { return }
     if !c.take(candidate) { return }
@@ -235,6 +240,7 @@ priv fn Chooser.keep_extra(mut c: Chooser, candidate: Candidate, reaches: bool) 
 }
 
 priv fn ZoomTiles.keep(t: ZoomTiles, mut c: Chooser, candidate: Candidate, features: Features) {
+    c.densities.go_past(candidate.key)
     if candidate.kind == .Polygon { c.keep_polygon(candidate, t.polygons, features) } else { c.keep(candidate) }
 }
 

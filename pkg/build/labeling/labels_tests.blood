@@ -10,7 +10,7 @@ fn label_ring(points: [(i64, i64)]) -> repair.Ring {
 /// Where the label of a polygon with these rings goes.
 fn label_spot(rings: Vec<repair.Ring>) -> (i64, i64) {
     let grid: geo.Grid = Features.new(AttributeRules.new(), .Degrees, 20).grid
-    let at: geo.WorldPoint = geo.point_at(label_key(rings, grid))
+    let at: geo.WorldPoint = grid.curve.position(label_key(rings, grid))
     (at.x, at.y)
 }
 

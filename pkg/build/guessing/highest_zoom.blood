@@ -95,7 +95,7 @@ priv fn Features.steps_within(fs: Features) -> Steps {
         if head.flags & ONE_POSITION != 0 { continue }
         shape.read(fs, head)
         keys.clear()
-        for p in shape.points { keys.push(geo.point_key(p)) }
+        for p in shape.points { keys.push(fs.grid.curve.key(p)) }
         keys.sort()
         for i in 1..keys.len() { steps.add(keys[i - 1], keys[i]) }
     }
