@@ -18,6 +18,8 @@ pub struct Options {
     /// Whether that is as many as it takes, whatever `most_added` says.
     pub add_any: bool,
     pub detail: geo.Detail,
+    /// What tiles of the highest zoom are drawn with once features are simplified, if not that.
+    pub extra_detail: Option<u8>,
     /// How far tiles reach past their edges, in 256ths of their width.
     pub buffer: u8,
     /// The boxes that all of the input is cut to.
@@ -100,6 +102,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         most_added: 0,
         add_any: false,
         detail: geo.Detail { last: geo.USUAL_DETAIL, below: geo.USUAL_DETAIL },
+        extra_detail: .None,
         buffer: geo.BUFFER,
         clip_boxes: [],
         join_jumps: false,
@@ -195,6 +198,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
             o.detail.last = if detail == 0 { geo.USUAL_DETAIL } else { detail }
         }
         "low-detail" => o.detail.below = parse_detail(value, "Low detail", name)?,
+        "extra-detail" => o.extra_detail = .Some(parse_detail(value, "Extra detail", name)?),
         "minimum-detail" => o.min_detail = parse_detail(value, "Min detail", name)?,
         "buffer" => o.buffer = parse_up_to(value, "Buffer", name, 127)?,
         "clip-bounding-box" => o.clip_boxes.push(parse_clip_box(value)?),

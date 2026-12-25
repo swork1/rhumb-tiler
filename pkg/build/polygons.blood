@@ -8,6 +8,8 @@ namespace build
 struct Polygons {
     z: u8,
     detail: u8,
+    /// The detail that polygons are drawn with, once they are simplified.
+    drawn_detail: u8,
     /// In world units. Without it, every point stays.
     tolerance: Option<f64>,
     packed: std.bytes.Bytes,
@@ -54,9 +56,9 @@ struct Part {
 }
 
 /// `tolerance` is in tile units. `reduces` says whether tiny polygons are reduced to squares.
-fn Polygons.new(z: u8, detail: u8, tolerance: Option<f64>, reduces: bool) -> Polygons {
-    let in_world: Option<f64> = if tolerance is .Some(t) { .Some(t * unit_at(z, detail)) } else { .None }
-    Polygons { z, detail, tolerance: in_world, packed: std.bytes.Bytes.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], reduces, stairs: false, raw: RawShapes.new() }
+fn Polygons.new(z: u8, grids: Grids, tolerance: Option<f64>, reduces: bool) -> Polygons {
+    let in_world: Option<f64> = if tolerance is .Some(t) { .Some(t * unit_at(z, grids.detail)) } else { .None }
+    Polygons { z, detail: grids.detail, drawn_detail: grids.drawn, tolerance: in_world, packed: std.bytes.Bytes.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], reduces, stairs: false, raw: RawShapes.new() }
 }
 
 priv fn Polygons.simplifies(p: Polygons) -> bool { p.tolerance is .Some(_) && !p.stairs }
@@ -168,11 +170,11 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
 /// Simplifies, rounds and repairs a part, and packs what is left to draw, if anything. If tiles merge
 /// features that are the same, one with nothing left gets a placement too, as for lines.
 fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Placement> {
-    let unit: f64 = unit_at(p.z, p.detail)
+    let unit: f64 = unit_at(p.z, p.drawn_detail)
     let whole: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { part.rings.clone() }
     let area: f64 = repair.area(whole.view_of()) / (unit * unit)
     let rings: Vec<repair.Ring> = if part.simplify { p.simplified(part, features) } else { whole }
-    let rounded: Vec<Vec<geo.TilePoint>> = [[geo.local_point(at, p.z, p.detail) for at in ring.points] for ring in rings]
+    let rounded: Vec<Vec<geo.TilePoint>> = [[geo.local_point(at, p.z, p.drawn_detail) for at in ring.points] for ring in rings]
     let drawn: Vec<Vec<geo.TilePoint>> = repair.union(rounded.view_of())
     if drawn.len() == 0 {
         if repair.stand_in(rounded.view_of(), area) is .Some(ring) { drawn.push(ring) } else if !features.arrangement.merges { return .None }

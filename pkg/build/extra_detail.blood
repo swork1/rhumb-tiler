@@ -1,0 +1,33 @@
+/// Drawing the highest zoom on another grid than the one that decides what to leave out, so that positions
+/// are more exact without more points.
+namespace build
+
+/// The grids of one zoom. A tile is `2^detail` units across.
+@derive(Copy, Eq)
+struct Grids {
+    /// What features are simplified for, and what tells which are too small to draw.
+    detail: u8,
+    /// What is left is drawn with this.
+    drawn: u8,
+}
+
+/// Draws tiles of the highest zoom with this detail, or as much of it as fits. If one is too big, it goes
+/// back to less than the usual detail. Positions are then not rounded before that. Call this after
+/// `draw_with`, and before adding features.
+pub fn Features.draw_extra(mut fs: Features, detail: u8) {
+    fs.extra_detail = .Some(detail)
+    fs.keep_exact()
+}
+
+/// The grids of zoom `z` if `maxzoom` is the highest.
+fn Features.grids_at(fs: Features, z: u8, maxzoom: u8) -> Grids {
+    let detail: u8 = fs.detail.at(z, maxzoom)
+    let .Some(extra) = fs.extra_detail else { return Grids.same(detail) }
+    // As in Tippecanoe, so that the distance between any two positions in a tile fits in 32 bits.
+    if z == maxzoom { Grids { detail, drawn: std.num.min(extra, 30 - z) } } else { Grids.same(detail) }
+}
+
+fn Grids.same(detail: u8) -> Grids { Grids { detail, drawn: detail } }
+
+/// The grids for a tile that is too big, each with `lower` less than the usual detail.
+fn Grids.coarser(g: Grids, lower: u8) -> Grids { if lower == 0 { g } else { Grids.same(g.detail - lower) } }

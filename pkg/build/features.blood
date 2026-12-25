@@ -26,6 +26,8 @@ pub struct Features {
     gaps: Gaps,
     projection: geo.Projection,
     detail: geo.Detail,
+    /// What tiles of the highest zoom are drawn with in the end, if not that.
+    extra_detail: Option<u8>,
     grid: geo.Grid,
     rules: AttributeRules,
     /// Which features tiles draw, if not all.
@@ -81,6 +83,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
     Features {
         projection,
         detail: geo.Detail.standard(maxzoom),
+        extra_detail: .None,
         grid: geo.Grid.standard(maxzoom),
         rules: move rules,
         filter: .None,
