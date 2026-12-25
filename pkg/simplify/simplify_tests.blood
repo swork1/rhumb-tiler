@@ -7,7 +7,7 @@ fn left_at(unit: i64, points: [(i64, i64)], tolerance: f64, fixed: [u64]) -> str
     for (x, y) in points { line.push(geo.WorldPoint { x: x * unit, y: y * unit }) }
     let kept: Vec<bool> = Vec.filled(line.len(), false)
     for i in fixed { kept[i] = true }
-    let s = Simplifier.new()
+    let s = Simplifier.new(.Distance)
     s.run(line.view_of(), tolerance * unit.to_f64(), mut kept)
     let text: str = ""
     for i in 0..line.len() {
@@ -82,7 +82,7 @@ fn ring_left_of(points: [(i64, i64)], tolerance: f64, retain: u64, shared: bool,
     for (x, y) in points { ring.push(geo.WorldPoint { x: x * unit, y: y * unit }) }
     let kept: Vec<bool> = Vec.filled(ring.len(), false)
     for i in fixed { kept[i] = true }
-    let s = Simplifier.new()
+    let s = Simplifier.new(.Distance)
     s.polygon(ring.view_of(), tolerance * unit.to_f64(), retain, shared, mut kept)
     let text: str = ""
     for i in 0..ring.len() {

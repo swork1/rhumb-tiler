@@ -56,7 +56,7 @@ priv fn closed_ring(points: Vec<geo.WorldPoint>) -> Vec<geo.WorldPoint> {
 /// each.
 priv fn Polygons.simplify_lines(p: Polygons, mut lines: Vec<Vec<geo.WorldPoint>>, tile: geo.TileId, features: Features) {
     let outline = clip.Outline.new(features.grid.share)
-    let simplifier = simplify.Simplifier.new()
+    let simplifier = simplify.Simplifier.new(features.method_at(p.z))
     let box: geo.Box = box_from_corner(tile)
     for i in 0..lines.len() {
         clip.ring_outline(lines[i].view_of(), box, mut outline)

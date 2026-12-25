@@ -54,7 +54,7 @@ fn Lines.new(z: u8, grids: Grids, tolerance: Option<f64>, share: geo.Share, note
         drawn: clip.Drawn.new(),
         simpler: clip.Drawn.new(),
         outline: clip.Outline.new(share),
-        simplifier: simplify.Simplifier.new(),
+        simplifier: simplify.Simplifier.new(.Distance),
         undrawn: [],
         raw: RawShapes.new(),
         notes,

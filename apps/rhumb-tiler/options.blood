@@ -68,6 +68,7 @@ pub struct Options {
     /// Whether to leave out points that a line hardly needs, and whether to do so at the highest zoom.
     pub simplify: bool,
     pub simplify_last: bool,
+    pub simplify_by_area: bool,
     /// How far off such a point may be, in tile units, and at the highest zoom if that is not the same.
     pub simplification: f64,
     pub last_simplification: Option<f64>,
@@ -152,6 +153,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         merge_in_zoom: false,
         simplify: true,
         simplify_last: true,
+        simplify_by_area: false,
         simplification: 1.0,
         last_simplification: .None,
         keep_nodes: false,
@@ -280,6 +282,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "no-tile-compression" => o.compress = false,
         "no-line-simplification" => o.simplify = false,
         "simplify-only-low-zooms" => o.simplify_last = false,
+        "visvalingam" => o.simplify_by_area = true,
         "no-simplification-of-shared-nodes" => o.keep_nodes = true,
         "use-source-polygon-winding" => o.outsides = .Counterclockwise,
         // Tippecanoe follows the other one if both are given.

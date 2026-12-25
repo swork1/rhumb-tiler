@@ -225,7 +225,7 @@ fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Part, f
     let out: Vec<repair.Ring> = Vec.with_capacity(rings.len())
     let left: u64 = 0
     let outline = clip.Outline.new(features.grid.share)
-    let simplifier = simplify.Simplifier.new()
+    let simplifier = simplify.Simplifier.new(features.method_at(p.z))
     for ring in rings {
         let closed: Vec<geo.WorldPoint> = Vec.with_capacity(ring.points.len() + 1)
         for at in ring.points { closed.push(at) }
