@@ -21,9 +21,13 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Fs, std.sys.Stdio } fails { comm
     let finder = Finder { join_on: .None, extract: o.extract.clone(), found: [] }
     for t in tables { finder.join_on = .Some(t.key_name()) }
     let printer = Printer.new(o.extract, o.wrap)
-    for file in o.files { print_file(file, file.to_str_lossy(), mut finder, mut tables, mut printer)? }
+    for file in o.files {
+        let name: str = file.to_str_lossy()
+        let reader = geojson.read.Reader.open(file) catch { std.sys.IoError { kind, .. } => fail cannot_read(name, kind) }
+        print_file(move reader, name, mut finder, mut tables, mut printer)?
+    }
     if o.files.len() == 0 {
-        print_file(std.path.OsPath.from_bytes(std.bytes.of_str("/dev/stdin")), "standard input", mut finder, mut tables, mut printer)?
+        print_file(geojson.read.Reader.standard_input(), "standard input", mut finder, mut tables, mut printer)?
     }
     printer.finish()?
 }
@@ -32,11 +36,14 @@ priv fn close_all(move tables: Vec<Table>) needs { std.sys.Fs } {
     for t in move tables { Table.close(move t) }
 }
 
-/// Joins and prints everything in one file.
-priv fn print_file(file: std.path.OsPath, name: str, mut finder: Finder, mut tables: Vec<Table>, mut printer: Printer) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+priv fn cannot_read(name: str, kind: std.sys.IoKind) -> command.Stop {
+    command.Stop { status: command.CANNOT_OPEN, message: "$name: ${kind.message()}" }
+}
+
+/// Joins and prints everything that `reader` finds in the input called `name`.
+priv fn print_file(move reader: geojson.read.Reader, name: str, mut finder: Finder, mut tables: Vec<Table>, mut printer: Printer) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    defer geojson.read.Reader.close(move reader)
     try {
-        let reader = geojson.read.Reader.open(file)?
-        defer geojson.read.Reader.close(move reader)
         let more: bool = true
         while more {
             more = reader.next(mut finder)?
@@ -50,7 +57,7 @@ priv fn print_file(file: std.path.OsPath, name: str, mut finder: Finder, mut tab
             std.sys.Stdio.eprintln("$name:${n.line}: left out: ${n.reason}. Others like it are not listed.")
         }
     } catch {
-        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$name: ${kind.message()}" }
+        std.sys.IoError { kind, .. } => fail cannot_read(name, kind)
         geojson.Broken { line, problem } => {
             let status: u8 = if problem == .Gzip { command.BAD_GZIP } else { command.BAD_JSON }
             fail command.Stop { status, message: geojson.Broken { line, problem }.message(name) }

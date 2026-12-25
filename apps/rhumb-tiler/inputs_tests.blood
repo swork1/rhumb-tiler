@@ -23,8 +23,15 @@ test "a file name after -L does not have to be UTF-8" {
     assert (try parse_named_layer(['{', 0xff, '}'])) is .Err(_)
 }
 
+test "standard input has an empty name, and its layer is named after the output" {
+    assert inputs_of([])? == "=o()"
+    assert inputs_of(["-n", "My map", "b.json", "-L{\"file\":\"\"}"])? == "=Mymap() b.json=b()"
+    assert inputs_of(["-Lx:"])? == "=x()"
+    assert stop_of(["-o", "o.mbtiles", "-Lx:", ""]).status == command.CANNOT_OPEN
+}
+
 test "mistakes in -L stop with Tippecanoe's status" {
     for text in ["-Lx", "-L:a.json", "-L[1]"] { assert stop_of(["-o", "o.mbtiles", text.clone()]).status == command.USAGE }
     for text in ["-L{", "-L{\"file\":3}", "-L{\"layer\":\"x\"}"] { assert stop_of(["-o", "o.mbtiles", text.clone()]).status == command.BAD_JSON }
-    for text in ["-Lx:", "-L{\"file\":\"\"}", "-L{\"file\":\"a\",\"format\":\"csv\"}"] { assert stop_of(["-o", "o.mbtiles", text.clone()]).status == command.UNSUPPORTED }
+    assert stop_of(["-o", "o.mbtiles", "-L{\"file\":\"a\",\"format\":\"csv\"}"]).status == command.UNSUPPORTED
 }
