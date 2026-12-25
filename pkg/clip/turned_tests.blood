@@ -3,7 +3,7 @@ namespace clip
 /// The column of each point of these lines in the only tile of zoom 0, once they are turned.
 fn turned(lines: Vec<Vec<(i64, i64)>>) -> Vec<i32> {
     let d = Drawn.new()
-    d.follow()
+    d.follow(.Quarters)
     d.begin(geo.TileId { z: 0, x: 0, y: 0 }, 12)
     for line in lines { for i in 0..line.len() { d.add(geo.WorldPoint { x: line[i].0, y: line[i].1 }, i == 0) } }
     d.finish()

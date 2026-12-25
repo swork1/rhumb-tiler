@@ -10,6 +10,8 @@ pub struct Grid {
     pub buffer: u8,
     /// What a tile holds of a feature that its box cuts.
     pub share: Share,
+    /// The geographic order of features.
+    pub curve: Curve,
     /// The one tile that holds all of every feature, if they are cut already.
     pub only: Option<TileId>,
 }
