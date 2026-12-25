@@ -199,7 +199,7 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, squeeze: Squeeze, room: 
 /// stay, the tile only notes what it could drop if it has to `choose` or could have more than there is `room` for.
 fn ZoomTiles.draw_from(mut t: ZoomTiles, number: u64, placements: Vec<Placement>, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile {
     let tile = Tile.empty(tile_id(t.z, number))
-    if squeeze.after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && features.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !room.may_overflow(t.looks.count_in(number)) {
+    if squeeze.after == 0 && !choose && features.clustering.gap_at(t.z) == 0 && features.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !features.shows_density && !room.may_overflow(t.looks.count_in(number)) {
         tile.passed = t.passed_on(number, placements.view_of(), [], [], features)
         t.draw_all(mut tile, placements.view_of(), features, room.cap)
         tile.tally.room = room
@@ -211,6 +211,7 @@ fn ZoomTiles.draw_from(mut t: ZoomTiles, number: u64, placements: Vec<Placement>
     tile.passed = t.passed_on(number, placements.view_of(), choice.gone, choice.absent, features)
     tile.hollow = choice.hollow
     tile.clusters = choice.clusters.clone()
+    tile.densities = choice.densities.clone()
     tile.taken = choice.taken.clone()
     t.draw_all(mut tile, choice.placements.view_of(), features, room.cap)
     t.note_unseen(mut tile, choice.placements, features)
@@ -288,7 +289,7 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
                 let late: u64 = 0
                 kind = t.start(mut layer, tile, p.rank, place, features, mut combined, mut late)
                 if kind == .Point { layer.start_part() }
-                if arranges { members.push(Member { rank: p.rank, late }) }
+                if arranges { members.push(Member { rank: p.rank, late }) } else { features.add_density(mut layer, place, tile.densities, p.rank, mut combined) }
             }
         }
         if capped { continue }
@@ -300,6 +301,6 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
             t.polygons.read(p.at, mut layer)
         }
     }
-    if arranges { layer = t.arrange(layer, members, features, mut tile, place, cap) }
+    if arranges { layer = t.arrange(layer, members, features, mut tile, place, cap, mut combined) }
     tile.layers.push(TileLayer { place, drawn: move layer, combined: move combined })
 }

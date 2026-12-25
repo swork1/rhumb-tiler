@@ -40,6 +40,8 @@ pub struct Options {
     pub gamma: f64,
     /// Whether tiles that are too big raise it.
     pub raise_gamma: bool,
+    /// Whether tiles say how dense features are.
+    pub show_density: bool,
     pub multiplier: build.Multiplier,
     /// Whether only the highest zoom does not cluster.
     pub cluster_below_highest: bool,
@@ -135,6 +137,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         thinned: build.Thinned { lines: false, polygons: false },
         gamma: 0.0,
         raise_gamma: false,
+        show_density: false,
         multiplier: build.Multiplier.new(),
         cluster_below_highest: false,
         limit_features: true,
@@ -264,6 +267,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "drop-lines" => o.thinned.lines = true,
         "drop-polygons" => o.thinned.polygons = true,
         "increase-gamma-as-needed" => o.raise_gamma = true,
+        "calculate-feature-density" => o.show_density = true,
         "drop-densest-as-needed" => o.drop_densest = true,
         "cluster-distance" => o.clustering.distance = parse_up_to(value, "Cluster distance", name, 255)?,
         "cluster-maxzoom" => if value == "g" {

@@ -46,11 +46,19 @@ fn Spacing.is_crowded(mut s: Spacing, key: u64) -> bool {
                 s.closest = distance
                 return true
             }
-        } else if std.f64.exp(std.f64.ln(distance) * s.gamma) < s.closest {
+        } else if s.is_closer(distance) {
             return true
         }
     }
     s.closest = 0.0
     s.before = key
     false
+}
+
+/// Whether `distance`, to the power of gamma, is less than that of the first feature that went. Where both
+/// come out the same, as in a grid of points, Tippecanoe goes by the last bit.
+fn Spacing.is_closer(s: Spacing, distance: f64) -> bool {
+    let near: f64 = std.f64.exp(std.f64.ln(distance) * s.gamma)
+    let clear: bool = std.f64.abs(near - s.closest) > s.closest * 0.000000001
+    (if clear { near } else { power(distance, s.gamma) }) < s.closest
 }

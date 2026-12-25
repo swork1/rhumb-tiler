@@ -45,6 +45,7 @@ test "limits, input order, and simplification share -p" {
     assert long.limit_size && !long.limit_features && !long.keep_nodes
     assert options_of(["-pn", "-o", "o.mbtiles", "in.json"])?.keep_nodes
     assert options_of(["-av", "-o", "o.mbtiles", "in.json"])?.simplify_by_area
+    assert options_of(["--calculate-feature-density", "-o", "o.mbtiles", "in.json"])?.show_density
     assert options_of(["-ah", "-aR", "-o", "o.mbtiles", "in.json"])?.hilbert
     assert options_of(["--no-simplification-of-shared-nodes", "-o", "o.mbtiles", "in.json"])?.keep_nodes
 }

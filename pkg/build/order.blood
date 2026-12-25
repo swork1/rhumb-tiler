@@ -23,4 +23,5 @@ fn Features.name_layers(mut fs: Features) {
     fs.name_counts()
     fs.name_numeric()
     fs.name_groups()
+    fs.name_density()
 }
