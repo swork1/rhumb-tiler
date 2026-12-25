@@ -94,7 +94,7 @@ fn feature_text(members: str) -> str { "{\"type\":\"Feature\",$members,\"geometr
 /// The statistics of features that have these members.
 fn stats_with(rules: AttributeRules, members: str) -> str fails { geojson.Broken } {
     let fs = packed_with(rules, feature_text(members))?
-    json(summarize(fs, .None, ZoomRange { min: 0, max: 0 }))
+    summary.json(summarize(fs, .None, ZoomRange { min: 0, max: 0 }))
 }
 
 test "nulls count only where they get a type" {

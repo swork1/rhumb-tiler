@@ -10,26 +10,26 @@ pub struct LeftOut {
 
 /// Rows for one tileset. `zooms` says what each zoom from 0 up left out. `words` is the command line,
 /// program name first.
-pub fn metadata_rows(o: Options, summary: build.Summary, zooms: [Option<LeftOut>], words: [str]) -> Vec<mbtiles.Entry> {
+pub fn metadata_rows(o: Options, about: summary.Summary, zooms: [Option<LeftOut>], words: [str]) -> Vec<mbtiles.Entry> {
     let name: str = o.name ?? o.output
     let rows: Vec<mbtiles.Entry> = [
         row("name", name),
         row("description", o.description ?? name),
         row("version", "2"),
-        row("minzoom", "${summary.minzoom}"),
-        row("maxzoom", "${summary.maxzoom}"),
-        row("center", build.center_text(summary.center)),
-        row("bounds", build.bounds_text(summary.bounds)),
-        row("antimeridian_adjusted_bounds", build.bounds_text(summary.adjusted)),
+        row("minzoom", "${about.minzoom}"),
+        row("maxzoom", "${about.maxzoom}"),
+        row("center", summary.center_text(about.center)),
+        row("bounds", summary.bounds_text(about.bounds)),
+        row("antimeridian_adjusted_bounds", summary.bounds_text(about.adjusted)),
         row("type", "overlay"),
         row("format", "pbf"),
-        row("json", build.json(summary)),
+        row("json", summary.json(about)),
         row("generator", "rhumb-tiler"),
         row("generator_options", command_line(words)),
     ]
     if o.attribution is .Some(text) { rows.push(row("attribution", text)) }
     if strategies(zooms) is .Some(text) { rows.push(row("strategies", text)) }
-    if !o.default_thinning(summary.maxzoom) { rows.push(row("tippecanoe_decisions", decisions(o.thinning.settled(o.maxzoom), o.multiplier.times))) }
+    if !o.default_thinning(about.maxzoom) { rows.push(row("tippecanoe_decisions", decisions(o.thinning.settled(o.maxzoom), o.multiplier.times))) }
     rows
 }
 

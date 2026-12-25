@@ -29,8 +29,8 @@ pub fn Features.change_with(mut fs: Features, move commands: Commands) {
     if !fs.runs_commands() { return }
     let rules: AttributeRules = fs.rules.clone()
     for l in mut fs.layers {
-        l.kinds = KindCounts.new()
-        for i in 0..l.attributes.len() { l.attributes[i] = AttrBuild.new(l.names[i], l.attributes[i].use, rules.stats.remembered()) }
+        l.kinds = summary.KindCounts.new()
+        for i in 0..l.attributes.len() { l.attributes[i] = summary.Attribute.new(l.names[i], rules.summary.limits.remembered()) }
     }
 }
 
@@ -44,7 +44,7 @@ fn Features.described_layers(fs: Features) -> Vec<LayerBuild> {
         // What tiles worked out counts too, even if the command left it out.
         if fs.layer_numbers.contains(l.name) { for worked_out in fs.layers { if worked_out.name == l.name { l.absorb(worked_out, fs.rules, 1) } } }
     }
-    out.sort_by { (a: LayerBuild, b: LayerBuild) -> std.Ordering => compare_str(a.name, b.name) }
+    out.sort_by { (a: LayerBuild, b: LayerBuild) -> std.Ordering => summary.compare_str(a.name, b.name) }
     out
 }
 

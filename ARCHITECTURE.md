@@ -34,6 +34,7 @@ pkg/geo    coordinates, tile math, and geometry types
 | Tile encoding or decoding | `pkg/mvt/` |
 | Zoom, tile size, or retry decisions | `pkg/build/` |
 | Projection, tile math, or cutting segments to boxes | `pkg/geo/` |
+| What the metadata says about layers, attributes, and bounds | `pkg/summary/` |
 | A test from Tippecanoe's suite | Nothing: `scripts/compat.sh` runs them all. One that cannot match because of our compression goes in `tests/compat/blood-compression.txt` |
 | A speed test | The table in `bench/compare/trials.blood`. New kinds of made-up data go in `bench/data/` |
 | What may differ from Tippecanoe in a compatibility test | `tests/compat/close/` |

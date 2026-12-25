@@ -83,7 +83,7 @@ fn compare_values(a: Vec<SortValue>, b: Vec<SortValue>, by: Vec<SortKey>) -> std
 
 priv fn SortValue.compare(a: SortValue, b: SortValue) -> std.Ordering {
     match (a, b) {
-        (.Text(x), .Text(y)) => compare_str(x, y),
+        (.Text(x), .Text(y)) => summary.compare_str(x, y),
         (.Number(x), .Number(y)) => if x < y { .Less } else if x > y { .Greater } else { .Equal },
         (.Bool(x), .Bool(y)) => if x == y { .Equal } else if y { .Less } else { .Greater },
         _ => a.type_order().cmp(b.type_order()),

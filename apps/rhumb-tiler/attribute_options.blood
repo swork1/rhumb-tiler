@@ -12,7 +12,7 @@ fn Options.set_about_attributes(mut o: Options, name: str, value: str) fails { c
         "exclude-all" => o.attributes.only_kept = true,
         "attribute-description" => {
             let colon: u64 = value.find(":") ?? fail command.Stop { status: command.USAGE, message: "-Y requires attribute:description" }
-            o.attributes.descriptions.push(build.Description { name: value[0..colon].clone(), text: value[colon + 1..value.len()].clone() })
+            o.attributes.summary.descriptions.push(summary.Description { name: value[0..colon].clone(), text: value[colon + 1..value.len()].clone() })
         }
         "attribute-type" => {
             let colon: u64 = value.find(":") ?? fail command.Stop { status: command.USAGE, message: "-T$value option must be in the form -Tname:type" }
@@ -28,12 +28,12 @@ fn Options.set_about_attributes(mut o: Options, name: str, value: str) fails { c
         "maximum-string-attribute-length" => {
             let length: u64 = parse_limit(value, "Maximum string attribute length")?
             // Tippecanoe takes 0 to mean any length.
-            o.attributes.longest_text = if length == 0 { build.NO_LIMIT } else { length }
+            o.attributes.longest_text = if length == 0 { summary.NO_LIMIT } else { length }
         }
-        "no-tile-stats" => o.attributes.stats.enabled = false,
-        "tile-stats-attributes-limit" => o.attributes.stats.attributes = parse_limit(value, "--$name")?,
-        "tile-stats-values-limit" => o.attributes.stats.values = parse_limit(value, "--$name")?,
-        "tile-stats-sample-values-limit" => o.attributes.stats.sampled = parse_limit(value, "--$name")?,
+        "no-tile-stats" => o.attributes.summary.limits.enabled = false,
+        "tile-stats-attributes-limit" => o.attributes.summary.limits.attributes = parse_limit(value, "--$name")?,
+        "tile-stats-values-limit" => o.attributes.summary.limits.values = parse_limit(value, "--$name")?,
+        "tile-stats-sample-values-limit" => o.attributes.summary.limits.sampled = parse_limit(value, "--$name")?,
         _ => fail command.unsupported("option --$name is"),
     }
 }
@@ -53,7 +53,7 @@ priv fn parse_limit(text: str, what: str) -> u64 fails { command.Stop } {
     let limit: i64 = std.num.parse_i64(text) catch {
         _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
     }
-    if limit < 0 { build.NO_LIMIT } else { limit.to_u64() }
+    if limit < 0 { summary.NO_LIMIT } else { limit.to_u64() }
 }
 
 /// Applies `--set-attribute`. As in Tippecanoe, a value that starts with a digit or a minus sign is a number.

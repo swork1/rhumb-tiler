@@ -13,7 +13,7 @@ fn Features.finish(mut fs: Features, tile: Tile, detail: u8) -> std.bytes.Bytes 
     let .Some(command) = fs.commands.after else { return tile.encode(fs) }
     let layers: Vec<ReturnedLayer> = []
     for f in features_from(command, tile.id, tile.text(fs, detail))?.features { fs.draw_returned(mut layers, f, tile.id, detail) }
-    layers.sort_by { (a: ReturnedLayer, b: ReturnedLayer) -> std.Ordering => compare_str(a.drawn.name, b.drawn.name) }
+    layers.sort_by { (a: ReturnedLayer, b: ReturnedLayer) -> std.Ordering => summary.compare_str(a.drawn.name, b.drawn.name) }
     let out = std.bytes.Bytes.new()
     for l in layers { mvt.push_layer(mut out, l.drawn, fs.returned[l.place].names.view_of()) }
     out
@@ -55,7 +55,7 @@ priv fn Features.draw_returned(mut fs: Features, mut layers: Vec<ReturnedLayer>,
     fs.returned[place].kinds.add(f.geometry.kind)
     layers[i].drawn.start_feature(f.id, f.geometry.kind)
     // The command has the last word on attributes.
-    let rules = AttributeRules { stats: fs.rules.stats, ..AttributeRules.new() }
+    let rules = AttributeRules { summary: fs.rules.summary.clone(), ..AttributeRules.new() }
     let packed = std.bytes.Bytes.new()
     for at in 0..f.properties.len() {
         let .Some(value) = f.properties[at].value else { continue }

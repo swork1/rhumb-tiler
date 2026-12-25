@@ -19,65 +19,65 @@ fn fullest_at(mut fs: Features, z: u8) -> Option<geo.TileId> {
 test "bounds clip to the world and unwrap across the antimeridian" {
     let fs = points("${at(200.0, 10.0)},${at(-190.0, -95.0)}")?
     let e = bounds_of(fs)
-    assert bounds_text(e.bounds) == "-180.000000,-85.051129,180.000000,10.000000"
-    assert bounds_text(e.adjusted) == "170.000000,-85.051129,200.000000,10.000000"
+    assert summary.bounds_text(e.bounds) == "-180.000000,-85.051129,180.000000,10.000000"
+    assert summary.bounds_text(e.adjusted) == "170.000000,-85.051129,200.000000,10.000000"
     let line = parse("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[179,10],[-179,10]]}}")?
     let le = bounds_of(line)
-    assert bounds_text(le.bounds) == "-179.000000,10.000000,179.000000,10.000000"
-    assert bounds_text(le.adjusted) == "179.000000,10.000000,181.000000,10.000000"
+    assert summary.bounds_text(le.bounds) == "-179.000000,10.000000,179.000000,10.000000"
+    assert summary.bounds_text(le.adjusted) == "179.000000,10.000000,181.000000,10.000000"
 }
 
 test "adjusted bounds pick the narrower way around the world" {
     let wide = bounds_of(points("${at(-90.0, 1.0)},${at(80.0, 2.0)}")?)
-    assert bounds_text(wide.adjusted) == "-90.000000,1.000000,80.000000,2.000000"
+    assert summary.bounds_text(wide.adjusted) == "-90.000000,1.000000,80.000000,2.000000"
     let across = bounds_of(points("${at(-90.0, 1.0)},${at(100.0, 2.0)}")?)
-    assert bounds_text(across.adjusted) == "100.000000,1.000000,270.000000,2.000000"
+    assert summary.bounds_text(across.adjusted) == "100.000000,1.000000,270.000000,2.000000"
     let tie = bounds_of(points("${at(-90.0, 1.0)},${at(90.0, 2.0)}")?)
-    assert bounds_text(tie.adjusted) == "-90.000000,1.000000,90.000000,2.000000"
+    assert summary.bounds_text(tie.adjusted) == "-90.000000,1.000000,90.000000,2.000000"
     let far = bounds_of(points("${at(700.0, 1.0)},${at(1.0, 2.0)}")?)
-    assert bounds_text(far.adjusted) == "0.000000,1.000000,1.000000,2.000000"
+    assert summary.bounds_text(far.adjusted) == "0.000000,1.000000,1.000000,2.000000"
 }
 
 test "no coordinates give zero bounds" {
     let none = bounds_of(Features.new(AttributeRules.new(), .Degrees, 14))
-    assert bounds_text(none.bounds) == "0.000000,0.000000,0.000000,0.000000"
-    assert bounds_text(none.adjusted) == "0.000000,0.000000,0.000000,0.000000"
+    assert summary.bounds_text(none.bounds) == "0.000000,0.000000,0.000000,0.000000"
+    assert summary.bounds_text(none.adjusted) == "0.000000,0.000000,0.000000,0.000000"
 }
 
 test "center picks the fullest buffered tile and clamps to bounds" {
     let fs = points("${at(10.0, 10.0)},${at(11.0, 11.0)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "11.000000,10.971523,4"
+    assert summary.center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "11.000000,10.971523,4"
     let fs = points("${at(10.0, 10.0)},${at(15.0, 15.0)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "11.250000,10.971523,4"
+    assert summary.center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "11.250000,10.971523,4"
     let fs = points("${at(0.1, 0.1)},${at(50.0, 50.0)},${at(0.2, 0.2)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "0.100000,10.971523,4"
+    assert summary.center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "0.100000,10.971523,4"
     let fs = points("${at(0.1, 0.1)},${at(0.2, 0.2)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(mut fs, 0), 0, e.bounds)) == "0.100000,0.100000,0"
+    assert summary.center_text(center_of(fullest_at(mut fs, 0), 0, e.bounds)) == "0.100000,0.100000,0"
     let fs = points("${at(-10.0, -10.0)},${at(10.0, 10.0)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "-10.000000,-10.000000,4"
+    assert summary.center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "-10.000000,-10.000000,4"
     let fs = points("${at(10.0, 15.0)},${at(10.0, 22.0)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "10.000000,15.000000,4"
+    assert summary.center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "10.000000,15.000000,4"
     let fs = points("${at(-73.98, 40.75)},${at(-74.0, 40.7)},${at(-73.9, 40.8)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(mut fs, 14), 14, e.bounds)) == "-73.992920,40.705627,14"
+    assert summary.center_text(center_of(fullest_at(mut fs, 14), 14, e.bounds)) == "-73.992920,40.705627,14"
 }
 
 test "center at zoom zero clamps the world midpoint to the bounds" {
     let fs = points("${at(1.0, 1.0)},${at(12.0, 1.0)}")?
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(mut fs, 0), 0, e.bounds)) == "1.000000,1.000000,0"
+    assert summary.center_text(center_of(fullest_at(mut fs, 0), 0, e.bounds)) == "1.000000,1.000000,0"
 }
 
 fn bounds_at(lon: f64, lat: f64) -> str {
     let r = Reach.new()
     r.add_kept(geo.project(lon, lat))
-    bounds_text(box_of(r.clipped, r.rows))
+    summary.bounds_text(summary.box_of(r.clipped, r.rows))
 }
 
 test "bounds come from positions on the world grid" {
@@ -96,5 +96,5 @@ test "without tiles the center comes from the first tile" {
     let fs = points("${at(-124.0, -90.0)},${at(50.0, 90.0)}")?
     assert !place_features(mut fs, ZoomRange { min: 0, max: 1 }, 0).goes_on
     let e = bounds_of(fs)
-    assert center_text(center_of(fullest_at(mut fs, 1), 1, e.bounds)) == "-90.000000,42.525564,1"
+    assert summary.center_text(center_of(fullest_at(mut fs, 1), 1, e.bounds)) == "-90.000000,42.525564,1"
 }

@@ -1,0 +1,13 @@
+namespace summary
+
+test "a layer is named for its most common geometry, and points win a tie" {
+    let c = KindCounts.new()
+    c.add(.LineString)
+    assert c.most_common() == "LineString"
+    c.add(.Point)
+    assert c.most_common() == "Point"
+    let more = KindCounts.new()
+    more.add(.LineString)
+    c.add_all(more)
+    assert c.most_common() == "LineString" && c.total() == 3
+}

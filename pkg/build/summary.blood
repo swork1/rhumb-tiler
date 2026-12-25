@@ -1,118 +1,19 @@
-/// Tileset metadata computed from input features: bounds, center, fields, and tilestats.
+/// What the metadata says about the features.
 namespace build
 
-pub struct Summary {
-    pub bounds: Bounds,
-    pub adjusted: Bounds,
-    pub center: Center,
-    pub minzoom: u8,
-    pub maxzoom: u8,
-    pub layers: Vec<VectorLayer>,
-    pub stats: Vec<LayerStats>,
-    /// Whether `json` has statistics.
-    pub tilestats: bool,
-}
-
 /// Summarizes the features, once sorted, over `range`. `fullest` is the fullest tile at the highest zoom.
-pub fn summarize(features: Features, fullest: Option<geo.TileId>, range: ZoomRange) -> Summary {
+pub fn summarize(features: Features, fullest: Option<geo.TileId>, range: ZoomRange) -> summary.Summary {
     let extents: Extents = bounds_of(features)
-    let center: Center = center_of(fullest, range.max, extents.bounds)
-    let described: Vec<LayerBuild> = features.described_layers()
-    let layers: Vec<VectorLayer> = []
-    for layer in described {
-        let description: str = features.descriptions.get_cloned(layer.name) ?? ""
-        layers.push(VectorLayer { name: layer.name.clone(), description, fields: layer.fields(features.rules) })
+    let layers: Vec<summary.Layer> = []
+    for l in features.described_layers() {
+        layers.push(summary.Layer {
+            name: l.name.clone(),
+            description: features.descriptions.get_cloned(l.name) ?? "",
+            minzoom: range.min,
+            maxzoom: range.max,
+            kinds: l.kinds,
+            attributes: l.attributes.clone(),
+        })
     }
-    Summary {
-        bounds: extents.bounds,
-        adjusted: extents.adjusted,
-        center,
-        minzoom: range.min,
-        maxzoom: range.max,
-        layers,
-        stats: layer_stats(described, features.rules),
-        tilestats: features.rules.stats.enabled && features.rules.stats.values > 0,
-    }
-}
-
-/// The `json` metadata row: `vector_layers` and `tilestats`, in Tippecanoe's key order.
-pub fn json(summary: Summary) -> str {
-    let out = std.bytes.Bytes.new()
-    out.push_str("{\"vector_layers\":[")
-    for i in 0..summary.layers.len() {
-        if i > 0 { out.push_byte(',') }
-        let layer = summary.layers[i]
-        out.push_str("{\"id\":")
-        mvt.push_quoted(mut out, std.bytes.of_str(layer.name))
-        out.push_str(",\"description\":")
-        mvt.push_quoted(mut out, std.bytes.of_str(layer.description))
-        out.push_str(",\"minzoom\":")
-        out.push_u64(summary.minzoom.to_u64())
-        out.push_str(",\"maxzoom\":")
-        out.push_u64(summary.maxzoom.to_u64())
-        out.push_str(",\"fields\":{")
-        for j in 0..layer.fields.len() {
-            if j > 0 { out.push_byte(',') }
-            let field = layer.fields[j]
-            mvt.push_quoted(mut out, std.bytes.of_str(field.name))
-            out.push_byte(':')
-            mvt.push_quoted(mut out, std.bytes.of_str(field.about))
-        }
-        out.push_str("}}")
-    }
-    out.push_byte(']')
-    if summary.tilestats { push_tilestats(mut out, summary.stats) }
-    out.push_byte('}')
-    out.into_str() ?? ""
-}
-
-priv fn push_tilestats(mut out: std.bytes.Bytes, layers: Vec<LayerStats>) {
-    out.push_str(",\"tilestats\":{\"layerCount\":")
-    out.push_u64(layers.len())
-    out.push_str(",\"layers\":[")
-    for i in 0..layers.len() {
-        if i > 0 { out.push_byte(',') }
-        let layer = layers[i]
-        out.push_str("{\"layer\":")
-        mvt.push_quoted(mut out, std.bytes.of_str(layer.name))
-        out.push_str(",\"count\":")
-        out.push_u64(layer.count)
-        out.push_str(",\"geometry\":")
-        mvt.push_quoted(mut out, std.bytes.of_str(layer.geometry))
-        out.push_str(",\"attributeCount\":")
-        out.push_u64(layer.attribute_count)
-        out.push_str(",\"attributes\":[")
-        for j in 0..layer.attributes.len() {
-            if j > 0 { out.push_byte(',') }
-            push_attribute(mut out, layer.attributes[j])
-        }
-        out.push_str("]}")
-    }
-    out.push_str("]}")
-}
-
-priv fn push_attribute(mut out: std.bytes.Bytes, attr: AttributeStats) {
-    out.push_str("{\"attribute\":")
-    mvt.push_quoted(mut out, std.bytes.of_str(attr.name))
-    out.push_str(",\"count\":")
-    out.push_u64(attr.count)
-    out.push_str(",\"type\":")
-    mvt.push_quoted(mut out, std.bytes.of_str(stat_name(attr.kind)))
-    out.push_str(",\"values\":[")
-    for i in 0..attr.values.len() {
-        if i > 0 { out.push_byte(',') }
-        match attr.values[i] {
-            .Text(s) => mvt.push_quoted(mut out, std.bytes.of_str(s)),
-            .Number(text) => out.push_str(text),
-            .Flag(b) => out.push_str(if b { "true" } else { "false" }),
-        }
-    }
-    out.push_byte(']')
-    if attr.has_min {
-        out.push_str(",\"min\":")
-        out.push_str(mvt.float_text(attr.min))
-        out.push_str(",\"max\":")
-        out.push_str(mvt.float_text(attr.max))
-    }
-    out.push_byte('}')
+    summary.describe(layers, features.rules.summary, extents.bounds, extents.adjusted, center_of(fullest, range.max, extents.bounds), range.min)
 }

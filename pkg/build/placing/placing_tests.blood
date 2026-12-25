@@ -21,7 +21,7 @@ fn boxed_text(f: geojson.InputFeature) -> str {
     if fs.is_empty() { return "nothing" }
     let shape = Shape.new()
     shape.read(fs, fs.head(fs.items[0].at))
-    "${shape.points.len()} in ${bounds_text(bounds_of(fs).bounds)}"
+    "${shape.points.len()} in ${summary.bounds_text(bounds_of(fs).bounds)}"
 }
 
 test "input is cut to a box, whose edges are inside" {

@@ -1,24 +1,14 @@
-namespace build
+namespace summary
 
-fn with_value(move value: mvt.Value) -> geojson.InputFeature {
-    geojson.InputFeature {
-        id: .None,
-        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]], outers: [] },
-        properties: [geojson.Property { key: "a", value: .Some(move value), written: .None }],
-        text_id: .None,
-        settings: geojson.Settings.none(),
-    }
+/// An attribute with `extra` and then the numbers 1 to `count`.
+fn attribute_of(extra: mvt.Value, count: u64) -> Attribute {
+    let a = Attribute.new("a", StatLimits.usual().remembered())
+    a.add(extra)
+    for i in 1..=count { a.add(.Uint(i)) }
+    a
 }
 
-/// The statistics of the only layer.
-fn stats_in(fs: Features) -> LayerStats { layer_stats(fs.layers, fs.rules)[0].clone() }
-
-/// Stats for one attribute holding `extra` and then the numbers 1 to `count`.
-fn stats_of(move extra: mvt.Value, count: u64) -> AttributeStats {
-    let features: Vec<geojson.InputFeature> = [with_value(move extra)]
-    for i in 1..=count { features.push(with_value(.Uint(i))) }
-    stats_in(packed(features)).attributes[0].clone()
-}
+fn stats_of(extra: mvt.Value, count: u64) -> AttributeStats { attribute_of(extra, count).finish(100) }
 
 test "distinct values stop at a thousand but the range covers them all" {
     let s = stats_of(.Uint(2500), 2500)
@@ -40,13 +30,13 @@ test "a value that drops out does not make the type mixed" {
 }
 
 test "an attribute with no values kept is mixed" {
-    let a = AttrBuild.new("a", AttributeRules.new().use_of("a"), 0)
+    let a = Attribute.new("a", 0)
     a.add(.Uint(1))
     assert a.seen && a.kind() == .Mixed
 }
 
 test "a range needs a number among the values kept" {
-    let a = AttrBuild.new("a", AttributeRules.new().use_of("a"), 2)
+    let a = Attribute.new("a", 2)
     for i in 1u64..=3 { a.add(.Uint(i)) }
     let s = a.finish(2)
     assert s.has_min && s.min == 1.0 && s.max == 3.0
@@ -88,17 +78,19 @@ test "a long name is cut between characters" {
 
 test "layers and attributes with the same name once cut share their statistics" {
     let long: str = repeated("a", 256)
-    let features: Vec<geojson.InputFeature> = []
+    let layers: Vec<Layer> = []
     for i in 0u64..3 {
-        let f = with_value(.Uint(i))
-        f.properties[0].key = "$long$i"
-        f.settings.layer = .Some(if i == 2 { "b" } else { "$long$i" })
-        features.push(f)
+        let a = Attribute.new("$long$i", 1000)
+        a.add(.Uint(i))
+        let kinds = KindCounts.new()
+        kinds.add(.Point)
+        layers.push(Layer { name: if i == 2 { "b" } else { "$long$i" }, description: "", minzoom: 0, maxzoom: 0, kinds, attributes: [a] })
     }
-    let s = summarize(packed(features), .None, zooms(0, 0))
-    assert s.layers.len() == 3 && s.layers[1].name.len() == 257
-    assert s.stats.len() == 2 && s.stats[0].count == 2 && s.stats[1].name == "b"
-    assert s.stats[0].name == long && s.stats[0].attribute_count == 1
-    let a = s.stats[0].attributes[0].clone()
+    let rules = Rules { descriptions: [], limits: StatLimits.usual() }
+    assert layers[1].fields(rules)[0].name == "${long}1"
+    let stats: Vec<LayerStats> = layer_stats(layers, rules)
+    assert stats.len() == 2 && stats[0].count == 2 && stats[1].name == "b"
+    assert stats[0].name == long && stats[0].attribute_count == 1
+    let a = stats[0].attributes[0].clone()
     assert a.name == long && a.count == 2 && a.min == 0.0 && a.max == 1.0
 }

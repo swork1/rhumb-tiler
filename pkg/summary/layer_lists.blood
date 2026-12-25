@@ -1,0 +1,131 @@
+/// The lists of layers in the metadata: `vector_layers` with their fields, and tilestats.
+namespace summary
+
+/// A field in `vector_layers`: its name, and its type or description.
+pub struct Field {
+    pub name: str,
+    pub about: str,
+}
+
+/// A layer as `vector_layers` lists it.
+pub struct VectorLayer {
+    pub name: str,
+    pub description: str,
+    pub minzoom: u8,
+    pub maxzoom: u8,
+    pub fields: Vec<Field>,
+}
+
+/// A layer as tilestats lists it.
+pub struct LayerStats {
+    pub name: str,
+    pub count: u64,
+    pub geometry: str,
+    /// Number of attributes, which stops at a limit of its own. `attributes` can hold more or fewer.
+    pub attribute_count: u64,
+    pub attributes: Vec<AttributeStats>,
+}
+
+/// The fields of a layer: the first ones in text order, up to the limit in `rules`.
+fn Layer.fields(layer: Layer, rules: Rules) -> Vec<Field> {
+    let sorted: Vec<u64> = []
+    for i in 0..layer.attributes.len() { if layer.attributes[i].seen { sorted.push(i) } }
+    sorted.sort_by { (x: u64, y: u64) -> std.Ordering => compare_str(layer.attributes[x].name, layer.attributes[y].name) }
+    // Tippecanoe lists one field even if the limit is 0.
+    sorted.truncate(std.num.max(rules.limits.attributes, 1))
+    let fields: Vec<Field> = []
+    for i in sorted {
+        let a = layer.attributes[i]
+        fields.push(Field { name: a.name.clone(), about: rules.description(a.name) ?? field_name(a.kind()).clone() })
+    }
+    fields
+}
+
+/// The statistics of every layer. Layers or attributes with the same name once it is cut are one.
+fn layer_stats(layers: [Layer], rules: Rules) -> Vec<LayerStats> {
+    let names: Vec<str> = []
+    for l in layers { names.push(l.name.clone()) }
+    let stats: Vec<LayerStats> = []
+    for group in group_names(names) {
+        let kinds = KindCounts.new()
+        for m in group.members { kinds.add_all(layers[m].kinds) }
+        let s = LayerStats {
+            name: group.name.clone(),
+            count: kinds.total(),
+            geometry: kinds.most_common(),
+            attribute_count: 0,
+            attributes: [],
+        }
+        s.add_attributes(layers, group.members, rules)
+        stats.push(s)
+    }
+    stats
+}
+
+/// Adds the attributes of some of the `layers`, within the limits of `rules`. The list holds the
+/// first ones in text order, and the count can go further.
+priv fn LayerStats.add_attributes(mut s: LayerStats, layers: [Layer], members: Vec<u64>, rules: Rules) {
+    let limits: StatLimits = rules.limits
+    let names: Vec<str> = []
+    let places: Vec<AttrPlace> = []
+    for layer in members {
+        for attribute in 0..layers[layer].attributes.len() {
+            if !layers[layer].attributes[attribute].seen { continue }
+            names.push(layers[layer].attributes[attribute].name.clone())
+            places.push(AttrPlace { layer, attribute })
+        }
+    }
+    let groups: Vec<NameGroup> = group_names(names)
+    s.attribute_count = std.num.min(groups.len(), limits.attributes)
+    if !limits.enabled { return }
+    for group in groups {
+        if s.attributes.len() == limits.values { return }
+        let all = Attribute.new(group.name, limits.remembered())
+        for m in group.members { all.absorb(layers[places[m].layer].attributes[places[m].attribute]) }
+        s.attributes.push(all.finish(limits.values))
+    }
+}
+
+/// Where an attribute is: the layer, and its number there.
+@derive(Copy)
+priv struct AttrPlace {
+    layer: u64,
+    attribute: u64,
+}
+
+/// The places in a list of all names that are the same once cut.
+priv struct NameGroup {
+    name: str,
+    members: Vec<u64>,
+}
+
+/// Groups names that are the same once cut, in text order.
+priv fn group_names(names: Vec<str>) -> Vec<NameGroup> {
+    let short: Vec<str> = []
+    let sorted: Vec<u64> = []
+    for i in 0..names.len() {
+        short.push(cut_name(names[i]))
+        sorted.push(i)
+    }
+    sorted.sort_by { (x: u64, y: u64) -> std.Ordering => compare_str(short[x], short[y]) }
+    let groups: Vec<NameGroup> = []
+    for i in sorted {
+        let last: u64 = groups.len()
+        if last > 0 && groups[last - 1].name == short[i] {
+            groups[last - 1].members.push(i)
+        } else {
+            groups.push(NameGroup { name: short[i].clone(), members: [i] })
+        }
+    }
+    groups
+}
+
+/// The part of a name that tilestats has room for, cut between characters.
+fn cut_name(s: str) -> str {
+    let units: u64 = 0
+    for i in 0..s.len() {
+        units += units_at(s.byte(i))
+        if units > LONGEST { return s[0..i].clone() }
+    }
+    s.clone()
+}

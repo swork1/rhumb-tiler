@@ -55,6 +55,19 @@ pub fn Value.number(v: Value) -> Option<f64> {
     }
 }
 
+/// The value as text. Whole numbers are exact, past what an `f64` can hold.
+pub fn Value.text(v: Value) -> str {
+    match v {
+        .String(s) => s.clone(),
+        .Int(i) => "$i",
+        .Uint(u) => "$u",
+        .Sint(i) => "$i",
+        .Float(f) => float_text(f.to_f64()),
+        .Double(d) => float_text(d),
+        .Bool(b) => if b { "true" } else { "false" },
+    }
+}
+
 /// Appends `value` as an MVT Value message.
 pub fn push_value(mut out: std.bytes.Bytes, value: Value) {
     match value {

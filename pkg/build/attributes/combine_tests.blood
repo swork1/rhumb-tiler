@@ -59,7 +59,7 @@ test "set values take the place of a feature's own, or come last" {
     rules.set = [geojson.Property { key: "z", value: .Some(.Int(5)), written: .None }, geojson.Property { key: "a", value: .None, written: .None }, geojson.Property { key: "b", value: .Some(.Int(6)), written: .None }]
     let fs = Features.new(move rules, .Degrees, 0)
     fs.add(with_a(.Some(.Int(4))), "t")
-    let text = json(summarize(fs, .None, ONLY_0))
+    let text = summary.json(summarize(fs, .None, ONLY_0))
     assert text.contains("\"attributeCount\":2") && text.contains("\"values\":[5]") && text.contains("\"values\":[6]")
 }
 

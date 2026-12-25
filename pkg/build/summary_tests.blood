@@ -4,10 +4,13 @@ fn parse_json(text: str) -> Vec<geojson.InputFeature> fails { geojson.Broken } {
     geojson.parse_text(text)?
 }
 
-fn summary_of(features: [geojson.InputFeature], layer: str, range: ZoomRange) -> Summary {
+fn summary_of(features: [geojson.InputFeature], layer: str, range: ZoomRange) -> summary.Summary {
     let fs = packed_in(features, layer)
     summarize(fs, fullest_in(fs, place_features(mut fs, range, range.max)), range)
 }
+
+/// The statistics of the first layer.
+fn stats_in(fs: Features) -> summary.LayerStats { summarize(fs, .None, zooms(0, 0)).stats[0].clone() }
 
 const TYPES: str = "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"s\":\"a\",\"n\":1,\"b\":true,\"m\":\"x\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,1]}},{\"type\":\"Feature\",\"properties\":{\"s\":\"b\",\"n\":2.5,\"b\":false,\"m\":5},\"geometry\":{\"type\":\"Point\",\"coordinates\":[2,1]}},{\"type\":\"Feature\",\"properties\":{\"s\":\"a\",\"n\":3,\"m\":true},\"geometry\":{\"type\":\"Point\",\"coordinates\":[3,1]}},{\"type\":\"Feature\",\"properties\":{\"only\":\"here\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[4,1]}}]}"
 
@@ -18,13 +21,13 @@ const STRINGID: str = "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\
 test "types json matches Tippecanoe" {
     let fs = parse_json(TYPES)?
     let s = summary_of(fs, "types", ZoomRange { min: 0, max: 0 })
-    assert json(s) == "{\"vector_layers\":[{\"id\":\"types\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"b\":\"Boolean\",\"m\":\"Mixed\",\"n\":\"Number\",\"only\":\"String\",\"s\":\"String\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"types\",\"count\":4,\"geometry\":\"Point\",\"attributeCount\":5,\"attributes\":[{\"attribute\":\"b\",\"count\":2,\"type\":\"boolean\",\"values\":[false,true]},{\"attribute\":\"m\",\"count\":3,\"type\":\"mixed\",\"values\":[5,true,\"x\"],\"min\":5,\"max\":5},{\"attribute\":\"n\",\"count\":3,\"type\":\"number\",\"values\":[1,2.5,3],\"min\":1,\"max\":3},{\"attribute\":\"only\",\"count\":1,\"type\":\"string\",\"values\":[\"here\"]},{\"attribute\":\"s\",\"count\":2,\"type\":\"string\",\"values\":[\"a\",\"b\"]}]}]}}"
+    assert summary.json(s) == "{\"vector_layers\":[{\"id\":\"types\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"b\":\"Boolean\",\"m\":\"Mixed\",\"n\":\"Number\",\"only\":\"String\",\"s\":\"String\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"types\",\"count\":4,\"geometry\":\"Point\",\"attributeCount\":5,\"attributes\":[{\"attribute\":\"b\",\"count\":2,\"type\":\"boolean\",\"values\":[false,true]},{\"attribute\":\"m\",\"count\":3,\"type\":\"mixed\",\"values\":[5,true,\"x\"],\"min\":5,\"max\":5},{\"attribute\":\"n\",\"count\":3,\"type\":\"number\",\"values\":[1,2.5,3],\"min\":1,\"max\":3},{\"attribute\":\"only\",\"count\":1,\"type\":\"string\",\"values\":[\"here\"]},{\"attribute\":\"s\",\"count\":2,\"type\":\"string\",\"values\":[\"a\",\"b\"]}]}]}}"
 }
 
 test "value order json matches Tippecanoe" {
     let fs = parse_json(ORDER)?
     let s = summary_of(fs, "order", ZoomRange { min: 0, max: 0 })
-    assert json(s) == "{\"vector_layers\":[{\"id\":\"order\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"v\":\"Mixed\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"order\",\"count\":9,\"geometry\":\"Point\",\"attributeCount\":1,\"attributes\":[{\"attribute\":\"v\",\"count\":9,\"type\":\"mixed\",\"values\":[-3,\"10\",10,\"2\",2,2.5,\"a\",false,true],\"min\":-3,\"max\":10}]}]}}"
+    assert summary.json(s) == "{\"vector_layers\":[{\"id\":\"order\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"v\":\"Mixed\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"order\",\"count\":9,\"geometry\":\"Point\",\"attributeCount\":1,\"attributes\":[{\"attribute\":\"v\",\"count\":9,\"type\":\"mixed\",\"values\":[-3,\"10\",10,\"2\",2,2.5,\"a\",false,true],\"min\":-3,\"max\":10}]}]}}"
 }
 
 /// Tippecanoe prints this huge double as 9.823748927348929e+55; its formatter is not always
@@ -32,10 +35,10 @@ test "value order json matches Tippecanoe" {
 test "stringid json matches Tippecanoe" {
     let fs = parse_json(STRINGID)?
     let s = summary_of(fs, "in", ZoomRange { min: 0, max: 0 })
-    assert bounds_text(s.bounds) == "1.000000,1.000000,12.000000,1.000000"
-    assert bounds_text(s.adjusted) == "1.000000,1.000000,12.000000,1.000000"
-    assert center_text(s.center) == "1.000000,1.000000,0"
-    assert json(s) == "{\"vector_layers\":[{\"id\":\"in\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"something\":\"Boolean\",\"special\":\"Mixed\",\"yes\":\"String\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"in\",\"count\":12,\"geometry\":\"Point\",\"attributeCount\":3,\"attributes\":[{\"attribute\":\"something\",\"count\":1,\"type\":\"boolean\",\"values\":[false]},{\"attribute\":\"special\",\"count\":5,\"type\":\"mixed\",\"values\":[\"01005\",\"27\",27,27.5,9.823748927348929e+55],\"min\":27,\"max\":9.823748927348929e+55},{\"attribute\":\"yes\",\"count\":1,\"type\":\"string\",\"values\":[\"no\"]}]}]}}"
+    assert summary.bounds_text(s.bounds) == "1.000000,1.000000,12.000000,1.000000"
+    assert summary.bounds_text(s.adjusted) == "1.000000,1.000000,12.000000,1.000000"
+    assert summary.center_text(s.center) == "1.000000,1.000000,0"
+    assert summary.json(s) == "{\"vector_layers\":[{\"id\":\"in\",\"description\":\"\",\"minzoom\":0,\"maxzoom\":0,\"fields\":{\"something\":\"Boolean\",\"special\":\"Mixed\",\"yes\":\"String\"}}],\"tilestats\":{\"layerCount\":1,\"layers\":[{\"layer\":\"in\",\"count\":12,\"geometry\":\"Point\",\"attributeCount\":3,\"attributes\":[{\"attribute\":\"something\",\"count\":1,\"type\":\"boolean\",\"values\":[false]},{\"attribute\":\"special\",\"count\":5,\"type\":\"mixed\",\"values\":[\"01005\",\"27\",27,27.5,9.823748927348929e+55],\"min\":27,\"max\":9.823748927348929e+55},{\"attribute\":\"yes\",\"count\":1,\"type\":\"string\",\"values\":[\"no\"]}]}]}}"
 }
 
 test "many values keep the first hundred in text order" {
@@ -94,9 +97,9 @@ test "the first description of a layer counts, whatever a command makes of its f
     fs.describe_layer("none", "No features")
     let start: str = "{\"vector_layers\":[{\"id\":\"a\",\"description\":\"Say \\\"hi\\\"\",\"minzoom\":0,"
     let range = ZoomRange { min: 0, max: 0 }
-    assert json(summarize(fs, .None, range)).starts_with(start)
+    assert summary.json(summarize(fs, .None, range)).starts_with(start)
     fs.change_with(Commands { before: .None, after: .Some("cat") })
     let place: u64 = fs.returned_layer("a")
     fs.returned[place].kinds.add(.Point)
-    assert json(summarize(fs, .None, range)).starts_with(start)
+    assert summary.json(summarize(fs, .None, range)).starts_with(start)
 }

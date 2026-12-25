@@ -254,7 +254,7 @@ priv fn place_of(properties: Vec<geojson.Property>, key: str) -> u64 {
 /// Packs one property, unless it is left out or holds the feature's ID. It is at `place` in the feature.
 priv fn Features.pack_attribute(mut fs: Features, property: geojson.Property, place: u64, layer: u64, mut id: Option<u64>) {
     let number: u64 = fs.layers[layer].number_of(property.key, place, fs.rules)
-    let use: Use = fs.layers[layer].attributes[number].use
+    let use: Use = fs.layers[layer].uses[number]
     if !use.wanted && !use.holds_id { return }
     if property.value is .None && use.kind is .None {
         // A null counts only where it gets a type. Otherwise, only a filter sees it.
@@ -279,7 +279,7 @@ priv fn Features.pack_attribute(mut fs: Features, property: geojson.Property, pl
         return
     }
     if !use.wanted { return }
-    fs.layers[layer].attributes[number].add_written(w)
+    fs.layers[layer].attributes[number].add_written(w.value, w.text)
     fs.pack_property(number, w.value)
 }
 

@@ -23,18 +23,7 @@ struct Written {
 }
 
 /// A value as it is stored without any conversion.
-fn as_written(value: mvt.Value) -> Written {
-    let text: str = match value {
-        .String(s) => s.clone(),
-        .Int(i) => "$i",
-        .Uint(u) => "$u",
-        .Sint(i) => "$i",
-        .Float(f) => mvt.float_text(f.to_f64()),
-        .Double(d) => mvt.float_text(d),
-        .Bool(b) => if b { "true" } else { "false" },
-    }
-    Written { value: value.clone(), text }
-}
+fn as_written(value: mvt.Value) -> Written { Written { value: value.clone(), text: value.text() } }
 
 /// `text` as a value of type `kind`. The text of a null is "null".
 fn convert(text: str, kind: AttributeType) -> Written {
