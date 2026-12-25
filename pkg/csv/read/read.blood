@@ -1,36 +1,76 @@
-/// Reading CSV files from disk, a row at a time.
+/// Reading CSV from files or standard input, a row at a time.
 namespace csv.read
 
 /// The longest line, in bytes. It keeps a file that is not CSV from filling the memory.
 const LINE_LIMIT: u64 = 67_108_864
 
-/// A CSV file being read. `close` it on every path, or the compiler objects.
+/// How much to read at once.
+const PIECE: u64 = 1_048_576
+
+priv linear enum Source {
+    File(std.os.Fd),
+    StandardInput,
+}
+
+/// CSV being read. `close` it on every path, or the compiler objects.
 pub linear struct Reader {
-    lines: std.io.FdLineReader,
+    source: Source,
+    /// What has been read. Rows before `at` are done with.
+    raw: std.bytes.Bytes,
+    at: u64,
+    ended: bool,
     /// The line that the last row was on.
     pub line: u64,
 }
 
 pub fn Reader.open(path: std.path.OsPath) -> Reader needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open_os(path, .Read)?
-    Reader { lines: std.io.FdLineReader.new(move fd, path.to_str_lossy(), std.io.Options.bounded(LINE_LIMIT)), line: 0 }
+    Reader.of(.File(std.sys.Fs.open_os(path, .Read)?))
 }
 
-/// The next row, or nothing at the end of the file. Empty lines are passed over.
-pub fn Reader.next(mut r: Reader) -> Option<Vec<csv.Field>> needs { std.sys.Fs } fails { std.sys.IoError, csv.Broken } {
+pub fn Reader.standard_input() -> Reader { Reader.of(.StandardInput) }
+
+priv fn Reader.of(move source: Source) -> Reader {
+    Reader { source: move source, raw: std.bytes.Bytes.new(), at: 0, ended: false, line: 0 }
+}
+
+/// The next row, or nothing at the end. Empty lines are passed over.
+pub fn Reader.next(mut r: Reader) -> Option<Vec<csv.Field>> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, csv.Broken } {
     loop {
-        r.line = r.lines.line()
-        let read = r.lines.next_line_bytes() catch {
-            std.io.TooLong { .. } => fail csv.Broken { line: r.line, problem: .TooLong }
-            _ => ?
-        }
-        let .Some(line) = read else { return .None }
-        let row: Vec<csv.Field> = csv.split(line) catch { problem => fail csv.Broken { line: r.line, problem } }
+        let end: u64 = r.line_end()? ?? return .None
+        let start: u64 = r.at
+        r.at = std.num.min(end + 1, r.raw.len())
+        r.line += 1
+        if end > start && r.raw.byte(end - 1) == '\r' { end -= 1 }
+        let row: Vec<csv.Field> = csv.split(r.raw.view_range(start, end)) catch { problem => fail csv.Broken { line: r.line, problem } }
         if row.len() > 0 { return .Some(row) }
     }
 }
 
+/// Where the line at `at` ends, or nothing if there is no line. Reads until all of it is there, which can move `at`.
+priv fn Reader.line_end(mut r: Reader) -> Option<u64> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, csv.Broken } {
+    let seen: u64 = 0
+    loop {
+        if std.bytes.find_byte_opt(r.raw.view_range(r.at + seen, r.raw.len()), '\n') is .Some(n) { return .Some(r.at + seen + n) }
+        seen = r.raw.len() - r.at
+        if r.ended { return if seen > 0 { .Some(r.raw.len()) } else { .None } }
+        if seen > LINE_LIMIT { fail csv.Broken { line: r.line + 1, problem: .TooLong } }
+        r.raw.consume(r.at)
+        r.at = 0
+        while !r.ended && r.raw.len() < seen + PIECE { r.ended = r.source.read(mut r.raw)? == 0 }
+    }
+}
+
+priv fn Source.read(s: Source, mut into: std.bytes.Bytes) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    match s {
+        .File(fd) => std.sys.Fs.read_some(fd, mut into)?,
+        .StandardInput => std.sys.Stdio.read_in(mut into)?,
+    }
+}
+
 pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
-    let Reader { lines, .. } = move r
-    std.io.FdLineReader.close_quiet(move lines)
+    let Reader { source, .. } = move r
+    match move source {
+        .File(fd) => std.sys.Fs.close_quiet(move fd),
+        .StandardInput => {}
+    }
 }

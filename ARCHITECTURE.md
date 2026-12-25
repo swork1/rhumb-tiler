@@ -26,7 +26,7 @@ pkg/geo    coordinates, tile math, and geometry types
 | Adding... | Put it in |
 | --- | --- |
 | A command-line flag | `apps/<tool>/`. `scripts/compat.sh` lists the tool names. The code that reads options and stops with a message is in `pkg/command/` |
-| An input format | `pkg/<format>/`, such as `pkg/geojson/`, which also writes the GeoJSON of `rhumb-decode` and of commands |
+| An input format | `pkg/<format>/`, such as `pkg/geojson/`, which also writes the GeoJSON of `rhumb-decode` and of commands. `pkg/csv/` only knows rows and columns; what they mean is up to each app |
 | An output format | `pkg/<format>/`, such as `pkg/mbtiles/` or `pkg/pmtiles/` |
 | A change to one geometry step | `pkg/clip/`, `pkg/repair/`, `pkg/simplify/`, or `pkg/drop/` |
 | Filter expressions | `pkg/filter/` |

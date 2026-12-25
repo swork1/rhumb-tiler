@@ -1,4 +1,4 @@
-/// `rhumb-tiler`: turns GeoJSON into vector tiles. It stands in for `tippecanoe`.
+/// `rhumb-tiler`: turns GeoJSON and CSV into vector tiles. It stands in for `tippecanoe`.
 Package {
     name: "rhumb-tiler"
     entry: "rhumb_tiler.main"
@@ -6,6 +6,8 @@ Package {
     deps: [
         Dep { name: "build", caps: [] },
         Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "csv", caps: [] },
+        Dep { name: "csv.read", caps: [.Fs, .Stdio] },
         Dep { name: "filter", caps: [] },
         Dep { name: "geo", caps: [] },
         Dep { name: "geojson", caps: [] },

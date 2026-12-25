@@ -112,3 +112,13 @@ test "a position goes back to where it came from" {
         }
     }
 }
+
+test "a position that is not a finite number is off the map" {
+    for bad in [std.f64.NAN, std.f64.INFINITY, -std.f64.INFINITY] {
+        for p in [Projection.Degrees, Projection.WebMeters] {
+            let at: WorldPoint = p.place(bad, bad)
+            assert at.x > TILE_SPAN && at.y < 0
+        }
+        assert Projection.Degrees.place(bad, 0.0).x > 2 * TILE_SPAN
+    }
+}

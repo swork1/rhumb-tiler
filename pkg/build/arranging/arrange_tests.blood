@@ -4,7 +4,7 @@ namespace build
 fn valued(id: Option<u64>, lon: f64, value: Option<mvt.Value>) -> geojson.InputFeature {
     let f = pt(lon, 1.0)
     f.id = id
-    if value is .Some(v) { f.properties.push(geojson.Property { key: "a", value: .Some(v.clone()) }) }
+    if value is .Some(v) { f.properties.push(geojson.Property { key: "a", value: .Some(v.clone()), written: .None }) }
     f
 }
 

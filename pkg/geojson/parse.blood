@@ -53,7 +53,7 @@ priv fn parse_properties(node: std.json.DocNode) -> Vec<Property> {
     let properties: Vec<Property> = []
     let it = node.fields()
     while it.next(node) is .Some(f) {
-        properties.push(Property { key: f.key_str(), value: if f.value.is_null() { .None } else { .Some(property_value(f.value)) } })
+        properties.push(Property { key: f.key_str(), value: if f.value.is_null() { .None } else { .Some(property_value(f.value)) }, written: .None })
     }
     properties
 }

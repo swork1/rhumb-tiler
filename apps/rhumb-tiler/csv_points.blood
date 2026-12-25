@@ -1,0 +1,88 @@
+/// CSV input: every row is a point, and its columns are the attributes.
+namespace rhumb_tiler
+
+/// Where the parts of a point are in each row.
+struct PointTable {
+    names: Vec<str>,
+    lon: u64,
+    lat: u64,
+    /// Whether empty columns count as null, which leaves them out.
+    skip_empty: bool,
+}
+
+/// Finds the columns by their names, or nothing if there is none for the position. The last one that fits
+/// counts, as in Tippecanoe.
+fn PointTable.find(header: Vec<csv.Field>, o: Options) -> Option<PointTable> {
+    let lon: Option<u64> = .None
+    let lat: Option<u64> = .None
+    let names: Vec<str> = [f.text.clone() for f in header]
+    for i in 0..names.len() {
+        // Some programs start the file with a byte-order mark.
+        let name: str = std.text.ascii_lower_str(names[i].replace("\u{feff}", ""))
+        if name == "y" || name == "lat" || name.contains("latitude") { lat = .Some(i) }
+        if name == "x" || name == "lon" || name == "lng" || name == "long" || name.contains("longitude") { lon = .Some(i) }
+    }
+    .Some(PointTable { names, lon: lon ?? return .None, lat: lat ?? return .None, skip_empty: o.skip_empty })
+}
+
+/// The point that a row describes, or nothing if it has no position.
+fn PointTable.point(t: PointTable, row: Vec<csv.Field>) -> Option<geojson.InputFeature> {
+    let at = geojson.LonLat { lon: coordinate(row[t.lon].text) ?? return .None, lat: coordinate(row[t.lat].text) ?? return .None }
+    let properties: Vec<geojson.Property> = []
+    for i in 0..row.len() {
+        if i == t.lon || i == t.lat { continue }
+        properties.push(t.property(i, row[i].text))
+    }
+    .Some(geojson.InputFeature {
+        id: .None,
+        text_id: .None,
+        geometry: geojson.Geometry { kind: .Point, parts: [[at]], outers: [] },
+        properties,
+        settings: geojson.Settings.none(),
+    })
+}
+
+/// The attribute in one column. It is a number if it is written like one in JSON.
+priv fn PointTable.property(t: PointTable, column: u64, text: str) -> geojson.Property {
+    let key: str = t.names[column].clone()
+    if text == "" && t.skip_empty { return geojson.Property { key, value: .None, written: .None } }
+    if geojson.number_in(text) is .Some(number) { return geojson.Property { key, value: .Some(build.number_from(number)), written: .Some(text.clone()) } }
+    geojson.Property { key, value: .Some(.String(text.clone())), written: .None }
+}
+
+/// The number in a column for the position. It can be "nan" or "inf", which is a place off the map.
+priv fn coordinate(text: str) -> Option<f64> {
+    .Some(std.num.parse_f64(std.text.trim(text)) catch { std.Malformed { .. } => return .None })
+}
+
+/// Whether all of a point's position is on or near the map, and not "nan" or "inf".
+priv fn has_place(f: geojson.InputFeature) -> bool {
+    let at: geojson.LonLat = f.geometry.parts[0][0]
+    at.lon.is_finite() && at.lat.is_finite()
+}
+
+/// Adds the points of a CSV file, called `path` in messages. Rows without a position are not drawn, and
+/// the user is told.
+fn read_csv(o: Options, input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, std.sys.IoError, csv.Broken } {
+    let reader = if input.is_standard() { csv.read.Reader.standard_input() } else { csv.read.Reader.open(input.file)? }
+    defer csv.read.Reader.close(move reader)
+    let table: PointTable = PointTable.find(reader.next()? ?? [], o) ?? fail command.Stop { status: command.BAD_CSV, message: "$path: Can't find \"lat\" and \"lon\" columns" }
+    let missing: u64 = 0
+    let first: u64 = 0
+    while reader.next()? is .Some(row) {
+        if row.len() != table.names.len() {
+            fail command.Stop { status: command.BAD_CSV, message: "$path:${reader.line}: Mismatched column count: ${row.len()} in line, ${table.names.len()} in header" }
+        }
+        let placed: bool = false
+        if table.point(row) is .Some(point) {
+            placed = has_place(point)
+            // Without a place it is not drawn, but the metadata counts it, as in Tippecanoe.
+            features.add(point, input.layer)
+        }
+        if !placed {
+            if missing == 0 { first = reader.line }
+            missing += 1
+        }
+    }
+    if missing > 0 { std.sys.Stdio.eprintln("$path:$first: not drawn: the position is missing or not a number. This is the first of $missing.") }
+}

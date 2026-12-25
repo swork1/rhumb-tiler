@@ -22,6 +22,8 @@ pub struct Geometry {
 pub struct Property {
     pub key: str,
     pub value: Option<mvt.Value>,
+    /// How a number was written, if conversions and statistics are to go by that.
+    pub written: Option<str>,
 }
 
 pub struct InputFeature {

@@ -19,12 +19,17 @@ pub struct TilePoint {
 /// stay finite. It is far enough past the edge of the map that points there still fall outside it.
 const LAT_LIMIT: f64 = 89.9
 
+/// Where a position that is not a finite number goes. It is off the map even after one turn around the world.
+const NOWHERE_LON: f64 = 720.0
+const NOWHERE_METERS: f64 = 40_000_000.0
+
 /// Projects `lon` and `lat` in degrees to the world grid. Nothing wraps: a longitude past 180 falls
 /// outside the world, and is held to one extra turn either way. A latitude past the edge of the map
 /// falls outside too.
 pub fn project(lon: f64, lat: f64) -> WorldPoint {
-    let x: f64 = (std.num.clamp(lon, -360.0, 360.0) + 180.0) / 360.0 * TILE_SPAN.to_f64()
-    let held: f64 = std.num.clamp(lat, -LAT_LIMIT, LAT_LIMIT)
+    let turned: f64 = if lon.is_finite() { std.num.clamp(lon, -360.0, 360.0) } else { NOWHERE_LON }
+    let x: f64 = (turned + 180.0) / 360.0 * TILE_SPAN.to_f64()
+    let held: f64 = if lat.is_finite() { std.num.clamp(lat, -LAT_LIMIT, LAT_LIMIT) } else { LAT_LIMIT }
     let mercator: f64 = if held < SOUTH_OF_MAP { -north_of_equator(-held) } else { north_of_equator(held) }
     let y: f64 = (1.0 - mercator / std.f64.PI) / 2.0 * TILE_SPAN.to_f64()
     WorldPoint { x: round_world(x), y: round_world(y) }
@@ -64,7 +69,8 @@ pub fn Projection.place(p: Projection, x: f64, y: f64) -> WorldPoint {
 }
 
 /// World units from meters. In this order the last bit, which decides halves, is as in Tippecanoe.
-priv fn from_middle(meters: f64) -> f64 {
+priv fn from_middle(place: f64) -> f64 {
+    let meters: f64 = if place.is_finite() { place } else { NOWHERE_METERS }
     let half: f64 = (TILE_SPAN / 2).to_f64()
     std.num.clamp(meters * half / RADIUS / std.f64.PI + half, -FARTHEST, FARTHEST)
 }
