@@ -1,0 +1,70 @@
+/// Finding where borders meet: the points of polygons where other rings run along a ring than before.
+namespace build
+
+/// Corners, in order.
+struct Corners { points: Vec<geo.WorldPoint> }
+
+/// One side of a ring, from the end that comes first. As in Tippecanoe, ends are the same one world over.
+@derive(Copy)
+priv struct Side {
+    from: (u32, u32),
+    to: (u32, u32),
+    ring: u64,
+    /// Its place among all sides.
+    at: u64,
+}
+
+/// The corners of `rings`, which are closed and have no point twice in a row.
+fn corners_of(rings: Vec<Vec<geo.WorldPoint>>) -> Corners {
+    let sides: Vec<Side> = []
+    for r in 0..rings.len() {
+        for i in 1..rings[r].len() {
+            let a: geo.WorldPoint = rings[r][i - 1]
+            let b: geo.WorldPoint = rings[r][i]
+            let (from, to) = if repair.earlier(a, b) { (a, b) } else { (b, a) }
+            sides.push(Side { from: wrapped_place(from), to: wrapped_place(to), ring: r, at: sides.len() })
+        }
+    }
+    let count: u64 = sides.len()
+    sides.sort_by { (a: Side, b: Side) -> std.Ordering => a.compare_ends(b).then(a.ring.cmp(b.ring)) }
+    // For each side, where those with the same ends are in the sorted list.
+    let same: Vec<(u64, u64)> = Vec.filled(count, (0, 0))
+    let first: u64 = 0
+    for next in 1..=count {
+        if next < count && sides[next].compare_ends(sides[first]) == .Equal { continue }
+        for i in first..next { same[sides[i].at] = (first, next) }
+        first = next
+    }
+    let points: Vec<geo.WorldPoint> = []
+    let start: u64 = 0
+    for ring in rings {
+        let steps: u64 = ring.len() - 1
+        for i in 0..steps {
+            let before: (u64, u64) = same[start + (i + steps - 1) % steps]
+            if !have_same_rings(sides, before, same[start + i]) { points.push(ring[i]) }
+        }
+        start += steps
+    }
+    points.sort_by { (a: geo.WorldPoint, b: geo.WorldPoint) -> std.Ordering => a.y.cmp(b.y).then(a.x.cmp(b.x)) }
+    points.dedup()
+    Corners { points }
+}
+
+fn Corners.has(c: Corners, p: geo.WorldPoint) -> bool {
+    let i: u64 = c.points.view_of().partition_point(|q: geo.WorldPoint| -> bool { repair.earlier(q, p) })
+    i < c.points.len() && c.points[i] == p
+}
+
+/// Row before column, to sort by.
+priv fn wrapped_place(p: geo.WorldPoint) -> (u32, u32) { ((p.y & (geo.TILE_SPAN - 1)).to_u32(), (p.x & (geo.TILE_SPAN - 1)).to_u32()) }
+
+priv fn Side.compare_ends(a: Side, b: Side) -> std.Ordering {
+    a.from.0.cmp(b.from.0).then(a.from.1.cmp(b.from.1)).then(a.to.0.cmp(b.to.0)).then(a.to.1.cmp(b.to.1))
+}
+
+/// Whether two parts of the sorted list have the sides of the same rings.
+priv fn have_same_rings(sides: Vec<Side>, a: (u64, u64), b: (u64, u64)) -> bool {
+    if a.1 - a.0 != b.1 - b.0 { return false }
+    for i in 0..a.1 - a.0 { if sides[a.0 + i].ring != sides[b.0 + i].ring { return false } }
+    true
+}

@@ -311,6 +311,11 @@ priv fn ZoomTiles.place_in_cluster(t: ZoomTiles, clusters: Vec<Cluster>, p: Plac
 /// Draws the polygons that others are merged into, tiny ones, and those that shared a node with one that
 /// goes. The rest can stay as they were.
 priv fn Chooser.redraw_polygons(mut c: Chooser, mut polygons: Polygons, features: Features, mut out: Vec<(Placement, u32)>) {
+    if features.shares_borders {
+        let drawn: Vec<Option<Placement>> = polygons.drawn_together(mut c.parts, features)
+        for d in drawn { if d is .Some(p) { out.push((p, p.rank)) } }
+        return
+    }
     // Where polygons that go crossed the edges of the tile, there are no nodes any more.
     let left: EdgeNodes = polygons.edges.without(c.tile, c.absent)
     std.mem.swap(mut polygons.edges, mut left)

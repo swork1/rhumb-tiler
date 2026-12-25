@@ -60,6 +60,8 @@ pub struct Features {
     /// Whether lines are drawn in one direction, whichever way they come.
     turns_lines: bool,
     labels: Labels,
+    /// Whether borders that polygons share are simplified only once.
+    shares_borders: bool,
     /// How many points the lines have together.
     line_points: u64,
     /// How many points the polygons have together.
@@ -125,6 +127,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         stairs: false,
         turns_lines: false,
         labels: Labels.new(),
+        shares_borders: false,
         line_points: 0,
         polygon_points: 0,
         reach: Reach.new(),

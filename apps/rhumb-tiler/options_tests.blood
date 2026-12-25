@@ -52,6 +52,12 @@ test "drawing polygons as labels is a choice" {
     assert options_of(["--convert-polygons-to-label-points", "-o", "o.mbtiles", "in.json"])?.label_polygons
 }
 
+test "sharing borders is a choice" {
+    assert !options_of(["-ar", "-o", "o.mbtiles", "in.json"])?.share_borders
+    assert options_of(["-ab", "-o", "o.mbtiles", "in.json"])?.share_borders
+    assert options_of(["--detect-shared-borders", "-o", "o.mbtiles", "in.json"])?.share_borders
+}
+
 test "turning lines around is a choice" {
     assert !options_of(["--reverse-source-polygon-winding", "-o", "o.mbtiles", "in.json"])?.turn_lines
     assert options_of(["-ar", "-o", "o.mbtiles", "in.json"])?.turn_lines
