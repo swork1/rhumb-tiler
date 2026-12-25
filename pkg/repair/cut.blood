@@ -82,7 +82,7 @@ pub fn cut_to_zoom(rings: [Ring], z: u8, grid: geo.Grid, extras: Extras) -> Vec<
                 .Some(b) => b,
                 .None => continue,
             }
-            if extras.strays && zoom == z { grid.strays(geo.TileId { z: z - 1, x: parent.x.to_u32(), y: parent.y.to_u32() }, parent.passed, parent_box, mut strays) }
+            if extras.strays && zoom == z && z > 0 { grid.strays(geo.TileId { z: z - 1, x: parent.x.to_u32(), y: parent.y.to_u32() }, parent.passed, parent_box, mut strays) }
             let near: geo.TileBox = grid.tiles_near(parent_box.min, parent_box.max, zoom)
             let x: i64 = parent.x * 2
             let y: i64 = parent.y * 2

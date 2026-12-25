@@ -110,10 +110,12 @@ pub struct Reduced {
     pub capped: u64,
     /// How many times a tile was drawn again on a coarser grid.
     pub coarser: u64,
+    /// How many tiles are the last of their part of the map.
+    pub ended: u64,
     /// The size of the largest tile that was over the limit, in bytes and in features, before it got
     /// smaller. 0 if there was none.
     pub bytes: u64,
     pub features: u64,
 }
 
-fn Reduced.none() -> Reduced { Reduced { dropped: 0, merged: 0, clustered: 0, spaced_out: 0, gamma: 0.0, thinned_out: 0, tiny: 0, capped: 0, coarser: 0, bytes: 0, features: 0 } }
+fn Reduced.none() -> Reduced { Reduced { dropped: 0, merged: 0, clustered: 0, spaced_out: 0, gamma: 0.0, thinned_out: 0, tiny: 0, capped: 0, coarser: 0, ended: 0, bytes: 0, features: 0 } }

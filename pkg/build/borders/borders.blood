@@ -29,7 +29,7 @@ priv fn Polygons.simplify_together(p: Polygons, mut parts: Vec<Part>, from: u64,
     let corners: Corners = corners_of(rings)
     let stretches = Stretches.new()
     let steps: Vec<Vec<Step>> = [stretches.add_ring(ring, corners) for ring in rings]
-    if p.simplifies() { p.simplify_lines(mut stretches.lines, parts[from].tile, features) }
+    if p.border_tolerance is .Some(_) && !p.stairs { p.simplify_lines(mut stretches.lines, parts[from].tile, features) }
     let next: u64 = 0
     for i in from..to {
         let simpler: Vec<repair.Ring> = []
@@ -58,10 +58,10 @@ priv fn Polygons.simplify_lines(p: Polygons, mut lines: Vec<Vec<geo.WorldPoint>>
     let outline = clip.Outline.new(features.grid.share)
     let simplifier = simplify.Simplifier.new(features.method_at(p.z))
     let box: geo.Box = box_from_corner(tile)
-    for i in 0..lines.len() {
-        clip.ring_outline(lines[i].view_of(), box, mut outline)
-        simplifier.polygon(outline.points.view_of(), p.tolerance ?? 0.0, 4, features.keeps_nodes, mut outline.kept)
-        lines[i].clear()
-        for at in 0..outline.points.len() { if outline.kept[at] { lines[i].push(outline.points[at]) } }
+    for line in mut lines {
+        clip.ring_outline(line.view_of(), box, mut outline)
+        simplifier.polygon(outline.points.view_of(), p.border_tolerance ?? 0.0, 4, features.keeps_nodes, mut outline.kept)
+        line.clear()
+        for at in 0..outline.points.len() { if outline.kept[at] { line.push(outline.points[at]) } }
     }
 }

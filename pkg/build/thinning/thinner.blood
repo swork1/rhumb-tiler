@@ -5,6 +5,7 @@ namespace build
 struct Thinner {
     /// As in `Features`.
     grid: geo.Grid,
+    ended: Ended,
     /// Some of the layers of tiles that already have their first feature, each at a place worked out
     /// from the tile. It is there to throw out most features at once, so it does not matter that some
     /// share one.
@@ -42,10 +43,11 @@ struct Drawn {
 
 const BEGUN: u64 = 4096
 
-fn Thinner.new(grid: geo.Grid) -> Thinner {
+fn Thinner.new(features: Features) -> Thinner {
     // No tile has this number.
     Thinner {
-        grid,
+        grid: features.grid,
+        ended: features.depth.ended.clone(),
         begun: Vec.filled(BEGUN, Group { tile: std.u64.MAX, layer: 0 }),
         thinned_out: 0,
         unsure: [],
@@ -123,6 +125,7 @@ priv fn Thinner.strays(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) -> Ve
         for a in above { if a.tile == tile_key(parent.parent()) { passed = geo.Box { min: a.min, max: a.max } } }
         t.grid.strays(parent, passed, held, mut out)
     }
+    if !t.ended.is_empty() { out.retain({ tile => !t.ended.is_past(tile) }) }
     out
 }
 
@@ -166,7 +169,7 @@ fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
         for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
             for column in std.num.max(x, near.west)..=std.num.min(x + 1, near.east) {
                 let tile: u64 = (column.to_u64() << 32) | row.to_u64()
-                if !t.tiles.contains(tile) { t.nearby.push(tile) }
+                if !t.tiles.contains(tile) && !t.ended.is_past(tile_id(z, tile)) { t.nearby.push(tile) }
             }
         }
     }

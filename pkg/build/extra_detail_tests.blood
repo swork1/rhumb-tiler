@@ -2,16 +2,16 @@ namespace build
 
 test "only the highest zoom gets extra detail, as much as fits in 32 bits" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 4)
-    assert fs.grids_at(4, 4) == Grids { detail: 12, drawn: 12 }
+    assert fs.grids_at(4, 4) == Grids { detail: 12, drawn: 12, whole: false }
     fs.draw_extra(28)
-    assert fs.grids_at(4, 4) == Grids { detail: 12, drawn: 26 }
-    assert fs.grids_at(3, 4) == Grids { detail: 12, drawn: 12 }
+    assert fs.grids_at(4, 4) == Grids { detail: 12, drawn: 26, whole: false }
+    assert fs.grids_at(3, 4) == Grids { detail: 12, drawn: 12, whole: false }
     fs.draw_extra(5)
-    assert fs.grids_at(4, 4) == Grids { detail: 12, drawn: 5 }
+    assert fs.grids_at(4, 4) == Grids { detail: 12, drawn: 5, whole: false }
 }
 
 test "a tile that is too big goes back to less than the usual detail" {
-    let grids = Grids { detail: 12, drawn: 20 }
+    let grids = Grids { detail: 12, drawn: 20, whole: false }
     assert grids.coarser(0) == grids
-    assert grids.coarser(1) == Grids { detail: 11, drawn: 11 }
+    assert grids.coarser(1) == Grids { detail: 11, drawn: 11, whole: false }
 }

@@ -9,6 +9,8 @@ struct Grids {
     detail: u8,
     /// What is left is drawn with this.
     drawn: u8,
+    /// Whether every point stays as it is, neither simplified nor repaired.
+    whole: bool,
 }
 
 /// Draws tiles of the highest zoom with this detail, or as much of it as fits. If one is too big, it goes
@@ -24,10 +26,16 @@ fn Features.grids_at(fs: Features, z: u8, maxzoom: u8) -> Grids {
     let detail: u8 = fs.detail.at(z, maxzoom)
     let .Some(extra) = fs.extra_detail else { return Grids.same(detail) }
     // As in Tippecanoe, so that the distance between any two positions in a tile fits in 32 bits.
-    if z == maxzoom { Grids { detail, drawn: std.num.min(extra, 30 - z) } } else { Grids.same(detail) }
+    if z == maxzoom { Grids { detail, drawn: std.num.min(extra, 30 - z), whole: false } } else { Grids.same(detail) }
 }
 
-fn Grids.same(detail: u8) -> Grids { Grids { detail, drawn: detail } }
+fn Grids.same(detail: u8) -> Grids { Grids { detail, drawn: detail, whole: false } }
+
+/// The finest grids of zoom `z`, for tiles that keep every point.
+fn Grids.whole(z: u8) -> Grids { Grids { detail: 30 - z, drawn: 30 - z, whole: true } }
 
 /// The grids for a tile that is too big, each with `lower` less than the usual detail.
-fn Grids.coarser(g: Grids, lower: u8) -> Grids { if lower == 0 { g } else { Grids.same(g.detail - lower) } }
+fn Grids.coarser(g: Grids, lower: u8) -> Grids { if lower == 0 { g } else { Grids { whole: g.whole, ..Grids.same(g.detail - lower) } } }
+
+/// The grids for a tile after it was `tried` in the finest detail. As in Tippecanoe, it still keeps every point.
+fn Grids.after_try(g: Grids, tried: bool) -> Grids { Grids { whole: tried, ..g } }

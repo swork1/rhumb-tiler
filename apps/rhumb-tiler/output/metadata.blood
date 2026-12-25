@@ -49,6 +49,7 @@ fn strategies(zooms: [Option<LeftOut>]) -> Option<str> {
                 ("tiny_polygons", (z.tiny_polygons.to_i64() + z.reduced.tiny).to_u64()),
                 ("tile_size_desired", z.reduced.bytes),
                 ("feature_count_desired", z.reduced.features),
+                ("truncated_zooms", z.reduced.ended),
             ] {
                 if count > 0 { counts.push("\"$name\":$count") }
             }

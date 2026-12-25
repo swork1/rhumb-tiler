@@ -12,7 +12,7 @@ test "other words are quoted for a shell" {
 
 /// What a zoom left out: thinned out, tiny polygons, and what the limits took.
 fn zoom(thinned_out: u64, tiny_polygons: u64, dropped: u64, coarser: u64, bytes: u64, features: u64) -> Option<LeftOut> {
-    .Some(LeftOut { thinned_out, tiny_polygons: tiny_polygons + 1, reduced: build.Reduced { dropped, merged: 0, clustered: 0, spaced_out: 0, gamma: 0.0, thinned_out: 0, tiny: -1, capped: 0, coarser, bytes, features } })
+    .Some(LeftOut { thinned_out, tiny_polygons: tiny_polygons + 1, reduced: build.Reduced { dropped, merged: 0, clustered: 0, spaced_out: 0, gamma: 0.0, thinned_out: 0, tiny: -1, capped: 0, coarser, ended: coarser * 2, bytes, features } })
 }
 
 test "strategies list every zoom, if any left something out" {
@@ -21,7 +21,7 @@ test "strategies list every zoom, if any left something out" {
 }
 
 test "strategies come in Tippecanoe's order" {
-    assert (strategies([zoom(1, 2, 3, 4, 5, 6)]) ?? "") == "[{\"dropped_by_rate\":1,\"dropped_as_needed\":3,\"detail_reduced\":4,\"tiny_polygons\":2,\"tile_size_desired\":5,\"feature_count_desired\":6}]"
+    assert (strategies([zoom(1, 2, 3, 4, 5, 6)]) ?? "") == "[{\"dropped_by_rate\":1,\"dropped_as_needed\":3,\"detail_reduced\":4,\"tiny_polygons\":2,\"tile_size_desired\":5,\"feature_count_desired\":6,\"truncated_zooms\":8}]"
 }
 
 test "decisions name the base zoom and drop rate" {

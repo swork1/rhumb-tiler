@@ -1,0 +1,90 @@
+/// Trying to end a part of the map at a tile. Before such a tile is made as usual, it is drawn in the finest detail
+/// there is, and neither simplified nor repaired. If it fits like that with all of its features, it is the last
+/// one there.
+namespace build
+
+/// What comes of the try.
+priv enum Early {
+    /// The tile has to be made as usual.
+    Failed,
+    /// There is nothing in it.
+    Nothing,
+    Last(Packed),
+}
+
+/// The next tile of a zoom where parts of the map may end. Even one that draws nothing as usual can have something
+/// to show in more detail, so this goes through all that look at a feature.
+fn ZoomFit.next_or_last(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
+    while tiles.looks.next_tile(f.looked) is .Some(tile) {
+        f.looked = tile + 1
+        let id: geo.TileId = tile_id(f.z, tile)
+        let tried: bool = f.may_be_last(id, tiles.grids, features)
+        if tried {
+            match move f.fit_last(id, mut tiles, mut features)? {
+                .Last(packed) => return .Some(packed),
+                .Nothing => continue,
+                .Failed => {}
+            }
+        }
+        let grids: Grids = tiles.grids.after_try(tried)
+        if f.fit_next(id, grids, mut tiles, mut features)? is .Some(packed) { return .Some(packed) }
+    }
+    tiles.done = tiles.placements.len()
+    .None
+}
+
+/// Whether a tile is worth trying. `features` are those of the whole tileset.
+fn ZoomFit.may_be_last(mut f: ZoomFit, tile: geo.TileId, grids: Grids, features: Features) -> bool {
+    let most: u64 = features.depth.most ?? return false
+    if Grids.whole(f.z).detail <= grids.detail { return false }
+    if f.bulk is .None { f.bulk = .Some(Bulk.new(features, f.range, f.z)) }
+    let .Some(bulk) = f.bulk else { return false }
+    bulk.is_below(tile, features, most_bulk(most))
+}
+
+/// Draws a tile in the finest detail, and ends the map there if it fits.
+fn ZoomFit.fit_last(mut f: ZoomFit, id: geo.TileId, mut tiles: ZoomTiles, mut features: Features) -> Early needs { Shell } fails { BadCommand } {
+    let grids: Grids = Grids.whole(f.z)
+    f.tries += 1
+    let tile: Tile = f.draw(id, grids, mut tiles, mut features, f.after, false)
+    // A command runs even for a try that fails, so that the statistics have what it gave back, as in Tippecanoe.
+    let encoded: std.bytes.Bytes = if features.runs_commands() { features.finish(tile, grids.drawn)? } else { std.bytes.Bytes.new() }
+    let cut_short: bool = tile.capped > 0 && !(f.z == f.range.max && f.limits.last_cap is .Some(_))
+    if cut_short || !tiles.keeps_all(tile, f.after, features) {
+        features.count_combined(tile)
+        return .Failed
+    }
+    if tile.len() == 0 || (features.runs_commands() && encoded.is_empty()) {
+        f.count(tile, tiles, mut features)
+        return .Nothing
+    }
+    let count: u64 = tile.tally.estimate(tile.len() + tile.hollow)
+    if tile.tally.has_too_many(count) {
+        f.note_too_big(TooBig { id, size: count, limit: 0, bytes: false })
+        features.count_combined(tile)
+        return .Failed
+    }
+    if !features.runs_commands() { encoded = tile.encode(features) }
+    let data: Vec<u8> = f.packed(encoded)
+    let size: u64 = tile.tally.estimate(data.len())
+    if tile.tally.is_too_large(size) {
+        f.note_too_big(TooBig { id, size, limit: 0, bytes: true })
+        f.reduced.coarser += 1
+        features.count_combined(tile)
+        return .Failed
+    }
+    tiles.note_steps(tile)
+    f.count(tile, tiles, mut features)
+    f.reduced.ended += 1
+    features.depth.ended.add(id)
+    .Last(Packed { id, data })
+}
+
+/// Whether a tile drew its features without thinning out, dropping or merging any.
+priv fn ZoomTiles.keeps_all(t: ZoomTiles, tile: Tile, squeeze: Squeeze, features: Features) -> bool {
+    // As in Tippecanoe, clusters made to get a tile to fit do not matter.
+    if tile.clustered > 0 || tile.spaced_out > 0 || (tile.gone > 0 && features.shrink != .ClusterDensest) { return false }
+    let drops: bool = !features.shrink.merges() && features.shrink != .ClusterDensest
+    // The first one of its kind would have been dropped too, but for that.
+    t.candidates(tile_key(tile.id), [], features).all({ c => c.standing == .Kept && !(drops && features.shrink.takes(c.score, 0.0, squeeze.after)) })
+}

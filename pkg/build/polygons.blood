@@ -12,6 +12,10 @@ struct Polygons {
     drawn_detail: u8,
     /// In world units. Without it, every point stays.
     tolerance: Option<f64>,
+    /// The same for borders that polygons share, which lose points even if nothing else does.
+    border_tolerance: Option<f64>,
+    /// Whether polygons are only rounded, and not simplified or repaired.
+    whole: bool,
     packed: std.bytes.Bytes,
     tiny: std.Map<u64, Tiny>,
     /// How many features this zoom reduced as tiny polygons.
@@ -59,7 +63,7 @@ struct Part {
 /// `tolerance` is in tile units. `reduces` says whether tiny polygons are reduced to squares.
 fn Polygons.new(z: u8, grids: Grids, tolerance: Option<f64>, reduces: bool) -> Polygons {
     let in_world: Option<f64> = if tolerance is .Some(t) { .Some(t * unit_at(z, grids.detail)) } else { .None }
-    Polygons { z, detail: grids.detail, drawn_detail: grids.drawn, tolerance: in_world, packed: std.bytes.Bytes.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], reduces, stairs: false, raw: RawShapes.new() }
+    Polygons { z, detail: grids.detail, drawn_detail: grids.drawn, tolerance: if grids.whole { .None } else { in_world }, border_tolerance: in_world, whole: grids.whole, packed: std.bytes.Bytes.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], reduces, stairs: false, raw: RawShapes.new() }
 }
 
 fn Polygons.simplifies(p: Polygons) -> bool { p.tolerance is .Some(_) && !p.stairs }
@@ -80,7 +84,7 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
         if look || c.stray { continue }
         let part = Part { tile: c.tile, rank, layer, rings: c.rings.clone(), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
         if features.labels.wanted {
-            if p.place_labels(part, features, mut out) && features.keeps_nodes && p.tolerance is .Some(_) { p.edges.add(c.tile, rank, c.crossings.view_of()) }
+            if p.place_labels(part, features, mut out) && features.keeps_nodes && p.border_tolerance is .Some(_) { p.edges.add(c.tile, rank, c.crossings.view_of()) }
             continue
         }
         if looks.wanted && c.rings.len() > 0 {
@@ -97,7 +101,7 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
             p.undrawn.push(part.unseen())
             continue
         }
-        if features.keeps_nodes && p.tolerance is .Some(_) {
+        if features.keeps_nodes && p.border_tolerance is .Some(_) {
             p.edges.add(c.tile, rank, c.crossings.view_of())
             part.waits = part.simplify && part.may_share(c.crossings.view_of())
         }
@@ -180,6 +184,7 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
 /// Simplifies, rounds and repairs a part, and packs what is left to draw, if anything. If tiles merge
 /// features that are the same, one with nothing left gets a placement too, as for lines.
 fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Placement> {
+    if p.whole { return p.drawn_whole(part, features.arrangement.merges) }
     let unit: f64 = unit_at(p.z, p.drawn_detail)
     let whole: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { part.rings.clone() }
     let area: f64 = repair.area(whole.view_of()) / (unit * unit)
@@ -189,6 +194,19 @@ fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Pla
     if drawn.len() == 0 {
         if repair.stand_in(rounded.view_of(), area) is .Some(ring) { drawn.push(ring) } else if !features.arrangement.merges { return .None }
     }
+    let at: u64 = p.pack(drawn)
+    .Some(Placement { tile: tile_key(part.tile), rank: part.rank, layer: part.layer, at })
+}
+
+/// The same for a part that is only rounded. Rings that rounding shrinks to a point go.
+priv fn Polygons.drawn_whole(mut p: Polygons, part: Part, merges: bool) -> Option<Placement> {
+    let drawn: Vec<Vec<geo.TilePoint>> = []
+    for ring in part.rings {
+        let points: Vec<geo.TilePoint> = [geo.local_point(at, p.z, p.drawn_detail) for at in ring.points]
+        points.dedup()
+        if points.len() > 1 { drawn.push(points) }
+    }
+    if drawn.len() == 0 && !merges { return .None }
     let at: u64 = p.pack(drawn)
     .Some(Placement { tile: tile_key(part.tile), rank: part.rank, layer: part.layer, at })
 }
