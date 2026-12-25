@@ -29,6 +29,9 @@ fn Features.remade(mut fs: Features, tiles: ZoomTiles, tile: u64) -> Features ne
     made
 }
 
+/// Whether these are what a command gave back for a tile.
+fn Features.is_remade(fs: Features) -> bool { fs.dropped is .Some(_) }
+
 /// No features yet, but the same choices for how to draw `tile`. What the options do with input is done.
 priv fn Features.empty_for(fs: Features, tile: geo.TileId) -> Features {
     let rules = AttributeRules { methods: fs.rules.methods.clone(), numeric: fs.rules.numeric.clone(), stats: fs.rules.stats, ..AttributeRules.new() }
