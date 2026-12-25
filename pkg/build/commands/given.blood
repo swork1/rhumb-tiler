@@ -25,9 +25,9 @@ fn TileCuts.next(mut c: TileCuts) -> Option<u64> {
 }
 
 /// The tiles of zoom `z`, with nothing drawn yet.
-fn cut_features(features: Features, z: u8, detail: u8) -> ZoomTiles {
+fn cut_features(features: Features, z: u8, grids: Grids) -> ZoomTiles {
     let share: geo.Share = features.grid.share
-    let lines = Lines.new(z, detail, .None, share, false)
+    let lines = Lines.new(z, grids, .None, share, false)
     let looks = Looks.new(true)
     let filtered: Filtered = features.filter_at(z)
     let raw = RawShapes.new()
@@ -72,7 +72,7 @@ fn cut_features(features: Features, z: u8, detail: u8) -> ZoomTiles {
     raw.append(lines.raw)
     raw.sort()
     let cuts = TileCuts { raw: move raw, sequence: features.input_order(), done: 0 }
-    ZoomTiles { z, detail, placements: [], lines: move lines, polygons: Polygons.new(z, detail, .None, false), looks: move looks, filtered: move filtered, cuts: move cuts, done: 0, fullest: .None, most: 0, thinned_out: 0, tiny_polygons: 0, goes_on }
+    ZoomTiles { z, grids, placements: [], lines: move lines, polygons: Polygons.new(z, grids, .None, false), looks: move looks, filtered: move filtered, cuts: move cuts, done: 0, fullest: .None, most: 0, thinned_out: 0, tiny_polygons: 0, goes_on }
 }
 
 /// For each feature in geographic order, where it comes in the input.

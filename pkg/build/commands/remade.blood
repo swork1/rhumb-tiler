@@ -34,6 +34,7 @@ priv fn Features.empty_for(fs: Features, tile: geo.TileId) -> Features {
     let rules = AttributeRules { methods: fs.rules.methods.clone(), numeric: fs.rules.numeric.clone(), stats: fs.rules.stats, ..AttributeRules.new() }
     let made = Features.new(move rules, fs.projection, 0)
     made.detail = fs.detail
+    made.extra_detail = fs.extra_detail
     made.grid = geo.Grid { only: .Some(tile), ..fs.grid }
     made.order = fs.order
     made.arrangement = fs.arrangement.clone()

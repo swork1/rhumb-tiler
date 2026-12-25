@@ -97,7 +97,7 @@ priv fn Features.gaps_at(fs: Features, looks: Looks, z: u8) -> Vec<Gap> {
 priv fn Features.looks_at(fs: Features, z: u8) -> Looks {
     let looks = Looks.new(true)
     looks.strays = true
-    let lines = Lines.new(z, 0, .None, fs.grid.share, false)
+    let lines = Lines.new(z, Grids.same(0), .None, fs.grid.share, false)
     let thinner = Thinner.new(fs.grid)
     let points: Vec<geo.WorldPoint> = []
     let spots: Vec<geo.Spot> = []

@@ -30,6 +30,7 @@ tests/grid-unaligned/out/-z11_-D7_--grid-low-zooms.json
 tests/high-longitude/out/-z1.json
 tests/highzoom/out/-z30.json
 tests/id/out/-Z11.json
+tests/intersection/out/-Z11_-z11_--extra-detail_13_--no-simplification-of-shared-nodes.json
 tests/invalid-linestring/out/-z0.json
 tests/invalid-polygon/out/-z0.json
 tests/islands/out/-d7_-z7_--no-tiny-polygon-reduction-at-maximum-zoom_-pp.json
@@ -85,6 +86,7 @@ tests/ne_110m_admin_1_states_provinces_lines/out/-X_-z4.json
 tests/ne_110m_admin_1_states_provinces_lines/out/-z0_--clip-bounding-box_-110,27,-92,52.json
 tests/ne_110m_admin_1_states_provinces_lines/out/-z5_-ymapcolor13_-ymapcolor9_-pSi_-d8_-D16.json
 tests/ne_110m_populated_places-minzoom/out/-yNAME_-ySCALERANK_-z5.json
+tests/ne_110m_populated_places/out/--extra-detail_30_--smallest-maximum-zoom-guess_3.json
 tests/ne_110m_populated_places/out/--smallest-maximum-zoom-guess_2_-Bf20_-rf20_-pb.json
 tests/ne_110m_populated_places/out/--smallest-maximum-zoom-guess_3.json
 tests/ne_110m_populated_places/out/--smallest-maximum-zoom-guess_3_-Bg.json

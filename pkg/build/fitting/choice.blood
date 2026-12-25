@@ -290,7 +290,7 @@ priv fn ZoomTiles.cluster(t: ZoomTiles, mut c: Chooser, candidate: Candidate, in
 
 /// Where the placement `p` is once its feature stands for others.
 priv fn ZoomTiles.place_in_cluster(t: ZoomTiles, clusters: Vec<Cluster>, p: Placement) -> u64 {
-    if cluster_at(clusters, p.rank) is .Some(c) && c.at is .Some(at) { pack_point(geo.local_point(at, t.z, t.detail)) } else { p.at }
+    if cluster_at(clusters, p.rank) is .Some(c) && c.at is .Some(at) { pack_point(geo.local_point(at, t.z, t.grids.drawn)) } else { p.at }
 }
 
 /// Draws the polygons that others are merged into, tiny ones, and those that shared a node with one that

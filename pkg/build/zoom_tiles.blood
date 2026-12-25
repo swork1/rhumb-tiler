@@ -18,7 +18,7 @@ struct Placement {
 /// What one zoom draws, sorted by tile, then by layer. `next` hands out the tiles.
 pub struct ZoomTiles {
     z: u8,
-    detail: u8,
+    grids: Grids,
     placements: Vec<Placement>,
     lines: Lines,
     polygons: Polygons,
@@ -40,12 +40,12 @@ pub struct ZoomTiles {
 
 /// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
-    let detail: u8 = features.detail.at(z, range.max)
-    if features.commands.before is .Some(_) { cut_features(features, z, detail) } else { place_with_detail(mut features, range, z, detail) }
+    let grids: Grids = features.grids_at(z, range.max)
+    if features.commands.before is .Some(_) { cut_features(features, z, grids) } else { place_on(mut features, range, z, grids) }
 }
 
-/// The same on a grid of 2 to the power of `detail` units.
-fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8) -> ZoomTiles {
+/// The same on these grids.
+fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> ZoomTiles {
     let placements: Vec<Placement> = []
     let points: Vec<geo.WorldPoint> = []
     let spots: Vec<geo.Spot> = []
@@ -53,10 +53,10 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     let tolerance: Option<f64> = features.tolerance.at(z, range)
     let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.arrangement.merges)
     looks.strays = features.gaps.wanted
-    let lines = Lines.new(z, detail, tolerance, features.grid.share, looks.wanted)
+    let lines = Lines.new(z, grids, tolerance, features.grid.share, looks.wanted)
     lines.stairs = stairs
     let reduces: bool = !features.stairs && (features.tiny_mode == .Always || (features.tiny_mode == .NotAtMax && z != range.max))
-    let polygons = Polygons.new(z, detail, tolerance, reduces)
+    let polygons = Polygons.new(z, grids, tolerance, reduces)
     polygons.stairs = stairs
     let thinner = Thinner.new(features.grid)
     let filtered: Filtered = features.filter_at(z)
@@ -87,7 +87,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
         if head.kind() == .Polygon { continue }
         features.read_points(head, mut points)
         features.grid.spots(points.view_of(), z, mut spots)
-        place_all(mut placements, spots, rank.to_u32(), layer, detail)
+        place_all(mut placements, spots, rank.to_u32(), layer, grids.drawn)
         // What this zoom could draw, the next one can too, even if the feature starts at a higher zoom.
         if placements.len() > start && z < head.zooms.max { goes_on = true }
         if z > head.zooms.max {
@@ -121,7 +121,7 @@ fn place_with_detail(mut features: Features, range: ZoomRange, z: u8, detail: u8
     features.find_gaps(looks, z)
     lines.finish()
     let tiny_count: u64 = polygons.tiny_polygons
-    ZoomTiles { z, detail, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, cuts: TileCuts.none(), done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
+    ZoomTiles { z, grids, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, cuts: TileCuts.none(), done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
 }
 
 /// Places the polygons, which are never thinned out. Returns whether the next zoom can have any to draw.
@@ -260,7 +260,7 @@ priv fn ZoomTiles.draw_all(t: ZoomTiles, mut tile: Tile, placements: [Placement]
 priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placement], mut next: u64, features: Features, cap: u64) {
     let first: Placement = placements[next]
     let place: u64 = first.layer.to_u64()
-    let layer = mvt.Layer.new(features.layers[place].name, 1u32 << t.detail)
+    let layer = mvt.Layer.new(features.layers[place].name, 1u32 << t.grids.drawn)
     // Never a rank, so the first placement starts a feature.
     let rank: u64 = features.items.len()
     let kind: mvt.GeometryType = .Point

@@ -52,6 +52,12 @@ test "drawing low zooms as stairs is a choice" {
     assert options_of(["--grid-low-zooms", "-o", "o.mbtiles", "in.json"])?.draw_stairs
 }
 
+test "extra detail is a choice, up to 30" {
+    assert options_of(["-o", "o.mbtiles", "in.json"])?.extra_detail is .None
+    assert options_of(["--extra-detail", "30", "-o", "o.mbtiles", "in.json"])?.extra_detail == .Some(30)
+    assert stop_of(["--extra-detail=31", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
+}
+
 test "joining lines across the antimeridian is a choice" {
     assert !options_of(["-o", "o.mbtiles", "in.json"])?.join_jumps
     assert options_of(["-aw", "-o", "o.mbtiles", "in.json"])?.join_jumps

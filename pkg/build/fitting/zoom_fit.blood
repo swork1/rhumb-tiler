@@ -45,7 +45,7 @@ pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features
 priv fn ZoomFit.fit_remade(mut f: ZoomFit, tile: u64, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
     let made: Features = features.remade(tiles, tile)?
     std.mem.swap(mut made.nodes, mut features.nodes)
-    let one: ZoomTiles = place_with_detail(mut made, f.range, f.z, tiles.detail)
+    let one: ZoomTiles = place_on(mut made, f.range, f.z, tiles.grids)
     f.coarser = []
     f.tries = 0
     let packed: Option<Packed> = if one.placements.len() == 0 { .None } else { f.fit_next(mut one, mut made)? }
@@ -111,12 +111,12 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
         tiles.done = start
         f.tries += 1
         let tile: Tile = tiles.draw(features, after, room, choose)
-        if lower > 0 { tile = f.draw_coarser(tile.id, lower, mut features, after, tiles.detail, choose) }
+        if lower > 0 { tile = f.draw_coarser(tile.id, lower, mut features, after, tiles.grids, choose) }
         if tile.len() == 0 { return .None }
         let tally: Tally = tile.tally.clone()
         let count: u64 = tally.estimate(tile.len() + tile.hollow)
         let over: bool = tally.has_too_many(count)
-        let encoded: std.bytes.Bytes = if over && !features.runs_commands() { std.bytes.Bytes.new() } else { features.finish(tile, tiles.detail - lower)? }
+        let encoded: std.bytes.Bytes = if over && !features.runs_commands() { std.bytes.Bytes.new() } else { features.finish(tile, tiles.grids.coarser(lower).drawn)? }
         // A command can leave nothing of the tile.
         let nothing: bool = features.runs_commands() && encoded.is_empty()
         let too_many: bool = over && !nothing
@@ -139,7 +139,7 @@ priv fn ZoomFit.fit_next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Fea
                 share = std.num.min(share * tally.stretched(too_big.limit).to_f64() / too_big.size.to_f64() * features.shrink.margin(!too_many), 0.8)
                 after = f.go_further(tile, features, share, after) ?? fail too_big
             } else {
-                if too_many || tiles.detail - lower <= f.limits.min_detail { fail too_big }
+                if too_many || tiles.grids.detail - lower <= f.limits.min_detail { fail too_big }
                 lower += 1
                 f.reduced.coarser += 1
             }
@@ -177,10 +177,10 @@ priv fn ZoomFit.room(f: ZoomFit) -> Room {
     Room { features: f.limits.features, bytes: f.limits.bytes, cap: cap ?? std.u64.MAX }
 }
 
-/// Draws a tile with `lower` less than the usual `detail`.
-priv fn ZoomFit.draw_coarser(mut f: ZoomFit, id: geo.TileId, lower: u8, mut features: Features, after: u64, detail: u8, choose: bool) -> Tile {
+/// Draws a tile with `lower` less than the usual detail, which is that of `grids`.
+priv fn ZoomFit.draw_coarser(mut f: ZoomFit, id: geo.TileId, lower: u8, mut features: Features, after: u64, grids: Grids, choose: bool) -> Tile {
     let i: u64 = lower.to_u64() - 1
-    if i == f.coarser.len() { f.coarser.push(place_with_detail(mut features, f.range, f.z, detail - lower)) }
+    if i == f.coarser.len() { f.coarser.push(place_on(mut features, f.range, f.z, grids.coarser(lower))) }
     if !f.coarser[i].go_to(id) { return Tile.empty(id) }
     f.coarser[i].draw(features, after, f.room(), choose)
 }

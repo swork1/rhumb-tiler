@@ -160,7 +160,7 @@ fn rounds_with_added_zoom(shrink: Shrink) -> (str, u8) fails { TooBig, BadComman
     let fit = ZoomFit.new(Limits { features: .Some(20), ..FREE }, ONLY_0, 0)
     let out: str = ""
     loop {
-        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { out = "$out${features_in(tile)?} at ${tiles.detail}" }
+        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { out = "$out${features_in(tile)?} at ${tiles.grids.detail}" }
         if fit.needs_zoom() { fit.add_zoom(mut tiles, mut fs, detail) }
         if !fit.again(mut tiles) { return (out, fit.range.max) }
         out = "$out|"

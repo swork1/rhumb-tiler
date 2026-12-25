@@ -5,7 +5,8 @@ namespace build
 /// 32 bits of tile units. Only the highest zooms have units small enough for that. `maxzoom` is the last zoom.
 pub fn Features.is_too_wide_at(fs: Features, z: u8, maxzoom: u8) -> bool {
     if fs.grid.share_at(z) == .Part { return false }
-    let detail: u8 = fs.detail.at(z, maxzoom)
+    let grids: Grids = fs.grids_at(z, maxzoom)
+    let detail: u8 = std.num.max(grids.detail, grids.drawn)
     let unit: i64 = 1 << (32 - z - detail).to_i64()
     // The feature can start in the buffer on the other side of the tile.
     let most: i64 = ((1i64 << 31) - (1i64 << (detail + 1).to_i64())) * unit
