@@ -46,6 +46,12 @@ test "limits, input order, and simplification share -p" {
     assert options_of(["--no-simplification-of-shared-nodes", "-o", "o.mbtiles", "in.json"])?.keep_nodes
 }
 
+test "turning lines around is a choice" {
+    assert !options_of(["--reverse-source-polygon-winding", "-o", "o.mbtiles", "in.json"])?.turn_lines
+    assert options_of(["-ar", "-o", "o.mbtiles", "in.json"])?.turn_lines
+    assert options_of(["--reverse", "-o", "o.mbtiles", "in.json"])?.turn_lines
+}
+
 test "drawing low zooms as stairs is a choice" {
     assert !options_of(["-o", "o.mbtiles", "in.json"])?.draw_stairs
     assert options_of(["-aL", "-o", "o.mbtiles", "in.json"])?.draw_stairs
@@ -219,7 +225,6 @@ test "an output name that is not UTF-8 stops before any file is touched" {
 test "what would give wrong tiles stops instead" {
     assert stop_of(["-B-1", "-o", "o.mbtiles", "in.json"]).status == 1
     assert stop_of(["-r-2", "-o", "o.mbtiles", "in.json"]).status == 1
-    assert stop_of(["-z0", "--reverse", "-o", "o.mbtiles", "in.json"]).message == "option --reverse is not supported yet"
     assert stop_of(["-z0", "-pC", "-o", "o.mbtiles", "in.json"]).message == "option -pC is not supported yet"
     assert stop_of(["-z0", "-o", "o.pmtiles", "in.json"]).status == 1
 }

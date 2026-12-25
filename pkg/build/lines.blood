@@ -29,6 +29,8 @@ struct Lines {
     /// Whether to note `hollow` lines.
     notes: bool,
     hollow: Vec<Hollow>,
+    /// Lines that the count leaves out. As in Tippecanoe, only turning lines around notices them.
+    uncounted: Vec<Hollow>,
 }
 
 /// A line that a tile takes in although nothing is left of it once it is simplified. As in Tippecanoe, others
@@ -57,7 +59,18 @@ fn Lines.new(z: u8, grids: Grids, tolerance: Option<f64>, share: geo.Share, note
         raw: RawShapes.new(),
         notes,
         hollow: [],
+        uncounted: [],
     }
+}
+
+/// Draws lines in one direction, whichever way they come, so that more of them meet end to end when they are
+/// merged. Call this before adding features.
+pub fn Features.turn_lines(mut fs: Features) { fs.turns_lines = true }
+
+/// The same for one zoom.
+fn Lines.turn(mut l: Lines) {
+    l.drawn.follow()
+    l.simpler.follow()
 }
 
 /// Cuts the feature that `head` starts to the tiles of the zoom. Returns whether any of them holds a
@@ -89,6 +102,7 @@ fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, edg
         } else if l.tolerance is .Some(t) {
             if between { l.simplify_between(i, tile, edges, t) } else { l.simplify(tile, t) }
         }
+        if l.notes && l.drawn.is_gone() { l.uncounted.push(Hollow { tile: tile_key(tile), rank }) }
         if l.drawn.len() == 0 && !stays {
             l.undrawn.push(tile_key(tile))
             if l.notes && l.is_taken(i, tile) { l.hollow.push(Hollow { tile: tile_key(tile), rank }) }
@@ -118,13 +132,23 @@ priv fn Lines.goes_anywhere(l: Lines, points: [geo.WorldPoint], tile: geo.TileId
 /// Puts what was noted in order. Call it after the last feature.
 fn Lines.finish(mut l: Lines) {
     l.raw.sort()
-    l.hollow.sort_by { (a: Hollow, b: Hollow) -> std.Ordering => a.tile.cmp(b.tile).then(a.rank.cmp(b.rank)) }
+    sort_hollow(mut l.hollow)
+    sort_hollow(mut l.uncounted)
 }
 
 /// Whether `tile` takes in the line at `rank` without drawing it.
-fn Lines.is_hollow(l: Lines, tile: u64, rank: u32) -> bool {
-    let i: u64 = l.hollow.view_of().partition_point(|h: Hollow| -> bool { h.tile < tile || (h.tile == tile && h.rank < rank) })
-    i < l.hollow.len() && l.hollow[i].tile == tile && l.hollow[i].rank == rank
+fn Lines.is_hollow(l: Lines, tile: u64, rank: u32) -> bool { has_hollow(l.hollow, tile, rank) }
+
+/// Whether the line at `rank` counts when `tile` has too many features, even if it is not drawn.
+fn Lines.counts(l: Lines, tile: u64, rank: u32) -> bool { !has_hollow(l.uncounted, tile, rank) }
+
+priv fn sort_hollow(mut list: Vec<Hollow>) {
+    list.sort_by { (a: Hollow, b: Hollow) -> std.Ordering => a.tile.cmp(b.tile).then(a.rank.cmp(b.rank)) }
+}
+
+priv fn has_hollow(list: Vec<Hollow>, tile: u64, rank: u32) -> bool {
+    let i: u64 = list.view_of().partition_point(|h: Hollow| -> bool { h.tile < tile || (h.tile == tile && h.rank < rank) })
+    i < list.len() && list[i].tile == tile && list[i].rank == rank
 }
 
 /// Replaces the lines of `drawn` with stairs.
@@ -253,8 +277,9 @@ fn Lines.note(l: Lines, mut looks: Looks, rank: u32, grid: geo.Grid) {
     }
 }
 
-/// Packs `drawn`. Returns where it starts.
+/// Packs `drawn`, turned around if lines are. Returns where it starts.
 priv fn Lines.pack(mut l: Lines) -> u64 {
+    l.drawn.turn()
     let at: u64 = l.packed.len()
     let last = geo.TilePoint { x: 0, y: 0 }
     mvt.push_varint(mut l.packed, l.drawn.len())

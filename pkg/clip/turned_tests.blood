@@ -1,0 +1,37 @@
+namespace clip
+
+/// The column of each point of these lines in the only tile of zoom 0, once they are turned.
+fn turned(lines: Vec<Vec<(i64, i64)>>) -> Vec<i32> {
+    let d = Drawn.new()
+    d.follow()
+    d.begin(geo.TileId { z: 0, x: 0, y: 0 }, 12)
+    for line in lines { for i in 0..line.len() { d.add(geo.WorldPoint { x: line[i].0, y: line[i].1 }, i == 0) } }
+    d.finish()
+    d.turn()
+    let out: Vec<i32> = []
+    for i in 0..d.len() { for p in d.points_of(i) { out.push(p.x) } }
+    out
+}
+
+const STEP: i64 = 1 << 20
+
+test "a line starts at the end that comes first" {
+    assert turned([[(3 * STEP, 0), (2 * STEP, 0), (STEP, 0)]]) == [1, 2, 3]
+    assert turned([[(STEP, 0), (2 * STEP, 0), (3 * STEP, 0)]]) == [1, 2, 3]
+}
+
+test "what is west of the tile comes last" {
+    assert turned([[(-STEP, 0), (STEP, 0)]]) == [1, -1]
+}
+
+test "several lines stay as they are, unless they are one after all" {
+    assert turned([[(3 * STEP, 0), (2 * STEP, 0)], [(STEP, 0), (0, 0)]]) == [3, 2, 1, 0]
+    assert turned([[(3 * STEP, 0), (2 * STEP, 0)], [(2 * STEP, 0), (0, 0)]]) == [0, 2, 3]
+    assert turned([[(3 * STEP, 0), (2 * STEP, 0)], [(0, 0), (0, 0)]]) == [2, 3]
+    // Too short to draw, but still a line.
+    assert turned([[(3 * STEP, 0), (2 * STEP, 0)], [(0, 0), (1, 0)]]) == [3, 2]
+}
+
+test "ends in one place of the tile still have an order" {
+    assert turned([[(5, 0), (STEP, 0), (2 * STEP, 0), (1, 0)]]) == [0, 2, 1, 0]
+}

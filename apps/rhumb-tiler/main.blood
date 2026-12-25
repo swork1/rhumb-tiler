@@ -96,6 +96,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     if o.join_jumps { features.join_jumps() }
     if o.keep_nodes { features.keep_nodes() }
     if o.draw_stairs { features.draw_stairs() }
+    if o.turn_lines { features.turn_lines() }
     for input in o.inputs {
         features.describe_layer(input.layer, input.description)
         read_file(o, input, mut features)?

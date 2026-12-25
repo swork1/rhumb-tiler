@@ -9,9 +9,12 @@ pub struct Drawn {
     /// Where each point was before rounding.
     places: Vec<geo.WorldPoint>,
     lines: Vec<Line>,
+    /// Whether lines can `turn`. Only then is their course known.
+    follows: bool,
+    course: Course,
 }
 
-pub fn Drawn.new() -> Drawn { Drawn { tile: geo.TileId { z: 0, x: 0, y: 0 }, detail: 0, points: [], places: [], lines: [] } }
+pub fn Drawn.new() -> Drawn { Drawn { tile: geo.TileId { z: 0, x: 0, y: 0 }, detail: 0, points: [], places: [], lines: [], follows: false, course: Course.new() } }
 
 /// How many lines there are.
 pub fn Drawn.len(d: Drawn) -> u64 { d.lines.len() }
@@ -35,6 +38,7 @@ pub fn Drawn.begin(mut d: Drawn, tile: geo.TileId, detail: u8) {
     d.points.clear()
     d.places.clear()
     d.lines.clear()
+    d.course = Course.new()
     d.tile = tile
     d.detail = detail
 }
@@ -43,6 +47,7 @@ pub fn Drawn.begin(mut d: Drawn, tile: geo.TileId, detail: u8) {
 /// one that then goes on where the last one ended becomes part of it.
 pub fn Drawn.add(mut d: Drawn, place: geo.WorldPoint, starts: bool) {
     if starts { d.drop_dot() }
+    if d.follows { d.course.add(place, starts) }
     let at: geo.TilePoint = geo.local(place, d.tile, d.detail)
     let end: u64 = d.points.len()
     if end > 0 && d.points[end - 1] == at { return }
