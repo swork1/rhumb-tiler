@@ -1,6 +1,6 @@
 # Architecture
 
-**Status: in progress.** Some of the apps and packages named here do not exist yet. Change this file first when the plan changes.
+How the code is laid out, and where new code goes. If you move a boundary, update this file in the same pull request.
 
 ## Shape
 
@@ -16,8 +16,8 @@ pkg/*      one job each: readers, geometry steps, encoders, writers
 pkg/geo    coordinates, tile math, and geometry types
 ```
 
-- A package may use the ones below it, never the ones above or beside it, except that readers and writers may use `pkg/mvt`.
-- Geometry and encoding packages declare `caps: []`, so the compiler stops them from touching files or the network. Only `apps/`, readers, and writers do I/O. A reader keeps parsing in `pkg/<format>/` with `caps: []` and puts file reading in a child package such as `pkg/geojson/read/` with `caps: [.Fs]`, so `pkg/build` can use the parser without reaching the filesystem.
+- A package may use the ones below it, never the ones above or beside it, except that filters, readers, and writers may use `pkg/mvt`.
+- Geometry and encoding packages declare `caps: []`, so the compiler stops them from touching files or the network. Only `apps/`, `pkg/command`, readers, and writers do I/O. A reader keeps parsing in `pkg/<format>/` with `caps: []` and puts file reading in a child package such as `pkg/geojson/read/` with `caps: [.Fs, .Stdio]`, so `pkg/build` can use the parser without reaching the filesystem.
 - Each geometry step is its own package. There is no general "tile" package for everything to pile into.
 - A folder without its own `package.blood`, such as `pkg/build/thinning/`, is part of the package around it and shares its namespace. Use one when a package has too many files for one folder.
 
@@ -28,11 +28,11 @@ pkg/geo    coordinates, tile math, and geometry types
 | A command-line flag | `apps/<tool>/`. `scripts/compat.sh` lists the tool names. The code that reads options and stops with a message is in `pkg/command/` |
 | An input format | `pkg/<format>/`, such as `pkg/geojson/`, which also writes the GeoJSON of `rhumb-decode` and of commands. `pkg/csv/` only knows rows and columns; what they mean is up to each app |
 | An output format | `pkg/<format>/`, such as `pkg/mbtiles/`. `pkg/pmtiles/` only knows the format, and `pkg/pmtiles/read/` and `pkg/pmtiles/write/` read and make the files. `pkg/folder/` reads and writes folders of tiles |
-| A change to one geometry step | `pkg/clip/`, `pkg/repair/`, `pkg/simplify/`, or `pkg/drop/` |
+| A change to one geometry step | `pkg/clip/`, `pkg/repair/`, or `pkg/simplify/` |
 | Filter expressions | `pkg/filter/` |
 | Commands that change features before tiles are drawn (`-C`), or tiles after that (`-c`) | What they get and what comes of it is in `pkg/build/commands/`. `apps/rhumb-tiler/` starts the processes, through the service `build.Shell` |
 | Tile encoding or decoding | `pkg/mvt/` |
-| Zoom, tile size, or retry decisions | `pkg/build/` |
+| Zoom, tile size, or retry decisions, and which features a tile leaves out | `pkg/build/` |
 | Projection, tile math, or cutting segments to boxes | `pkg/geo/` |
 | A test from Tippecanoe's suite | Nothing: `scripts/compat.sh` runs them all. One that cannot match because of our compression goes in `tests/compat/blood-compression.txt` |
 | A speed test | The table in `bench/compare/trials.blood`. New kinds of made-up data go in `bench/data/` |
