@@ -1,6 +1,6 @@
 # Architecture
 
-How the code is laid out, and where new code goes. Change this file in the same pull request as a boundary.
+How the code is laid out, and where new code goes. If you move a boundary, update this file in the same pull request.
 
 ## Shape
 

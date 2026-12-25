@@ -4,7 +4,7 @@
 
 A command-line program that turns map data into vector tiles: a map cut into small squares, so that a viewer only loads what it shows. It reads GeoJSON and CSV, and writes one map file, in MBTiles or PMTiles.
 
-> **Pre-alpha.** Points, lines and polygons work, with most of Tippecanoe's options. A folder of tiles as output does not work yet. The program stops with a message at an option it does not support.
+> **Pre-alpha.** Points, lines and polygons work, with most of Tippecanoe's options. A folder of tiles as output does not work yet. `rhumb-decode` and `rhumb-enumerate` read MBTiles, but not PMTiles yet. The program stops with a message at an option it does not support.
 
 <table>
   <tr>
@@ -16,7 +16,7 @@ A command-line program that turns map data into vector tiles: a map cut into sma
 
 ## Make a map file
 
-There are no downloads yet, so build it first. This needs Linux or WSL2 on an x86-64 computer. `setup-blood.sh` downloads the compiler:
+There are no downloads yet, so build it first. This needs Linux or WSL2 on an x86-64 computer. It also needs Clang 16 or newer with `lld`, or `apt`, so that `setup-blood.sh` can download them for you. That script downloads the compiler too:
 
 ```sh
 git clone https://github.com/swork1/rhumb-tiler.git
