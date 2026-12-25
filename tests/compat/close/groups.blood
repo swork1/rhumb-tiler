@@ -1,0 +1,70 @@
+/// Groups of features that --retain-points-multiplier keeps together.
+namespace compat_close
+
+const GROUP_FIRST: str = "tippecanoe:retain_points_multiplier_first"
+const GROUP_SEQUENCE: str = "tippecanoe:retain_points_multiplier_sequence"
+
+/// Whether this attribute is only about groups.
+pub fn about_groups(name: str) -> bool { name == GROUP_FIRST || name == GROUP_SEQUENCE }
+
+priv fn leads(feature: std.json.Value) -> bool fails { Odd } {
+    member(feature, "properties")?.get_view(GROUP_FIRST) is .Some(first) && first.as_bool() == .Some(true)
+}
+
+/// What is wrong with the groups in our tiles, which have at most `times` features each.
+pub fn group_problems(output: std.json.Value, tiles: [Tile], times: u64) -> Vec<str> fails { Odd } {
+    let problems: Vec<str> = []
+    for tile in tiles {
+        let layers: view std.json.Value = layers_of(output, tile)?
+        for l in 0..layers.len() {
+            let layer: view std.json.Value = item(layers, l)?
+            let place: str = "tile ${tile.name()}, layer ${layer_name(layer)?}"
+            let features: view std.json.Value = member(layer, "features")?
+            if !numbers_have_no_gaps(features)? { problems.push("$place: the sequence has gaps") }
+            if !groups_fit(features, times)? { problems.push("$place: a group has no first feature or more than $times") }
+        }
+    }
+    problems
+}
+
+priv fn numbers_have_no_gaps(features: std.json.Value) -> bool fails { Odd } {
+    let numbers: Vec<u64> = []
+    for i in 0..features.len() {
+        let .Some(found) = member(item(features, i)?, "properties")?.get_view(GROUP_SEQUENCE) else { return false }
+        numbers.push(found.as_u64() ?? return false)
+    }
+    numbers.sort()
+    for i in 0..numbers.len() {
+        if numbers[i] != i { return false }
+    }
+    true
+}
+
+/// Whether every feature is in a group that starts with a first one and has at most `times`.
+priv fn groups_fit(features: std.json.Value, times: u64) -> bool fails { Odd } {
+    let size: u64 = 0
+    for i in 0..features.len() {
+        if leads(item(features, i)?)? { size = 0 } else if i == 0 { return false }
+        size += 1
+        if size > times { return false }
+    }
+    true
+}
+
+/// The features in a tile, and the groups that they are in.
+pub struct Counted {
+    pub features: u64,
+    pub groups: u64,
+}
+
+pub fn count_groups(layers: std.json.Value) -> Counted fails { Odd } {
+    let found = Counted { features: 0, groups: 0 }
+    for l in 0..layers.len() {
+        let features: view std.json.Value = member(item(layers, l)?, "features")?
+        for i in 0..features.len() {
+            found.features += 1
+            if leads(item(features, i)?)? { found.groups += 1 }
+        }
+    }
+    found
+}

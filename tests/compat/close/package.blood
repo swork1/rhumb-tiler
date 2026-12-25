@@ -1,0 +1,7 @@
+/// `compat-close`: compares two outputs that may differ only because of how we compress tiles.
+Package {
+    name: "compat-close"
+    entry: "compat_close.main"
+    caps: [.Clock, .Env, .Fs, .Stdio]
+    deps: [Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] }]
+}

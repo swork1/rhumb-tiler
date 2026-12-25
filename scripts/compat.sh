@@ -12,7 +12,7 @@
 # reading tiles back, except in the tests about decoding, so a bug in our decoder cannot hide one in our tiler.
 #
 # The tests in tests/compat/blood-compression.txt differ from Tippecanoe on purpose. They run like the others,
-# but scripts/compat_close.py compares their output, and allows only the differences we chose.
+# but tests/compat/close compares their output, and allows only the differences we chose.
 #
 # Logs of failed tests stay in .cache/compat/logs. Tippecanoe's unit tests are left out: they
 # test its internal functions, which our programs do not have.
@@ -83,11 +83,12 @@ cat >"$root/close/cmp" <<WRAPPER
 #!/bin/bash
 if /usr/bin/env PATH="$PATH" cmp -s "\$@"; then exit 0; fi
 echo close >>"\$COMPAT_USED"
-exec python3 "$PWD/scripts/compat_close.py" "\$@"
+exec "$PWD/.cache/bin/compat-close" "\$@"
 WRAPPER
 chmod +x "$root/close/cmp"
 
 if [ "$mode" != upstream ] && [ -z "$ours_found" ]; then echo "compat: there are no programs to test yet"; exit 1; fi
+if [ "$mode" != upstream ]; then .cache/bin/blood build compat_close.main -o .cache/bin/compat-close; fi
 
 # --- Run ---------------------------------------------------------------------
 all=$(cd "$root/base" && { sed -n 's/^test://p' Makefile | tr ' ' '\n' | grep -- '-test$'; ls tests/*/out/*.json; } | sort)

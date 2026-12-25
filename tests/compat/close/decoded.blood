@@ -1,0 +1,67 @@
+/// Finding things in what `tippecanoe-decode` prints: tiles, in them layers, and in those features.
+namespace compat_close
+
+/// One tile, and where it is in the list of tiles.
+@derive(Copy)
+pub struct Tile {
+    pub z: u64,
+    pub x: u64,
+    pub y: u64,
+    pub index: u64,
+}
+
+/// The place of a tile, for messages.
+pub fn Tile.name(t: Tile) -> str { "${t.z}/${t.x}/${t.y}" }
+
+/// Which place comes first.
+pub fn Tile.order(a: Tile, b: Tile) -> Ordering { a.z.cmp(b.z).then(a.x.cmp(b.x)).then(a.y.cmp(b.y)) }
+
+/// The tiles in an output, by zoom, column, and row.
+pub fn tiles_of(output: std.json.Value) -> Vec<Tile> fails { Odd } {
+    let list: view std.json.Value = member(output, "features")?
+    let tiles: Vec<Tile> = []
+    for index in 0..list.len() {
+        let properties: view std.json.Value = member(item(list, index)?, "properties")?
+        tiles.push(Tile { z: whole(properties, "zoom")?, x: whole(properties, "x")?, y: whole(properties, "y")?, index })
+    }
+    tiles.sort_by { a, b => a.order(b) }
+    tiles
+}
+
+/// The layers of a tile.
+pub fn layers_of(output: std.json.Value, tile: Tile) -> view std.json.Value from { output } fails { Odd } {
+    member(item(member(output, "features")?, tile.index)?, "features")?
+}
+
+pub fn layer_name(layer: std.json.Value) -> str fails { Odd } {
+    member(member(layer, "properties")?, "layer")?.as_str() ?? fail Odd { what: "a layer without a name" }
+}
+
+pub fn member(v: std.json.Value, name: str) -> view std.json.Value from { v } fails { Odd } {
+    v.get_view(name) ?? fail Odd { what: "$name is missing" }
+}
+
+pub fn item(v: std.json.Value, i: u64) -> view std.json.Value from { v } fails { Odd } {
+    v.at_view(i) ?? fail Odd { what: "a list is too short" }
+}
+
+pub fn whole(v: std.json.Value, name: str) -> u64 fails { Odd } {
+    member(v, name)?.as_u64() ?? fail Odd { what: "$name is not a whole number" }
+}
+
+/// The names in either of two objects, once each, in order.
+pub fn names_in(a: std.json.Value, b: std.json.Value) -> Vec<str> fails { Odd } {
+    let names = Set.new<str>()
+    add_names(a, mut names)?
+    add_names(b, mut names)?
+    let sorted = names.items()
+    sorted.sort()
+    sorted
+}
+
+priv fn add_names(v: std.json.Value, mut names: Set<str>) fails { Odd } {
+    match v {
+        .Object { keys, .. } => for key in keys.view_of() { let _ = names.insert(key.clone()) },
+        _ => fail Odd { what: "not an object" },
+    }
+}

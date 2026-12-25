@@ -1,0 +1,67 @@
+/// Comparing layers whose features were merged into others.
+namespace compat_close
+
+/// How far off the area of merged polygons may be, because of points that simplifying left out.
+const AREA_SHARE: f64 = 0.001
+
+/// Everything a layer draws, whichever feature it is in.
+struct Drawn {
+    points: Vec<(f64, f64)>,
+    area: f64,
+}
+
+pub fn merged_differences(ours: std.json.Value, theirs: std.json.Value) -> Vec<str> fails { Odd } {
+    let a = drawn_by(ours)?
+    let b = drawn_by(theirs)?
+    let problems: Vec<str> = []
+    if a.points != b.points { problems.push("other points are drawn") }
+    if (a.area - b.area).abs() > AREA_SHARE * b.area { problems.push("polygons cover ${a.area}, not ${b.area}") }
+    problems
+}
+
+/// All points of a layer in order, and the area of all its polygons.
+priv fn drawn_by(features: std.json.Value) -> Drawn fails { Odd } {
+    let drawn = Drawn { points: [], area: 0.0 }
+    for i in 0..features.len() {
+        let geometry: view std.json.Value = member(item(features, i)?, "geometry")?
+        let kind: str = member(geometry, "type")?.as_str() ?? ""
+        let shape: view std.json.Value = member(geometry, "coordinates")?
+        match kind {
+            "Point" => drawn.points.push(point(shape)?),
+            "MultiPoint" => for p in 0..shape.len() { drawn.points.push(point(item(shape, p)?)?) },
+            "Polygon" => drawn.area += polygon_area(shape)?,
+            "MultiPolygon" => for p in 0..shape.len() { drawn.area += polygon_area(item(shape, p)?)? },
+            _ => fail Odd { what: "cannot compare a merged $kind" },
+        }
+    }
+    drawn.points.sort_by { a, b => by_size(a.0, b.0).then(by_size(a.1, b.1)) }
+    drawn
+}
+
+priv fn point(v: std.json.Value) -> (f64, f64) fails { Odd } {
+    let x: f64 = item(v, 0)?.as_f64() ?? fail Odd { what: "a point without numbers" }
+    let y: f64 = item(v, 1)?.as_f64() ?? fail Odd { what: "a point without numbers" }
+    (x, y)
+}
+
+/// The area of the outer ring less its holes.
+priv fn polygon_area(rings: std.json.Value) -> f64 fails { Odd } {
+    let area: f64 = 0.0
+    for r in 0..rings.len() {
+        let size: f64 = ring_area(item(rings, r)?)?
+        area += if r == 0 { size } else { -size }
+    }
+    area
+}
+
+priv fn ring_area(ring: std.json.Value) -> f64 fails { Odd } {
+    let twice: f64 = 0.0
+    for i in 1..ring.len() {
+        let a = point(item(ring, i - 1)?)?
+        let b = point(item(ring, i)?)?
+        twice += a.0 * b.1 - a.1 * b.0
+    }
+    twice.abs() / 2.0
+}
+
+priv fn by_size(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
