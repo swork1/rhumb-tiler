@@ -1,0 +1,98 @@
+/// One feature: its geometries, its ID, and values that name their attributes by number.
+namespace geobuf
+
+/// Adds a feature for each geometry of the one at `message`. `names` are those of all attributes so far.
+fn read_feature(file: [u8], message: mvt.Span, scale: Scale, names: Vec<str>, mut out: Vec<geojson.InputFeature>) fails { Problem } {
+    let shapes: Vec<geojson.Geometry> = []
+    let id: Option<u64> = .None
+    let values: Vec<Option<mvt.Value>> = []
+    let properties: Vec<geojson.Property> = []
+    let settings: geojson.Settings = geojson.Settings.none()
+    let at: u64 = message.from
+    while at < message.to {
+        let field: mvt.Field = next_field(file, mut at, message.to)?
+        match field.number {
+            1 => read_shapes(file, span(field)?, scale, 0, mut shapes)?,
+            12 => {
+                let number: i64 = mvt.unzigzag(whole(field)?)
+                id = if number >= 0 { .Some(number.to_u64()) } else { .None }
+            }
+            13 => values.push(read_value(file, span(field)?)?),
+            14 => {
+                properties.append_move(pair_up(file, span(field)?, names, values)?)
+                values.clear()
+            }
+            15 => {
+                settings = settings_of(pair_up(file, span(field)?, names, values)?)?
+                values.clear()
+            }
+            _ => {}
+        }
+    }
+    for s in shapes {
+        out.push(geojson.InputFeature { id, text_id: .None, geometry: s.clone(), properties: properties.clone(), settings: settings.clone() })
+    }
+}
+
+/// Attributes, from pairs of numbers: that of the name, and that of the value.
+priv fn pair_up(file: [u8], at: mvt.Span, names: Vec<str>, values: Vec<Option<mvt.Value>>) -> Vec<geojson.Property> fails { Problem } {
+    let pairs: Vec<u64> = []
+    read_lengths(file, at, mut pairs)?
+    let out: Vec<geojson.Property> = []
+    for i in 0..pairs.len() / 2 {
+        let (name, value) = (pairs[i * 2], pairs[i * 2 + 1])
+        if name >= names.len() || value >= values.len() { fail Problem.Damaged }
+        out.push(geojson.Property { key: names[name].clone(), value: values[value].clone(), written: .None })
+    }
+    out
+}
+
+/// What the feature asks for itself. Members of a feature that GeoJSON does not know are here, and this one is JSON.
+priv fn settings_of(others: Vec<geojson.Property>) -> geojson.Settings fails { Problem } {
+    for o in others {
+        if o.key != "tippecanoe" { continue }
+        let .Some(.String(text)) = o.value else { break }
+        return geojson.settings_in(text) catch { geojson.Broken { .. } => fail Problem.Zoom }
+    }
+    geojson.Settings.none()
+}
+
+/// The value at `message`, or nothing for null.
+priv fn read_value(file: [u8], message: mvt.Span) -> Option<mvt.Value> fails { Problem } {
+    let value: Option<mvt.Value> = .None
+    let at: u64 = message.from
+    while at < message.to {
+        let field: mvt.Field = next_field(file, mut at, message.to)?
+        match (field.number, field.content) {
+            (1, .Bytes(words)) => value = .Some(.String(text(file, words)?)),
+            (2, .Fixed64(bits)) => value = .Some(mvt.number_value(std.f64.from_bits(bits))),
+            (3, .Number(n)) => value = .Some(mvt.whole_value(n)),
+            (4, .Number(n)) => value = .Some(negative(n)),
+            (5, .Number(n)) => value = .Some(.Bool(n != 0)),
+            (6, .Bytes(words)) => {
+                let json: str = text(file, words)?
+                value = if json == "null" { .None } else { .Some(.String(json)) }
+            }
+            (n, _) if n >= 1 && n <= 6 => fail Problem.Damaged,
+            _ => {}
+        }
+    }
+    value
+}
+
+/// The value for a number below zero, from how far below it is.
+priv fn negative(n: u64) -> mvt.Value {
+    if n == 0 { return .Int(0) }
+    if n <= std.i64.MAX.to_u64() { .Sint(-n.to_i64()) } else { mvt.number_value(-n.to_f64()) }
+}
+
+fn text(file: [u8], at: mvt.Span) -> str fails { Problem } {
+    if !std.bytes.is_valid_utf8(file[at.from..at.to]) { fail Problem.Text }
+    std.text.from_utf8_lossy(file[at.from..at.to])
+}
+
+fn next_field(file: [u8], mut at: u64, end: u64) -> mvt.Field fails { Problem } { mvt.read_field(file, mut at, end) catch { mvt.Damaged {} => fail Problem.Damaged } }
+
+fn span(field: mvt.Field) -> mvt.Span fails { Problem } { field.span() catch { mvt.Damaged {} => fail Problem.Damaged } }
+
+fn whole(field: mvt.Field) -> u64 fails { Problem } { field.whole() catch { mvt.Damaged {} => fail Problem.Damaged } }

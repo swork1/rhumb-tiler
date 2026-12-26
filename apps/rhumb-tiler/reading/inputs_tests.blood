@@ -38,5 +38,4 @@ test "a file is CSV by its name or its format" {
 test "mistakes in -L stop with Tippecanoe's status" {
     for text in ["-Lx", "-L:a.json", "-L[1]"] { assert stop_of(["-o", "o.mbtiles", text.clone()]).status == command.USAGE }
     for text in ["-L{", "-L{\"file\":3}", "-L{\"layer\":\"x\"}"] { assert stop_of(["-o", "o.mbtiles", text.clone()]).status == command.BAD_JSON }
-    assert stop_of(["-o", "o.mbtiles", "-L{\"file\":\"a\",\"format\":\"geobuf\"}"]).status == command.UNSUPPORTED
 }

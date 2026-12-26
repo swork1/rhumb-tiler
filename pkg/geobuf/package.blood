@@ -1,0 +1,9 @@
+/// `geobuf`: reads Geobuf input into features.
+Package {
+    name: "geobuf"
+    caps: []
+    deps: [
+        Dep { name: "geojson" },
+        Dep { name: "mvt" },
+    ]
+}

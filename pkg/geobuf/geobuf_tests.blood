@@ -1,0 +1,112 @@
+namespace geobuf
+
+// Files that the format's own JavaScript library made, in base64.
+
+/// A point with an ID, every kind of value, a height, and a "tippecanoe" member, then a collection of a point and a line.
+const VALUES: str = "CgFhCgFiCgFjCgFkCgFlCgFmCgFnCgp0aXBwZWNhbm9lEAMYAiKaAQpoCgoIABoGrALBA4gOYA5qBQoDaMOpagIYBWoCIANqCRGamZmZmZm5P2oCKAFqAGoHMgVbMSwyXXIOAAABAQICAwMEBAUFBgZqGzIZeyJsYXllciI6IngiLCJtaW56b29tIjoyfXoCBwAKLgodCAYiCQgAGgXIAZADACIOCAIaCsgBkAMAkAOQAwBgDWoHCgVhZ2FpbnICAQA="
+
+/// Every other kind of geometry, and an empty line at the end.
+const SHAPES: str = "GAAiiAEKCgoICAEaBAIEBAQKCgoICAIaBAIEBAQKEgoQCAMSAgICGggCBAQECgwEBAoWChQIBBICAwMaDBERJAAAJAEBBAAABAoMCgoIBBoGEREkAAAkCiAKHggFEgYCAgMDAQMaEhERJAAAJAEBBAAABGADCAAACAoMCgoIBRoGEREkAAAkCgQKAggC"
+
+/// The point 1,2 as a feature that is not in a collection, and as only a geometry.
+const FEATURE: str = "GAAqCAoGCAAaAgIE"
+const GEOMETRY: str = "GAAyBggAGgICBA=="
+
+fn bytes_of(file: str) -> Vec<u8> { std.enc.base64_decode_vec(std.bytes.of_str(file), .Standard) catch { std.Malformed { .. } => [] } }
+
+/// The features of a file that comes in pieces of `size` bytes.
+fn read_all(file: [u8], size: u64) -> Vec<geojson.InputFeature> fails { Broken } {
+    let s = Stream.new()
+    let out: Vec<geojson.InputFeature> = []
+    let at: u64 = 0
+    while at < file.len() {
+        let to: u64 = std.num.min(at + size, file.len())
+        s.feed(file[at..to], mut out)?
+        at = to
+    }
+    s.finish(mut out)?
+    out
+}
+
+fn why(file: [u8]) -> str {
+    try {
+        let _ = read_all(file, 1000)?
+        "nothing"
+    } catch { Broken { feature, problem } => Broken { feature, problem }.message("a.geobuf") }
+}
+
+/// Each part as its positions, after "+" for the outside of a polygon.
+fn drawn(g: geojson.Geometry) -> str {
+    let parts: Vec<str> = []
+    for i in 0..g.parts.len() {
+        let places: Vec<str> = ["${p.lon.to_i64()},${p.lat.to_i64()}" for p in g.parts[i]]
+        parts.push("${if i < g.outers.len() && g.outers[i] { "+" } else { "" }}${std.text.join(places, " ")}")
+    }
+    std.text.join(parts, " | ")
+}
+
+test "values, IDs, and what a feature asks for itself are read" {
+    let features = read_all(bytes_of(VALUES), 1000)?
+    let shown: Vec<str> = []
+    for p in features[0].properties {
+        let text: str = match p.value {
+            .Some(.String(s)) => "'$s'",
+            .Some(value) => value.text(),
+            .None => "nothing",
+        }
+        shown.push("${p.key}=$text")
+    }
+    assert std.text.join(shown, " ") == "a='hé' b=5 c=-3 d=0.1 e=true f=nothing g='[1,2]'"
+    assert features[0].id == .Some(7) && features[1].id is .None
+    assert features[0].settings.layer == .Some("x") && features[0].settings.minzoom == .Some(2)
+    assert features[0].geometry.parts[0][0].lon == 1.5 && features[0].geometry.parts[0][0].lat == -2.25
+}
+
+test "each geometry of a collection is a feature with the same attributes" {
+    let features = read_all(bytes_of(VALUES), 1000)?
+    assert [drawn(f.geometry) for f in features] == ["1,-2", "1,2", "1,2 3,4"]
+    assert features[1].properties[0].key == "b" && features[2].properties[0].key == "b"
+}
+
+test "every kind of geometry is read, and an empty one is left out" {
+    let features = read_all(bytes_of(SHAPES), 1000)?
+    assert [drawn(f.geometry) for f in features] == [
+        "1,2 3,4",
+        "1,2 3,4",
+        "1,2 3,4 | 5,6 7,8",
+        "+-9,-9 9,-9 9,9 | -1,-1 1,-1 1,1",
+        "+-9,-9 9,-9 9,9",
+        "+-9,-9 9,-9 9,9 | -1,-1 1,-1 1,1 | +48,-2 52,-2 52,2",
+        "+-9,-9 9,-9 9,9",
+    ]
+    assert features[0].geometry.kind == .Point && features[2].geometry.kind == .LineString && features[4].geometry.kind == .Polygon
+}
+
+test "a file can be one feature or one geometry" {
+    for file in [FEATURE, GEOMETRY] { assert drawn(read_all(bytes_of(file), 1000)?[0].geometry) == "1,2" }
+}
+
+test "pieces can end anywhere" {
+    for size in [1u64, 7, 100] {
+        assert read_all(bytes_of(VALUES), size)?.len() == 3
+        assert read_all(bytes_of(SHAPES), size)?.len() == 7
+    }
+}
+
+test "broken files stop with the reason" {
+    let file: Vec<u8> = bytes_of(VALUES)
+    assert why(file[0..file.len() - 1]) == "a.geobuf: feature 2: the file ends too early"
+    assert why(std.bytes.of_str("{\"type\":\"FeatureCollection\"}")) == "a.geobuf: feature 1: damaged, or not Geobuf"
+}
+
+test "damage anywhere leads to an answer, not a crash" {
+    for original in [bytes_of(VALUES), bytes_of(SHAPES)] {
+        for i in 0..original.len() {
+            for value in [0u8, 0x7f, 0xff] {
+                let file: Vec<u8> = original.clone()
+                file[i] = value
+                assert why(file).len() > 0
+            }
+        }
+    }
+}

@@ -1,0 +1,103 @@
+/// Geometries. Positions are whole numbers, each as the distance from the one before it in the same line.
+namespace geobuf
+
+/// How the file writes positions.
+@derive(Copy)
+struct Scale {
+    /// How many numbers each position has.
+    dimensions: u64,
+    /// What each number is divided by.
+    divisor: f64,
+}
+
+/// How deep collections may be inside each other.
+priv const DEEPEST: u64 = 64
+
+/// Adds the geometry at `message` to `out`, or each geometry in it if it is a collection.
+fn read_shapes(file: [u8], message: mvt.Span, scale: Scale, depth: u64, mut out: Vec<geojson.Geometry>) fails { Problem } {
+    if depth > DEEPEST { fail Problem.Damaged }
+    let kind: u64 = COLLECTION
+    let lengths: Vec<u64> = []
+    let numbers: Vec<i64> = []
+    let at: u64 = message.from
+    while at < message.to {
+        let field: mvt.Field = next_field(file, mut at, message.to)?
+        match field.number {
+            1 => kind = whole(field)?,
+            2 => read_lengths(file, span(field)?, mut lengths)?,
+            3 => read_numbers(file, span(field)?, mut numbers)?,
+            4 => read_shapes(file, span(field)?, scale, depth + 1, mut out)?,
+            _ => {}
+        }
+    }
+    if kind >= COLLECTION { return }
+    if scale.dimensions < 2 { fail Problem.Dimensions }
+    let shape = Shape { numbers, scale, at: 0, parts: [], outers: [] }
+    let drawn: mvt.GeometryType = match kind {
+        0 | 1 => .Point,
+        2 | 3 => .LineString,
+        _ => .Polygon,
+    }
+    match kind {
+        5 if lengths.len() > 0 => shape.take_polygons(lengths)?,
+        3 | 4 if lengths.len() > 0 => for i in 0..lengths.len() { shape.take_part(lengths[i], i == 0)? },
+        0 if shape.numbers.len() > 0 => shape.take_part(1, true)?,
+        _ => shape.take_part(shape.numbers.len() / scale.dimensions, true)?,
+    }
+    out.push(geojson.Geometry { kind: drawn, parts: shape.parts, outers: if drawn == .Polygon { shape.outers } else { [] } })
+}
+
+/// The number of the kind that is a collection. The kinds before it are points, lines, and polygons, each alone and as several.
+priv const COLLECTION: u64 = 6
+
+/// The parts of a geometry, as they are taken from its numbers.
+priv struct Shape {
+    numbers: Vec<i64>,
+    scale: Scale,
+    at: u64,
+    parts: Vec<Vec<geojson.LonLat>>,
+    /// Whether each part is the outside of a polygon, if they are rings.
+    outers: Vec<bool>,
+}
+
+/// Takes the next part, which has `count` positions. One without any is left out.
+priv fn Shape.take_part(mut s: Shape, count: u64, outer: bool) fails { Problem } {
+    let each: u64 = s.scale.dimensions
+    if count > (s.numbers.len() - s.at) / each { fail Problem.Damaged }
+    if count == 0 { return }
+    let points: Vec<geojson.LonLat> = Vec.with_capacity(count)
+    let (x, y): (i64, i64) = (0, 0)
+    for _ in 0..count {
+        x = x.wrapping_add(s.numbers[s.at])
+        y = y.wrapping_add(s.numbers[s.at + 1])
+        s.at += each
+        points.push(geojson.LonLat { lon: x.to_f64() / s.scale.divisor, lat: y.to_f64() / s.scale.divisor })
+    }
+    s.parts.push(points)
+    s.outers.push(outer)
+}
+
+/// Takes several polygons. `lengths` has how many there are, then for each how many rings, and how long each ring is.
+priv fn Shape.take_polygons(mut s: Shape, lengths: Vec<u64>) fails { Problem } {
+    let next: u64 = 1
+    for _ in 0..lengths[0] {
+        let rings: u64 = length_at(lengths, next)?
+        next += 1
+        for r in 0..rings {
+            s.take_part(length_at(lengths, next)?, r == 0)?
+            next += 1
+        }
+    }
+}
+
+priv fn length_at(lengths: Vec<u64>, i: u64) -> u64 fails { Problem } { if i < lengths.len() { lengths[i] } else { fail Problem.Damaged } }
+
+fn read_lengths(file: [u8], at: mvt.Span, mut out: Vec<u64>) fails { Problem } {
+    let next: u64 = at.from
+    while next < at.to { out.push(mvt.checked_varint(file, mut next, at.to) catch { mvt.Damaged {} => fail Problem.Damaged }) }
+}
+
+priv fn read_numbers(file: [u8], at: mvt.Span, mut out: Vec<i64>) fails { Problem } {
+    let next: u64 = at.from
+    while next < at.to { out.push(mvt.unzigzag(mvt.checked_varint(file, mut next, at.to) catch { mvt.Damaged {} => fail Problem.Damaged })) }
+}

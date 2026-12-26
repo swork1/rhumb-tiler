@@ -1,0 +1,34 @@
+/// What can be wrong with Geobuf input.
+namespace geobuf
+
+@derive(Copy, Eq)
+pub enum Problem {
+    /// The input ends before its last feature does.
+    CutOff,
+    /// Something does not follow the format.
+    Damaged,
+    Text,
+    /// Positions that are not at least two numbers.
+    Dimensions,
+    /// A feature that asks for a zoom that is not a whole number from 0 to 32.
+    Zoom,
+}
+
+/// Why reading stopped. `feature` counts from 1, and is the one being read, or the next one.
+@derive(Copy)
+pub struct Broken {
+    pub feature: u64,
+    pub problem: Problem,
+}
+
+/// What to tell the user about the file `path`.
+pub fn Broken.message(b: Broken, path: str) -> str {
+    let place: str = "$path: feature ${b.feature}"
+    match b.problem {
+        .CutOff => "$place: the file ends too early",
+        .Damaged => "$place: damaged, or not Geobuf",
+        .Text => "$place: text that is not valid UTF-8",
+        .Dimensions => "$place: positions have fewer than two dimensions",
+        .Zoom => "$place: \"minzoom\" and \"maxzoom\" in \"tippecanoe\" must be whole numbers from 0 to 32",
+    }
+}

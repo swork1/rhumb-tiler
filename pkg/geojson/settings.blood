@@ -25,6 +25,12 @@ fn parse_settings(node: std.json.DocNode, line: u64) -> Settings fails { Broken 
     Settings { layer, minzoom: zoom_in(node, "minzoom", line)?, maxzoom: zoom_in(node, "maxzoom", line)? }
 }
 
+/// The settings in the text of a `tippecanoe` member. Text that is not JSON has none.
+pub fn settings_in(text: str) -> Settings fails { Broken } {
+    let doc = std.json.Doc.parse_bytes(std.bytes.of_str(text)) catch { std.json.Bad { .. } => return Settings.none() }
+    parse_settings(doc.root(), 1)?
+}
+
 priv fn zoom_in(node: std.json.DocNode, name: str, line: u64) -> Option<u8> fails { Broken } {
     let zoom = node.get(name) ?? return .None
     if !zoom.is_number() { return .None }
