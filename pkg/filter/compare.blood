@@ -28,8 +28,9 @@ fn compare(a: Attribute, to: Literal) -> Option<std.Ordering> {
     }
 }
 
-/// Compares after turning the attribute into the type of the literal.
-fn compare_as(a: Attribute, to: Literal) -> Option<std.Ordering> {
+/// Compares after turning the attribute into the type of the literal. Text is spelled with `letters`, as the literal
+/// already is.
+fn compare_as(a: Attribute, to: Literal, letters: Option<Letters>) -> Option<std.Ordering> {
     if a.is_nothing() { return .None }
     match to {
         .Number(n) => {
@@ -40,7 +41,7 @@ fn compare_as(a: Attribute, to: Literal) -> Option<std.Ordering> {
             }
             .Some(compare_numbers(number, n))
         }
-        .Text(t) => .Some(compare_text(a.text(), t)),
+        .Text(t) => .Some(compare_text(a.text(letters), t)),
         .Bool(b) => {
             let truth: bool = match a {
                 .Bool(c) => c,
@@ -62,15 +63,15 @@ priv fn Attribute.number(a: Attribute) -> Option<f64> {
     }
 }
 
-/// An attribute as text, which is empty if there is no value.
-fn Attribute.text(a: Attribute) -> str {
+/// An attribute as text, which is empty if there is no value. Only what was text before is spelled with `letters`.
+fn Attribute.text(a: Attribute, letters: Option<Letters>) -> str {
     match a {
         .Missing | .Null => "",
         .Bool(b) => if b { "true" } else { "false" },
         .Int(i) => "$i",
         .Uint(u) => "$u",
         .Number(d) => mvt.float_text(d),
-        .Text(s) => s.clone(),
+        .Text(s) => if letters is .Some(l) { l.spell(s) } else { s.clone() },
     }
 }
 

@@ -32,6 +32,9 @@ pub struct Options {
     pub whole_features: bool,
     pub no_copies: bool,
     pub quiet: bool,
+    pub progress: Progress,
+    /// What to show instead of making tiles.
+    pub tells: Option<str>,
     pub order: build.DrawOrder,
     pub arrangement: build.Arrangement,
     pub clustering: build.Clustering,
@@ -47,6 +50,7 @@ pub struct Options {
     pub raise_gamma: bool,
     /// Whether tiles say how dense features are.
     pub show_density: bool,
+    pub show_index: bool,
     /// Whether parts of the map can end before the highest zoom.
     pub end_early: bool,
     pub multiplier: build.Multiplier,
@@ -105,6 +109,8 @@ pub struct Options {
     pub thinning: ThinningOptions,
     pub attributes: build.AttributeRules,
     pub filter: FilterSource,
+    /// How to spell text in the filter.
+    pub letters_file: Option<str>,
     /// The shell commands that change the features of tiles before they are drawn, and finished tiles.
     pub prefilter: Option<str>,
     pub postfilter: Option<str>,
@@ -138,6 +144,8 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         whole_features: false,
         no_copies: false,
         quiet: false,
+        progress: Progress.new(),
+        tells: .None,
         order: .Geographic,
         arrangement: build.Arrangement.new(),
         clustering: build.Clustering.new(),
@@ -147,6 +155,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         hole_density: 0,
         raise_gamma: false,
         show_density: false,
+        show_index: false,
         end_early: false,
         multiplier: build.Multiplier.new(),
         cluster_below_highest: false,
@@ -188,6 +197,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
             ..build.AttributeRules.new()
         },
         filter: .None,
+        letters_file: .None,
         prefilter: .None,
         postfilter: .None,
         projection: .Degrees,
@@ -204,6 +214,10 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
                     fail command.unsupported("an output file name that is not valid UTF-8 is")
                 }
                 match name {
+                    "version" | "help" => {
+                        o.tells = .Some(if name == "version" { VERSION } else { help("rhumb-tiler") })
+                        return o
+                    }
                     "layer" => layer = .Some(std.text.from_utf8_lossy(value.view_of())),
                     "named-layer" => o.inputs.push(parse_named_layer(value.view_of())?),
                     _ => o.set(name, std.text.from_utf8_lossy(value.view_of()))?,
@@ -260,12 +274,21 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "attribution" => o.attribution = .Some(value.clone()),
         "feature-filter" => o.filter = .Written(value.clone()),
         "feature-filter-file" => o.filter = .File(value.clone()),
+        "unidecode-data" => o.letters_file = .Some(value.clone()),
         "prefilter" => o.prefilter = .Some(value.clone()),
         "postfilter" => o.postfilter = .Some(value.clone()),
         "projection" => o.projection = parse_projection(value)?,
         "force" => o.output.replace = true,
         "allow-existing" => o.output.add = true,
         "quiet" => o.quiet = true,
+        "no-progress-indicator" => if o.progress.shape == .Line { o.progress.shape = .Hidden },
+        "json-progress" => {
+            o.quiet = true
+            o.progress.shape = .Json
+        }
+        "progress-interval" => o.progress.interval = parse_interval(value)?,
+        // There are no temporary files. The other one makes Tippecanoe say what is wrong with polygons, and draw the same.
+        "temporary-directory" | "check-polygons" => {}
         "empty-csv-columns-are-null" => o.skip_empty = true,
         // These give the same tiles.
         "read-parallel" | "prefer-radix-sort" => {}
@@ -286,6 +309,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "drop-polygons" => o.thinned.polygons = true,
         "increase-gamma-as-needed" => o.raise_gamma = true,
         "calculate-feature-density" => o.show_density = true,
+        "calculate-feature-index" => o.show_index = true,
         "generate-variable-depth-tile-pyramid" => o.end_early = true,
         "drop-densest-as-needed" => o.drop_densest = true,
         "cluster-distance" => o.clustering.distance = parse_up_to(value, "Cluster distance", name, 255)?,
@@ -435,21 +459,6 @@ pub fn Options.shrink(o: Options) -> build.Shrink {
         .Coarser
     }
 }
-
-/// How big tiles may be.
-pub fn Options.limits(o: Options) -> build.Limits {
-    build.Limits {
-        compress: o.compress,
-        bytes: if o.limit_size { .Some(o.most_bytes) } else { .None },
-        features: if o.limit_features { .Some(o.most_features) } else { .None },
-        min_detail: o.min_detail,
-        cap: o.layer_cap,
-        last_cap: o.last_layer_cap,
-    }
-}
-
-/// Whether another zoom may be added after `added` of them.
-pub fn Options.may_add_zoom(o: Options, added: u64) -> bool { o.add_any || added < o.most_added }
 
 /// Whether tiles up to `highest` are thinned out as they are without `-B`, `-r` or `--retain-points-multiplier`.
 pub fn Options.default_thinning(o: Options, highest: u8) -> bool {

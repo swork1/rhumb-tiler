@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_join
 
-const CHOICES: [command.Choice; 36] = [
+const CHOICES: [command.Choice; 38] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "e", name: "output-to-directory", takes_value: true },
     command.Choice { short: "f", name: "force", takes_value: false },
@@ -31,6 +31,8 @@ const CHOICES: [command.Choice; 36] = [
     command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
     command.Choice { short: "j", name: "feature-filter", takes_value: true },
     command.Choice { short: "J", name: "feature-filter-file", takes_value: true },
+    command.Choice { short: "", name: "unidecode-data", takes_value: true },
+    command.Choice { short: "p", name: "prevent", takes_value: true },
     command.Choice { short: "pk", name: "no-tile-size-limit", takes_value: false },
     command.Choice { short: "pC", name: "no-tile-compression", takes_value: false },
     command.Choice { short: "pe", name: "empty-csv-columns-are-null", takes_value: false },
@@ -62,6 +64,8 @@ pub struct Options {
     pub if_matched: bool,
     /// Where the filter is from, and what it says.
     pub filter: Option<(str, std.bytes.Bytes)>,
+    /// How it spells text.
+    pub letters: Option<filter.Letters>,
     pub compress: bool,
     /// Whether tiles can be any size.
     pub any_size: bool,
@@ -106,6 +110,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
         lookup: .None,
         if_matched: false,
         filter: .None,
+        letters: .None,
         compress: true,
         any_size: false,
         stats: summary.StatLimits.usual(),
@@ -136,6 +141,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
                 "join-count-limit" => lookup.limit = whole(std.text.from_utf8_lossy(value.view_of()), name)?,
                 "use-attribute-for-id" => lookup.id = .Some(std.text.from_utf8_lossy(value.view_of())),
                 "feature-filter-file" => o.filter = .Some((std.text.from_utf8_lossy(value.view_of()), std.bytes.Bytes.from_vec(read_file(std.path.OsPath.from_bytes(value.view_of()))?))),
+                "unidecode-data" => o.letters = .Some(filter.Letters.read(read_file(std.path.OsPath.from_bytes(value.view_of()))?)),
                 "output" | "output-to-directory" => {
                     let path = std.path.OsPath.from_bytes(value.view_of())
                     if !path.is_valid_utf8() { fail command.unsupported("an output file name that is not valid UTF-8 is") }
@@ -233,7 +239,7 @@ priv fn read_file(file: std.path.OsPath) -> Vec<u8> needs { std.sys.Fs } fails {
 /// The filter, all of it checked, so that a mistake stops the program before it starts.
 pub fn Options.parsed_filter(o: Options) -> Option<filter.Filter> fails { command.Stop } {
     let .Some((source, text)) = o.filter else { return .None }
-    .Some(filter.parse(text.view_of()) catch {
+    .Some(filter.parse_spelled(text.view_of(), o.letters.clone()) catch {
         filter.Wrong { not_json, reason } => fail command.Stop { status: if not_json { command.BAD_JSON } else { command.BAD_FILTER }, message: "$source: $reason" }
     })
 }

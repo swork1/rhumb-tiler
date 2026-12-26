@@ -7,23 +7,26 @@ pub enum FilterSource {
     File(str),
 }
 
-/// Reads the filter and checks all of it, so that a mistake stops the program before it starts.
-fn FilterSource.read(s: FilterSource) -> Option<filter.Filter> needs { std.sys.Fs } fails { command.Stop } {
+/// Reads the filter and checks all of it, so that a mistake stops the program before it starts. `letters_file` is
+/// what --unidecode-data names.
+fn FilterSource.read(s: FilterSource, letters_file: Option<str>) -> Option<filter.Filter> needs { std.sys.Fs } fails { command.Stop } {
+    let letters: Option<filter.Letters> = if letters_file is .Some(path) { .Some(filter.Letters.read(read_all(path)?)) } else { .None }
     match s {
         .None => .None,
-        .Written(text) => .Some(parse_filter("-j", std.bytes.of_str(text))?),
-        .File(path) => {
-            let text: Vec<u8> = std.sys.Fs.read(path) catch {
-                std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
-            }
-            .Some(parse_filter(path, text.view_of())?)
-        }
+        .Written(text) => .Some(parse_filter("-j", std.bytes.of_str(text), move letters)?),
+        .File(path) => .Some(parse_filter(path, read_all(path)?, move letters)?),
+    }
+}
+
+priv fn read_all(path: str) -> Vec<u8> needs { std.sys.Fs } fails { command.Stop } {
+    std.sys.Fs.read(path) catch {
+        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
     }
 }
 
 /// `source` says where `text` is from.
-fn parse_filter(source: str, text: [u8]) -> filter.Filter fails { command.Stop } {
-    filter.parse(text) catch {
+fn parse_filter(source: str, text: [u8], move letters: Option<filter.Letters>) -> filter.Filter fails { command.Stop } {
+    filter.parse_spelled(text, move letters) catch {
         filter.Wrong { not_json, reason } => fail command.Stop { status: if not_json { command.BAD_JSON } else { command.BAD_FILTER }, message: "$source: $reason" }
     }
 }

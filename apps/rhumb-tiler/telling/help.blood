@@ -1,0 +1,24 @@
+/// What `--version` and `--help` show.
+namespace rhumb_tiler
+
+/// Scripts can look for the version of Tippecanoe in it. `scripts/pins.sh` has that version too.
+const VERSION: str = "rhumb-tiler, which works like tippecanoe v2.79.0"
+
+/// The width that help keeps to.
+const WIDTH: u64 = 80
+
+/// How to call the program, with every option.
+fn help(program: str) -> str {
+    let out: str = "Usage: $program [options] [file.json ...]"
+    let line: u64 = WIDTH
+    for c in CHOICES {
+        let word: str = if c.takes_value { "[--${c.name}=...]" } else { "[--${c.name}]" }
+        if line + 1 + word.len() > WIDTH {
+            out.push("\n       ")
+            line = 7
+        }
+        out.push(" $word")
+        line += 1 + word.len()
+    }
+    out
+}

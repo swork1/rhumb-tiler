@@ -20,11 +20,11 @@ test "options have Tippecanoe's names" {
     assert (o.name ?? "") == "x" && [i.to_str_lossy() for i in o.inputs] == ["one.mbtiles", "two"]
 }
 
-test "options that make no sense stop, and so do those that are missing here" {
+test "options that make no sense stop, and so do unknown ones" {
     for args in [["in"].to_vec(), ["-o", "out"].to_vec(), ["-o", "a", "-e", "b", "in"].to_vec(), ["-o", "a", "-Z3", "-z2", "in"].to_vec(), ["-o", "a", "-R", "x", "in"].to_vec(), ["-o", "a", "-c", "x", "-c", "y", "in"].to_vec()] {
         assert status_of(args) == command.USAGE
     }
-    assert status_of(["-o", "a", "--unidecode-data", "x", "in"]) == command.UNSUPPORTED
+    assert status_of(["-o", "a", "--no-such-option", "in"]) == command.UNSUPPORTED
 }
 
 test "a list of files has one on each line" {

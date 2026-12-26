@@ -1,7 +1,9 @@
 namespace rhumb_join
 
 /// A tile with one point that has the attribute "k".
-fn tile_with(layer: str, extent: u32, x: i32, value: str) -> Vec<u8> {
+fn tile_with(layer: str, extent: u32, x: i32, value: str) -> Vec<u8> { tile_naming("k", layer, extent, x, value) }
+
+fn tile_naming(name: str, layer: str, extent: u32, x: i32, value: str) -> Vec<u8> {
     let l = mvt.Layer.new(layer, extent)
     let encoded = std.bytes.Bytes.new()
     mvt.push_value(mut encoded, .String(value.clone()))
@@ -10,7 +12,7 @@ fn tile_with(layer: str, extent: u32, x: i32, value: str) -> Vec<u8> {
     l.start_part()
     l.add_point(geo.TilePoint { x, y: 1 })
     let out = std.bytes.Bytes.new()
-    mvt.push_layer(mut out, l, ["k"])
+    mvt.push_layer(mut out, l, [name.clone()])
     out.into_vec()
 }
 
@@ -56,6 +58,11 @@ test "a filter sees attributes that are left out" {
     let j = joiner_of(["-X", "-j", "{\"a\":[\"==\",\"k\",\"x\"]}"], Table.new())?
     assert joined(mut j, [tile_with("a", 10, 3, "x")])? is .Some(_)
     assert joined(mut j, [tile_with("a", 10, 3, "y")])? is .None
+}
+
+test "a filter sees the type of the feature, whatever its attributes say" {
+    let j = joiner_of(["-j", "{\"a\":[\"==\",\"$$type\",\"Point\"]}"], Table.new())?
+    assert joined(mut j, [tile_naming("$$type", "a", 10, 3, "x")])? is .Some(_)
 }
 
 test "damaged tiles stop" {

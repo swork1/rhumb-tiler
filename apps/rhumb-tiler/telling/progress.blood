@@ -1,0 +1,52 @@
+/// Showing how far along the program is, on the standard error stream.
+namespace rhumb_tiler
+
+@derive(Copy)
+pub struct Progress {
+    pub shape: ProgressShape,
+    /// How many seconds to leave between two updates.
+    pub interval: f64,
+    /// The latest percentage shown, and when, in nanoseconds.
+    latest: f64,
+    at: Option<u64>,
+}
+
+@derive(Copy, Eq)
+pub enum ProgressShape {
+    Hidden,
+    /// One line that is written over again and again.
+    Line,
+    /// A JSON object for each update.
+    Json,
+}
+
+pub fn Progress.new() -> Progress { Progress { shape: .Line, interval: 0.0, latest: 0.0, at: .None } }
+
+/// Shows that a tile is done, if there is enough new to show. `share` is how much of the tile's zoom is done.
+fn Progress.tell(mut p: Progress, tile: geo.TileId, share: f64, highest: u8) needs { std.sys.Clock, std.sys.Stdio } {
+    if p.shape == .Hidden { return }
+    let percent: f64 = percent_done(tile.z, share, highest)
+    if percent < p.latest + 0.1 { return }
+    if p.interval > 0.0 {
+        let now: u64 = std.sys.Clock.now()
+        if p.at is .Some(before) && (now - before).to_f64() < p.interval * 1e9 { return }
+        p.at = .Some(now)
+    }
+    p.latest = percent
+    let shown: str = std.text.fmt_f64_fixed(percent, 1)
+    let text: str = if p.shape == .Json { "{\"progress\":$shown}\n" } else { "  $shown%  ${tile.z}/${tile.x}/${tile.y}  \r" }
+    std.sys.Stdio.write_err_bytes(std.bytes.of_str(text)) catch {
+        // Nobody can see it, and the tiles matter more.
+        std.sys.IoError { .. } => p.shape = .Hidden
+    }
+}
+
+/// Leaves the line with the progress, so that what comes next does not write over it.
+fn Progress.end(p: Progress) needs { std.sys.Stdio } { if p.shape == .Line && p.latest > 0.0 { std.sys.Stdio.eprintln("") } }
+
+/// Every zoom counts for as much, in steps of a tenth.
+fn percent_done(z: u8, share: f64, highest: u8) -> f64 { std.f64.floor((z.to_f64() + share) / (highest.to_f64() + 1.0) * 1000.0) / 10.0 }
+
+fn parse_interval(text: str) -> f64 fails { command.Stop } {
+    std.num.parse_f64(text) catch { _ => fail command.Stop { status: command.USAGE, message: "--progress-interval must be a number (got $text)" } }
+}

@@ -1,17 +1,18 @@
 namespace command
 
-const CHOICES: [Choice; 11] = [
+const CHOICES: [Choice; 12] = [
     Choice { short: "z", name: "maximum-zoom", takes_value: true },
     Choice { short: "n", name: "name", takes_value: true },
     Choice { short: "", name: "layer", takes_value: true },
     Choice { short: "f", name: "force", takes_value: false },
     Choice { short: "q", name: "quiet", takes_value: false },
+    Choice { short: "p", name: "prevent", takes_value: true },
     Choice { short: "pi", name: "input-order", takes_value: false },
     Choice { short: "pf", name: "no-feature-limit", takes_value: false },
     Choice { short: "pS", name: "only-low-zooms", takes_value: false },
     Choice { short: "S", name: "simplification", takes_value: true },
     Choice { short: "aI", name: "number-ids", takes_value: false },
-    Choice { short: "a@", name: "", takes_value: false },
+    Choice { short: "a@", name: "check", takes_value: false },
 ]
 
 /// Arguments as the system passes them.
@@ -68,7 +69,8 @@ test "after two dashes everything is a file" {
 }
 
 test "each letter in a group is an option" {
-    assert shown(["-pif", "-p", "S", "-a@I"])? == ["input-order=", "no-feature-limit=", "only-low-zooms=", "number-ids="]
+    assert shown(["-pif", "-p", "S", "-a@I"])? == ["input-order=", "no-feature-limit=", "only-low-zooms=", "check=", "number-ids="]
+    assert shown(["--prevent=if", "--prevent", "S", "a"])? == ["input-order=", "no-feature-limit=", "only-low-zooms=", "a"]
     // Everything up to the end of the argument belongs to the group.
     assert stopped(["-pfq"]) == "option -pfq is not supported yet"
     assert stopped(["-pfi", "--="]) == "option -- is not supported yet"

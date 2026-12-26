@@ -20,6 +20,8 @@ pub struct Features {
     raises_gamma: bool,
     /// Whether tiles say how dense features are.
     shows_density: bool,
+    /// Whether features get their place in geographic order as an attribute.
+    shows_index: bool,
     thinned: Thinned,
     multiplier: Multiplier,
     /// How big each item is. Empty unless tiles draw features by size.
@@ -115,6 +117,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         gamma: 0.0,
         raises_gamma: false,
         shows_density: false,
+        shows_index: false,
         thinned: Thinned { lines: false, polygons: false },
         multiplier: Multiplier.new(),
         sizes: [],
@@ -196,7 +199,12 @@ fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, pl
         .None => fs.layer_of(layer),
     }
     fs.layers[number.to_u64()].kinds.add(f.geometry.kind)
-    let id: Option<u64> = fs.pack_properties(f.properties, number.to_u64())
+    let key: u64 = match f.geometry.kind {
+        .Point => points_key(placed.parts, fs.grid.curve),
+        .LineString => fs.line_key(placed.parts),
+        .Polygon => polygon_key(placed.rings, fs.grid, fs.shrink.uses_middles()),
+    }
+    let id: Option<u64> = if fs.shows_index { fs.pack_properties(with_index(f.properties, key), number.to_u64()) } else { fs.pack_properties(f.properties, number.to_u64()) }
     if id is .None { id = f.id }
     if id is .None && fs.rules.text_ids { id = f.text_id }
     if id is .None && fs.rules.numbered { id = .Some(fs.items.len() + 1) }
@@ -204,11 +212,6 @@ fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, pl
     let one: bool = placed.parts.len() == 1 && placed.parts[0].len() == 1
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
-    let key: u64 = match f.geometry.kind {
-        .Point => points_key(placed.parts, fs.grid.curve),
-        .LineString => fs.line_key(placed.parts),
-        .Polygon => polygon_key(placed.rings, fs.grid, fs.shrink.uses_middles()),
-    }
     if f.geometry.kind == .Polygon {
         fs.note_label(at, placed.rings)
         fs.pack_rings(placed.rings)

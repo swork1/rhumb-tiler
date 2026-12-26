@@ -16,7 +16,7 @@ priv fn Answer.opposite(a: Answer) -> Answer {
     }
 }
 
-fn Expression.evaluate(e: Expression, attributes: Vec<Attribute>, mut hidden: Vec<u64>) -> Answer {
+fn Expression.evaluate(e: Expression, attributes: Vec<Attribute>, letters: Option<Letters>, mut hidden: Vec<u64>) -> Answer {
     match e {
         .Always(b) => answer(b),
         .Has(name) => answer(!(attributes[name] is .Missing)),
@@ -33,7 +33,7 @@ fn Expression.evaluate(e: Expression, attributes: Vec<Attribute>, mut hidden: Ve
             .False
         }
         .CompareAs { name, relation, to } => {
-            match compare_as(attributes[name], to) {
+            match compare_as(attributes[name], to, letters) {
                 .Some(order) => answer(relation.holds(order)),
                 .None => .Unknown,
             }
@@ -41,34 +41,34 @@ fn Expression.evaluate(e: Expression, attributes: Vec<Attribute>, mut hidden: Ve
         .OneOfAs { name, among } => {
             for to in among {
                 if attributes[name].is_nothing() && to is .Null { return .True }
-                if compare_as(attributes[name], to) == .Some(.Equal) { return .True }
+                if compare_as(attributes[name], to, .None) == .Some(.Equal) { return .True }
             }
             .False
         }
         .Contains { name, text } => {
-            if attributes[name].is_nothing() { .Unknown } else { answer(attributes[name].text().contains(text)) }
+            if attributes[name].is_nothing() { .Unknown } else { answer(attributes[name].text(letters).contains(text)) }
         }
-        .Not(inner) => inner.evaluate(attributes, mut hidden).opposite(),
+        .Not(inner) => inner.evaluate(attributes, letters, mut hidden).opposite(),
         .All(parts) => {
             // Later parts are not looked at, so they hide nothing.
-            for p in parts { if p.evaluate(attributes, mut hidden) == .False { return .False } }
+            for p in parts { if p.evaluate(attributes, letters, mut hidden) == .False { return .False } }
             .True
         }
         .Any(parts) => {
-            for p in parts { if p.evaluate(attributes, mut hidden) == .True { return .True } }
+            for p in parts { if p.evaluate(attributes, letters, mut hidden) == .True { return .True } }
             .False
         }
         .HideUnless { name, holds } => {
-            if holds.evaluate(attributes, mut hidden) != .True { hidden.push(name) }
+            if holds.evaluate(attributes, letters, mut hidden) != .True { hidden.push(name) }
             .True
         }
         // Both sides are always looked at, because either can hide something.
         .And { left, right } => {
-            let (l, r) = (left.evaluate(attributes, mut hidden), right.evaluate(attributes, mut hidden))
+            let (l, r) = (left.evaluate(attributes, letters, mut hidden), right.evaluate(attributes, letters, mut hidden))
             if l == .Unknown && r == .Unknown { .Unknown } else { answer(l == .True && r == .True) }
         }
         .Or { left, right } => {
-            let (l, r) = (left.evaluate(attributes, mut hidden), right.evaluate(attributes, mut hidden))
+            let (l, r) = (left.evaluate(attributes, letters, mut hidden), right.evaluate(attributes, letters, mut hidden))
             if l == .Unknown && r == .Unknown { .Unknown } else { answer(l == .True || r == .True) }
         }
     }

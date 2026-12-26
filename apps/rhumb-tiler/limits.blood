@@ -1,0 +1,17 @@
+/// The limits that the options set.
+namespace rhumb_tiler
+
+/// How big tiles may be.
+pub fn Options.limits(o: Options) -> build.Limits {
+    build.Limits {
+        compress: o.compress,
+        bytes: if o.limit_size { .Some(o.most_bytes) } else { .None },
+        features: if o.limit_features { .Some(o.most_features) } else { .None },
+        min_detail: o.min_detail,
+        cap: o.layer_cap,
+        last_cap: o.last_layer_cap,
+    }
+}
+
+/// Whether another zoom may be added after `added` of them.
+pub fn Options.may_add_zoom(o: Options, added: u64) -> bool { o.add_any || added < o.most_added }

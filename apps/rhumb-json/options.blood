@@ -6,7 +6,7 @@ const CHOICES: [command.Choice; 5] = [
     command.Choice { short: "e", name: "extract", takes_value: true },
     command.Choice { short: "c", name: "csv", takes_value: true },
     command.Choice { short: "pe", name: "empty-csv-columns-are-null", takes_value: false },
-    command.Choice { short: "", name: "prevent", takes_value: true },
+    command.Choice { short: "p", name: "prevent", takes_value: true },
 ]
 
 pub struct Options {
@@ -45,10 +45,6 @@ priv fn Options.set(mut o: Options, name: str, value: std.bytes.Bytes) fails { c
         "extract" => o.extract = .Some(text),
         "csv" => o.table = .Some(std.path.OsPath.from_bytes(value.view_of())),
         "empty-csv-columns-are-null" => o.skip_empty = true,
-        "prevent" => {
-            if text != "e" { fail command.unsupported("option --prevent=$text is") }
-            o.skip_empty = true
-        }
         _ => fail command.unsupported("option --$name is"),
     }
 }
