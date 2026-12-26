@@ -83,8 +83,8 @@ fn ZoomFit.fit_last(mut f: ZoomFit, id: geo.TileId, mut tiles: ZoomTiles, mut fe
 /// Whether a tile drew its features without thinning out, dropping or merging any.
 priv fn ZoomTiles.keeps_all(t: ZoomTiles, tile: Tile, squeeze: Squeeze, features: Features) -> bool {
     // As in Tippecanoe, clusters made to get a tile to fit do not matter.
-    if tile.clustered > 0 || tile.spaced_out > 0 || (tile.gone > 0 && features.shrink != .ClusterDensest) { return false }
-    let drops: bool = !features.shrink.merges() && features.shrink != .ClusterDensest
+    if tile.clustered > 0 || tile.spaced_out > 0 || (tile.gone > 0 && features.style.shrink != .ClusterDensest) { return false }
+    let drops: bool = !features.style.shrink.merges() && features.style.shrink != .ClusterDensest
     // The first one of its kind would have been dropped too, but for that.
-    t.candidates(tile_key(tile.id), [], features).all({ c => c.standing == .Kept && !(drops && features.shrink.takes(c.score, 0.0, squeeze.after)) })
+    t.candidates(tile_key(tile.id), [], features).all({ c => c.standing == .Kept && !(drops && features.style.shrink.takes(c.score, 0.0, squeeze.after)) })
 }

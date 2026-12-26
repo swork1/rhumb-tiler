@@ -18,7 +18,7 @@ pub fn main() -> u8 {
 fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let words: Vec<command.Word> = command.read_words(args, [])?
     if words.len() == 0 {
-        fail command.Stop { status: command.USAGE, message: "name the files to list: ${command.program_name()} file.mbtiles ..." }
+        fail command.usage("name the files to list: ${command.program_name()} file.mbtiles ...")
     }
     for word in words {
         if word is .File(path) { list(path)? }

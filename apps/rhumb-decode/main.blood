@@ -27,7 +27,7 @@ fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio } fails { c
         defer tileset.Reader.close(move reader)
         if o.tile is .Some(at) { decode_one(o, mut p, mut reader, at)? } else { decode_all(o, mut p, mut reader)? }
     } else {
-        let at: geo.TileId = o.tile ?? fail command.Stop { status: command.USAGE, message: "Must specify zoom/x/y to decode a single pbf file" }
+        let at: geo.TileId = o.tile ?? fail command.usage("Must specify zoom/x/y to decode a single pbf file")
         p.push_tile(o, at, single_tile(o.file)?)?
     }
     write_out(mut p)?
@@ -43,7 +43,7 @@ priv fn single_tile(file: std.path.OsPath) -> Vec<u8> needs { std.sys.Fs } fails
         std.sys.Fs.read_into_os(file, mut data)?
         data.into_vec()
     } catch {
-        std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+        std.sys.IoError { kind, path } => fail command.cannot_open(path, kind)
         command.Stop { status, message } => fail command.Stop { status, message: message.clone() }
     }
 }

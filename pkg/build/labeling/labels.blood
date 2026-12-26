@@ -4,7 +4,6 @@
 namespace build
 
 struct Labels {
-    wanted: bool,
     /// Where polygons have theirs, in input order.
     spots: Vec<LabelSpot>,
 }
@@ -16,14 +15,11 @@ priv struct LabelSpot {
     key: u64,
 }
 
-fn Labels.new() -> Labels { Labels { wanted: false, spots: [] } }
-
-/// Draws polygons as labels. Call this before adding features.
-pub fn Features.label_polygons(mut fs: Features) { fs.labels.wanted = true }
+fn Labels.new() -> Labels { Labels { spots: [] } }
 
 /// Finds the place for the label of the polygon that is added next.
 fn Features.note_label(mut fs: Features, rings: Vec<repair.Ring>) {
-    if fs.labels.wanted { fs.labels.spots.push(LabelSpot { came: fs.items.len().to_u32(), key: label_key(rings, fs.grid) }) }
+    if fs.style.labels { fs.labels.spots.push(LabelSpot { came: fs.items.len().to_u32(), key: label_key(rings, fs.grid) }) }
 }
 
 /// That place. What a command gave back has none. As in Tippecanoe, its labels go around the corner of the world.
@@ -36,7 +32,7 @@ priv fn Features.label_of(fs: Features, rank: u32) -> geo.WorldPoint {
 
 /// What tiles draw a feature as.
 fn Features.drawn_kind(fs: Features, head: Head) -> mvt.GeometryType {
-    if fs.labels.wanted && head.kind() == .Polygon { .Point } else { head.kind() }
+    if fs.style.labels && head.kind() == .Polygon { .Point } else { head.kind() }
 }
 
 /// Adds a placement for each label that a tile has of a polygon. Returns whether there are any.

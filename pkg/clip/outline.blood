@@ -16,22 +16,21 @@ pub struct Outline {
 pub fn Outline.new(share: geo.Share) -> Outline { Outline { points: [], kept: [], crosses: share == .Part } }
 
 /// Replaces `out` with line `i` as it was before rounding.
-pub fn Drawn.outline(d: Drawn, i: u64, mut out: Outline) { out.trace(d.places.view_of()[d.lines[i].from..d.lines[i].to], .None, d.tile) }
+pub fn Drawn.outline(d: Drawn, i: u64, mut out: Outline) { out.trace(d.places.view_of()[d.lines[i].from..d.lines[i].to], .None, geo.Box.from_tile(d.tile)) }
 
 /// Replaces `out` with line `l` of `p`, which is in `tile`.
 pub fn Pieces.outline(p: Pieces, l: u64, tile: geo.TileId, mut out: Outline) {
     let line: Line = p.lines[l]
-    out.trace(p.points.view_of()[line.from..line.to], .Some(p.kept.view_of()[line.from..line.to]), tile)
+    out.trace(p.points.view_of()[line.from..line.to], .Some(p.kept.view_of()[line.from..line.to]), geo.Box.from_tile(tile))
 }
 
 /// Replaces `out` with `line`, which is in `tile`.
-pub fn line_outline(line: [geo.WorldPoint], tile: geo.TileId, mut out: Outline) { out.trace(line, .None, tile) }
+pub fn line_outline(line: [geo.WorldPoint], tile: geo.TileId, mut out: Outline) { out.trace(line, .None, geo.Box.from_tile(tile)) }
 
-/// Replaces `out` with `line`, whose points in `kept` have to stay, and with its crossings.
-priv fn Outline.trace(mut out: Outline, line: [geo.WorldPoint], kept: Option<[bool]>, tile: geo.TileId) {
+/// Replaces `out` with `line`, whose points in `kept` have to stay, and with its crossings of `box`.
+priv fn Outline.trace(mut out: Outline, line: [geo.WorldPoint], kept: Option<[bool]>, box: geo.Box) {
     out.points.clear()
     out.kept.clear()
-    let box = geo.Box.from_tile(tile)
     out.add(line[0], if kept is .Some(k) { k[0] } else { false })
     for at in 1..line.len() {
         out.add_crossings(geo.Segment { from: line[at - 1], to: line[at] }, box)
@@ -57,12 +56,4 @@ priv fn Outline.add(mut o: Outline, at: geo.WorldPoint, stays: bool) {
 
 /// Replaces `out` with a closed polygon ring in tile-local world coordinates and its crossings. `box` is
 /// the tile without its buffer.
-pub fn ring_outline(points: [geo.WorldPoint], box: geo.Box, mut out: Outline) {
-    out.points.clear()
-    out.kept.clear()
-    out.add(points[0], false)
-    for at in 1..points.len() {
-        out.add_crossings(geo.Segment { from: points[at - 1], to: points[at] }, box)
-        out.add(points[at], false)
-    }
-}
+pub fn ring_outline(points: [geo.WorldPoint], box: geo.Box, mut out: Outline) { out.trace(points, .None, box) }

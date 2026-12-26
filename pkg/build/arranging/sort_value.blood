@@ -11,10 +11,10 @@ enum SortValue {
 
 /// The values to sort each feature of `drawn` by. `members` says where each comes from.
 fn ZoomTiles.sort_values(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, features: Features, tile: geo.TileId, place: u64) -> Vec<Vec<SortValue>> {
-    let by: Vec<SortKey> = features.arrangement.by
+    let by: Vec<SortKey> = features.style.arrangement.by
     let layer: LayerBuild = features.layers[place]
     let keys: Vec<Option<u64>> = [if k.by is .Attribute(name) { layer.numbers.get_cloned(name) } else { .None } for k in by]
-    let points: Vec<(u32, u64)> = if features.arrangement.by_size() && features.uses_places() { t.point_areas(tile_key(tile), features) } else { [] }
+    let points: Vec<(u32, u64)> = if features.style.arrangement.by_size() && features.uses_places() { t.point_areas(tile_key(tile), features) } else { [] }
     let out: Vec<Vec<SortValue>> = []
     for i in 0..drawn.len() {
         let values: Vec<SortValue> = []

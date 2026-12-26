@@ -3,7 +3,7 @@ namespace build
 /// 40 points in a row, of which zoom 0 keeps about one in 10 by the drop rate.
 fn multiplied(multiplier: Multiplier, order: DrawOrder) -> (Tile, Features) {
     let fs = row_of(40)
-    fs.multiply_by(multiplier)
+    fs.style.multiplier = multiplier
     fs.sort(order)
     fs.thin(Thinning { base: 1, rate: 10.0 }, ONLY_0)
     let tiles = place_features(mut fs, ONLY_0, 0)
@@ -50,7 +50,7 @@ test "points far from the one before stay outside of any group" {
 
 test "a feature that would be dropped joins the group before it while that has room" {
     let fs = row_of(40)
-    fs.multiply_by(Multiplier { times: 4, density: 0 })
+    fs.style.multiplier = Multiplier { times: 4, density: 0 }
     let (text, reduced) = rounds_with(mut fs, .DropInZoom, Limits { features: .Some(20), ..FREE })?
     let last: str = text[(text.find("|") ?? 0) + 1..text.len()]
     assert std.num.parse_u64(last)? > 20 && reduced.dropped > 0

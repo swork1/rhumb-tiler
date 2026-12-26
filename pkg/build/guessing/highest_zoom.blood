@@ -58,7 +58,7 @@ priv fn Features.keep_apart(fs: Features, zoom: f64, apart: Steps, detail: geo.D
     let most: f64 = std.num.min(32 - detail.last, 33 - detail.below).to_f64()
     if zoom >= most { return zoom }
     let z: u8 = zoom.to_u8()
-    while z.to_f64() < most && z + 1 < fs.clustering.end && std.f64.exp(apart.mean) <= fs.clustering.gap_at(z).to_f64() { z += 1 }
+    while z.to_f64() < most && z + 1 < fs.style.clustering.end && std.f64.exp(apart.mean) <= fs.style.clustering.gap_at(z).to_f64() { z += 1 }
     z.to_f64()
 }
 

@@ -68,27 +68,19 @@ priv struct Skipped {
 }
 
 pub struct Stream {
-    text: std.bytes.Bytes,
-    at: u64,
-    line: u64,
-    open: Vec<Open>,
-    skipped: Skipped,
+    text: std.bytes.Bytes = std.bytes.Bytes.new(),
+    at: u64 = 0,
+    line: u64 = 1,
+    open: Vec<Open> = [],
+    skipped: Skipped = Skipped { start: 0, depth: 0, quoted: false, escaped: false },
     /// Whether there has been a feature.
-    any_feature: bool,
+    any_feature: bool = false,
     /// What was left out so far.
-    pub notes: Vec<Note>,
+    pub notes: Vec<Note> = [],
 }
 
 pub fn Stream.new() -> Stream {
-    Stream {
-        text: std.bytes.Bytes.new(),
-        at: 0,
-        line: 1,
-        open: [],
-        skipped: Skipped { start: 0, depth: 0, quoted: false, escaped: false },
-        any_feature: false,
-        notes: [],
-    }
+    Stream {}
 }
 
 /// Reads the next piece of text, and gives the features that end in it to `out`.

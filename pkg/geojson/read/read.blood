@@ -12,12 +12,12 @@ priv linear enum Source {
 /// GeoJSON being read. `close` it on every path, or the compiler objects.
 pub linear struct Reader {
     source: Source,
-    raw: std.bytes.Bytes,
-    plain: Vec<u8>,
-    started: bool,
-    packed: bool,
+    raw: std.bytes.Bytes = std.bytes.Bytes.new(),
+    plain: Vec<u8> = [],
+    started: bool = false,
+    packed: bool = false,
     gzip: std.compress.gzip.Decoder,
-    stream: geojson.Stream,
+    stream: geojson.Stream = geojson.Stream.new(),
 }
 
 /// Opens a GeoJSON file, plain or gzip-compressed. The format is detected by content, not by the
@@ -32,12 +32,7 @@ pub fn Reader.standard_input() -> Reader { Reader.of(.StandardInput) }
 priv fn Reader.of(move source: Source) -> Reader {
     Reader {
         source: move source,
-        raw: std.bytes.Bytes.new(),
-        plain: [],
-        started: false,
-        packed: false,
         gzip: std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: 0xffffffffffffffff }),
-        stream: geojson.Stream.new(),
     }
 }
 

@@ -2,9 +2,6 @@
 /// takes all polygons that a layer of a tile draws.
 namespace build
 
-/// Simplifies shared borders the same way in every polygon. Call this before adding features.
-pub fn Features.share_borders(mut fs: Features) { fs.shares_borders = true }
-
 /// Draws `parts` in order, those of each layer of a tile together. Returns a placement, if anything is left, for each.
 fn Polygons.drawn_together(mut p: Polygons, mut parts: Vec<Part>, features: Features) -> Vec<Option<Placement>> {
     parts.sort_by { (a: Part, b: Part) -> std.Ordering =>
@@ -60,7 +57,7 @@ priv fn Polygons.simplify_lines(p: Polygons, mut lines: Vec<Vec<geo.WorldPoint>>
     let box: geo.Box = box_from_corner(tile)
     for line in mut lines {
         clip.ring_outline(line.view_of(), box, mut outline)
-        simplifier.polygon(outline.points.view_of(), p.border_tolerance ?? 0.0, 4, features.keeps_nodes, mut outline.kept)
+        simplifier.polygon(outline.points.view_of(), p.border_tolerance ?? 0.0, 4, features.style.keeps_nodes, mut outline.kept)
         line.clear()
         for at in 0..outline.points.len() { if outline.kept[at] { line.push(outline.points[at]) } }
     }

@@ -26,7 +26,7 @@ test "the map ends at a tile that holds everything" { assert pyramid(mut packed(
 test "the map only ends where all features fit" {
     // Three features in the northeast, close together, and one in the southwest.
     let fs = packed([pt(100.0, 10.0), pt(100.1, 10.0), pt(100.2, 10.0), pt(-100.0, -10.0)])
-    fs.shrink_by(.DropInTile)
+    fs.style.shrink = .DropInTile
     let text: str = pyramid(mut fs, 2)?
     assert text.starts_with(" 0/0/0:") && text.contains(" 1/0/1:1") && text.contains(" 3/6/3:") && !text.contains(" 2/0/")
 }

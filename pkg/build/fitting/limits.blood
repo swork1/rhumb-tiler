@@ -1,26 +1,26 @@
 /// How big a tile may be, and what to do about one that is bigger.
 namespace build
 
-/// How to make a tile smaller.
-@derive(Copy, Eq)
+/// How to make a tile smaller. If several ways are asked for, the first one here counts.
+@derive(Copy, Eq, Ord)
 pub enum Shrink {
-    /// Draw it on a coarser grid.
-    Coarser,
-    /// Leave out some of its features. The other tiles of the zoom leave out as large a part of theirs, so
-    /// that tiles match at their edges.
-    DropInZoom,
-    /// Leave out some of its features, whatever the other tiles do.
-    DropInTile,
     /// Leave out the features closest to the one before them, in every tile of the zoom.
     DropDensest,
     /// The same, but the feature before them stands for them, with how many there are in its attributes.
     ClusterDensest,
-    /// Leave out the smallest features, in every tile of the zoom.
-    DropSmallest,
-    /// The same three ways for a whole zoom, but merge the features into others instead.
-    MergeInZoom,
+    /// The same, but merge them into others.
     MergeDensest,
+    /// Leave out the smallest features, in every tile of the zoom, or merge them into others.
+    DropSmallest,
     MergeSmallest,
+    /// Leave out some of its features, whatever the other tiles do.
+    DropInTile,
+    /// Leave out some of its features, or merge them into others. The other tiles of the zoom do so with as large a part
+    /// of theirs, so that tiles match at their edges.
+    DropInZoom,
+    MergeInZoom,
+    /// Draw it on a coarser grid.
+    Coarser,
 }
 
 /// Whether a tile with this many features and layers drops some. Dropping in order needs more than one

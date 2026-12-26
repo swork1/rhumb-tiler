@@ -66,29 +66,29 @@ priv struct Chooser {
     /// The latest feature that stayed, whether it can or not.
     newest: Vec<Option<u32>>,
     /// The area merged since the latest feature that stayed, and the place of that one.
-    merged_area: f64,
-    before: u64,
+    merged_area: f64 = 0.0,
+    before: u64 = 0,
     clusters_any: bool,
     /// Every feature that stayed, if any can be clustered.
-    clusters: Vec<Cluster>,
+    clusters: Vec<Cluster> = [],
     densities: Densities,
     /// How many features the latest group of each layer has. The first feature of a layer starts one.
     sizes: Vec<u64>,
     /// Whether the feature that led the latest group went, so that the rest of it goes too.
-    drops_rest: bool,
-    thinned_out: u64,
-    joined: u64,
-    taken: Vec<Taken>,
-    fates: Vec<Fate>,
+    drops_rest: bool = false,
+    thinned_out: u64 = 0,
+    joined: u64 = 0,
+    taken: Vec<Taken> = [],
+    fates: Vec<Fate> = [],
     /// What may have to be drawn again.
-    parts: Vec<Part>,
-    lines: Vec<MergedLines>,
-    tiny: Tiny,
+    parts: Vec<Part> = [],
+    lines: Vec<MergedLines> = [],
+    tiny: Tiny = NO_TINY,
     /// The features that go, in order.
-    gone: Vec<Fate>,
+    gone: Vec<Fate> = [],
     /// As in `Choice`.
-    absent: Vec<u32>,
-    hollow: u64,
+    absent: Vec<u32> = [],
+    hollow: u64 = 0,
     tally: Tally,
 }
 
@@ -98,36 +98,22 @@ fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squ
     let after: u64 = squeeze.after
     let c = Chooser {
         tile,
-        shrink: features.shrink,
-        multiplier: features.multiplier,
+        shrink: features.style.shrink,
+        multiplier: features.style.multiplier,
         notes_taken: features.multiplies() || features.thins_shapes(),
         thins: features.thins_in_tiles(),
         after,
         latest: Vec.filled(features.layers.len() * 3, .None),
         newest: Vec.filled(features.layers.len() * 3, .None),
-        merged_area: 0.0,
-        before: 0,
-        clusters_any: features.clustering.gap_at(t.z) > 0 || features.shrink == .ClusterDensest,
-        clusters: [],
-        densities: Densities.new(features.shows_density, t.z),
+        clusters_any: features.style.clustering.gap_at(t.z) > 0 || features.style.shrink == .ClusterDensest,
+        densities: Densities.new(features.style.shows_density, t.z),
         sizes: Vec.filled(features.layers.len(), 0),
-        drops_rest: false,
-        thinned_out: 0,
-        joined: 0,
-        taken: [],
-        fates: [],
-        parts: [],
-        lines: [],
-        tiny: NO_TINY,
-        gone: [],
-        absent: [],
-        hollow: 0,
         tally: Tally.new(room),
     }
     let samples = Samples.new()
-    let gap: u64 = features.clustering.gap_at(t.z)
+    let gap: u64 = features.style.clustering.gap_at(t.z)
     let clustered: u64 = 0
-    let spacing = Spacing.new(std.num.max(features.gamma, squeeze.gamma), t.z)
+    let spacing = Spacing.new(std.num.max(features.style.gamma, squeeze.gamma), t.z)
     let spaced_out: u64 = 0
     let candidates: Vec<Candidate> = t.candidates(tile, placements.view_of(), features)
     let seen: Vec<bool> = Vec.filled(features.layers.len(), false)
@@ -148,7 +134,7 @@ fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squ
             continue
         }
         if (candidate.key < c.before || candidate.key - c.before < gap) && gap > 0 && c.newest[candidate.group] is .Some(into) {
-            t.cluster(mut c, candidate, into, !features.clustering.keeps_place, features)
+            t.cluster(mut c, candidate, into, !features.style.clustering.keeps_place, features)
             c.drops_rest = true
             clustered += 1
             continue
@@ -259,7 +245,7 @@ priv fn Chooser.keep(mut c: Chooser, candidate: Candidate) {
 
 priv fn Chooser.keep_polygon(mut c: Chooser, candidate: Candidate, polygons: Polygons, features: Features) {
     let part: Part = polygons.raw_part(c.tile, candidate, features)
-    if polygons.reduces { part.reduce(features.tiny_size, polygons.z, polygons.detail, mut c.tiny) }
+    if polygons.reduces { part.reduce(features.style.tiny_size, polygons.z, polygons.detail, mut c.tiny) }
     if part.rings.len() == 0 || too_small(part.rings.view_of(), polygons.z, polygons.detail) { return }
     if !c.take(candidate) { return }
     c.parts.push(part)
@@ -317,7 +303,7 @@ priv fn ZoomTiles.place_in_cluster(t: ZoomTiles, clusters: Vec<Cluster>, p: Plac
 /// Draws the polygons that others are merged into, tiny ones, and those that shared a node with one that
 /// goes. The rest can stay as they were.
 priv fn Chooser.redraw_polygons(mut c: Chooser, mut polygons: Polygons, features: Features, mut out: Vec<(Placement, u32)>) {
-    if features.shares_borders {
+    if features.style.shares_borders {
         let drawn: Vec<Option<Placement>> = polygons.drawn_together(mut c.parts, features)
         for d in drawn { if d is .Some(p) { out.push((p, p.rank)) } }
         return

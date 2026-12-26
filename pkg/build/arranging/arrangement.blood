@@ -25,12 +25,9 @@ pub enum SortBy {
 /// Leaves features as they are.
 pub fn Arrangement.new() -> Arrangement { Arrangement { groups: false, merges: false, by: [] } }
 
-/// Sets how tiles arrange features. Call this before `sort`.
-pub fn Features.arrange_by(mut fs: Features, move arrangement: Arrangement) { fs.arrangement = move arrangement }
-
 /// Whether tiles arrange features once they are drawn. Groups stay together in input order, which takes that.
 fn Features.arranges(fs: Features) -> bool {
-    let a: Arrangement = fs.arrangement
+    let a: Arrangement = fs.style.arrangement
     a.groups || a.merges || a.by.len() > 0 || (fs.has_groups() && fs.order == .Input)
 }
 

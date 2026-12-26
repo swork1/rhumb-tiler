@@ -4,7 +4,7 @@ Package {
     entry: "rhumb_decode.main"
     caps: [.Clock, .Env, .Fs, .Stdio]
     deps: [
-        Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "geo", caps: [] },
         Dep { name: "geojson", caps: [] },
         Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },

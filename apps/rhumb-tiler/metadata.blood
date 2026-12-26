@@ -12,7 +12,7 @@ pub struct LeftOut {
 /// name first.
 pub fn metadata_rows(o: Options, move described: summary.Summary, zooms: [Option<LeftOut>], words: [str]) -> Vec<mbtiles.Entry> {
     let name: str = o.name ?? o.output.path
-    let decisions: Option<str> = if o.default_thinning(described.maxzoom) { .None } else { .Some(decisions(o.thinning.settled(o.maxzoom), o.multiplier.times)) }
+    let decisions: Option<str> = if o.default_thinning(described.maxzoom) { .None } else { .Some(decisions(o.thinning.settled(o.maxzoom), o.style.multiplier.times)) }
     let counts: Vec<[u64; 9]> = []
     for z in zooms { counts.push(if z is .Some(left) { counts_of(left) } else { [0; 9] }) }
     tileset.About {

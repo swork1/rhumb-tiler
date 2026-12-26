@@ -5,41 +5,28 @@ struct LayerBuild {
     name: str,
     /// How packed features refer to the layer. The first one is 0.
     number: u32,
-    kinds: summary.KindCounts,
+    kinds: summary.KindCounts = summary.KindCounts.new(),
     /// Every attribute name in the input, even those left out.
-    names: Vec<str>,
-    numbers: std.Map<str, u64>,
+    names: Vec<str> = [],
+    numbers: std.Map<str, u64> = std.Map.new(),
     /// The numbers of the names in the latest feature. The next one often has the same names.
-    usual: Vec<u64>,
+    usual: Vec<u64> = [],
     /// What tilestats needs, by the number of the name.
-    attributes: Vec<summary.Attribute>,
+    attributes: Vec<summary.Attribute> = [],
     /// What to do with each one.
-    uses: Vec<Use>,
+    uses: Vec<Use> = [],
     /// The numbers of `COUNT_NAMES`, if there can be clusters.
-    count_numbers: Vec<u64>,
+    count_numbers: Vec<u64> = [],
     /// For each attribute in the input, the numbers of its new names in the order of `NUMERIC`, if it gets any.
-    numeric_numbers: Vec<Vec<u64>>,
+    numeric_numbers: Vec<Vec<u64>> = [],
     /// The numbers of `GROUP_NAMES`, if there are groups.
-    group_numbers: Vec<u64>,
+    group_numbers: Vec<u64> = [],
     /// The number of `DENSITY_NAME`, if tiles say how dense features are.
-    density_number: Option<u64>,
+    density_number: Option<u64> = .None,
 }
 
 fn LayerBuild.new(name: str, number: u32) -> LayerBuild {
-    LayerBuild {
-        name: name.clone(),
-        number,
-        kinds: summary.KindCounts.new(),
-        names: [],
-        numbers: std.Map.new(),
-        usual: [],
-        attributes: [],
-        uses: [],
-        count_numbers: [],
-        numeric_numbers: [],
-        group_numbers: [],
-        density_number: .None,
-    }
+    LayerBuild { name: name.clone(), number }
 }
 
 /// The place of an attribute that did not come in a feature.

@@ -1,0 +1,49 @@
+/// The choices for how tiles draw features that say nothing about the input.
+namespace build
+
+/// Set these before adding features.
+pub struct Style {
+    pub arrangement: Arrangement = Arrangement.new(),
+    pub clustering: Clustering = Clustering.new(),
+    pub multiplier: Multiplier = Multiplier.new(),
+    /// What tiles do when they are too big.
+    pub shrink: Shrink = .Coarser,
+    /// How much features are spaced out. 0 leaves out none, and more leaves out more.
+    pub gamma: f64 = 0.0,
+    /// Whether tiles that are too big raise that until they fit.
+    pub raises_gamma: bool = false,
+    /// Whether tiles say how dense features are.
+    pub shows_density: bool = false,
+    /// Whether every feature gets its place in geographic order as an attribute.
+    pub shows_index: bool = false,
+    /// What zooms thin out besides points.
+    pub thinned: Thinned = Thinned { lines: false, polygons: false },
+    /// How many percent of the features zooms thin out by how close together they are.
+    pub denser: u64 = 0,
+    /// Zooms keep a feature if there is no other within one part in this many of a tile's width. 0 keeps no more than
+    /// the drop rate does.
+    pub hole_density: u64 = 0,
+    /// Whether to go by the triangles that points make when lines are simplified, instead of by distance.
+    pub by_area: bool = false,
+    /// Whether lines keep the points where they meet when they are simplified. As in Tippecanoe, positions are then not
+    /// rounded for the highest zoom, those of points included, and lines are tidied up at the start. Set this with
+    /// `keep_nodes`.
+    keeps_nodes: bool = false,
+    /// Whether zooms below the highest draw lines and polygons as stairs, instead of simplifying them. Tiny polygons are
+    /// then not reduced to squares at any zoom.
+    pub stairs: bool = false,
+    /// Whether lines are drawn in one direction, whichever way they come, so that more of them meet end to end when they
+    /// are merged.
+    pub turns_lines: bool = false,
+    /// Whether borders that polygons share are simplified the same way in each.
+    pub shares_borders: bool = false,
+    /// Whether polygons are drawn as their labels.
+    pub labels: bool = false,
+    /// How small a polygon may be before it is reduced to a square or left out, and when.
+    pub tiny_size: u32 = 2,
+    pub tiny_mode: TinyMode = .Always,
+    pub outsides: Outsides = .First,
+    /// Whether lines and rings that jump more than half the world are joined: the rest moves over by a world. A jump of
+    /// exactly one world stays, since some data has lines all the way across on purpose.
+    pub joins_jumps: bool = false,
+}

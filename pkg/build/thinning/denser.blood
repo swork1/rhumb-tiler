@@ -5,11 +5,8 @@
 /// geographic order, so they are spread at random.
 namespace build
 
-/// Has zooms thin out this many percent of the features by how close together they are. Call this before `thin`.
-pub fn Features.drop_denser(mut fs: Features, percent: u64) { fs.denser = percent }
-
 /// Whether the feature at this place in geographic order is one of those.
-fn Features.is_denser(fs: Features, key: u64) -> bool { key % 100 < fs.denser }
+fn Features.is_denser(fs: Features, key: u64) -> bool { key % 100 < fs.style.denser }
 
 /// Decides the lowest zooms of the features at `ranks`, which are in geographic order. Each zoom keeps as many as
 /// the drop rate allows, and the base zoom all of them.

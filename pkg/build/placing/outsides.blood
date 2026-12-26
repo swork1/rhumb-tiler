@@ -11,9 +11,6 @@ pub enum Outsides {
     Clockwise,
 }
 
-/// Sets which rings are outsides. Call this before adding features.
-pub fn Features.tell_outsides(mut fs: Features, by: Outsides) { fs.outsides = by }
-
 /// The rings that `parts` make, in units of `grid`. `firsts` says which of them come first in a polygon.
 fn grid_rings(parts: Vec<Vec<geo.WorldPoint>>, firsts: Vec<bool>, by: Outsides, grid: geo.Grid) -> Vec<repair.Ring> {
     let rings: Vec<repair.Ring> = Vec.with_capacity(parts.len())

@@ -34,7 +34,7 @@ test "a ring gets its closing point if that is a world away from the first one" 
 
 test "joined lines reach past the edge, but points and the adjusted bounds stay" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
-    fs.join_jumps()
+    fs.style.joins_jumps = true
     fs.add(shape_of(.Point, [[(135.0, 0.0), (90.0, 0.0), (-135.0, 0.0)]]), "t")
     assert bounds_of(fs).bounds.max_lon == 135.0
     fs.add(shape_of(.LineString, [[(90.0, 0.0), (135.0, 0.0), (-135.0, 0.0)]]), "t")

@@ -14,19 +14,16 @@ pub struct Multiplier {
 /// Adds nothing.
 pub fn Multiplier.new() -> Multiplier { Multiplier { times: 1, density: 0 } }
 
-/// Sets how many more points tiles keep. Call this before `sort`.
-pub fn Features.multiply_by(mut fs: Features, multiplier: Multiplier) { fs.multiplier = multiplier }
-
 /// Whether tiles keep any points beyond the drop rate.
-fn Features.multiplies(fs: Features) -> bool { fs.multiplier.is_any() }
+fn Features.multiplies(fs: Features) -> bool { fs.style.multiplier.is_any() }
 
 /// Whether each tile chooses which points to thin out, instead of the zoom.
-fn Features.thins_in_tiles(fs: Features) -> bool { fs.multiplies() || fs.dropped is .Some(_) || fs.thins_shapes() || fs.labels.wanted }
+fn Features.thins_in_tiles(fs: Features) -> bool { fs.multiplies() || fs.dropped is .Some(_) || fs.thins_shapes() || fs.style.labels }
 
 fn Multiplier.is_any(m: Multiplier) -> bool { m.times > 1 || m.density > 0 }
 
 /// Whether tiles draw features in groups, and mark them.
-fn Features.has_groups(fs: Features) -> bool { fs.multiplier.times > 1 }
+fn Features.has_groups(fs: Features) -> bool { fs.style.multiplier.times > 1 }
 
 /// The attribute of a feature that leads a group, and the one with its place in input order in the layer.
 const GROUP_NAMES: [str; 2] = ["tippecanoe:retain_points_multiplier_first", "tippecanoe:retain_points_multiplier_sequence"]

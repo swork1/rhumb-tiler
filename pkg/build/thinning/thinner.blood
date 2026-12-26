@@ -10,13 +10,13 @@ struct Thinner {
     /// from the tile. It is there to throw out most features at once, so it does not matter that some
     /// share one.
     begun: Vec<Group>,
-    thinned_out: u64,
+    thinned_out: u64 = 0,
     /// Tiles that looked at a feature without drawing it, as far as that can still matter.
-    unsure: Vec<Look>,
+    unsure: Vec<Look> = [],
     /// Scratch space. `tiles` are those that would draw the latest feature.
-    tiles: Vec<u64>,
-    nearby: Vec<u64>,
-    parents: Vec<Drawn>,
+    tiles: Vec<u64> = [],
+    nearby: Vec<u64> = [],
+    parents: Vec<Drawn> = [],
 }
 
 /// One layer of one tile.
@@ -48,11 +48,6 @@ fn Thinner.new(features: Features) -> Thinner {
         grid: features.grid,
         ended: features.depth.ended.clone(),
         begun: Vec.filled(BEGUN, Group { tile: std.u64.MAX, layer: 0 }),
-        thinned_out: 0,
-        unsure: [],
-        tiles: [],
-        nearby: [],
-        parents: [],
     }
 }
 

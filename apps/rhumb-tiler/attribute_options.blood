@@ -11,11 +11,11 @@ fn Options.set_about_attributes(mut o: Options, name: str, value: str) fails { c
         "exclude" => o.attributes.excluded.push(value.clone()),
         "exclude-all" => o.attributes.only_kept = true,
         "attribute-description" => {
-            let colon: u64 = value.find(":") ?? fail command.Stop { status: command.USAGE, message: "-Y requires attribute:description" }
+            let colon: u64 = value.find(":") ?? fail command.usage("-Y requires attribute:description")
             o.attributes.summary.descriptions.push(summary.Description { name: value[0..colon].clone(), text: value[colon + 1..value.len()].clone() })
         }
         "attribute-type" => {
-            let colon: u64 = value.find(":") ?? fail command.Stop { status: command.USAGE, message: "-T$value option must be in the form -Tname:type" }
+            let colon: u64 = value.find(":") ?? fail command.usage("-T$value option must be in the form -Tname:type")
             o.attributes.types.push(build.TypeRule { name: value[0..colon].clone(), kind: parse_type(value[colon + 1..value.len()])? })
         }
         "set-attribute" => o.set_attribute(value)?,
@@ -49,14 +49,14 @@ priv fn parse_type(text: str) -> build.AttributeType fails { command.Stop } {
         "float" => .Float,
         "int" => .Int,
         "bool" => .Bool,
-        _ => fail command.Stop { status: command.USAGE, message: "Attribute type ($text) must be int, float, string, or bool" },
+        _ => fail command.usage("Attribute type ($text) must be int, float, string, or bool"),
     }
 }
 
 /// A limit, where any number below zero means that there is none.
 priv fn parse_limit(text: str, what: str) -> u64 fails { command.Stop } {
     let limit: i64 = std.num.parse_i64(text) catch {
-        _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
+        _ => fail command.usage("$what must be a number (got $text)")
     }
     if limit < 0 { summary.NO_LIMIT } else { limit.to_u64() }
 }
@@ -67,7 +67,7 @@ priv fn Options.set_attribute(mut o: Options, text: str) fails { command.Stop } 
         for p in parse_object(text, "--set-attribute ")? { o.attributes.set_value(p) }
         return
     }
-    let colon: u64 = text.find(":") ?? fail command.Stop { status: command.USAGE, message: "--set-attribute $text option must be in the form --set-attribute name:value" }
+    let colon: u64 = text.find(":") ?? fail command.usage("--set-attribute $text option must be in the form --set-attribute name:value")
     let key: str = text[0..colon].clone()
     let value: str = text[colon + 1..text.len()].clone()
     if value == "" || (value.byte(0) != '-' && (value.byte(0) < '0' || value.byte(0) > '9')) {

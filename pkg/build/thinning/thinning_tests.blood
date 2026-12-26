@@ -115,7 +115,7 @@ test "a polygon that a tile looks at but does not draw takes the place of the fi
     let dot = square_at(9.0, 50.0, 0.000001)
     assert thinned_at([early.clone(), late.clone()], 0) == 0
     let fs = packed([early, dot, late])
-    fs.tiny_polygons(2, .Never)
+    fs.style.tiny_mode = .Never
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 40, rate: 2.5 }, zooms(0, 4))
     assert place_features(mut fs, zooms(0, 4), 0).thinned_out == 1
@@ -131,7 +131,7 @@ fn thinned_shapes(thinned: Thinned) -> (u64, u64) fails { TooBig, BadCommand } {
         fs.add(square_at(west, 10.0, 9.0), "t")
     }
     fs.sort(.Geographic)
-    fs.thin_shapes(thinned)
+    fs.style.thinned = thinned
     fs.thin(Thinning { base: 1, rate: 100.0 }, zooms(0, 1))
     let tiles = place_features(mut fs, zooms(0, 1), 0)
     let fit = ZoomFit.new(FREE.clone(), zooms(0, 1), 0)

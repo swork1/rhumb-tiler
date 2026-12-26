@@ -48,5 +48,5 @@ fn Progress.end(p: Progress) needs { std.sys.Stdio } { if p.shape == .Line && p.
 fn percent_done(z: u8, share: f64, highest: u8) -> f64 { std.f64.floor((z.to_f64() + share) / (highest.to_f64() + 1.0) * 1000.0) / 10.0 }
 
 fn parse_interval(text: str) -> f64 fails { command.Stop } {
-    std.num.parse_f64(text) catch { _ => fail command.Stop { status: command.USAGE, message: "--progress-interval must be a number (got $text)" } }
+    std.num.parse_f64(text) catch { _ => fail command.usage("--progress-interval must be a number (got $text)") }
 }

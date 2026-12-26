@@ -4,7 +4,7 @@ test "a polygon that is all hole has an area below 0" {
     let areas: Vec<i64> = []
     for by in [Outsides.Counterclockwise, Outsides.Clockwise] {
         let fs = Features.new(AttributeRules.new(), .Degrees, 0)
-        fs.tell_outsides(by)
+        fs.style.outsides = by
         let f = pt(0.0, 0.0)
         f.geometry = geojson.Geometry { kind: .Polygon, parts: [square(10.0, 10.0, 20.0, 20.0)], outers: [true] }
         fs.add(f, "t")

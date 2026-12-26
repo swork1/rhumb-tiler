@@ -25,9 +25,6 @@ struct Densities {
     found: Vec<Density>,
 }
 
-/// Has tiles say how dense features are. Call this before `sort`.
-pub fn Features.show_density(mut fs: Features) { fs.shows_density = true }
-
 fn Densities.new(wanted: bool, z: u8) -> Densities { Densities { wanted, spacing: Spacing.new(1.0, z), latest: MOST_DENSE, found: [] } }
 
 /// Goes past the feature whose place in geographic order is `key`.
@@ -51,7 +48,7 @@ fn density_of(distance: f64) -> i64 {
 
 /// Gives every layer a number for the name of the attribute, if tiles have it.
 fn Features.name_density(mut fs: Features) {
-    if !fs.shows_density { return }
+    if !fs.style.shows_density { return }
     let rules: AttributeRules = fs.rules.clone()
     for l in mut fs.layers { l.density_number = .Some(l.number_of(DENSITY_NAME, NO_PLACE, rules)) }
 }

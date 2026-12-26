@@ -3,25 +3,25 @@ namespace build
 
 pub struct AttributeRules {
     /// Whether to keep only the attributes in `kept`. Then `excluded` does not matter.
-    pub only_kept: bool,
-    pub kept: Vec<str>,
-    pub excluded: Vec<str>,
+    pub only_kept: bool = false,
+    pub kept: Vec<str> = [],
+    pub excluded: Vec<str> = [],
     /// Types to give attributes. The first one for a name counts.
-    pub types: Vec<TypeRule>,
+    pub types: Vec<TypeRule> = [],
     /// Values that every feature gets, in place of its own.
-    pub set: Vec<geojson.Property>,
+    pub set: Vec<geojson.Property> = [],
     /// How to combine the values of features that are left out or merged. The first method for a name counts.
-    pub methods: Vec<combine.Rule>,
+    pub methods: Vec<combine.Rule> = [],
     /// What new attributes start with that combine all numbers without a method. Without it there are none.
-    pub numeric: Option<str>,
+    pub numeric: Option<str> = .None,
     /// Whether to store numbers that are not whole in single precision.
-    pub single: bool,
+    pub single: bool = false,
     /// The attribute that holds feature IDs. It is left out where it can be one.
-    pub id_from: Option<str>,
+    pub id_from: Option<str> = .None,
     /// Whether an ID can be a number written as text.
-    pub text_ids: bool,
+    pub text_ids: bool = false,
     /// Whether features without an ID get their number in the input, counted from 1.
-    pub numbered: bool,
+    pub numbered: bool = false,
     /// Longest text in tiles, in bytes. The statistics still see all of it.
     pub longest_text: u64,
     /// How the metadata describes them.
@@ -31,17 +31,6 @@ pub struct AttributeRules {
 /// Keeps every attribute, with Tippecanoe's usual limits on statistics.
 pub fn AttributeRules.new() -> AttributeRules {
     AttributeRules {
-        only_kept: false,
-        kept: [],
-        excluded: [],
-        types: [],
-        set: [],
-        methods: [],
-        numeric: .None,
-        single: false,
-        id_from: .None,
-        text_ids: false,
-        numbered: false,
         longest_text: summary.NO_LIMIT,
         summary: summary.Rules { descriptions: [], limits: summary.StatLimits.usual() },
     }

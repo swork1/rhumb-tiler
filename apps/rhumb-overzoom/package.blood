@@ -5,7 +5,7 @@ Package {
     caps: [.Env, .Fs, .Stdio]
     deps: [
         Dep { name: "combine", caps: [] },
-        Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "filter", caps: [] },
         Dep { name: "geo", caps: [] },
         Dep { name: "mvt", caps: [] },

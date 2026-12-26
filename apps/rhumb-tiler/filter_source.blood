@@ -10,17 +10,11 @@ pub enum FilterSource {
 /// Reads the filter and checks all of it, so that a mistake stops the program before it starts. `letters_file` is
 /// what --unidecode-data names.
 fn FilterSource.read(s: FilterSource, letters_file: Option<str>) -> Option<filter.Filter> needs { std.sys.Fs } fails { command.Stop } {
-    let letters: Option<filter.Letters> = if letters_file is .Some(path) { .Some(filter.Letters.read(read_all(path)?)) } else { .None }
+    let letters: Option<filter.Letters> = if letters_file is .Some(path) { .Some(filter.Letters.read(command.read_file(std.path.OsPath.from_str(path))?)) } else { .None }
     match s {
         .None => .None,
         .Written(text) => .Some(parse_filter("-j", std.bytes.of_str(text), move letters)?),
-        .File(path) => .Some(parse_filter(path, read_all(path)?, move letters)?),
-    }
-}
-
-priv fn read_all(path: str) -> Vec<u8> needs { std.sys.Fs } fails { command.Stop } {
-    std.sys.Fs.read(path) catch {
-        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+        .File(path) => .Some(parse_filter(path, command.read_file(std.path.OsPath.from_str(path))?, move letters)?),
     }
 }
 

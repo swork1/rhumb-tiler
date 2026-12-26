@@ -16,12 +16,6 @@ pub struct Clustering {
 /// Clusters nothing.
 pub fn Clustering.new() -> Clustering { Clustering { distance: 0, end: geo.MAX_ZOOM + 1, keeps_place: false } }
 
-/// Sets how tiles cluster features. Call this before `sort`.
-pub fn Features.cluster_by(mut fs: Features, clustering: Clustering) { fs.clustering = clustering }
-
-/// Sets the lowest zoom that does not cluster any more, where that depends on what the highest zoom is.
-pub fn Features.cluster_until(mut fs: Features, end: u8) { fs.clustering.end = end }
-
 /// The steps in geographic order that are too short to keep features apart at zoom `z`, or 0 if none are.
 fn Clustering.gap_at(c: Clustering, z: u8) -> u64 {
     if z >= c.end { return 0 }
@@ -30,17 +24,17 @@ fn Clustering.gap_at(c: Clustering, z: u8) -> u64 {
 }
 
 /// Whether zoom `z` can leave features out of a tile that is too big.
-fn Features.shrinks_at(fs: Features, z: u8) -> bool { fs.shrink != .ClusterDensest || z < fs.clustering.end }
+fn Features.shrinks_at(fs: Features, z: u8) -> bool { fs.style.shrink != .ClusterDensest || z < fs.style.clustering.end }
 
 /// Whether tiles compare the places of features. Without that, Tippecanoe does not know them once it draws.
-fn Features.uses_places(fs: Features) -> bool { fs.shrink != .Coarser || fs.clustering.distance > 0 || fs.gamma > 0.0 || fs.raises_gamma || fs.multiplies() || fs.labels.wanted || fs.shows_density }
+fn Features.uses_places(fs: Features) -> bool { fs.style.shrink != .Coarser || fs.style.clustering.distance > 0 || fs.style.gamma > 0.0 || fs.style.raises_gamma || fs.multiplies() || fs.style.labels || fs.style.shows_density }
 
 /// What the feature that stays says about its cluster.
 const COUNT_NAMES: [str; 4] = ["clustered", "point_count", "sqrt_point_count", "point_count_abbreviated"]
 
 /// Gives every layer numbers for the names of those attributes, if there can be any clusters.
 fn Features.name_counts(mut fs: Features) {
-    if fs.clustering.distance == 0 && fs.shrink != .ClusterDensest { return }
+    if fs.style.clustering.distance == 0 && fs.style.shrink != .ClusterDensest { return }
     let rules: AttributeRules = fs.rules.clone()
     for l in mut fs.layers { for name in COUNT_NAMES { l.count_numbers.push(l.number_of(name, NO_PLACE, rules)) } }
 }

@@ -1,0 +1,23 @@
+/// Reading the values of options, and stopping when one is wrong.
+namespace command
+
+pub fn usage(message: str) -> Stop { Stop { status: USAGE, message: message.clone() } }
+
+/// For a file that cannot be read.
+pub fn cannot_open(file: str, kind: std.sys.IoKind) -> Stop { Stop { status: CANNOT_OPEN, message: "$file: ${kind.message()}" } }
+
+/// A whole number of 0 or more. `what` is what a message calls it.
+pub fn parse_count(text: str, what: str) -> u64 fails { Stop } {
+    std.num.parse_u64(text) catch { _ => fail usage("$what must be a number (got $text)") }
+}
+
+/// The same for the option called `name`.
+pub fn parse_whole(text: str, name: str) -> u64 fails { Stop } {
+    std.num.parse_u64(text) catch { _ => fail usage("--$name: \"$text\" is not a whole number of 0 or more") }
+}
+
+pub fn read_file(file: std.path.OsPath) -> Vec<u8> needs { std.sys.Fs } fails { Stop } {
+    let data = std.bytes.Bytes.new()
+    std.sys.Fs.read_into_os(file, mut data) catch { std.sys.IoError { kind, .. } => fail cannot_open(file.to_str_lossy(), kind) }
+    data.into_vec()
+}

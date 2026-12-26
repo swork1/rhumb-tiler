@@ -27,7 +27,7 @@ struct Standings {
 }
 
 fn Standings.new(features: Features, z: u8) -> Standings {
-    let m: Multiplier = features.multiplier
+    let m: Multiplier = features.style.multiplier
     let more: f64 = if m.times > 1 { natural_log(m.times.to_f64()) / natural_log(features.drop_rate) } else { 0.0 }
     Standings { z: z.to_f64(), reach: z.to_f64() + more, times: m.times, gap: far_at(m.density, z), joined: Vec.filled(features.layers.len(), .None), before: 0 }
 }

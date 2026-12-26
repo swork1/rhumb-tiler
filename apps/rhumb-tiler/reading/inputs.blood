@@ -28,7 +28,7 @@ fn parse_named_layer(value: [u8]) -> Input fails { command.Stop } {
     if value.len() > 0 && value[0] == '{' { return parse_described(value)? }
     let colon: u64 = 0
     while colon < value.len() && value[colon] != ':' { colon += 1 }
-    if colon == 0 || colon == value.len() { fail command.Stop { status: command.USAGE, message: "-L requires layername:file" } }
+    if colon == 0 || colon == value.len() { fail command.usage("-L requires layername:file") }
     Input {
         file: std.path.OsPath.from_bytes(value[colon + 1..value.len()]),
         layer: std.text.from_utf8_lossy(value[0..colon]),

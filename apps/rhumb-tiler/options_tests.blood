@@ -44,68 +44,68 @@ test "limits, input order, and simplification share -p" {
     assert o.compress && !options_of(["-pC", "-o", "o.mbtiles", "in.json"])?.compress
     assert long.limit_size && !long.limit_features && !long.keep_nodes
     assert options_of(["-pn", "-o", "o.mbtiles", "in.json"])?.keep_nodes
-    assert options_of(["-av", "-o", "o.mbtiles", "in.json"])?.simplify_by_area
-    assert options_of(["--calculate-feature-density", "-o", "o.mbtiles", "in.json"])?.show_density
+    assert options_of(["-av", "-o", "o.mbtiles", "in.json"])?.style.by_area
+    assert options_of(["--calculate-feature-density", "-o", "o.mbtiles", "in.json"])?.style.shows_density
     assert options_of(["-at", "-o", "o.mbtiles", "in.json"])?.end_early
     assert options_of(["-ah", "-aR", "-o", "o.mbtiles", "in.json"])?.hilbert
     assert options_of(["--no-simplification-of-shared-nodes", "-o", "o.mbtiles", "in.json"])?.keep_nodes
 }
 
 test "drawing polygons as labels is a choice" {
-    assert !options_of(["-ap", "-o", "o.mbtiles", "in.json"])?.label_polygons
-    assert options_of(["-aP", "-o", "o.mbtiles", "in.json"])?.label_polygons
-    assert options_of(["--convert-polygons-to-label-points", "-o", "o.mbtiles", "in.json"])?.label_polygons
+    assert !options_of(["-ap", "-o", "o.mbtiles", "in.json"])?.style.labels
+    assert options_of(["-aP", "-o", "o.mbtiles", "in.json"])?.style.labels
+    assert options_of(["--convert-polygons-to-label-points", "-o", "o.mbtiles", "in.json"])?.style.labels
 }
 
 test "sharing borders is a choice" {
-    assert !options_of(["-ar", "-o", "o.mbtiles", "in.json"])?.share_borders
-    assert options_of(["-ab", "-o", "o.mbtiles", "in.json"])?.share_borders
-    assert options_of(["--detect-shared-borders", "-o", "o.mbtiles", "in.json"])?.share_borders
+    assert !options_of(["-ar", "-o", "o.mbtiles", "in.json"])?.style.shares_borders
+    assert options_of(["-ab", "-o", "o.mbtiles", "in.json"])?.style.shares_borders
+    assert options_of(["--detect-shared-borders", "-o", "o.mbtiles", "in.json"])?.style.shares_borders
 }
 
 test "turning lines around is a choice" {
-    assert !options_of(["--reverse-source-polygon-winding", "-o", "o.mbtiles", "in.json"])?.turn_lines
-    assert options_of(["-ar", "-o", "o.mbtiles", "in.json"])?.turn_lines
-    assert options_of(["--reverse", "-o", "o.mbtiles", "in.json"])?.turn_lines
+    assert !options_of(["--reverse-source-polygon-winding", "-o", "o.mbtiles", "in.json"])?.style.turns_lines
+    assert options_of(["-ar", "-o", "o.mbtiles", "in.json"])?.style.turns_lines
+    assert options_of(["--reverse", "-o", "o.mbtiles", "in.json"])?.style.turns_lines
 }
 
 test "drawing low zooms as stairs is a choice" {
-    assert !options_of(["-o", "o.mbtiles", "in.json"])?.draw_stairs
-    assert options_of(["-aL", "-o", "o.mbtiles", "in.json"])?.draw_stairs
-    assert options_of(["--grid-low-zooms", "-o", "o.mbtiles", "in.json"])?.draw_stairs
+    assert !options_of(["-o", "o.mbtiles", "in.json"])?.style.stairs
+    assert options_of(["-aL", "-o", "o.mbtiles", "in.json"])?.style.stairs
+    assert options_of(["--grid-low-zooms", "-o", "o.mbtiles", "in.json"])?.style.stairs
 }
 
 test "which rings are outsides is a choice, and following the source wins" {
-    assert options_of(["-o", "o.mbtiles", "in.json"])?.outsides == .First
-    assert options_of(["--reverse-source-polygon-winding", "-o", "o.mbtiles", "in.json"])?.outsides == .Clockwise
-    assert options_of(["-pwW", "-o", "o.mbtiles", "in.json"])?.outsides == .Counterclockwise
-    assert options_of(["-pWw", "-o", "o.mbtiles", "in.json"])?.outsides == .Counterclockwise
+    assert options_of(["-o", "o.mbtiles", "in.json"])?.style.outsides == .First
+    assert options_of(["--reverse-source-polygon-winding", "-o", "o.mbtiles", "in.json"])?.style.outsides == .Clockwise
+    assert options_of(["-pwW", "-o", "o.mbtiles", "in.json"])?.style.outsides == .Counterclockwise
+    assert options_of(["-pWw", "-o", "o.mbtiles", "in.json"])?.style.outsides == .Counterclockwise
 }
 
 test "gamma is a choice, from 0 up" {
-    assert options_of(["-o", "o.mbtiles", "in.json"])?.gamma == 0.0
-    assert options_of(["-g2.5", "-o", "o.mbtiles", "in.json"])?.gamma == 2.5
+    assert options_of(["-o", "o.mbtiles", "in.json"])?.style.gamma == 0.0
+    assert options_of(["-g2.5", "-o", "o.mbtiles", "in.json"])?.style.gamma == 2.5
     assert stop_of(["--gamma=x", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
     assert stop_of(["--gamma=-1", "-o", "o.mbtiles", "in.json"]).status == command.UNSUPPORTED
 }
 
 test "a share of the features up to 100 percent can be thinned out by density" {
-    assert options_of(["--preserve-point-density-threshold=8", "-o", "o.mbtiles", "in.json"])?.hole_density == 8
-    assert options_of(["--drop-denser=100", "-o", "o.mbtiles", "in.json"])?.drop_denser == 100
+    assert options_of(["--preserve-point-density-threshold=8", "-o", "o.mbtiles", "in.json"])?.style.hole_density == 8
+    assert options_of(["--drop-denser=100", "-o", "o.mbtiles", "in.json"])?.style.denser == 100
     assert stop_of(["--drop-denser=101", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
     assert stop_of(["--drop-denser=x", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
 }
 
 test "gamma can go up as needed, along with other ways to make tiles smaller" {
-    assert !options_of(["-g2", "-o", "o.mbtiles", "in.json"])?.raise_gamma
+    assert !options_of(["-g2", "-o", "o.mbtiles", "in.json"])?.style.raises_gamma
     let o: Options = options_of(["-aGs", "-o", "o.mbtiles", "in.json"])?
-    assert o.raise_gamma && o.shrink() == .DropDensest
+    assert o.style.raises_gamma && o.style.shrink == .DropDensest
 }
 
 test "lines and polygons are thinned out only if that is a choice" {
     let o: Options = options_of(["-al", "-o", "o.mbtiles", "in.json"])?
-    assert o.thinned.lines && !o.thinned.polygons
-    assert options_of(["--drop-polygons", "-o", "o.mbtiles", "in.json"])?.thinned.polygons
+    assert o.style.thinned.lines && !o.style.thinned.polygons
+    assert options_of(["--drop-polygons", "-o", "o.mbtiles", "in.json"])?.style.thinned.polygons
 }
 
 test "extra detail is a choice, up to 30" {
@@ -115,9 +115,9 @@ test "extra detail is a choice, up to 30" {
 }
 
 test "joining lines across the antimeridian is a choice" {
-    assert !options_of(["-o", "o.mbtiles", "in.json"])?.join_jumps
-    assert options_of(["-aw", "-o", "o.mbtiles", "in.json"])?.join_jumps
-    assert options_of(["--detect-longitude-wraparound", "-o", "o.mbtiles", "in.json"])?.join_jumps
+    assert !options_of(["-o", "o.mbtiles", "in.json"])?.style.joins_jumps
+    assert options_of(["-aw", "-o", "o.mbtiles", "in.json"])?.style.joins_jumps
+    assert options_of(["--detect-longitude-wraparound", "-o", "o.mbtiles", "in.json"])?.style.joins_jumps
 }
 
 test "tiles have usual limits, which can be changed or lifted" {
@@ -134,19 +134,19 @@ test "tiles have usual limits, which can be changed or lifted" {
 }
 
 test "features are only dropped or merged when asked to" {
-    assert options_of(["-ad", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropInZoom
-    assert options_of(["--drop-fraction-as-needed", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropInZoom
-    assert options_of(["-pd", "-ad", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropInTile
-    assert options_of(["-pd", "-an", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropSmallest
-    assert options_of(["-an", "-as", "-o", "o.mbtiles", "in.json"])?.shrink() == .DropDensest
-    assert options_of(["-an", "-aS", "-o", "o.mbtiles", "in.json"])?.shrink() == .MergeDensest
-    assert options_of(["-ad", "--coalesce-smallest-as-needed", "-o", "o.mbtiles", "in.json"])?.shrink() == .MergeSmallest
-    assert options_of(["-aD", "-o", "o.mbtiles", "in.json"])?.shrink() == .MergeInZoom
-    assert options_of(["-o", "o.mbtiles", "in.json"])?.shrink() == .Coarser
+    assert options_of(["-ad", "-o", "o.mbtiles", "in.json"])?.style.shrink == .DropInZoom
+    assert options_of(["--drop-fraction-as-needed", "-o", "o.mbtiles", "in.json"])?.style.shrink == .DropInZoom
+    assert options_of(["-pd", "-ad", "-o", "o.mbtiles", "in.json"])?.style.shrink == .DropInTile
+    assert options_of(["-pd", "-an", "-o", "o.mbtiles", "in.json"])?.style.shrink == .DropSmallest
+    assert options_of(["-an", "-as", "-o", "o.mbtiles", "in.json"])?.style.shrink == .DropDensest
+    assert options_of(["-an", "-aS", "-o", "o.mbtiles", "in.json"])?.style.shrink == .MergeDensest
+    assert options_of(["-ad", "--coalesce-smallest-as-needed", "-o", "o.mbtiles", "in.json"])?.style.shrink == .MergeSmallest
+    assert options_of(["-aD", "-o", "o.mbtiles", "in.json"])?.style.shrink == .MergeInZoom
+    assert options_of(["-o", "o.mbtiles", "in.json"])?.style.shrink == .Coarser
 }
 
 test "features are sorted by each option in turn" {
-    let how = options_of(["-aco", "--order-descending-by=a", "--order-smallest-first", "-o", "o.mbtiles", "in.json"])?.arrangement
+    let how = options_of(["-aco", "--order-descending-by=a", "--order-smallest-first", "-o", "o.mbtiles", "in.json"])?.style.arrangement
     assert how.groups && how.merges && how.by.len() == 2
     assert how.by[0].descending && how.by[0].by is .Attribute(_) && !how.by[1].descending && how.by[1].by is .Size
 }
@@ -260,7 +260,7 @@ test "coordinates are degrees unless -s says web map meters" {
 }
 
 test "tiny polygons can be turned off or given a size" {
-    assert options_of(["-ps", "-pt", "--tiny-polygon-size=5", "-o", "o.mbtiles", "in.json"])?.tiny_size == 5
+    assert options_of(["-ps", "-pt", "--tiny-polygon-size=5", "-o", "o.mbtiles", "in.json"])?.style.tiny_size == 5
     assert stop_of(["-ps", "-pt", "--tiny-polygon-size=x", "-o", "o.mbtiles", "in.json"]).message == "--tiny-polygon-size must be a number (got x)"
 }
 
@@ -282,15 +282,15 @@ test "zooms are only added when asked to, up to a number or as many as it takes"
 
 test "clustering has a distance and a last zoom, which can be the one below the highest" {
     let plain = options_of(["-K10", "-o", "o.mbtiles", "in.json"])?
-    assert plain.clustering.distance == 10 && plain.clustering.end == 25 && !plain.clustering.keeps_place
-    assert options_of(["-K10", "-k3", "-o", "o.mbtiles", "in.json"])?.clustering.end == 4
+    assert plain.style.clustering.distance == 10 && plain.style.clustering.end == 25 && !plain.style.clustering.keeps_place
+    assert options_of(["-K10", "-k3", "-o", "o.mbtiles", "in.json"])?.style.clustering.end == 4
     assert options_of(["-K10", "-kg", "-aa", "-o", "o.mbtiles", "in.json"])?.cluster_below_highest
     assert stop_of(["-K256", "-o", "o.mbtiles", "in.json"]).message == "--cluster-distance can be at most 255"
-    assert options_of(["-aC", "-aS", "-o", "o.mbtiles", "in.json"])?.shrink() == .ClusterDensest
+    assert options_of(["-aC", "-aS", "-o", "o.mbtiles", "in.json"])?.style.shrink == .ClusterDensest
 }
 
 test "a multiplier is at least 1, and changes what the metadata says about thinning" {
     let o = options_of(["--retain-points-multiplier=3", "--preserve-multiplier-density-threshold", "64", "-o", "o.mbtiles", "in.json"])?
-    assert o.multiplier.times == 3 && o.multiplier.density == 64 && !o.default_thinning(o.maxzoom)
+    assert o.style.multiplier.times == 3 && o.style.multiplier.density == 64 && !o.default_thinning(o.maxzoom)
     assert stop_of(["--retain-points-multiplier=0", "-o", "o.mbtiles", "in.json"]).message == "--retain-points-multiplier must be at least 1"
 }

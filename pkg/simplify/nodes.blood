@@ -43,7 +43,7 @@ pub fn NodeSearch.new(points: u64) -> NodeSearch {
     NodeSearch { once: Bits.new(points * 8), again: Bits.new(points * 8), passes: [], copies: std.Map.new(), forced: [] }
 }
 
-/// The first round. Call it for every line, and only then `visit`. No point repeats the one before.
+/// The first round. Call it for every line and ring, and only then `visit`. No point repeats the one before.
 pub fn NodeSearch.count(mut s: NodeSearch, line: [geo.WorldPoint]) {
     for p in line {
         let mixed: u64 = mix(place_of(p))
@@ -51,14 +51,16 @@ pub fn NodeSearch.count(mut s: NodeSearch, line: [geo.WorldPoint]) {
     }
 }
 
-/// The second round. Call it for every line again, and then `finish`.
-pub fn NodeSearch.visit(mut s: NodeSearch, line: [geo.WorldPoint]) {
-    let before: u64 = NOWHERE
+/// The second round. Call it for every line and ring again, and then `finish`. A `ring` goes on from its last point to its
+/// first, which is not repeated.
+pub fn NodeSearch.visit(mut s: NodeSearch, line: [geo.WorldPoint], ring: bool) {
+    if line.len() == 0 { return }
+    let last: u64 = line.len() - 1
+    let before: u64 = if ring { mix(place_of(line[last])) } else { NOWHERE }
     for i in 0..line.len() {
-        let place: u64 = place_of(line[i])
-        let mixed: u64 = mix(place)
+        let mixed: u64 = mix(place_of(line[i]))
         if s.again.has(mixed) {
-            let after: u64 = if i + 1 < line.len() { mix(place_of(line[i + 1])) } else { NOWHERE }
+            let after: u64 = if i < last { mix(place_of(line[i + 1])) } else if ring { mix(place_of(line[0])) } else { NOWHERE }
             s.pass(line[i], before.wrapping_add(after))
         }
         before = mixed
@@ -118,29 +120,4 @@ priv fn mix(v: u64) -> u64 {
 /// A place that is always a shared node, whether or not it appears in different vertex triples.
 pub fn NodeSearch.force_point(mut s: NodeSearch, p: geo.WorldPoint) {
     s.forced.push(wrapped(p))
-}
-
-/// The first round over a polygon ring, whose last point is not repeated. The triples wrap around.
-pub fn NodeSearch.count_ring(mut s: NodeSearch, points: [geo.WorldPoint]) {
-    let n: u64 = points.len()
-    for i in 0..n {
-        let mixed: u64 = mix(place_of(points[i]))
-        if !s.once.add(mixed) { let _ = s.again.add(mixed) }
-    }
-}
-
-/// The second round over a polygon ring, whose last point is not repeated.
-pub fn NodeSearch.visit_ring(mut s: NodeSearch, points: [geo.WorldPoint]) {
-    let n: u64 = points.len()
-    if n == 0 { return }
-    let before: u64 = mix(place_of(points[n - 1]))
-    for i in 0..n {
-        let place: u64 = place_of(points[i])
-        let mixed: u64 = mix(place)
-        if s.again.has(mixed) {
-            let after: u64 = mix(place_of(points[(i + 1) % n]))
-            s.pass(points[i], before.wrapping_add(after))
-        }
-        before = mixed
-    }
 }

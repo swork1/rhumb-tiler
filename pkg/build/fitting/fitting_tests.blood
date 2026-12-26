@@ -12,7 +12,7 @@ fn rounds(mut fs: Features, move limits: Limits) -> (str, Reduced) fails { TooBi
 
 /// The same, where tiles that are too big get smaller by `shrink`.
 fn rounds_with(mut fs: Features, shrink: Shrink, move limits: Limits) -> (str, Reduced) fails { TooBig, BadCommand } {
-    fs.shrink_by(shrink)
+    fs.style.shrink = shrink
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
     let fit = ZoomFit.new(move limits, ONLY_0, 0)
@@ -52,7 +52,7 @@ test "a tile with too many features drops some, and then the zoom is done again"
 test "a tile with too many features spaces them out before it does anything else" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 14)
     for lon in [1.0f64, 1.0, 1.0, 1.0, 90.0] { fs.add(pt(lon, 1.0), "t") }
-    fs.space_out_as_needed()
+    fs.style.raises_gamma = true
     let (text, reduced) = rounds_with(mut fs, .DropInZoom, Limits { features: .Some(2), ..FREE })?
     assert text == "2spoiled|2"
     assert reduced.spaced_out == 3 && reduced.gamma == 1.0 && reduced.dropped == 0
@@ -62,7 +62,7 @@ test "a tile that draws nothing still counts what it leaves out" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 14)
     // Lines there and back that are too short to see. The first one stays, although nothing is left of it.
     for _ in 0..3u64 { fs.add(line(1, [(10.0, 0.0), (10.08, 0.0), (10.0, 0.0)]), "t") }
-    fs.space_out(1.0)
+    fs.style.gamma = 1.0
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     let (text, reduced) = rounds(mut fs, FREE.clone())?
     assert text == "" && reduced.spaced_out == 2
@@ -143,7 +143,7 @@ fn along(places: Vec<f64>) -> Features {
 
 test "gaps reach from the feature before, and are 0 at the same place" {
     let fs = along([1.0, 1.0, 3.0, 4.0])
-    fs.shrink_by(.DropDensest)
+    fs.style.shrink = .DropDensest
     fs.sort(.Geographic)
     let gaps = fs.measures.clone()
     assert gaps.len() == 4 && gaps[0] > gaps[2] && gaps[1] == 0
@@ -173,7 +173,7 @@ fn rounds_with_added_zoom(shrink: Shrink) -> (str, u8) fails { TooBig, BadComman
     let detail = geo.Detail { last: 12, below: 9 }
     let fs = row_of(40)
     fs.end_at(detail, 0)
-    fs.shrink_by(shrink)
+    fs.style.shrink = shrink
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
     let fit = ZoomFit.new(Limits { features: .Some(20), ..FREE }, ONLY_0, 0)
@@ -195,7 +195,7 @@ test "a point that comes once the tile is full cannot stand for others" {
     // The lines come first and fill the tile. The last kind of feature never gets in on the first try, so
     // nothing of it can go, and all three count towards the size of the tile.
     let fs = packed([line(1, [(-100.0, 60.0), (-90.0, 60.0)]), line(2, [(-100.0, 59.0), (-90.0, 59.0)]), line(3, [(-100.0, 58.0), (-90.0, 58.0)]), pt(100.0, -60.0), pt(101.0, -60.0), pt(102.0, -60.0)])
-    fs.shrink_by(.DropInZoom)
+    fs.style.shrink = .DropInZoom
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
     let tile: Tile = tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, Room { features: .Some(0), ..ANY_ROOM }, false)

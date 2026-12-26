@@ -17,12 +17,8 @@ pub fn kind_of(file: std.path.OsPath) -> Option<Kind> needs { std.sys.Fs } fails
         if start.len() >= 7 && start.view_range(0, 7) == b"PMTiles" { return .Some(.Pmtiles) }
         .None
     } catch {
-        std.sys.IoError { kind, path } => fail cannot_open(path, kind)
+        std.sys.IoError { kind, path } => fail command.cannot_open(path, kind)
     }
-}
-
-fn cannot_open(path: str, kind: std.sys.IoKind) -> command.Stop {
-    command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
 }
 
 /// A tileset being read. `close` it on every path, or the compiler objects.
@@ -103,7 +99,7 @@ priv fn Reader.get(mut r: Reader, want: Want) -> Got needs { std.sys.Fs } fails 
         if r.folders.len() > 0 { from_folder(r.folders[0], want, mut r.files, mut r.places, mut got)? }
         got
     } catch {
-        std.sys.IoError { kind, path: place } => fail cannot_open(place, kind)
+        std.sys.IoError { kind, path: place } => fail command.cannot_open(place, kind)
         folder.BadMetadata { path: file } => fail command.Stop { status: command.BAD_JSON, message: "$file: not an object with only text in it" }
         folder.Impossible { path: file } => fail command.Stop { status: command.IMPOSSIBLE, message: "$file: there is no such tile" }
         mbtiles.Impossible { row } => fail command.Stop { status: command.IMPOSSIBLE, message: "$path: impossible tile $row" }

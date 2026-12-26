@@ -11,7 +11,7 @@ fn valued(id: Option<u64>, lon: f64, value: Option<mvt.Value>) -> geojson.InputF
 /// What zoom 0 draws, with features in input order before they are arranged.
 fn arranged(features: [geojson.InputFeature], move how: Arrangement, cap: u64) -> Tile {
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
-    fs.arrange_by(move how)
+    fs.style.arrangement = move how
     for f in features { fs.add(f, "t") }
     fs.sort(.Input)
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
