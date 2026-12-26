@@ -34,6 +34,9 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
     if features.commands.before is .Some(_) { cut_features(features, z, grids) } else { place_on(mut features, range, z, grids) }
 }
 
+/// From about here on, features take most of the memory.
+const MANY_FEATURES: u64 = 1_000_000
+
 /// The same on these grids.
 fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> ZoomTiles {
     let placements = Placements.for_features(features.items.len())
@@ -93,8 +96,8 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
         placements.add(p.latest)
     }
     placements.sort()
-    // Lists that grew left holes behind, which would stay with the program.
-    let _ = std.mem.trim_heap()
+    // Lists that grew left holes behind, which would stay with the program. With few features they are small.
+    if features.items.len() > MANY_FEATURES { let _ = std.mem.trim_heap() }
     if thins { p.thinner.finish(mut placements, mut features, z) }
     looks.sort()
     features.find_gaps(looks, z)
