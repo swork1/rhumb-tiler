@@ -1,0 +1,39 @@
+/// What a filter sees of a feature.
+namespace filter
+
+/// What a feature has for one of the names in a filter.
+pub enum Attribute {
+    Missing,
+    Null,
+    Bool(bool),
+    Int(i64),
+    Uint(u64),
+    Number(f64),
+    Text(str),
+}
+
+/// What a filter sees under `name` if the feature at zoom `z` has no such attribute.
+pub fn stand_in(name: str, id: Option<u64>, kind: mvt.GeometryType, z: u8) -> Attribute {
+    match name {
+        "$$id" => if id is .Some(n) { .Uint(n) } else { .Missing },
+        "$$type" => match kind {
+            .Point => .Text("Point"),
+            .LineString => .Text("LineString"),
+            .Polygon => .Text("Polygon"),
+        },
+        "$$zoom" => .Uint(z.to_u64()),
+        _ => .Missing,
+    }
+}
+
+/// An attribute with a value in `tile`.
+pub fn stored(tile: [u8], value: mvt.StoredValue) -> Attribute {
+    match value {
+        .Null => .Null,
+        .Text(s) => .Text(std.text.from_utf8_lossy(tile[s.from..s.to])),
+        .Int(i) => .Int(i),
+        .Uint(u) => .Uint(u),
+        .Number(d) => .Number(d),
+        .Bool(b) => .Bool(b),
+    }
+}

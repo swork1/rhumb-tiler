@@ -1,0 +1,34 @@
+/// How far the features of the new tileset reach.
+namespace rhumb_join
+
+/// In world units.
+@derive(Copy)
+pub struct Reach {
+    columns: summary.Range,
+    /// The same with the western half moved to the east of the eastern half.
+    eastward: summary.Range,
+    rows: summary.Range,
+}
+
+pub fn Reach.new() -> Reach { Reach { columns: summary.Range.new(), eastward: summary.Range.new(), rows: summary.Range.new() } }
+
+/// Adds a point of a tile that is `extent` units across. What is outside of the tile counts as its edge.
+pub fn Reach.add(mut r: Reach, tile: geo.TileId, extent: u32, p: geo.TilePoint) {
+    let side: i64 = geo.TILE_SPAN / geo.tiles_across(tile.z).to_i64()
+    let x: i64 = side * tile.x.to_i64() + std.num.clamp(p.x.to_i64(), 0, extent.to_i64()) * side / extent.to_i64()
+    r.columns.add(x)
+    r.eastward.add(if x < geo.TILE_SPAN / 2 { x + geo.TILE_SPAN } else { x })
+    r.rows.add(side * tile.y.to_i64() + std.num.clamp(p.y.to_i64(), 0, extent.to_i64()) * side / extent.to_i64())
+}
+
+/// Whether no feature has a point.
+pub fn Reach.is_empty(r: Reach) -> bool { r.columns.min > r.columns.max }
+
+pub fn Reach.bounds(r: Reach) -> summary.Bounds { summary.box_of(r.columns, r.rows) }
+
+/// The narrower of the boxes with longitudes from -180 to 180 and from 0 to 360.
+pub fn Reach.adjusted(r: Reach) -> summary.Bounds {
+    let plain: summary.Bounds = r.bounds()
+    let turned: summary.Bounds = summary.box_of(r.eastward, r.rows)
+    if plain.max_lon - plain.min_lon <= turned.max_lon - turned.min_lon { plain } else { turned }
+}

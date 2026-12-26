@@ -49,7 +49,7 @@ fn Features.filter_names(fs: Features) -> Vec<Vec<Option<u64>>> {
 fn Features.passes(fs: Features, head: Head, z: u8, names: Vec<Option<u64>>, mut hidden: Vec<u64>) -> bool {
     hidden.clear()
     let .Some(f) = fs.filter else { return true }
-    let found: Vec<filter.Attribute> = [fs.stand_in(name, head, z) for name in f.names]
+    let found: Vec<filter.Attribute> = [filter.stand_in(name, head.id, head.kind(), z) for name in f.names]
     let seen: Vec<bool> = Vec.filled(names.len(), false)
     let next: u64 = head.properties
     while next < head.geometry {
@@ -58,37 +58,12 @@ fn Features.passes(fs: Features, head: Head, z: u8, names: Vec<Option<u64>>, mut
             // The first one with the name counts.
             if names[i] == .Some(p.number) && !seen[i] {
                 seen[i] = true
-                found[i] = fs.attribute_at(p.value)
+                found[i] = filter.stored(fs.packed.view_of(), mvt.stored_value(fs.packed.view_of(), p.value))
             }
         }
     }
     let place: u64 = fs.places[head.layer.to_u64()].to_u64()
     f.keeps(fs.layers[place].name, found, mut hidden)
-}
-
-/// What a filter sees under `name` if the feature has no such attribute.
-priv fn Features.stand_in(fs: Features, name: str, head: Head, z: u8) -> filter.Attribute {
-    match name {
-        "$$id" => if head.id is .Some(id) { .Uint(id) } else { .Missing },
-        "$$type" => match head.kind() {
-            .Point => .Text("Point"),
-            .LineString => .Text("LineString"),
-            .Polygon => .Text("Polygon"),
-        },
-        "$$zoom" => .Uint(z.to_u64()),
-        _ => .Missing,
-    }
-}
-
-priv fn Features.attribute_at(fs: Features, at: mvt.Span) -> filter.Attribute {
-    match mvt.stored_value(fs.packed.view_of(), at) {
-        .Null => .Null,
-        .Text(s) => .Text(std.text.from_utf8_lossy(fs.packed.view_of()[s.from..s.to])),
-        .Int(i) => .Int(i),
-        .Uint(u) => .Uint(u),
-        .Number(d) => .Number(d),
-        .Bool(b) => .Bool(b),
-    }
 }
 
 fn Filtered.leaves_out(f: Filtered, rank: u64) -> bool { f.left_out.len() > 0 && f.left_out[rank] }

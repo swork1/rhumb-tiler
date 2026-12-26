@@ -1,0 +1,45 @@
+/// Putting features that were read from a tile in a layer that is being filled.
+namespace mvt
+
+/// The kind of geometry with this number in tiles, if there is one.
+pub fn geometry_kind(code: u64) -> Option<GeometryType> {
+    match code {
+        1 => .Some(.Point),
+        2 => .Some(.LineString),
+        3 => .Some(.Polygon),
+        _ => .None,
+    }
+}
+
+/// Draws the latest feature with `steps` from a layer that is `extent` units across. Every ring ends up closed.
+pub fn Layer.add_steps(mut l: Layer, steps: [Step], extent: u32) fails { Damaged } {
+    let points: bool = l.features[l.features.len() - 1].geometry == .Point
+    // Whether the next step goes on with the part before it.
+    let goes_on: bool = false
+    for s in steps {
+        if s.action == .Close {
+            goes_on = false
+            continue
+        }
+        if !goes_on || (s.action == .Move && !points) { l.start_part() }
+        goes_on = true
+        l.add_point(geo.TilePoint { x: scaled(s.x, extent, l.extent)?, y: scaled(s.y, extent, l.extent)? })
+    }
+}
+
+/// Makes the layer this many units across, and moves everything in it to match.
+pub fn Layer.scale_to(mut l: Layer, extent: u32) fails { Damaged } {
+    for i in 0..l.points.len() {
+        l.points[i] = geo.TilePoint { x: scaled(l.points[i].x.to_i64(), l.extent, extent)?, y: scaled(l.points[i].y.to_i64(), l.extent, extent)? }
+    }
+    l.extent = extent
+}
+
+/// Rounds toward zero, as Tippecanoe does.
+priv fn scaled(v: i64, from: u32, to: u32) -> i32 fails { Damaged } {
+    // Nothing farther out can be stored again, and it would not fit in the numbers below.
+    if from == 0 || v > std.i32.MAX.to_i64() || v < std.i32.MIN.to_i64() { fail Damaged {} }
+    let moved: i64 = if from == to { v } else { v * to.to_i64() / from.to_i64() }
+    if moved > std.i32.MAX.to_i64() || moved < std.i32.MIN.to_i64() { fail Damaged {} }
+    moved.to_i32()
+}

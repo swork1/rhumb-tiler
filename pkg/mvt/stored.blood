@@ -8,6 +8,8 @@ pub struct StoredLayer {
     pub extent: u32,
     pub keys: Vec<Span>,
     pub values: Vec<StoredValue>,
+    /// Where each of the values is, as it is encoded.
+    pub encoded: Vec<Span>,
     pub features: Vec<Span>,
 }
 
@@ -55,7 +57,7 @@ pub fn read_layers(tile: [u8]) -> Vec<StoredLayer> fails { Damaged } {
 }
 
 priv fn read_layer(tile: [u8], message: Span) -> StoredLayer fails { Damaged } {
-    let layer = StoredLayer { name: Span { from: 0, to: 0 }, version: 0, extent: 0, keys: [], values: [], features: [] }
+    let layer = StoredLayer { name: Span { from: 0, to: 0 }, version: 0, extent: 0, keys: [], values: [], encoded: [], features: [] }
     let at: u64 = message.from
     while at < message.to {
         let field: Field = read_field(tile, mut at, message.to)?
@@ -63,7 +65,10 @@ priv fn read_layer(tile: [u8], message: Span) -> StoredLayer fails { Damaged } {
             1 => layer.name = field.span()?,
             2 => layer.features.push(field.span()?),
             3 => layer.keys.push(field.span()?),
-            4 => layer.values.push(read_value(tile, field.span()?)?),
+            4 => {
+                layer.values.push(read_value(tile, field.span()?)?)
+                layer.encoded.push(field.span()?)
+            }
             5 => layer.extent = field.small()?,
             15 => layer.version = field.small()?,
             _ => {}

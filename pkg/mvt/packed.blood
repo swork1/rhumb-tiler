@@ -1,0 +1,13 @@
+/// Tiles are usually stored compressed.
+namespace mvt
+
+/// Whether the data starts like gzip or zlib.
+pub fn is_packed(data: [u8]) -> bool {
+    data.len() > 2 && ((data[0] == 0x1f && data[1] == 0x8b) || (data[0] == 0x78 && data[1] == 0x9c))
+}
+
+/// Undoes the compression of data that `is_packed`.
+pub fn unpack(data: [u8]) -> Vec<u8> fails { Damaged } {
+    if data[0] == 0x1f { return std.compress.gzip.decompress(data, std.u64.MAX) catch { _ => fail Damaged {} } }
+    std.compress.deflate.inflate(data[2..data.len()], std.compress.deflate.Options { max_out: std.u64.MAX }) catch { _ => fail Damaged {} }
+}

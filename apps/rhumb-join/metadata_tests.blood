@@ -1,0 +1,29 @@
+namespace rhumb_join
+
+fn source(path: str, rows: [(str, str)]) -> (str, tileset.Metadata) {
+    (path.clone(), tileset.Metadata { rows: [mbtiles.Entry { name: name.clone(), value: value.clone() } for (name, value) in rows], notes: [] })
+}
+
+test "the last tileset to say something counts, and names and command lines add up" {
+    let s = gather([
+        source("a", [("name", "one"), ("description", "first"), ("attribution", "me"), ("center", "1.5,-2,3"), ("generator_options", "x"), ("maxzoom", "9")]),
+        source("b", [("name", "two"), ("description", "second"), ("generator_options", "y"), ("maxzoom", "12")]),
+    ], 10)
+    assert s.name == "one + two" && s.description == "second" && s.attribution == .Some("me")
+    assert s.center.0 == 1.5 && s.center.1 == -2.0 && s.commands == ["x", "y"]
+    assert s.notes == ["b: Warning: this tileset ends at zoom 10, and another one at zoom 9"]
+}
+
+test "a name that gets too long stays as it was" {
+    let long: str = std.text.repeat("n", 130)
+    assert gather([source("a", [("name", long.clone())]), source("b", [("name", long.clone())])], 9).name == long
+}
+
+test "descriptions come from the layers, and counts of each zoom add up" {
+    let json: str = "{\"vector_layers\":[{\"id\":\"a\",\"description\":\"about a\",\"fields\":{\"x\":\"Number\",\"y\":\"why\"}},{\"id\":\"b\",\"description\":\"\"}]}"
+    let counts: str = "[{},{\"dropped_by_rate\":2,\"tiny_polygons\":1}]"
+    let s = gather([source("a", [("json", json), ("strategies", counts.clone())]), source("b", [("json", "[broken"), ("strategies", counts)])], 9)
+    assert s.layers.len() == 1 && s.layers[0].name == "a" && s.layers[0].text == "about a"
+    assert s.attributes.len() == 1 && s.attributes[0].name == "y" && s.attributes[0].text == "why"
+    assert summary.left_out_text(s.left_out) == .Some("[{},{\"dropped_by_rate\":4,\"tiny_polygons\":2}]")
+}

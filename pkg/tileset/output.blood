@@ -70,6 +70,23 @@ pub fn Output.check(o: Output) needs { std.sys.Fs } fails { command.Stop } {
     }
 }
 
+/// Stops if the new tileset would replace one of `inputs`, which are still needed.
+pub fn Output.spare(o: Output, inputs: [std.path.OsPath]) needs { std.sys.Fs } fails { command.Stop } {
+    try {
+        if !std.sys.Fs.exists(o.path)? { return }
+        let own: std.sys.Stat = std.sys.Fs.stat(o.path)?
+        for input in inputs {
+            let other: std.sys.Stat = std.sys.Fs.stat_follow_os(input)?
+            if other.inode == own.inode && other.inode_hi == own.inode_hi && other.dev == own.dev {
+                fail command.Stop { status: command.USAGE, message: "${input.to_str_lossy()}: the new tileset can't replace one that it is made from" }
+            }
+        }
+    } catch {
+        std.sys.IoError { kind, path } => fail cannot_open(path, kind)
+        command.Stop { status, message } => fail command.Stop { status, message }
+    }
+}
+
 /// Removes what may be replaced. With both `--force` and `--allow-existing`, a folder keeps its tiles, as in Tippecanoe.
 pub fn Output.clear(o: Output) needs { std.sys.Fs } fails { command.Stop } {
     if !o.replace { return }

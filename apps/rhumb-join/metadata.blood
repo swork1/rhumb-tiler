@@ -1,0 +1,152 @@
+/// The metadata of the new tileset, from that of the old ones.
+namespace rhumb_join
+
+/// What the old tilesets say. Unless it says otherwise, the last one to say something counts.
+pub struct Said {
+    /// All of their names, as long as they stay short enough.
+    pub name: str,
+    pub description: str,
+    pub attribution: Option<str>,
+    /// Longitude and latitude.
+    pub center: (f64, f64),
+    /// The description of each layer that has one.
+    pub layers: Vec<summary.Description>,
+    /// The first one for each attribute counts.
+    pub attributes: Vec<summary.Description>,
+    /// The command lines that they were all made with.
+    pub commands: Vec<str>,
+    /// What each zoom left out in all of them, in the order of `summary.REASONS`.
+    pub left_out: Vec<[u64; 9]>,
+    /// What to tell the user about them.
+    pub notes: Vec<str>,
+}
+
+/// Names stay shorter than this, in bytes.
+const LONGEST_NAME: u64 = 255
+
+/// Takes together what the tilesets at these paths say.
+pub fn gather(sources: [(str, tileset.Metadata)], maxzoom: u8) -> Said {
+    let s = Said { name: "", description: "", attribution: .None, center: (0.0, 0.0), layers: [], attributes: [], commands: [], left_out: [], notes: [] }
+    let highest: Option<u64> = .None
+    for (path, metadata) in sources {
+        for note in metadata.notes { s.notes.push("$path: $note") }
+        for row in metadata.rows {
+            match row.name {
+                "maxzoom" => {
+                    let own: u64 = std.num.min(std.num.parse_u64(row.value) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }, maxzoom.to_u64())
+                    if highest is .Some(h) {
+                        if h != own { s.notes.push("$path: Warning: this tileset ends at zoom $own, and another one at zoom $h") }
+                        own = std.num.max(own, h)
+                    }
+                    highest = .Some(own)
+                }
+                "center" => s.add_center(row.value),
+                "attribution" => s.attribution = .Some(row.value.clone()),
+                "description" => s.description = row.value.clone(),
+                "name" => s.add_name(row.value),
+                "json" => s.add_layers(row.value),
+                "generator_options" => if row.value != "" { s.commands.push(row.value.clone()) },
+                "strategies" => s.add_left_out(row.value),
+                _ => {}
+            }
+        }
+    }
+    s
+}
+
+priv fn Said.add_center(mut s: Said, text: str) {
+    let numbers: Vec<str> = [part.clone() for part in text.split(",")]
+    if mvt.leading_number(numbers[0]) is .Some(lon) { s.center.0 = lon } else { return }
+    if numbers.len() > 1 { if mvt.leading_number(numbers[1]) is .Some(lat) { s.center.1 = lat } }
+}
+
+priv fn Said.add_name(mut s: Said, name: str) {
+    let longer: str = if s.name == "" { name.clone() } else { "${s.name} + $name" }
+    if s.name == "" || longer.len() < LONGEST_NAME { s.name = longer }
+}
+
+/// Reads the descriptions of layers and attributes in `vector_layers`.
+priv fn Said.add_layers(mut s: Said, json: str) {
+    let doc = std.json.Doc.parse(json) catch { std.json.Bad { .. } => return }
+    let .Some(list) = doc.root().get("vector_layers") else { return }
+    for i in 0..list.len() {
+        let .Some(layer) = list.at(i) else { continue }
+        if text_at(layer, "id") is .Some(name) {
+            let text: str = text_at(layer, "description") ?? ""
+            if text != "" { s.layers.push(summary.Description { name, text }) }
+        }
+        let .Some(fields) = layer.get("fields") else { continue }
+        if !fields.is_object() { continue }
+        let it = fields.fields()
+        while it.next(fields) is .Some(f) {
+            // Other fields have their type here.
+            let text: str = f.value.as_str() ?? continue
+            if !is_type(text) { s.attributes.push(summary.Description { name: f.key_str(), text }) }
+        }
+    }
+}
+
+/// Whether this is what `vector_layers` has for an attribute without a description.
+priv fn is_type(text: str) -> bool {
+    match text {
+        "Number" | "String" | "Boolean" | "Mixed" => true,
+        _ => false,
+    }
+}
+
+priv fn text_at(node: std.json.DocNode, name: str) -> Option<str> {
+    let .Some(value) = node.get(name) else { return .None }
+    value.as_str()
+}
+
+/// Adds up what each zoom left out.
+priv fn Said.add_left_out(mut s: Said, json: str) {
+    let doc = std.json.Doc.parse(json) catch { std.json.Bad { .. } => return }
+    if !doc.root().is_array() { return }
+    for z in 0..doc.root().len() {
+        let .Some(zoom) = doc.root().at(z) else { continue }
+        for i in 0..summary.REASONS.len() {
+            let .Some(count) = zoom.get(summary.REASONS[i]) else { continue }
+            let n: u64 = count.as_u64() ?? continue
+            for _ in s.left_out.len()..std.num.max(z + 1, s.left_out.len()) { s.left_out.push([0; 9]) }
+            s.left_out[z][i] = std.u64.saturating_add(s.left_out[z][i], n)
+        }
+    }
+}
+
+/// The rows for the new tileset. `words` is the command line, program name first.
+pub fn metadata_rows(o: Options, said: Said, move joined: Joiner, words: [str]) -> Vec<mbtiles.Entry> {
+    let Joiner { layers, reach, .. } = move joined
+    let shown: Vec<summary.Layer> = []
+    for l in move layers {
+        let JoinedLayer { about, .. } = move l
+        if about.kinds.total() == 0 { continue }
+        for d in said.layers { if d.name == about.name { about.description = d.text.clone() } }
+        shown.push(move about)
+    }
+    shown.sort_by { (a: summary.Layer, b: summary.Layer) -> std.Ordering => summary.compare_str(a.name, b.name) }
+    // The zooms that have features, whatever the old tilesets say.
+    let minzoom: u8 = if shown.len() > 0 { std.u8.MAX } else { 0 }
+    let maxzoom: u8 = 0
+    for l in shown {
+        minzoom = std.num.min(minzoom, l.minzoom)
+        maxzoom = std.num.max(maxzoom, l.maxzoom)
+    }
+    let rules = summary.Rules { descriptions: said.attributes.clone(), limits: o.stats }
+    let center = summary.Center { lon: said.center.0, lat: said.center.1, zoom: maxzoom }
+    let commands: Vec<str> = said.commands.clone()
+    commands.push(command.command_line(words))
+    tileset.About {
+        name: chosen(o.name, said.name),
+        description: chosen(o.description, said.description),
+        attribution: if (o.attribution ?? "") != "" { o.attribution.clone() } else { said.attribution.clone() },
+        summary: summary.describe(shown, rules, reach.bounds(), reach.adjusted(), center, minzoom),
+        strategies: summary.left_out_text(said.left_out),
+        decisions: .None,
+        generator: "rhumb-join",
+        commands: std.text.join(commands, "; "),
+    }.rows()
+}
+
+/// What the user asked for, or else what the old tilesets have.
+priv fn chosen(asked: Option<str>, said: str) -> str { if (asked ?? "") != "" { (asked ?? "").clone() } else { said.clone() } }

@@ -1,0 +1,32 @@
+namespace rhumb_join
+
+fn row_of(text: str, skip_empty: bool) -> Table fails { csv.Problem } {
+    let t = Table.new()
+    t.add_row(csv.split(std.bytes.of_str(text))?, skip_empty)
+    t
+}
+
+/// The text of a value, with its type if it is not a number.
+fn shown(t: Table, column: u64) -> str {
+    let .Some(cell) = t.cell(0, column) else { return "nothing" }
+    if cell.value is .String(s) { "text $s" } else { cell.value.text() }
+}
+
+test "unquoted numbers are numbers, and statistics show them as they were" {
+    let t = row_of("key,1,1.50,007,\"12\",-3,1e3,abc,12345678901234567890", false)?
+    assert [shown(t, i) for i in 0..8] == ["1", "1.5", "text 007", "text 12", "-3", "1000", "text abc", "12345678901234567890"]
+    let .Some(cell) = t.cell(0, 1) else { fail csv.Problem.Encoding }
+    assert cell.text == "1.50"
+}
+
+test "empty fields are empty texts unless they are to be left out" {
+    assert shown(row_of("key,", false)?, 0) == "text "
+    assert shown(row_of("key,", true)?, 0) == "nothing"
+    assert shown(row_of("key,\"\"", true)?, 0) == "text "
+}
+
+test "the first row for a key counts" {
+    let t = row_of("key,1", false)?
+    t.add_row(csv.split(b"key,2")?, false)
+    assert t.row_for("key") == .Some(0) && t.row_for("other") is .None && shown(t, 0) == "1"
+}

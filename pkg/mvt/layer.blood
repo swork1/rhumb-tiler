@@ -4,6 +4,8 @@ namespace mvt
 /// One layer being filled. Start a feature, then add its properties, parts, and points.
 pub struct Layer {
     pub name: str,
+    /// The version of the format that it says it follows.
+    pub version: u32,
     pub extent: u32,
     features: Vec<Feature>,
     tags: Vec<Tag>,
@@ -13,7 +15,7 @@ pub struct Layer {
 }
 
 pub fn Layer.new(name: str, extent: u32) -> Layer {
-    Layer { name: name.clone(), extent, features: [], tags: [], values: std.bytes.Bytes.new(), parts: [], points: [] }
+    Layer { name: name.clone(), version: 2, extent, features: [], tags: [], values: std.bytes.Bytes.new(), parts: [], points: [] }
 }
 
 /// How many features the layer has.
@@ -68,7 +70,7 @@ pub fn push_layer(mut tile: std.bytes.Bytes, layer: Layer, names: [str]) {
 /// Encodes one Layer message, without the tile's field key.
 priv fn encode_layer(layer: Layer, names: [str]) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
-    push_uint_field(mut out, 15, 2)
+    push_uint_field(mut out, 15, layer.version.to_u64())
     push_str_field(mut out, 1, layer.name)
     push_uint_field(mut out, 5, layer.extent.to_u64())
     // The tables of tag numbers, by key and by tag.

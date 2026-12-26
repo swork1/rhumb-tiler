@@ -1,0 +1,34 @@
+namespace mvt
+
+fn moved(x: i64, y: i64) -> Step { Step { action: .Move, x, y } }
+fn line(x: i64, y: i64) -> Step { Step { action: .Line, x, y } }
+const CLOSE: Step = Step { action: .Close, x: 0, y: 0 }
+
+fn drawn(kind: GeometryType, steps: [Step], from: u32, to: u32) -> Layer fails { Damaged } {
+    let l = Layer.new("a", to)
+    l.start_feature(.None, kind)
+    l.add_steps(steps, from)?
+    l
+}
+
+test "steps come back as they were" {
+    let ring: Vec<Step> = [moved(0, 0), line(9, 0), line(9, -9), CLOSE, moved(1, 1), line(2, 1), line(2, 2), CLOSE]
+    assert drawn(.Polygon, ring, 4096, 4096)?.steps_of(0) == ring
+    let lines: Vec<Step> = [moved(5, 5), line(6, 6), moved(7, 7), line(8, 8)]
+    assert drawn(.LineString, lines, 4096, 4096)?.steps_of(0) == lines
+    let points = drawn(.Point, [moved(5, 5), moved(6, 6)], 4096, 4096)?
+    assert points.part_count(0) == 1 && points.steps_of(0) == [moved(5, 5), moved(6, 6)]
+}
+
+test "features and layers scale toward zero" {
+    let l = drawn(.LineString, [moved(-3, 3), line(8, 1)], 4096, 2048)?
+    assert l.steps_of(0) == [moved(-1, 1), line(4, 0)]
+    l.scale_to(4096)?
+    assert l.extent == 4096 && l.steps_of(0) == [moved(-2, 2), line(8, 0)]
+}
+
+test "places that do not fit and layers without a width are refused" {
+    assert (try drawn(.Point, [moved(2_147_483_648, 0)], 4096, 4096)) is .Err(_)
+    assert (try drawn(.Point, [moved(2_147_483_647, 0)], 4096, 8192)) is .Err(_)
+    assert (try drawn(.Point, [moved(1, 0)], 0, 4096)) is .Err(_)
+}
