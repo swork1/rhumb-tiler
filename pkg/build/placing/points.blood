@@ -1,0 +1,51 @@
+/// Placing features made of points in the tiles of one zoom, and thinning them out.
+namespace build
+
+struct PointPlacer {
+    z: u8,
+    detail: u8,
+    /// Whether this zoom thins out features.
+    thins: bool,
+    inner: Inner,
+    thinner: Thinner,
+    /// What the latest feature draws, of any kind.
+    latest: Vec<Placement> = [],
+    /// Scratch space.
+    points: Vec<geo.WorldPoint> = [],
+    spots: Vec<geo.Spot> = [],
+}
+
+/// Fills `latest` with what the zoom draws of the points that `head` starts, or nothing if it is `over` them. Returns
+/// whether the next zoom can have any to draw.
+fn PointPlacer.place(mut p: PointPlacer, features: Features, head: Head, rank: u32, layer: u32, over: bool, mut looks: Looks) -> bool {
+    features.read_points(head, mut p.points)
+    features.spots(p.points.view_of(), p.z, mut p.spots)
+    place_all(mut p.latest, p.spots, rank, layer, p.detail)
+    // What this zoom could draw, the next one can too, even if the feature starts at a higher zoom.
+    let goes_on: bool = p.latest.len() > 0 && p.z < head.zooms.max
+    if p.z > head.zooms.max {
+        p.latest.clear()
+        return goes_on
+    }
+    if looks.wanted {
+        p.thinner.list_tiles(p.latest)
+        p.thinner.note(mut looks, p.points, rank, p.z)
+    }
+    if over { p.latest.clear() } else if p.thins { p.thin(features, rank, layer) }
+    goes_on
+}
+
+/// Takes out what this zoom thins out of the latest feature.
+priv fn PointPlacer.thin(mut p: PointPlacer, features: Features, rank: u32, layer: u32) {
+    if features.is_thinned(rank, p.z) {
+        p.thinner.skip(mut p.latest)
+        p.thinner.count_nearby(p.points, rank, layer, true, p.z)
+    } else if !features.starts_itself(rank) {
+        if features.has_zooms {
+            p.thinner.list_tiles(p.latest)
+            p.thinner.count_nearby(p.points, rank, layer, false, p.z)
+        }
+        p.thinner.keep(p.latest)
+    }
+    p.inner.note(features.items[rank.to_u64()].key)
+}

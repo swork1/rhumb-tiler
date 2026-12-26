@@ -37,10 +37,6 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
 /// The same on these grids.
 fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> ZoomTiles {
     let placements = Placements.for_features(features.items.len())
-    // What the latest feature draws.
-    let latest: Vec<Placement> = []
-    let points: Vec<geo.WorldPoint> = []
-    let spots: Vec<geo.Spot> = []
     let stairs: bool = features.style.stairs && z < range.max
     let tolerance: Option<f64> = features.tolerance.at(z, range)
     let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.style.arrangement.merges || features.depth.most is .Some(_))
@@ -53,7 +49,6 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     let reduces: bool = !features.style.stairs && (features.style.tiny_mode == .Always || (features.style.tiny_mode == .NotAtMax && z != range.max))
     let polygons = Polygons.new(z, grids, tolerance, reduces)
     polygons.stairs = stairs
-    let thinner = Thinner.new(features)
     let filtered: Filtered = features.filter_at(z)
     // If more points stay than the drop rate allows, each tile chooses them later.
     let thins: bool = !features.thins_in_tiles() && features.thins_at(z)
@@ -61,22 +56,22 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     let from_polygons: Vec<Placement> = []
     let goes_on: bool = place_polygons(mut polygons, features, mut from_polygons, mut looks, filtered)
     let next_polygon: u64 = 0
-    let inner: Inner = if thins { Inner.new(features, z, looks) } else { Inner {} }
-    if thins { for l in polygons.undrawn { if !features.starts_itself(l.rank) { thinner.look(l) } } }
+    let p = PointPlacer { z, detail: grids.drawn, thins, inner: if thins { Inner.new(features, z, looks) } else { Inner {} }, thinner: Thinner.new(features) }
+    if thins { for l in polygons.undrawn { if !features.starts_itself(l.rank) { p.thinner.look(l) } } }
     for i in 0..features.items.len() {
         let rank: u32 = i.to_u32()
-        if inner.leaves_out(features.items[i].key) && features.is_thinned(rank, z) {
-            thinner.thinned_out += 1
+        if p.inner.leaves_out(features.items[i].key) && features.is_thinned(rank, z) {
+            p.thinner.thinned_out += 1
             continue
         }
         let head: Head = features.head(features.items[i].at)
-        latest.clear()
+        p.latest.clear()
         if head.kind() == .Polygon {
             while next_polygon < from_polygons.len() && from_polygons[next_polygon].rank == rank {
-                latest.push(from_polygons[next_polygon])
+                p.latest.push(from_polygons[next_polygon])
                 next_polygon += 1
             }
-            placements.add(latest)
+            placements.add(p.latest)
             continue
         }
         let layer: u32 = features.places[head.layer.to_u64()]
@@ -88,47 +83,24 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
             if lines.cut(features, head) && z < head.zooms.max { goes_on = true }
             lines.note(mut looks, rank)
             if over { continue }
-            lines.place(mut latest, rank, layer, polygons.edges, features)
-            placements.add(latest)
+            lines.place(mut p.latest, rank, layer, polygons.edges, features)
+            placements.add(p.latest)
             if features.style.shrink.merges() { lines.save(rank) }
-            if thins && !features.starts_itself(rank) { lines.look(mut thinner, rank, layer) }
+            if thins && !features.starts_itself(rank) { lines.look(mut p.thinner, rank, layer) }
             continue
         }
-        features.read_points(head, mut points)
-        features.spots(points.view_of(), z, mut spots)
-        place_all(mut latest, spots, rank, layer, grids.drawn)
-        // What this zoom could draw, the next one can too, even if the feature starts at a higher zoom.
-        if latest.len() > 0 && z < head.zooms.max { goes_on = true }
-        if z > head.zooms.max { continue }
-        if looks.wanted {
-            thinner.list_tiles(latest)
-            thinner.note(mut looks, points, rank, z)
-        }
-        if over { continue }
-        if thins {
-            if features.is_thinned(rank, z) {
-                thinner.skip(mut latest)
-                thinner.count_nearby(points, rank, layer, true, z)
-            } else if !features.starts_itself(rank) {
-                if features.has_zooms {
-                    thinner.list_tiles(latest)
-                    thinner.count_nearby(points, rank, layer, false, z)
-                }
-                thinner.keep(latest)
-            }
-            inner.note(features.items[i].key)
-        }
-        placements.add(latest)
+        if p.place(features, head, rank, layer, over, mut looks) { goes_on = true }
+        placements.add(p.latest)
     }
     placements.sort()
     // Lists that grew left holes behind, which would stay with the program.
     let _ = std.mem.trim_heap()
-    if thins { thinner.finish(mut placements, mut features, z) }
+    if thins { p.thinner.finish(mut placements, mut features, z) }
     looks.sort()
     features.find_gaps(looks, z)
     lines.finish()
     let tiny_count: u64 = polygons.tiny_polygons
-    ZoomTiles { z, grids, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, cuts: TileCuts.none(), done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
+    ZoomTiles { z, grids, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, cuts: TileCuts.none(), done: 0, fullest: .None, most: 0, thinned_out: p.thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
 }
 
 /// Places the polygons, which are never thinned out, in geographic order. Returns whether the next zoom can have any
