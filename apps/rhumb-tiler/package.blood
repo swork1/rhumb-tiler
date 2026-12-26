@@ -5,6 +5,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Process, .Stdio]
     deps: [
         Dep { name: "build", caps: [] },
+        Dep { name: "combine", caps: [] },
         Dep { name: "command", caps: [.Env, .Stdio] },
         Dep { name: "csv", caps: [] },
         Dep { name: "csv.read", caps: [.Fs, .Stdio] },

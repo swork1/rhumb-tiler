@@ -29,13 +29,16 @@ pub fn Overzoom.new(move settings: Settings) -> Overzoom {
 }
 
 /// One old layer, and what is known about its features.
-priv struct Old {
+struct Old {
     tile: geo.TileId,
     stored: mvt.StoredLayer,
     name: str,
     detail: u8,
     /// The new number of each key, or nothing for those that are left out.
     numbers: Vec<Option<u64>>,
+    /// How to combine the values of each key, if it has a method, and the names that its numbers are added under.
+    methods: Vec<Option<combine.Method>>,
+    ways: Vec<Vec<Way>>,
     /// The place of each key among the names in the filter.
     asked: Vec<Option<u64>>,
     /// Which key is `FIRST`, and which is `SEQUENCE`.
@@ -54,10 +57,15 @@ pub fn Overzoom.add(mut o: Overzoom, tile: geo.TileId, data: [u8]) fails { mvt.D
         let name: str = std.text.from_utf8_lossy(data[stored.name.from..stored.name.to])
         let detail: u8 = o.settings.detail ?? nearest_detail(stored.extent)
         let place: u64 = o.place_of(name, stored.version, detail)
-        let old = Old { tile, stored: stored.clone(), name, detail, numbers: [], asked: [], marks: [], tiny_area: 0.0 }
-        for k in stored.keys {
-            let key: str = std.text.from_utf8_lossy(data[k.from..k.to])
+        let old = Old { tile, stored: stored.clone(), name, detail, numbers: [], methods: [], ways: [], asked: [], marks: [], tiny_area: 0.0 }
+        let keys: Vec<str> = [std.text.from_utf8_lossy(data[k.from..k.to]) for k in stored.keys]
+        for key in keys {
             old.numbers.push(if o.settings.names.keeps(key) { .Some(o.layers[place].number_of(key)) } else { .None })
+            let method: Option<combine.Method> = combine.method_of(o.settings.methods, key)
+            let ways: Vec<Way> = []
+            if o.settings.numeric is .Some(prefix) && method is .None && o.settings.names.keeps(key) { ways = o.layers[place].ways_for(key, prefix, keys, o.settings.names) }
+            old.methods.push(method)
+            old.ways.push(move ways)
             old.asked.push(if o.settings.filter is .Some(f) { f.find_name(key) } else { .None })
             old.marks.push(if key == FIRST { .First } else if key == SEQUENCE { .Sequence } else { .None })
         }
@@ -77,8 +85,8 @@ priv fn Overzoom.place_of(mut o: Overzoom, name: str, version: u32, detail: u8) 
 }
 
 priv fn Overzoom.add_features(mut o: Overzoom, mut old: Old, data: [u8], place: u64) fails { mvt.Damaged } {
-    // The feature that its group keeps, unless another group starts first.
-    let waiting: Option<Drawn> = .None
+    // The feature that its group keeps, if there is one yet.
+    let waiting: Vec<Drawn> = []
     for message in old.stored.features {
         o.feature.read(data, message)?
         for i in 0..o.feature.tags.len() {
@@ -97,8 +105,8 @@ priv fn Overzoom.add_features(mut o: Overzoom, mut old: Old, data: [u8], place: 
         }
         let order: i64 = 0
         if !o.settings.thins_groups || o.take_marks(old, mut order) {
-            if waiting is .Some(d) { o.put(place, d, data, old) }
-            waiting = .None
+            for d in waiting { o.put(place, d, data, old) }
+            waiting.clear()
         }
         let drawn: Vec<Vec<geo.TilePoint>> = []
         if o.passes(old, data, kind, place)? { drawn = o.draw(mut shape, mut old, place)? }
@@ -106,10 +114,15 @@ priv fn Overzoom.add_features(mut o: Overzoom, mut old: Old, data: [u8], place: 
             o.layers[place].use_id(o.feature.id)
             continue
         }
-        if waiting is .None { waiting = .Some(Drawn { id: o.feature.id, kind, parts: drawn, tags: o.feature.tags.clone(), order }) }
+        if waiting.len() == 0 {
+            let attributes: Merged = Merged.start(o.feature.tags.view_of(), data, old, o.settings.numeric is .Some(_))
+            waiting.push(Drawn { id: o.feature.id, kind, parts: drawn, attributes, order })
+        } else {
+            waiting[0].attributes.add(o.feature.tags.view_of(), data, old)
+        }
         if o.settings.first_only { break }
     }
-    if waiting is .Some(d) { o.put(place, d, data, old) }
+    for d in waiting { o.put(place, d, data, old) }
 }
 
 /// Cuts a shape to the boxes and then to the new tile, and measures it from the corner of that.
@@ -175,7 +188,7 @@ priv fn Overzoom.put(mut o: Overzoom, place: u64, d: Drawn, data: [u8], old: Old
         if d.id is .Some(id) { if o.layers[place].used.contains(id) { return } }
         o.layers[place].use_id(d.id)
     }
-    o.layers[place].add(d, data, old.stored, old.numbers.view_of())
+    o.layers[place].add(d, data, old.stored, o.settings.numeric)
 }
 
 /// The new tile, or nothing if there is nothing in it.

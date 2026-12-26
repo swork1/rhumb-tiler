@@ -2,9 +2,6 @@
 /// left out of a tile, merged or clustered.
 namespace build
 
-/// The ways, with their names, in the order that Tippecanoe adds the attributes.
-const NUMERIC: [(str, Method); 4] = [("count", .Count), ("max", .Max), ("min", .Min), ("sum", .Sum)]
-
 /// Gives every layer numbers for the new names of its attributes: `PREFIX:sum:NAME` and so on. Attributes
 /// with a method of their own, and those that already start with the prefix, get none.
 fn Features.name_numeric(mut fs: Features) {
@@ -15,17 +12,9 @@ fn Features.name_numeric(mut fs: Features) {
             let numbers: Vec<u64> = []
             // Any that has a range has numbers.
             if fs.layers[i].attributes[number].has_min && fs.layers[i].uses[number].method is .None && !name.starts_with("$prefix:") {
-                for (way, _) in NUMERIC { numbers.push(fs.layers[i].number_of("$prefix:$way:$name", NO_PLACE, fs.rules)) }
+                for (way, _) in combine.NUMERIC { numbers.push(fs.layers[i].number_of("$prefix:$way:$name", NO_PLACE, fs.rules)) }
             }
             fs.layers[i].numeric_numbers.push(numbers)
         }
-    }
-}
-
-/// Whether a packed value is a number.
-fn is_numeric(packed: [u8], at: mvt.Span) -> bool {
-    match mvt.stored_value(packed, at) {
-        .Int(_) | .Uint(_) | .Number(_) => true,
-        .Text(_) | .Bool(_) | .Null => false,
     }
 }

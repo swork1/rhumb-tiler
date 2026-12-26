@@ -2,5 +2,5 @@
 Package {
     name: "build"
     caps: []
-    deps: [Dep { name: "clip" }, Dep { name: "filter" }, Dep { name: "geo" }, Dep { name: "mvt" }, Dep { name: "geojson", caps: [] }, Dep { name: "simplify" }, Dep { name: "repair" }, Dep { name: "summary" }]
+    deps: [Dep { name: "clip" }, Dep { name: "combine" }, Dep { name: "filter" }, Dep { name: "geo" }, Dep { name: "mvt" }, Dep { name: "geojson", caps: [] }, Dep { name: "simplify" }, Dep { name: "repair" }, Dep { name: "summary" }]
 }

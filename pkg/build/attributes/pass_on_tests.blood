@@ -10,9 +10,9 @@ fn with_a(value: Option<mvt.Value>) -> geojson.InputFeature {
 
 /// The value of "a" that is left when all of these features become one, and how many values its statistics
 /// have.
-fn combined(values: Vec<Option<mvt.Value>>, method: Method) -> (str, u64) {
+fn combined(values: Vec<Option<mvt.Value>>, method: combine.Method) -> (str, u64) {
     let rules = AttributeRules.new()
-    rules.methods = [MethodRule { name: "a", method }, MethodRule { name: "a", method: .Count }]
+    rules.methods = [combine.Rule { name: "a", method }, combine.Rule { name: "a", method: .Count }]
     let fs = Features.new(move rules, .Degrees, 0)
     for v in values { fs.add(with_a(v), "t") }
     fs.shrink_by(.DropInZoom)
@@ -65,7 +65,7 @@ test "set values take the place of a feature's own, or come last" {
 
 test "the first feature that a tile looks at passes nothing on, even if none of it is drawn there" {
     let rules = AttributeRules.new()
-    rules.methods = [MethodRule { name: "a", method: .Sum }]
+    rules.methods = [combine.Rule { name: "a", method: .Sum }]
     let fs = Features.new(move rules, .Degrees, 1)
     // This one sets its own zoom, so it does not count as the first.
     let own: geojson.InputFeature = with_a(.Some(.Int(1)))
@@ -85,7 +85,7 @@ test "the first feature that a tile looks at passes nothing on, even if none of 
 
 test "text that was cut short counts in the statistics once it stands for several" {
     let rules = AttributeRules.new()
-    rules.methods = [MethodRule { name: "a", method: .Max }]
+    rules.methods = [combine.Rule { name: "a", method: .Max }]
     rules.longest_text = 2
     let fs = Features.new(move rules, .Degrees, 0)
     for text in ["111", "222"] { fs.add(with_a(.Some(.String(text.clone()))), "t") }

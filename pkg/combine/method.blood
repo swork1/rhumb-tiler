@@ -1,0 +1,67 @@
+/// The ways to combine the values of an attribute, and how options name them.
+namespace combine
+
+@derive(Copy, Eq)
+pub enum Method {
+    Sum,
+    Product,
+    Mean,
+    Max,
+    Min,
+    /// Texts one after another, and the same with commas between them.
+    Concat,
+    Comma,
+    Count,
+}
+
+/// How to combine the values of one attribute.
+pub struct Rule {
+    pub name: str,
+    pub method: Method,
+}
+
+/// The ways that `--accumulate-numeric-attributes` uses, with their names, in the order that Tippecanoe adds the
+/// attributes.
+pub const NUMERIC: [(str, Method); 4] = [("count", .Count), ("max", .Max), ("min", .Min), ("sum", .Sum)]
+
+/// Why rules could not be read.
+pub struct Wrong {
+    pub not_json: bool,
+    pub reason: str,
+}
+
+/// The method for an attribute, if it has one. The first one for a name counts.
+pub fn method_of(rules: [Rule], name: str) -> Option<Method> {
+    for r in rules { if r.name == name { return .Some(r.method) } }
+    .None
+}
+
+/// Reads what comes after `-E`: "name:method", or a JSON object with a method for each name.
+pub fn read_rules(text: str) -> Vec<Rule> fails { Wrong } {
+    if !text.starts_with("{") {
+        let colon: u64 = text.find(":") ?? fail Wrong { not_json: false, reason: "-E$text option must be in the form -Ename:method" }
+        return [Rule { name: text[0..colon].clone(), method: read_method(text[colon + 1..text.len()])? }]
+    }
+    let doc = std.json.Doc.parse(text) catch { std.json.Bad { .. } => fail Wrong { not_json: true, reason: "-E$text: not a JSON object" } }
+    let rules: Vec<Rule> = []
+    let it = doc.root().fields()
+    while it.next(doc.root()) is .Some(f) {
+        let method: str = f.value.as_str() ?? fail Wrong { not_json: true, reason: "-E$text: the method for ${f.key_str()} is not a string" }
+        rules.push(Rule { name: f.key_str(), method: read_method(method)? })
+    }
+    rules
+}
+
+priv fn read_method(text: str) -> Method fails { Wrong } {
+    match text {
+        "sum" => .Sum,
+        "product" => .Product,
+        "mean" => .Mean,
+        "max" => .Max,
+        "min" => .Min,
+        "concat" => .Concat,
+        "comma" => .Comma,
+        "count" => .Count,
+        _ => fail Wrong { not_json: false, reason: "Attribute method ($text) must be sum, product, mean, max, min, concat, comma, or count" },
+    }
+}

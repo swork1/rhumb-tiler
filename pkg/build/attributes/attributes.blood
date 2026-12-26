@@ -11,7 +11,7 @@ pub struct AttributeRules {
     /// Values that every feature gets, in place of its own.
     pub set: Vec<geojson.Property>,
     /// How to combine the values of features that are left out or merged. The first method for a name counts.
-    pub methods: Vec<MethodRule>,
+    pub methods: Vec<combine.Rule>,
     /// What new attributes start with that combine all numbers without a method. Without it there are none.
     pub numeric: Option<str>,
     /// Whether to store numbers that are not whole in single precision.
@@ -57,13 +57,13 @@ struct Use {
     /// The type to give it, if not its own.
     kind: Option<AttributeType>,
     /// How to combine its values.
-    method: Option<Method>,
+    method: Option<combine.Method>,
 }
 
 fn AttributeRules.use_of(r: AttributeRules, name: str) -> Use {
     let holds_id: bool = false
     if r.id_from is .Some(from) { holds_id = from == name }
-    Use { wanted: r.keeps(name), holds_id, kind: r.type_of(name), method: r.method_of(name) }
+    Use { wanted: r.keeps(name), holds_id, kind: r.type_of(name), method: combine.method_of(r.methods, name) }
 }
 
 fn AttributeRules.keeps(r: AttributeRules, name: str) -> bool {
@@ -72,11 +72,6 @@ fn AttributeRules.keeps(r: AttributeRules, name: str) -> bool {
 
 fn AttributeRules.type_of(r: AttributeRules, name: str) -> Option<AttributeType> {
     for t in r.types { if t.name == name { return .Some(t.kind) } }
-    .None
-}
-
-fn AttributeRules.method_of(r: AttributeRules, name: str) -> Option<Method> {
-    for m in r.methods { if m.name == name { return .Some(m.method) } }
     .None
 }
 

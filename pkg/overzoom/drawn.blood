@@ -6,8 +6,7 @@ struct Drawn {
     id: Option<u64>,
     kind: mvt.GeometryType,
     parts: Vec<Vec<geo.TilePoint>>,
-    /// Pairs of places in the keys and values of its old layer.
-    tags: Vec<u32>,
+    attributes: Merged,
     /// Its place in the input, if the tile says so.
     order: i64,
 }

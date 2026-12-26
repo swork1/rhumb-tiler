@@ -141,3 +141,42 @@ test "a damaged tile stops or gives a tile, whatever is wrong with it" {
     }
     assert stopped > 0 && stopped < 3 * tile.len()
 }
+
+/// The attributes of the first feature that is left of a group with these values of "a", as text.
+fn merged(move settings: Settings, values: [Vec<(str, mvt.Value)>]) -> str fails { mvt.Damaged } {
+    let made: Vec<Made> = []
+    for v in values { made.push(dot(1, 1, v)) }
+    settings.thins_groups = true
+    let o = Overzoom.new(move settings)
+    o.add(WHOLE, tile_of(made))?
+    let tile: Vec<u8> = (o.finish() ?? fail mvt.Damaged {}).into_vec()
+    let layer: mvt.StoredLayer = mvt.read_layers(tile)?[0].clone()
+    let f = mvt.StoredFeature.new()
+    f.read(tile, layer.features[0])?
+    let out: Vec<str> = []
+    for t in 0..f.tags.len() / 2 {
+        let key: mvt.Span = layer.keys[f.tags[2 * t].to_u64()]
+        out.push("${std.text.from_utf8_lossy(tile[key.from..key.to])}=${combine.text_in(tile, layer.encoded[f.tags[2 * t + 1].to_u64()])}")
+    }
+    std.text.join(out, " ")
+}
+
+test "a feature takes on the values of the others in its group, after its own" {
+    let o: Settings = Settings.usual(WHOLE)
+    o.methods = [combine.Rule { name: "a", method: .Sum }, combine.Rule { name: "t", method: .Comma }]
+    let values: [Vec<(str, mvt.Value)>] = [[("a", .Int(1)), ("b", .Int(5))], [("a", .Bool(true)), ("b", .Int(6)), ("t", .String("x"))], [("a", .String("2.5m")), ("t", .Int(3))]]
+    assert merged(o.clone(), values)? == "b=5 a=4.5 t=x,3"
+    o.names.excluded = ["a"]
+    assert merged(move o, values)? == "b=5 t=x,3"
+}
+
+test "numbers get a count, highest, lowest, sum and mean" {
+    let o: Settings = Settings.usual(WHOLE)
+    o.numeric = .Some("all")
+    assert merged(o.clone(), [[("a", .Int(4))], [("a", .Int(7))], [("a", .String("x"))]])? == "a=4 all:count:a=2 all:max:a=7 all:min:a=4 all:sum:a=11 all:mean:a=5.5"
+    // The first one has none, and the last one already stands for three.
+    let later: [Vec<(str, mvt.Value)>] = [[("b", .String("y"))], [("a", .Int(4))], [("a", .Int(1)), ("all:count:a", .Int(3)), ("all:sum:a", .Int(8))]]
+    assert merged(o.clone(), later)? == "b=y all:count:a=4 all:max:a=4 all:min:a=1 all:sum:a=12 all:mean:a=3"
+    // One that stands for several by itself gets a new mean.
+    assert merged(move o, [[("all:mean:a", .Int(9)), ("all:count:a", .Int(2)), ("all:sum:a", .Int(8))]])? == "all:count:a=2 all:sum:a=8 all:mean:a=4"
+}

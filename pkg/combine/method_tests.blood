@@ -1,0 +1,20 @@
+namespace combine
+
+fn problem(text: str) -> (bool, str) {
+    try {
+        let _ = read_rules(text)?
+        (false, "")
+    } catch { Wrong { not_json, reason } => (not_json, reason.clone()) }
+}
+
+test "rules are one name and method, or an object with several" {
+    assert ["${r.name}" for r in read_rules("a:sum")?] == ["a"]
+    let several: Vec<Rule> = read_rules("{\"b:c\":\"mean\",\"a\":\"max\",\"b:c\":\"min\"}")?
+    assert method_of(several, "b:c") == .Some(.Mean) && method_of(several, "a") == .Some(.Max) && method_of(several, "b") is .None
+}
+
+test "rules that make no sense say why" {
+    assert problem("a") == (false, "-Ea option must be in the form -Ename:method")
+    assert problem("a:avg").1.contains("(avg)") && !problem("a:b:sum").0
+    assert problem("{\"a\":1}").0 && problem("{\"a\"").0
+}

@@ -28,20 +28,11 @@ fn NewLayer.number_of(mut l: NewLayer, name: str) -> u64 {
 
 fn NewLayer.use_id(mut l: NewLayer, id: Option<u64>) { if id is .Some(n) { l.used.insert(n, true) } }
 
-/// Adds a feature from the old layer `stored`. `numbers` has the number of each of its keys here, or nothing for
-/// those that are left out.
-fn NewLayer.add(mut l: NewLayer, d: Drawn, data: [u8], stored: mvt.StoredLayer, numbers: [Option<u64>]) {
+/// Adds a feature from the old layer `stored`. `prefix` is what combined numbers start with.
+fn NewLayer.add(mut l: NewLayer, d: Drawn, data: [u8], stored: mvt.StoredLayer, prefix: Option<str>) {
     l.layer.start_feature(d.id, d.kind)
     l.order.push(d.order)
-    for t in 0..d.tags.len() / 2 {
-        let value: u64 = d.tags[2 * t + 1].to_u64()
-        // Nulls are the same as nothing.
-        if stored.values[value] is .Null { continue }
-        if numbers[d.tags[2 * t].to_u64()] is .Some(number) {
-            let at: mvt.Span = stored.encoded[value]
-            l.layer.add_property(number, data[at.from..at.to])
-        }
-    }
+    l.add_merged(d.attributes, data, stored, prefix)
     for part in d.parts {
         l.layer.start_part()
         for p in part { l.layer.add_point(p) }

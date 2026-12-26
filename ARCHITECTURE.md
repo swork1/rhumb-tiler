@@ -34,6 +34,7 @@ pkg/geo    coordinates, tile math, and geometry types
 | Tile encoding or decoding | `pkg/mvt/` |
 | Zoom, tile size, or retry decisions, and which features a tile leaves out | `pkg/build/` |
 | Projection, tile math, or cutting segments to boxes | `pkg/geo/` |
+| Working out one value of an attribute from several features | `pkg/combine/`, for `pkg/build/` and `pkg/overzoom/`. Which features those are is up to each |
 | Making tiles from other tiles | `pkg/overzoom/`. It uses the geometry steps like `pkg/build/` does, but knows nothing about files or the command line |
 | What the metadata says about layers, attributes, and bounds | `pkg/summary/` |
 | A test from Tippecanoe's suite | Nothing: `scripts/compat.sh` runs them all. One that cannot match because of our compression goes in `tests/compat/blood-compression.txt` |

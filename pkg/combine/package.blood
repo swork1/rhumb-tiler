@@ -1,0 +1,6 @@
+/// `combine`: works out one value of an attribute from those of several features.
+Package {
+    name: "combine"
+    caps: []
+    deps: [Dep { name: "mvt" }]
+}

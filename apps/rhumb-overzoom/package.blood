@@ -4,6 +4,7 @@ Package {
     entry: "rhumb_overzoom.main"
     caps: [.Env, .Fs, .Stdio]
     deps: [
+        Dep { name: "combine", caps: [] },
         Dep { name: "command", caps: [.Env, .Stdio] },
         Dep { name: "filter", caps: [] },
         Dep { name: "geo", caps: [] },
