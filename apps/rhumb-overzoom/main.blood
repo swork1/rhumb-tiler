@@ -23,13 +23,20 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
             made.add(source.tile, data)?
         } catch {
             mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "${source.file.to_str_lossy()}: not a vector tile, or damaged" }
+            overzoom.TooFar {} => fail too_far(source.file.to_str_lossy())
         }
     }
-    let tile: Vec<u8> = if made.finish() is .Some(t) { t.into_vec() } else { [] }
+    let finished: Option<std.bytes.Bytes> = made.finish() catch { _ => fail too_far(o.output.to_str_lossy()) }
+    let tile: Vec<u8> = if finished is .Some(t) { t.into_vec() } else { [] }
+    if made.unbinned > 0 { std.sys.Stdio.eprintln("${command.program_name()}: Left out ${made.unbinned} features that come before the first bin.") }
     if made.unknown > 0 { std.sys.Stdio.eprintln("${command.program_name()}: Left out ${made.unknown} features that are not points, lines or polygons.") }
     // A tile with nothing in it is an empty file.
     if o.compress && tile.len() > 0 { tile = std.compress.gzip.compress(tile.view_of()) }
     std.sys.Fs.write_os(o.output, tile) catch {
         std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_WRITE, message: "${o.output.to_str_lossy()}: ${kind.message()}" }
     }
+}
+
+priv fn too_far(file: str) -> command.Stop {
+    command.Stop { status: command.BAD_TILE, message: "$file: something is too far from the new tile to place it with this much detail" }
 }

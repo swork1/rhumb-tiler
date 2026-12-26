@@ -1,0 +1,88 @@
+namespace overzoom
+
+/// A bin from `west` to `east` in degrees, on both sides of the equator.
+fn column(id: u64, west: i32, east: i32, more: str) -> str {
+    let ring: str = "[$west,80],[$west,-80],[$east,-80],[$east,80],[$west,80]"
+    "{\"type\":\"Feature\",\"id\":$id,\"properties\":{\"n\":$id$more},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[$ring]]}}\n"
+}
+
+fn settings_for(text: str, id_list: Option<str>) -> Settings fails { BadBins } {
+    let settings: Settings = Settings.usual(WHOLE)
+    let .Some(bins) = Bins.read("bins", std.bytes.of_str(text), WHOLE, geo.USUAL_DETAIL)? else { return settings }
+    settings.bins = .Some(Bins { id_list: id_list.clone(), ..bins })
+    settings
+}
+
+/// The bins that come out: the id, how many attributes there are, and the last one.
+fn filled(move settings: Settings, tile: Vec<u8>) -> str fails { mvt.Damaged, TooFar } {
+    let o = Overzoom.new(move settings)
+    o.add(WHOLE, tile)?
+    let .Some(made) = o.finish()? else { return "none, ${o.unbinned} left out" }
+    let f = mvt.StoredFeature.new()
+    let out: str = ""
+    for layer in mvt.read_layers(made.view_of())? {
+        for message in layer.features {
+            f.read(made.view_of(), message)?
+            let count: str = match layer.values[f.tags[f.tags.len() - 1].to_u64()] {
+                .Uint(n) => "$n",
+                _ => "?",
+            }
+            out = "$out${if out == "" { "" } else { ", " }}${f.id ?? 0}: ${f.tags.len() / 2} $count"
+        }
+    }
+    out
+}
+
+test "bins show how many features are in them, and only if there are any" {
+    let bins: str = "${column(1, -170, -90, "")}${column(2, -90, 0, "")}${column(3, 10, 20, "")}"
+    let west: Vec<u8> = tile_of([dot(1, 1000, []), dot(2, 1100, []), dot(3, 1200, [])])
+    assert filled(settings_for(bins, .None)?, west)? == "1: 2 1, 2: 2 2"
+    let settings: Settings = settings_for(bins, .None)?
+    settings.names.excluded.push("tippecanoe:count")
+    assert filled(move settings, west)? == "1: 1 ?, 2: 1 ?"
+}
+
+test "of bins that overlap, the first in the file gets the feature" {
+    let tile: Vec<u8> = tile_of([dot(1, 1000, [])])
+    assert filled(settings_for("${column(1, -170, -10, "")}${column(2, -100, 0, "")}", .None)?, tile)? == "1: 2 1"
+    assert filled(settings_for("${column(2, -100, 0, "")}${column(1, -170, -10, "")}", .None)?, tile)? == "2: 2 1"
+}
+
+test "a feature outside of all bins goes in the last one before it, if there is one" {
+    let bins: str = column(1, -80, -70, "")
+    assert filled(settings_for(bins, .None)?, tile_of([dot(1, 4000, [])]))? == "1: 2 1"
+    assert filled(settings_for("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[100,-10],[100,-20],[120,-20],[100,-10]]]}}", .None)?, tile_of([dot(1, 100, [])]))? == "none, 1 left out"
+}
+
+test "bins can list the ids of their features, each of which counts once" {
+    let bins: str = "${column(1, -170, -160, ",\"in\":\"7, 8,99,x\"")}${column(2, -150, -140, ",\"in\":8")}${column(3, -130, -120, ",\"in\":9")}"
+    let tile: Vec<u8> = tile_of([dot(7, 4000, []), dot(8, 3000, []), dot(9, 3000, []), dot(10, 100, [])])
+    assert filled(settings_for(bins, .Some("in"))?, tile)? == "1: 3 2, 3: 3 1"
+}
+
+test "a count takes the place of one that the bin had" {
+    let settings: Settings = settings_for(column(1, -170, 170, ",\"all:count\":5"), .None)?
+    settings.numeric = .Some("all")
+    // `n`, the count, and the count, maximum, minimum, sum and mean of `a`.
+    assert filled(move settings, tile_of([dot(1, 1000, [("a", .Int(4)), ("t", .String("x"))])]))? == "1: 7 1"
+}
+
+test "a bin across the 180th meridian counts on both sides" {
+    let ring: str = "[170,80],[170,-80],[-170,-80],[-170,80],[170,80]"
+    let bin: str = "{\"type\":\"Feature\",\"id\":1,\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[$ring]]}}\n"
+    let tile: Vec<u8> = tile_of([dot(1, 50, []), dot(2, 2000, []), dot(3, 4050, [])])
+    // It starts before the other one, which has the middle.
+    assert filled(settings_for("$bin${column(2, -160, 160, "")}", .None)?, tile)? == "1: 1 2, 2: 2 1"
+}
+
+test "bins that cannot be read stop, and no bins are nothing" {
+    assert Bins.read("bins", std.bytes.of_str("{\"type\":\"FeatureCollection\",\"features\":[]}"), WHOLE, 12)? is .None
+    for (text, reason) in [
+        ("{\"type\":\"Feature\"", "bins:1: the file ends too early"),
+        ("{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}", "bins:1: null geometry"),
+    ] {
+        let said: str = ""
+        try { let _ = Bins.read("bins", std.bytes.of_str(text), WHOLE, 12)? } catch { BadBins { reason } => said = reason.clone() }
+        assert said == reason
+    }
+}

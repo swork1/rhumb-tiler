@@ -26,6 +26,20 @@ pub fn Curve.key(c: Curve, p: WorldPoint) -> u64 {
     (spread(x) << 1) | spread(y)
 }
 
+/// The first and last key of the smallest quarter, of a quarter and so on, that holds all of `box`. They are the first
+/// and last there are if not all of it is in the world.
+pub fn Curve.keys_around(c: Curve, box: Box) -> (u64, u64) {
+    if box.min.x < 0 || box.min.y < 0 || box.max.x >= TILE_SPAN || box.max.y >= TILE_SPAN { return (0, std.u64.MAX) }
+    let first: u64 = c.key(box.min)
+    let last: u64 = c.key(box.max)
+    if first == last { return (first, last) }
+    // How many of the lowest bits are for quarters inside the one that holds both.
+    let inner: u32 = (65 - (first ^ last).leading_zeros().to_u32()) / 2 * 2
+    if inner == 64 { return (0, std.u64.MAX) }
+    let rest: u64 = (1 << inner.to_u64()) - 1
+    (first & ~rest, last | rest)
+}
+
 /// The position with this sort key.
 pub fn Curve.position(c: Curve, key: u64) -> WorldPoint {
     if c == .Hilbert { return hilbert_position(key) }

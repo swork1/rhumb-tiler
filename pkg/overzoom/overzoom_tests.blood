@@ -35,10 +35,10 @@ fn tile_of(features: [Made]) -> Vec<u8> {
 }
 
 /// What the new tile has: the id, the steps and the number of attributes of each feature.
-fn drawn(move settings: Settings, tiles: [Vec<u8>]) -> Vec<(u64, Vec<(i64, i64)>, u64)> fails { mvt.Damaged } {
+fn drawn(move settings: Settings, tiles: [Vec<u8>]) -> Vec<(u64, Vec<(i64, i64)>, u64)> fails { mvt.Damaged, TooFar } {
     let o = Overzoom.new(move settings)
     for t in tiles { o.add(WHOLE, t)? }
-    let .Some(tile) = o.finish() else { return [] }
+    let .Some(tile) = o.finish()? else { return [] }
     let out: Vec<(u64, Vec<(i64, i64)>, u64)> = []
     let f = mvt.StoredFeature.new()
     for layer in mvt.read_layers(tile.view_of())? {
@@ -136,20 +136,20 @@ test "a damaged tile stops or gives a tile, whatever is wrong with it" {
             other[at] = bad
             try {
                 let _ = drawn(Settings.usual(WHOLE), [other])?
-            } catch { mvt.Damaged {} => stopped += 1 }
+            } catch { mvt.Damaged {} | TooFar {} => stopped += 1 }
         }
     }
     assert stopped > 0 && stopped < 3 * tile.len()
 }
 
 /// The attributes of the first feature that is left of a group with these values of "a", as text.
-fn merged(move settings: Settings, values: [Vec<(str, mvt.Value)>]) -> str fails { mvt.Damaged } {
+fn merged(move settings: Settings, values: [Vec<(str, mvt.Value)>]) -> str fails { mvt.Damaged, TooFar } {
     let made: Vec<Made> = []
     for v in values { made.push(dot(1, 1, v)) }
     settings.thins_groups = true
     let o = Overzoom.new(move settings)
     o.add(WHOLE, tile_of(made))?
-    let tile: Vec<u8> = (o.finish() ?? fail mvt.Damaged {}).into_vec()
+    let tile: Vec<u8> = (o.finish()? ?? fail mvt.Damaged {}).into_vec()
     let layer: mvt.StoredLayer = mvt.read_layers(tile)?[0].clone()
     let f = mvt.StoredFeature.new()
     f.read(tile, layer.features[0])?

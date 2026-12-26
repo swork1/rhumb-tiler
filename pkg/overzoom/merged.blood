@@ -1,6 +1,7 @@
 /// The attributes of a feature that also stands for others in its group.
 namespace overzoom
 
+@derive(std.Default)
 struct Merged {
     /// Those that stay as they are: the number in the new layer, and the place of the value in the old one.
     plain: Vec<(u64, u64)>,
@@ -118,37 +119,38 @@ fn NewLayer.ways_for(mut l: NewLayer, name: str, prefix: str, names: Vec<str>, r
     ways
 }
 
-/// Adds the attributes to the latest feature.
-fn NewLayer.add_merged(mut l: NewLayer, m: Merged, data: [u8], stored: mvt.StoredLayer, prefix: Option<str>) {
-    let means: Vec<(u64, f64)> = if prefix is .Some(p) { l.means_of(m, data, stored, p) } else { [] }
+/// Adds the attributes to the latest feature, and then its means and `more`, which replace others with the same name.
+fn NewLayer.add_merged(mut l: NewLayer, m: Merged, data: [u8], stored: mvt.StoredLayer, prefix: Option<str>, more: [(u64, mvt.Value)]) {
+    let last: Vec<(u64, mvt.Value)> = if prefix is .Some(p) { l.means_of(m, data, stored, p) } else { [] }
+    for (number, value) in more { last.push((number, value.clone())) }
     for (number, value) in m.plain {
         let at: mvt.Span = stored.encoded[value]
-        if !is_mean(means, number) && stored.values[value] is .Null == false { l.layer.add_property(number, data[at.from..at.to]) }
+        if !is_among(last, number) && stored.values[value] is .Null == false { l.layer.add_property(number, data[at.from..at.to]) }
     }
     for t in m.totals {
-        if is_mean(means, t.number) { continue }
+        if is_among(last, t.number) { continue }
         match t.outcome() {
             .One(at) => if mvt.stored_value(data, at) is .Null == false { l.layer.add_property(t.number, data[at.from..at.to]) },
             .Number(n) => l.add_value(t.number, .Double(n)),
             .Text(text) => l.add_value(t.number, .String(text.clone())),
         }
     }
-    for (number, mean) in means { l.add_value(number, .Double(mean)) }
+    for (number, value) in last { l.add_value(number, value) }
 }
 
-priv fn is_mean(means: Vec<(u64, f64)>, number: u64) -> bool {
-    for (n, _) in means { if n == number { return true } }
+priv fn is_among(attributes: Vec<(u64, mvt.Value)>, number: u64) -> bool {
+    for (n, _) in attributes { if n == number { return true } }
     false
 }
 
-priv fn NewLayer.add_value(mut l: NewLayer, number: u64, value: mvt.Value) {
+fn NewLayer.add_value(mut l: NewLayer, number: u64, value: mvt.Value) {
     let encoded = std.bytes.Bytes.new()
     mvt.push_value(mut encoded, value)
     l.layer.add_property(number, encoded.view_of())
 }
 
 /// The mean of every attribute that has a sum and a count, with the number of its name.
-priv fn NewLayer.means_of(mut l: NewLayer, m: Merged, data: [u8], stored: mvt.StoredLayer, prefix: str) -> Vec<(u64, f64)> {
+priv fn NewLayer.means_of(mut l: NewLayer, m: Merged, data: [u8], stored: mvt.StoredLayer, prefix: str) -> Vec<(u64, mvt.Value)> {
     let found: std.Map<str, f64> = std.Map.new()
     let sums: Vec<(str, f64)> = []
     let start: str = "$prefix:sum:"
@@ -159,10 +161,10 @@ priv fn NewLayer.means_of(mut l: NewLayer, m: Merged, data: [u8], stored: mvt.St
         if name.starts_with(start) { sums.push((name[start.len()..name.len()].clone(), value)) }
         if name.starts_with("$prefix:count:") { found.insert(name, value) }
     }
-    let means: Vec<(u64, f64)> = []
+    let means: Vec<(u64, mvt.Value)> = []
     for (name, sum) in sums {
         let .Some(count) = found.get_cloned("$prefix:count:$name") else { continue }
-        if count > 0.0 { means.push((l.number_of("$prefix:mean:$name"), sum / count)) }
+        if count > 0.0 { means.push((l.number_of("$prefix:mean:$name"), .Double(sum / count))) }
     }
     means
 }

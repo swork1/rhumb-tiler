@@ -25,6 +25,8 @@ pub struct Settings {
     pub tiny_size: f64,
     /// Whether only the first feature of a layer with an id counts.
     pub unique_ids: bool,
+    /// What to gather the features in. The new tile then shows the bins with something in them instead.
+    pub bins: Option<Bins>,
     /// Whether to stop once there is a feature, to see only whether there is one.
     pub first_only: bool,
 }
@@ -65,6 +67,7 @@ pub fn Settings.usual(tile: geo.TileId) -> Settings {
         simplification: 0.0,
         tiny_size: 0.0,
         unique_ids: false,
+        bins: .None,
         first_only: false,
     }
 }

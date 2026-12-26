@@ -6,6 +6,7 @@ Package {
         Dep { name: "combine" },
         Dep { name: "filter" },
         Dep { name: "geo" },
+        Dep { name: "geojson" },
         Dep { name: "mvt" },
         Dep { name: "repair" },
         Dep { name: "simplify" },

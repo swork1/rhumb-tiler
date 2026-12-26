@@ -57,21 +57,43 @@ fn Shape.move_to(mut s: Shape, corner: geo.WorldPoint) {
     }
 }
 
-priv fn minus(a: geo.WorldPoint, b: geo.WorldPoint) -> geo.WorldPoint { geo.WorldPoint { x: a.x - b.x, y: a.y - b.y } }
+/// `a` measured from `b`.
+fn minus(a: geo.WorldPoint, b: geo.WorldPoint) -> geo.WorldPoint { geo.WorldPoint { x: a.x - b.x, y: a.y - b.y } }
+
+/// The first point and the box around all of them, if there are any.
+fn Shape.measure(s: Shape) -> Option<(geo.WorldPoint, geo.Box)> {
+    let around: Option<(geo.WorldPoint, geo.Box)> = .None
+    for n in s.nodes { widen(mut around, n.at) }
+    for r in s.rings { for p in r.points { widen(mut around, p) } }
+    around
+}
 
 /// Whether the shape could be in `box`, going by the box around it.
 fn Shape.is_near(s: Shape, box: geo.Box) -> bool {
-    let around: Option<geo.Box> = .None
-    for n in s.nodes { widen(mut around, n.at) }
-    for r in s.rings { for p in r.points { widen(mut around, p) } }
-    let .Some(a) = around else { return false }
+    let .Some((_, a)) = s.measure() else { return false }
     a.max.x >= box.min.x && a.max.y >= box.min.y && a.min.x <= box.max.x && a.min.y <= box.max.y
 }
 
-priv fn widen(mut box: Option<geo.Box>, at: geo.WorldPoint) {
-    let all: geo.Box = box ?? geo.Box { min: at, max: at }
-    all.add(at)
-    box = .Some(all)
+priv fn widen(mut around: Option<(geo.WorldPoint, geo.Box)>, at: geo.WorldPoint) {
+    let (first, box) = around ?? (at, geo.Box { min: at, max: at })
+    let wider: geo.Box = box
+    wider.add(at)
+    around = .Some((first, wider))
+}
+
+/// Whether `at` is inside. As in Tippecanoe, a line has an inside too, as if its ends met.
+fn Shape.is_around(s: Shape, at: geo.WorldPoint) -> bool {
+    let inside: bool = false
+    for r in s.rings { if geo.is_around(r.points, at) { inside = !inside } }
+    if s.kind != .LineString { return inside }
+    let from: u64 = 0
+    for i in 1..=s.nodes.len() {
+        if i < s.nodes.len() && !s.nodes[i].starts { continue }
+        let line: Vec<geo.WorldPoint> = [n.at for n in s.nodes[from..i]]
+        if geo.is_around(line, at) { inside = !inside }
+        from = i
+    }
+    inside
 }
 
 /// Leaves only what is inside `box`.

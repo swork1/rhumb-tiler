@@ -8,12 +8,9 @@ pub struct Overzoom {
     feature: mvt.StoredFeature,
     /// Features left out because they are not points, lines or polygons.
     pub unknown: u64,
+    /// Features that are in no bin because they come before all of them in geographic order.
+    pub unbinned: u64,
 }
-
-/// Attributes that Tippecanoe adds with `--retain-points-multiplier`: whether a feature is the first of its group,
-/// and its place in the input.
-const FIRST: str = "tippecanoe:retain_points_multiplier_first"
-const SEQUENCE: str = "tippecanoe:retain_points_multiplier_sequence"
 
 pub fn Overzoom.new(move settings: Settings) -> Overzoom {
     let s = move settings
@@ -25,50 +22,19 @@ pub fn Overzoom.new(move settings: Settings) -> Overzoom {
             max: geo.WorldPoint { x: std.num.min(b.max.x, reach.max.x), y: std.num.min(b.max.y, reach.max.y) },
         }
     }
-    Overzoom { settings: move s, layers: [], feature: mvt.StoredFeature.new(), unknown: 0 }
+    if s.bins is .Some(b) { s.detail = .Some(b.detail) }
+    Overzoom { settings: move s, layers: [], feature: mvt.StoredFeature.new(), unknown: 0, unbinned: 0 }
 }
-
-/// One old layer, and what is known about its features.
-struct Old {
-    tile: geo.TileId,
-    stored: mvt.StoredLayer,
-    name: str,
-    detail: u8,
-    /// The new number of each key, or nothing for those that are left out.
-    numbers: Vec<Option<u64>>,
-    /// How to combine the values of each key, if it has a method, and the names that its numbers are added under.
-    methods: Vec<Option<combine.Method>>,
-    ways: Vec<Vec<Way>>,
-    /// The place of each key among the names in the filter.
-    asked: Vec<Option<u64>>,
-    /// Which key is `FIRST`, and which is `SEQUENCE`.
-    marks: Vec<Mark>,
-    /// The area of tiny polygons that nothing stands for yet.
-    tiny_area: f64,
-}
-
-@derive(Copy, Eq)
-priv enum Mark { None, First, Sequence }
 
 /// Adds what the new tile shows of an unpacked tile.
-pub fn Overzoom.add(mut o: Overzoom, tile: geo.TileId, data: [u8]) fails { mvt.Damaged } {
-    for stored in mvt.read_layers(data)? {
+pub fn Overzoom.add(mut o: Overzoom, tile: geo.TileId, data: [u8]) fails { mvt.Damaged, TooFar } {
+    let layers: Vec<mvt.StoredLayer> = mvt.read_layers(data)?
+    for stored in move layers {
         if stored.extent == 0 { fail mvt.Damaged {} }
         let name: str = std.text.from_utf8_lossy(data[stored.name.from..stored.name.to])
         let detail: u8 = o.settings.detail ?? nearest_detail(stored.extent)
         let place: u64 = o.place_of(name, stored.version, detail)
-        let old = Old { tile, stored: stored.clone(), name, detail, numbers: [], methods: [], ways: [], asked: [], marks: [], tiny_area: 0.0 }
-        let keys: Vec<str> = [std.text.from_utf8_lossy(data[k.from..k.to]) for k in stored.keys]
-        for key in keys {
-            old.numbers.push(if o.settings.names.keeps(key) { .Some(o.layers[place].number_of(key)) } else { .None })
-            let method: Option<combine.Method> = combine.method_of(o.settings.methods, key)
-            let ways: Vec<Way> = []
-            if o.settings.numeric is .Some(prefix) && method is .None && o.settings.names.keeps(key) { ways = o.layers[place].ways_for(key, prefix, keys, o.settings.names) }
-            old.methods.push(method)
-            old.ways.push(move ways)
-            old.asked.push(if o.settings.filter is .Some(f) { f.find_name(key) } else { .None })
-            old.marks.push(if key == FIRST { .First } else if key == SEQUENCE { .Sequence } else { .None })
-        }
+        let old: Old = Old.new(o.settings, tile, move stored, detail, data, mut o.layers[place])
         o.add_features(mut old, data, place)?
         if o.settings.first_only && o.layers[place].layer.len() > 0 { return }
     }
@@ -84,7 +50,7 @@ priv fn Overzoom.place_of(mut o: Overzoom, name: str, version: u32, detail: u8) 
     o.layers.len() - 1
 }
 
-priv fn Overzoom.add_features(mut o: Overzoom, mut old: Old, data: [u8], place: u64) fails { mvt.Damaged } {
+priv fn Overzoom.add_features(mut o: Overzoom, mut old: Old, data: [u8], place: u64) fails { mvt.Damaged, TooFar } {
     // The feature that its group keeps, if there is one yet.
     let waiting: Vec<Drawn> = []
     for message in old.stored.features {
@@ -127,8 +93,13 @@ priv fn Overzoom.add_features(mut o: Overzoom, mut old: Old, data: [u8], place: 
 
 /// Cuts a shape to the boxes and then to the new tile, and measures it from the corner of that.
 priv fn Overzoom.cut(o: Overzoom, mut shape: Shape) {
-    for box in o.settings.boxes { shape.cut(box) }
     let tile: geo.Box = geo.Box.from_tile(o.settings.tile)
+    // Bins that stick out of the tile count what is in all of them.
+    if o.settings.bins is .Some(_) {
+        shape.move_to(tile.min)
+        return
+    }
+    for box in o.settings.boxes { shape.cut(box) }
     shape.move_to(tile.min)
     let side: i64 = tile.max.x - tile.min.x
     let own = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: side, y: side } }
@@ -167,7 +138,7 @@ priv fn Overzoom.passes(o: Overzoom, old: Old, data: [u8], kind: mvt.GeometryTyp
 }
 
 /// Simplifies a shape and rounds it to the units of the new tile. Nothing is left if it is too small.
-priv fn Overzoom.draw(o: Overzoom, mut shape: Shape, mut old: Old, place: u64) -> Vec<Vec<geo.TilePoint>> fails { mvt.Damaged } {
+priv fn Overzoom.draw(o: Overzoom, mut shape: Shape, mut old: Old, place: u64) -> Vec<Vec<geo.TilePoint>> fails { TooFar } {
     let side: geo.Box = geo.Box.from_tile(o.settings.tile)
     let unit: f64 = (side.max.x - side.min.x).to_f64() / (1u64 << old.detail).to_f64()
     let simplifies: bool = o.settings.simplification > 0.0
@@ -188,16 +159,20 @@ priv fn Overzoom.put(mut o: Overzoom, place: u64, d: Drawn, data: [u8], old: Old
         if d.id is .Some(id) { if o.layers[place].used.contains(id) { return } }
         o.layers[place].use_id(d.id)
     }
-    o.layers[place].add(d, data, old.stored, o.settings.numeric)
+    o.layers[place].add(d, data, old.stored, o.settings.numeric, [])
 }
 
 /// The new tile, or nothing if there is nothing in it.
-pub fn Overzoom.finish(mut o: Overzoom) -> Option<std.bytes.Bytes> {
+pub fn Overzoom.finish(mut o: Overzoom) -> Option<std.bytes.Bytes> fails { mvt.Damaged, TooFar } {
     let out = std.bytes.Bytes.new()
     for i in 0..o.layers.len() {
         if o.layers[i].layer.len() == 0 { continue }
         if o.settings.restores_order { o.layers[i].restore_order() }
         mvt.push_layer(mut out, o.layers[i].layer, o.layers[i].names)
     }
-    if out.is_empty() { .None } else { .Some(out) }
+    if out.is_empty() { return .None }
+    let .Some(bins) = o.settings.bins else { return .Some(out) }
+    let filled: Filled = bins.fill(o.settings, o.layers[0].layer.name, out.view_of())?
+    o.unbinned = filled.left_out
+    filled.tile
 }

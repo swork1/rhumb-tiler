@@ -64,3 +64,14 @@ test "Hilbert's curve starts at the top left, ends at the top right, and never j
         }
     }
 }
+
+fn keys_of(x: i64, y: i64, side: i64) -> (u64, u64) {
+    Curve.Quarters.keys_around(Box { min: WorldPoint { x, y }, max: WorldPoint { x: x + side, y: y + side } })
+}
+
+test "the keys around a box are those of the smallest quarter that holds it" {
+    assert keys_of(5, 6, 0) == (54, 54)
+    assert keys_of(4, 4, 1) == (48, 51) && keys_of(3, 3, 1) == (0, 63)
+    // Across the middle of the world, or outside of it.
+    assert keys_of(TILE_SPAN / 2 - 1, 0, 2) == (0, std.u64.MAX) && keys_of(-1, 5, 3) == (0, std.u64.MAX)
+}

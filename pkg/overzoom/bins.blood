@@ -1,0 +1,105 @@
+/// The areas that features can be gathered in.
+namespace overzoom
+
+/// The bins for one tile.
+pub struct Bins {
+    /// They are a tile themselves, which is not compressed, with this many layers.
+    data: std.bytes.Bytes,
+    layers: u64,
+    /// The tile is `2^detail` units across.
+    detail: u8,
+    /// The attribute of a bin with the ids of its features, such as "12,15". Without it, they are the ones inside.
+    pub id_list: Option<str>,
+}
+
+/// Why bins could not be read.
+pub struct BadBins { pub reason: str }
+
+/// The layer of bins that do not name one, as in Tippecanoe.
+const NO_LAYER: str = "unknown"
+
+/// Reads bins from GeoJSON, for a `tile` that is `2^detail` units across. Nothing if there are none. `source` says
+/// where `text` is from.
+pub fn Bins.read(source: str, text: [u8], tile: geo.TileId, detail: u8) -> Option<Bins> fails { BadBins } {
+    let layers: Vec<NewLayer> = []
+    for f in features_in(source, text)? {
+        let name: str = f.settings.layer ?? NO_LAYER
+        let place: u64 = layers.len()
+        for i in 0..layers.len() { if layers[i].layer.name == name { place = i } }
+        if place == layers.len() { layers.push(NewLayer.new(name, 2, (1u64 << detail).to_u32())) }
+        try {
+            layers[place].add_bin(f, tile, detail)?
+        } catch {
+            TooFar {} => fail BadBins { reason: "$source: a bin is too far from tile ${tile.z}/${tile.x}/${tile.y} to place it with this much detail" }
+        }
+    }
+    if layers.len() == 0 { return .None }
+    layers.sort_by { (a: NewLayer, b: NewLayer) -> std.Ordering => a.layer.name.cmp(b.layer.name) }
+    let data = std.bytes.Bytes.new()
+    for l in layers { mvt.push_layer(mut data, l.layer, l.names) }
+    .Some(Bins { data, layers: layers.len(), detail, id_list: .None })
+}
+
+/// It stops at anything that it would otherwise have to leave out.
+priv fn features_in(source: str, text: [u8]) -> Vec<geojson.InputFeature> fails { BadBins } {
+    let found: Vec<geojson.InputFeature> = []
+    let stream = geojson.Stream.new()
+    try {
+        stream.feed(text, mut found)?
+        stream.finish(mut found)?
+    } catch {
+        geojson.Broken { line, problem } => fail BadBins { reason: geojson.Broken { line, problem }.message(source) }
+    }
+    if stream.notes.len() > 0 { fail BadBins { reason: "$source:${stream.notes[0].line}: ${stream.notes[0].reason}" } }
+    found
+}
+
+/// Adds a bin, unless it is too small to have a shape.
+priv fn NewLayer.add_bin(mut l: NewLayer, f: geojson.InputFeature, tile: geo.TileId, detail: u8) fails { TooFar } {
+    let box: geo.Box = geo.Box.from_tile(tile)
+    let shape: Shape = shape_of(f.geometry)
+    shape.move_to(box.min)
+    let parts: Vec<Vec<geo.TilePoint>> = shape.round((box.max.x - box.min.x).to_f64() / (1u64 << detail).to_f64(), false)?
+    if parts.len() == 0 { return }
+    l.layer.start_feature(f.id, f.geometry.kind)
+    for p in f.properties { if p.value is .Some(value) { l.add_value(l.number_of(p.key), value) } }
+    l.add_parts(parts)
+}
+
+priv fn shape_of(g: geojson.Geometry) -> Shape {
+    let shape = Shape { kind: g.kind, nodes: [], rings: [] }
+    let parts: Vec<Vec<geo.WorldPoint>> = [[geo.project(p.lon, p.lat) for p in part] for part in g.parts]
+    if g.kind != .Polygon {
+        for part in parts { for i in 0..part.len() { shape.nodes.push(Node { at: part[i], starts: i == 0 || g.kind == .Point }) } }
+        return shape
+    }
+    for i in 0..parts.len() { if parts[i].len() > 0 { shape.rings.push(repair.Ring { points: parts[i].clone(), outer: g.outers[i] }) } }
+    shape.go_around()
+    for r in mut shape.rings { r.points = repair.fixed(r.points, r.outer) }
+    shape
+}
+
+/// Brings the points of a polygon together that are on both sides of the 180th meridian, and draws it on both.
+priv fn Shape.go_around(mut s: Shape) {
+    if s.rings.len() == 0 { return }
+    let start: i64 = s.rings[0].points[0].x
+    let (west, east) = (geo.TILE_SPAN / 4, geo.TILE_SPAN / 4 * 3)
+    let sticks_out: (bool, bool) = (false, false)
+    for r in mut s.rings {
+        for p in mut r.points {
+            if start < west && p.x > east { p.x -= geo.TILE_SPAN } else if start > east && p.x < west { p.x += geo.TILE_SPAN }
+            if p.x < 0 { sticks_out.0 = true }
+            if p.x > geo.TILE_SPAN { sticks_out.1 = true }
+        }
+    }
+    if sticks_out.1 { s.repeat(-geo.TILE_SPAN) }
+    if sticks_out.0 { s.repeat(geo.TILE_SPAN) }
+}
+
+/// Draws all rings again, this much farther east.
+priv fn Shape.repeat(mut s: Shape, by: i64) {
+    for i in 0..s.rings.len() {
+        let points: Vec<geo.WorldPoint> = [geo.WorldPoint { x: p.x + by, y: p.y } for p in s.rings[i].points]
+        s.rings.push(repair.Ring { points, outer: s.rings[i].outer })
+    }
+}
