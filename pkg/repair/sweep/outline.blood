@@ -48,6 +48,9 @@ struct Climb {
     turn: i32,
     /// How often the rings wind around the area on the inner side of the climb.
     winding: i32,
+    /// Whether its ring is one to cut to, and how often the rings of the other kind wind around it.
+    cuts: bool,
+    others: i32,
     /// Where the climb is at the line of the sweep, and its place among those the line meets.
     x: f64,
     place: u64,
@@ -67,12 +70,14 @@ struct Low {
 }
 
 struct Outline {
+    /// Whether the rings added from now on are the ones to cut to.
+    cuts: bool,
     edges: Vec<Edge>,
     climbs: Vec<Climb>,
     lows: Vec<Low>,
 }
 
-fn Outline.new() -> Outline { Outline { edges: [], climbs: [], lows: [] } }
+fn Outline.new() -> Outline { Outline { cuts: false, edges: [], climbs: [], lows: [] } }
 
 /// Adds the climbs of one ring, given without its closing point.
 fn Outline.add(mut o: Outline, ring: [At]) {
@@ -136,7 +141,7 @@ fn Outline.add_up(mut o: Outline, corners: [At], low: u64, top: u64) {
 
 fn Outline.add_climb(mut o: Outline, first: u64, turn: i32) {
     let at: At = o.edges[first].from
-    o.climbs.push(Climb { edge: first, top: at.y, end: o.edges.len(), first, mate: NONE, turn, winding: 0, x: 0.0, place: 0, draws: NONE, side: .Front, last: at })
+    o.climbs.push(Climb { edge: first, top: at.y, end: o.edges.len(), first, mate: NONE, turn, winding: 0, cuts: o.cuts, others: 0, x: 0.0, place: 0, draws: NONE, side: .Front, last: at })
 }
 
 fn Outline.pair(mut o: Outline, a: u64, b: u64) {

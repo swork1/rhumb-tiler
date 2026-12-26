@@ -12,15 +12,15 @@ pub struct Bins {
     pub id_list: Option<str>,
 }
 
-/// Why bins could not be read.
-pub struct BadBins { pub reason: str }
+/// Why bins or an area could not be read.
+pub struct Unreadable { pub reason: str }
 
 /// The layer of bins that do not name one, as in Tippecanoe.
 const NO_LAYER: str = "unknown"
 
 /// Reads bins from GeoJSON, for a `tile` that is `2^detail` units across. Nothing if there are none. `source` says
 /// where `text` is from.
-pub fn Bins.read(source: str, text: [u8], tile: geo.TileId, detail: u8) -> Option<Bins> fails { BadBins } {
+pub fn Bins.read(source: str, text: [u8], tile: geo.TileId, detail: u8) -> Option<Bins> fails { Unreadable } {
     let layers: Vec<NewLayer> = []
     for f in features_in(source, text)? {
         let name: str = f.settings.layer ?? NO_LAYER
@@ -30,7 +30,7 @@ pub fn Bins.read(source: str, text: [u8], tile: geo.TileId, detail: u8) -> Optio
         try {
             layers[place].add_bin(f, tile, detail)?
         } catch {
-            TooFar {} => fail BadBins { reason: "$source: a bin is too far from tile ${tile.z}/${tile.x}/${tile.y} to place it with this much detail" }
+            TooFar {} => fail Unreadable { reason: "$source: a bin is too far from tile ${tile.z}/${tile.x}/${tile.y} to place it with this much detail" }
         }
     }
     if layers.len() == 0 { return .None }
@@ -41,16 +41,16 @@ pub fn Bins.read(source: str, text: [u8], tile: geo.TileId, detail: u8) -> Optio
 }
 
 /// It stops at anything that it would otherwise have to leave out.
-priv fn features_in(source: str, text: [u8]) -> Vec<geojson.InputFeature> fails { BadBins } {
+fn features_in(source: str, text: [u8]) -> Vec<geojson.InputFeature> fails { Unreadable } {
     let found: Vec<geojson.InputFeature> = []
     let stream = geojson.Stream.new()
     try {
         stream.feed(text, mut found)?
         stream.finish(mut found)?
     } catch {
-        geojson.Broken { line, problem } => fail BadBins { reason: geojson.Broken { line, problem }.message(source) }
+        geojson.Broken { line, problem } => fail Unreadable { reason: geojson.Broken { line, problem }.message(source) }
     }
-    if stream.notes.len() > 0 { fail BadBins { reason: "$source:${stream.notes[0].line}: ${stream.notes[0].reason}" } }
+    if stream.notes.len() > 0 { fail Unreadable { reason: "$source:${stream.notes[0].line}: ${stream.notes[0].reason}" } }
     found
 }
 
@@ -68,15 +68,32 @@ priv fn NewLayer.add_bin(mut l: NewLayer, f: geojson.InputFeature, tile: geo.Til
 
 priv fn shape_of(g: geojson.Geometry) -> Shape {
     let shape = Shape { kind: g.kind, nodes: [], rings: [] }
-    let parts: Vec<Vec<geo.WorldPoint>> = [[geo.project(p.lon, p.lat) for p in part] for part in g.parts]
     if g.kind != .Polygon {
+        let parts: Vec<Vec<geo.WorldPoint>> = [[geo.project(p.lon, p.lat) for p in part] for part in g.parts]
         for part in parts { for i in 0..part.len() { shape.nodes.push(Node { at: part[i], starts: i == 0 || g.kind == .Point }) } }
         return shape
     }
-    for i in 0..parts.len() { if parts[i].len() > 0 { shape.rings.push(repair.Ring { points: parts[i].clone(), outer: g.outers[i] }) } }
+    shape.rings = open_rings(g)
     shape.go_around()
     for r in mut shape.rings { r.points = repair.fixed(r.points, r.outer) }
     shape
+}
+
+/// The rings of a polygon in world units, as they come.
+priv fn open_rings(g: geojson.Geometry) -> Vec<repair.Ring> {
+    let rings: Vec<repair.Ring> = []
+    for i in 0..g.parts.len() {
+        let points: Vec<geo.WorldPoint> = [geo.project(p.lon, p.lat) for p in g.parts[i]]
+        if points.len() > 0 { rings.push(repair.Ring { points, outer: g.outers[i] }) }
+    }
+    rings
+}
+
+/// The rings of a polygon in world units, each wound the right way.
+fn rings_of(g: geojson.Geometry) -> Vec<repair.Ring> {
+    let rings: Vec<repair.Ring> = open_rings(g)
+    for r in mut rings { r.points = repair.fixed(r.points, r.outer) }
+    rings
 }
 
 /// Brings the points of a polygon together that are on both sides of the 180th meridian, and draws it on both.

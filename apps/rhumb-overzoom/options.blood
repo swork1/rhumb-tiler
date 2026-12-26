@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_overzoom
 
-const CHOICES: [command.Choice; 20] = [
+const CHOICES: [command.Choice; 22] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "t", name: "source-tile", takes_value: true },
     command.Choice { short: "y", name: "include", takes_value: true },
@@ -18,6 +18,8 @@ const CHOICES: [command.Choice; 20] = [
     command.Choice { short: "S", name: "line-simplification", takes_value: true },
     command.Choice { short: "", name: "tiny-polygon-size", takes_value: true },
     command.Choice { short: "", name: "clip-bounding-box", takes_value: true },
+    command.Choice { short: "", name: "clip-polygon", takes_value: true },
+    command.Choice { short: "", name: "clip-polygon-file", takes_value: true },
     command.Choice { short: "", name: "assign-to-bins", takes_value: true },
     command.Choice { short: "", name: "bin-by-id-list", takes_value: true },
     command.Choice { short: "", name: "deduplicate-by-id", takes_value: false },
@@ -40,7 +42,7 @@ pub struct Source {
     pub tile: geo.TileId,
 }
 
-/// Reads the arguments after the program name, and the files with the filter and the bins.
+/// Reads the arguments after the program name, and the files that they name.
 pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fails { command.Stop } {
     let o = Options {
         sources: [],
@@ -62,6 +64,11 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
                 "feature-filter-file" => {
                     let file = std.path.OsPath.from_bytes(value.view_of())
                     o.settings.filter = .Some(parse_filter(file.to_str_lossy(), read_file(file)?)?)
+                }
+                "clip-polygon" => o.settings.areas.push(area_in("--clip-polygon", value.view_of())?),
+                "clip-polygon-file" => {
+                    let file = std.path.OsPath.from_bytes(value.view_of())
+                    o.settings.areas.push(area_in(file.to_str_lossy(), read_file(file)?)?)
                 }
                 "assign-to-bins" => bins = if value.is_empty() { .None } else { .Some(std.path.OsPath.from_bytes(value.view_of())) },
                 "bin-by-id-list" => id_list = if value.is_empty() { .None } else { .Some(std.text.from_utf8_lossy(value.view_of())) },
@@ -87,10 +94,17 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
 priv fn bins_in(file: std.path.OsPath, tile: geo.TileId, detail: u8, id_list: Option<str>) -> Option<overzoom.Bins> needs { std.sys.Fs } fails { command.Stop } {
     let text: Vec<u8> = read_file(file)?
     let bins: Option<overzoom.Bins> = overzoom.Bins.read(file.to_str_lossy(), text, tile, detail) catch {
-        overzoom.BadBins { reason } => fail command.Stop { status: command.BAD_JSON, message: reason.clone() }
+        overzoom.Unreadable { reason } => fail command.Stop { status: command.BAD_JSON, message: reason.clone() }
     }
     let .Some(found) = bins else { return .None }
     .Some(overzoom.Bins { id_list: id_list.clone(), ..found })
+}
+
+/// `source` says where `text` is from.
+priv fn area_in(source: str, text: [u8]) -> overzoom.Area fails { command.Stop } {
+    overzoom.Area.read(source, text) catch {
+        overzoom.Unreadable { reason } => fail command.Stop { status: command.BAD_JSON, message: reason.clone() }
+    }
 }
 
 priv fn usage(message: str) -> command.Stop { command.Stop { status: command.USAGE, message: message.clone() } }
@@ -124,7 +138,7 @@ priv fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop 
         "tiny-polygon-size" => o.settings.tiny_size = size(value, name)?,
         "clip-bounding-box" => {
             let b: command.ClipBox = command.parse_clip_box(value)?
-            o.settings.boxes.push(geo.Box { min: geo.project(b.west, b.north), max: geo.project(b.east, b.south) })
+            o.settings.areas.push(overzoom.Area.from_box(geo.Box { min: geo.project(b.west, b.north), max: geo.project(b.east, b.south) }))
         }
         "deduplicate-by-id" => o.settings.unique_ids = true,
         "no-tile-compression" => o.compress = false,

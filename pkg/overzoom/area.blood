@@ -1,0 +1,82 @@
+/// The areas that features are cut to.
+namespace overzoom
+
+/// A box or a polygon.
+pub struct Area {
+    /// The box, or the one around the polygon.
+    box: geo.Box,
+    /// The polygon, for polygons and for everything else.
+    rings: Option<Vec<repair.Ring>>,
+    cutter: Option<clip.Region>,
+}
+
+/// `box` is in world units.
+pub fn Area.from_box(box: geo.Box) -> Area { Area { box, rings: .None, cutter: .None } }
+
+/// Reads a polygon from GeoJSON. `source` says where `text` is from.
+pub fn Area.read(source: str, text: [u8]) -> Area fails { Unreadable } {
+    let rings: Vec<repair.Ring> = []
+    for f in features_in(source, text)? {
+        if f.geometry.kind != .Polygon { fail Unreadable { reason: "$source: has something else than polygons" } }
+        rings.append_move(rings_of(f.geometry))
+    }
+    if rings.len() == 0 { fail Unreadable { reason: "$source: has no polygon" } }
+    Area.from_rings(repair.union_of_world(rings))
+}
+
+priv fn Area.from_rings(move rings: Vec<repair.Ring>) -> Area {
+    let box: Option<geo.Box> = .None
+    for r in rings {
+        for p in r.points {
+            let wider: geo.Box = box ?? geo.Box { min: p, max: p }
+            wider.add(p)
+            box = .Some(wider)
+        }
+    }
+    let nowhere = geo.WorldPoint { x: 0, y: 0 }
+    let points: Vec<Vec<geo.WorldPoint>> = [r.points.clone() for r in rings]
+    let cutter: clip.Region = clip.Region.new(points)
+    Area { box: box ?? geo.Box { min: nowhere, max: nowhere }, rings: .Some(move rings), cutter: .Some(move cutter) }
+}
+
+/// Only what is in `box` too, which is simpler to cut to. Nothing if that leaves nothing of a polygon.
+fn Area.within(a: Area, box: geo.Box) -> Option<Area> {
+    let both = geo.Box {
+        min: geo.WorldPoint { x: std.num.max(a.box.min.x, box.min.x), y: std.num.max(a.box.min.y, box.min.y) },
+        max: geo.WorldPoint { x: std.num.min(a.box.max.x, box.max.x), y: std.num.min(a.box.max.y, box.max.y) },
+    }
+    let .Some(rings) = a.rings else { return .Some(Area.from_box(both)) }
+    let around = repair.Ring { points: [box.min, geo.WorldPoint { x: box.max.x, y: box.min.y }, box.max, geo.WorldPoint { x: box.min.x, y: box.max.y }], outer: true }
+    let left: Vec<repair.Ring> = repair.cut_to_region(rings, [around])
+    if left.len() == 0 { return .None }
+    .Some(Area { box: both, ..Area.from_rings(move left) })
+}
+
+/// The same area measured from `corner`, in units of the new tile that are `unit` world units each.
+fn Area.in_units(a: Area, corner: geo.WorldPoint, unit: f64) -> Area fails { TooFar } {
+    let box = geo.Box { min: rounded(minus(a.box.min, corner), unit)?, max: rounded(minus(a.box.max, corner), unit)? }
+    let .Some(rings) = a.rings else { return Area.from_box(box) }
+    let moved: Vec<repair.Ring> = []
+    for r in rings { moved.push(repair.Ring { points: [rounded(minus(p, corner), unit)? for p in r.points], outer: r.outer }) }
+    Area { box, ..Area.from_rings(move moved) }
+}
+
+/// Leaves only what is inside `area`.
+fn Shape.cut_to(mut s: Shape, area: Area) {
+    s.cut(area.box)
+    let .Some(cutter) = area.cutter else { return }
+    if s.is_empty() { return }
+    match s.kind {
+        .Point => s.nodes.retain { n => cutter.holds(n.at) },
+        .LineString => {
+            let lines: Vec<Vec<geo.WorldPoint>> = []
+            for n in s.nodes {
+                if n.starts { lines.push([]) }
+                lines[lines.len() - 1].push(n.at)
+            }
+            s.nodes.clear()
+            for part in cutter.cut_lines(lines) { for i in 0..part.len() { s.nodes.push(Node { at: part[i], starts: i == 0 }) } }
+        }
+        .Polygon => if area.rings is .Some(rings) { s.rings = repair.cut_to_region(s.rings, rings) },
+    }
+}

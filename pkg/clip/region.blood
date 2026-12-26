@@ -1,0 +1,195 @@
+/// Cutting lines and points to a polygon.
+namespace clip
+
+/// A polygon to cut to. Its rings do not cross each other.
+pub struct Region {
+    edges: Vec<Edge>,
+    /// The world is in strips from west to east here, so that only edges at the right height have to be looked at.
+    strips: Vec<Vec<u64>>,
+    north: i64,
+    south: i64,
+    height: i64,
+}
+
+@derive(Copy)
+priv struct Edge {
+    from: geo.WorldPoint,
+    to: geo.WorldPoint,
+    /// The northernmost strip that it is in.
+    strip: u64,
+}
+
+const MOST_STRIPS: u64 = 4096
+
+/// `rings` can come with or without their closing points.
+pub fn Region.new(rings: [Vec<geo.WorldPoint>]) -> Region {
+    let r = Region { edges: [], strips: [], north: std.i64.MAX, south: std.i64.MIN, height: 1 }
+    for ring in rings {
+        for i in 0..ring.len() {
+            let from: geo.WorldPoint = ring[if i == 0 { ring.len() - 1 } else { i - 1 }]
+            if from == ring[i] { continue }
+            r.edges.push(Edge { from, to: ring[i], strip: 0 })
+            r.north = std.num.min(r.north, ring[i].y)
+            r.south = std.num.max(r.south, ring[i].y)
+        }
+    }
+    if r.edges.len() == 0 { return r }
+    let count: u64 = std.num.clamp(r.edges.len() / 4, 1, MOST_STRIPS)
+    r.height = (r.south - r.north) / count.to_i64() + 1
+    r.strips = Vec.from_fn(count) { _ => [] }
+    for i in 0..r.edges.len() {
+        let e: Edge = r.edges[i]
+        let (first, last) = r.strips_between(e.from.y, e.to.y)
+        r.edges[i].strip = first
+        for s in first..=last { r.strips[s].push(i) }
+    }
+    r
+}
+
+/// The first and last strip from one height to another. Heights outside of the region count as its closest.
+priv fn Region.strips_between(r: Region, a: i64, b: i64) -> (u64, u64) {
+    let north: i64 = std.num.clamp(std.num.min(a, b), r.north, r.south)
+    let south: i64 = std.num.clamp(std.num.max(a, b), r.north, r.south)
+    (((north - r.north) / r.height).to_u64(), ((south - r.north) / r.height).to_u64())
+}
+
+/// Whether `at` is inside.
+pub fn Region.holds(r: Region, at: geo.WorldPoint) -> bool {
+    if r.edges.len() == 0 || at.y < r.north || at.y > r.south { return false }
+    let inside: bool = false
+    for i in r.strips[r.strips_between(at.y, at.y).0] {
+        if geo.is_west_of(at, r.edges[i].from, r.edges[i].to) { inside = !inside }
+    }
+    inside
+}
+
+/// The parts of `lines` that are inside. They come in the order that Tippecanoe has them in: by the last low point of
+/// each, from south to north and then from west to east.
+pub fn Region.cut_lines(r: Region, lines: [Vec<geo.WorldPoint>]) -> Vec<Vec<geo.WorldPoint>> {
+    let parts: Vec<Vec<geo.WorldPoint>> = []
+    for line in lines { r.cut_line(line, mut parts) }
+    parts.sort_by { (a: Vec<geo.WorldPoint>, b: Vec<geo.WorldPoint>) -> std.Ordering =>
+        let p: geo.WorldPoint = last_low(a)
+        let q: geo.WorldPoint = last_low(b)
+        q.y.cmp(p.y).then(p.x.cmp(q.x))
+    }
+    parts
+}
+
+/// The last place on a line where it stops going south, or the start if it does not go south before that.
+priv fn last_low(line: [geo.WorldPoint]) -> geo.WorldPoint {
+    let i: u64 = line.len() - 1
+    let low: u64 = i
+    while i > 0 && line[i - 1].y >= line[i].y {
+        i -= 1
+        if line[i].y > line[low].y { low = i }
+    }
+    if line[0].y == line[low].y && i == 0 { line[0] } else { line[low] }
+}
+
+priv fn Region.cut_line(r: Region, line: [geo.WorldPoint], mut parts: Vec<Vec<geo.WorldPoint>>) {
+    let part: Vec<geo.WorldPoint> = []
+    // Whether the latest stretch is inside, once that is known.
+    let inside: Option<bool> = .None
+    for i in 1..line.len() {
+        let (from, to) = (line[i - 1], line[i])
+        if from == to { continue }
+        let stops: Vec<Stop> = r.meetings(from, to)
+        // Away from the edges, all stays as it is.
+        let same: bool = stops.len() == 0 && inside is .Some(_)
+        let start = Stop { far: 0.0, at: from }
+        stops.push(Stop { far: 1.0, at: to })
+        for end in stops {
+            // Shorter than half a unit is nothing.
+            if end.far < 1.0 && (end.far - start.far) * longer_side(from, to) < 0.5 { continue }
+            if !same { inside = .Some(r.holds(along(from, to, (start.far + end.far) / 2.0))) }
+            if inside == .Some(true) {
+                if part.len() == 0 { part.push(start.at) }
+            } else {
+                finish(mut part, start.at, mut parts)
+            }
+            start = end
+        }
+        if part.len() > 0 { add(mut part, to) }
+    }
+    if part.len() > 1 { parts.push(move part) }
+}
+
+/// Ends the part at `at`, if there is one.
+priv fn finish(mut part: Vec<geo.WorldPoint>, at: geo.WorldPoint, mut parts: Vec<Vec<geo.WorldPoint>>) {
+    if part.len() == 0 { return }
+    add(mut part, at)
+    if part.len() > 1 { parts.push(part.clone()) }
+    part.clear()
+}
+
+priv fn add(mut part: Vec<geo.WorldPoint>, at: geo.WorldPoint) { if part[part.len() - 1] != at { part.push(at) } }
+
+priv fn longer_side(a: geo.WorldPoint, b: geo.WorldPoint) -> f64 { std.f64.max(std.f64.abs((b.x - a.x).to_f64()), std.f64.abs((b.y - a.y).to_f64())) }
+
+/// The place this far along the way, from 0 to 1.
+priv fn along(from: geo.WorldPoint, to: geo.WorldPoint, far: f64) -> geo.WorldPoint {
+    geo.WorldPoint { x: from.x + geo.round_world((to.x - from.x).to_f64() * far), y: from.y + geo.round_world((to.y - from.y).to_f64() * far) }
+}
+
+/// A place where a line meets an edge.
+@derive(Copy)
+priv struct Stop {
+    /// How far along the way from one point of the line to the next, from 0 to 1.
+    far: f64,
+    at: geo.WorldPoint,
+}
+
+/// Where the way from one place to another meets edges, in order.
+priv fn Region.meetings(r: Region, from: geo.WorldPoint, to: geo.WorldPoint) -> Vec<Stop> {
+    let found: Vec<Stop> = []
+    if r.edges.len() == 0 || std.num.max(from.y, to.y) < r.north || std.num.min(from.y, to.y) > r.south { return found }
+    let (west, east) = (std.num.min(from.x, to.x), std.num.max(from.x, to.x))
+    let (first, last) = r.strips_between(from.y, to.y)
+    for s in first..=last {
+        for i in r.strips[s] {
+            let e: Edge = r.edges[i]
+            // An edge in several strips counts in the first one that both are in.
+            if s != std.num.max(e.strip, first) || std.num.max(e.from.x, e.to.x) < west || std.num.min(e.from.x, e.to.x) > east { continue }
+            // On which side of the edge both ends are, and the other way around.
+            let (a, b) = (side_of(e.from, e.to, from), side_of(e.from, e.to, to))
+            let (c, d) = (side_of(from, to, e.from), side_of(from, to, e.to))
+            if (a > 0.0 && b > 0.0) || (a < 0.0 && b < 0.0) || (c > 0.0 && d > 0.0) || (c < 0.0 && d < 0.0) { continue }
+            if a != b {
+                found.push(Stop { far: a / (a - b), at: geo.WorldPoint { x: crossing((from.x, to.x), (e.from.x, e.to.x), a, a - b), y: crossing((from.y, to.y), (e.from.y, e.to.y), a, a - b) } })
+            } else {
+                // They run along each other.
+                for p in [e.from, e.to] {
+                    let far: f64 = share_of(from, to, p)
+                    if far > 0.0 && far < 1.0 { found.push(Stop { far, at: p }) }
+                }
+            }
+        }
+    }
+    found.sort_by { (x: Stop, y: Stop) -> std.Ordering => if x.far < y.far { .Less } else if x.far > y.far { .Greater } else { .Equal } }
+    found
+}
+
+/// One coordinate of where a line crosses an edge, `part / whole` along the line. As in Tippecanoe, halves go to the
+/// even number of units from the middle of what both have in common.
+priv fn crossing(line: (i64, i64), edge: (i64, i64), part: f64, whole: f64) -> i64 {
+    let least: i64 = std.num.max(std.num.min(line.0, line.1), std.num.min(edge.0, edge.1))
+    let most: i64 = std.num.min(std.num.max(line.0, line.1), std.num.max(edge.0, edge.1))
+    let middle: i64 = (least + most) >> 1
+    let from_middle: f64 = (line.0 - middle).to_f64() + (line.1 - line.0).to_f64() * part / whole
+    let down: f64 = std.f64.floor(from_middle)
+    let over: f64 = from_middle - down
+    let goes_up: bool = over > 0.5 || (over == 0.5 && down.to_i64() % 2 != 0)
+    middle + down.to_i64() + (if goes_up { 1 } else { 0 })
+}
+
+/// Above 0 on one side of the line through `a` and `b`, below 0 on the other, and 0 on the line.
+priv fn side_of(a: geo.WorldPoint, b: geo.WorldPoint, at: geo.WorldPoint) -> f64 {
+    (b.x - a.x).to_f64() * (at.y - a.y).to_f64() - (b.y - a.y).to_f64() * (at.x - a.x).to_f64()
+}
+
+/// How far along the way a place on it is.
+priv fn share_of(from: geo.WorldPoint, to: geo.WorldPoint, at: geo.WorldPoint) -> f64 {
+    let (x, y) = ((to.x - from.x).to_f64(), (to.y - from.y).to_f64())
+    if std.f64.abs(x) > std.f64.abs(y) { (at.x - from.x).to_f64() / x } else { (at.y - from.y).to_f64() / y }
+}

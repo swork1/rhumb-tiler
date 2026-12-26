@@ -1,4 +1,4 @@
-/// `clip`: cuts geometry to the tiles that it crosses.
+/// `clip`: cuts geometry to the tiles that it crosses, or to a polygon.
 Package {
     name: "clip"
     caps: []

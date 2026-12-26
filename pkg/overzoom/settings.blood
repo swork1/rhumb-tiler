@@ -12,8 +12,8 @@ pub struct Settings {
     pub methods: Vec<combine.Rule>,
     /// What new attributes start with that combine all numbers without a method. Without it there are none.
     pub numeric: Option<str>,
-    /// Features are cut to all of these, in world units.
-    pub boxes: Vec<geo.Box>,
+    /// Features are cut to all of these.
+    pub areas: Vec<Area>,
     /// Whether to keep one feature of each group that `--retain-points-multiplier` left together.
     pub thins_groups: bool,
     /// Whether those then go back to the order of the input.
@@ -60,7 +60,7 @@ pub fn Settings.usual(tile: geo.TileId) -> Settings {
         names: NameRules.all(),
         methods: [],
         numeric: .None,
-        boxes: [],
+        areas: [],
         thins_groups: false,
         restores_order: false,
         filter: .None,

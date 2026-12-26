@@ -24,7 +24,7 @@ struct Crossing {
 }
 
 fn Front.new(move outline: Outline) -> Front {
-    let Outline { edges, climbs, lows } = move outline
+    let Outline { edges, climbs, lows, .. } = move outline
     lows.sort_by { (a: Low, b: Low) -> std.Ordering => b.y.cmp(a.y).then(if a.flat == b.flat { .Equal } else if a.flat { .Less } else { .Greater }) }
     let f = Front { edges, climbs, lows, next_low: 0, stops: [], active: [] }
     f.restart()

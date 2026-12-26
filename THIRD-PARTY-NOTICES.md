@@ -45,11 +45,12 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FO
 DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-## The union of polygon rings
+## Uniting and cutting polygon rings
 
 `pkg/repair/sweep/` follows the algorithm of Mapbox's Wagyu, which grew out of Angus Johnson's
 Clipper, so that polygons come out with the same rings, starting at the same points and in the same
-order, as from Tippecanoe. The code is written anew, for unions only and with other data structures.
+order, as from Tippecanoe. The code is written anew, only for unions and
+for cutting to a polygon, and with other data structures.
 
 ### Clipper and Wagyu
 

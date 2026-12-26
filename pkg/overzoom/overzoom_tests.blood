@@ -123,7 +123,7 @@ test "features are cut to each box" {
     let tile: Vec<u8> = tile_of([dot(1, 100, []), dot(2, 1000, []), dot(3, 3000, [])])
     let o: Settings = Settings.usual(WHOLE)
     let unit: i64 = geo.TILE_SPAN / 4096
-    o.boxes = [geo.Box { min: geo.WorldPoint { x: 500 * unit, y: 0 }, max: geo.WorldPoint { x: 2000 * unit, y: geo.TILE_SPAN } }]
+    o.areas = [Area.from_box(geo.Box { min: geo.WorldPoint { x: 500 * unit, y: 0 }, max: geo.WorldPoint { x: 2000 * unit, y: geo.TILE_SPAN } })]
     assert ids(drawn(move o, [tile])?) == [2]
 }
 
@@ -179,4 +179,32 @@ test "numbers get a count, highest, lowest, sum and mean" {
     assert merged(o.clone(), later)? == "b=y all:count:a=4 all:max:a=4 all:min:a=1 all:sum:a=12 all:mean:a=3"
     // One that stands for several by itself gets a new mean.
     assert merged(move o, [[("all:mean:a", .Int(9)), ("all:count:a", .Int(2)), ("all:sum:a", .Int(8))]])? == "all:count:a=2 all:sum:a=8 all:mean:a=4"
+}
+
+test "points, lines and polygons are cut to a polygon" {
+    let tile: Vec<u8> = tile_of([
+        dot(1, 100, []), dot(2, 1000, []), dot(3, 3000, []),
+        Made { id: 4, kind: .LineString, parts: [[(0, 900), (4000, 900)]], tags: [] },
+        Made { id: 5, kind: .Polygon, parts: [[(0, 500), (4000, 500), (4000, 1500), (0, 1500)]], tags: [] },
+    ])
+    let text: str = "{\"type\":\"Polygon\",\"coordinates\":[[[-135,0],[-45,0],[-45,85],[-135,85],[-135,0]]]}"
+    let o: Settings = Settings.usual(WHOLE)
+    o.areas = [Area.read("area", std.bytes.of_str(text)) catch { Unreadable { .. } => fail mvt.Damaged {} }]
+    let left: Vec<(u64, Vec<(i64, i64)>, u64)> = drawn(o.clone(), [tile.clone()])?
+    assert ids(left) == [2, 4, 5] && left[1].1 == [(512, 900), (1536, 900)]
+    assert left[2].1 == [(1536, 500), (1536, 1500), (512, 1500), (512, 500)]
+    // A tile that the polygon is not in stays empty.
+    o.tile = geo.TileId { z: 1, x: 1, y: 1 }
+    assert drawn(move o, [tile])?.len() == 0
+}
+
+test "areas that are no polygons stop" {
+    for (text, reason) in [
+        ("{\"type\":\"Point\",\"coordinates\":[0,0]}", "area: has something else than polygons"),
+        ("", "area: has no polygon"),
+    ] {
+        let said: str = ""
+        try { let _ = Area.read("area", std.bytes.of_str(text))? } catch { Unreadable { reason } => said = reason.clone() }
+        assert said == reason
+    }
 }

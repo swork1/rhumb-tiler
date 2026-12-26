@@ -1,0 +1,40 @@
+namespace clip
+
+/// Lines written as "x,y x,y;x,y ...".
+fn lines_of(text: str) -> Vec<Vec<geo.WorldPoint>> {
+    let lines: Vec<Vec<geo.WorldPoint>> = []
+    for line in std.text.split(text, ";") {
+        let points: Vec<geo.WorldPoint> = []
+        for point in std.text.split(line, " ") {
+            let at: Vec<str> = std.text.split(point, ",")
+            points.push(geo.WorldPoint { x: std.num.parse_i64(at[0]) ?? 0, y: std.num.parse_i64(at[1]) ?? 0 })
+        }
+        lines.push(move points)
+    }
+    lines
+}
+
+/// The parts of `lines` in a square of 100 units with a square hole in the middle.
+fn left_of(lines: str) -> str {
+    let r: Region = Region.new(lines_of("0,0 100,0 100,100 0,100;40,40 40,60 60,60 60,40"))
+    std.text.join([std.text.join(["${p.x},${p.y}" for p in part], " ") for part in r.cut_lines(lines_of(lines))], ";")
+}
+
+test "a line is cut at every edge it crosses, and keeps its direction" {
+    assert left_of("-50,50 150,50") == "0,50 40,50;60,50 100,50"
+    assert left_of("150,50 -50,50") == "40,50 0,50;100,50 60,50"
+    assert left_of("10,10 20,30 90,30 130,70") == "10,10 20,30 90,30 100,40"
+    assert left_of("-10,5 -10,90") == "" && left_of("45,45 55,55") == ""
+}
+
+test "parts come from south to north by their last low point, and then from west to east" {
+    assert left_of("10,10 10,20;10,80 10,90;5,90 5,85") == "5,90 5,85;10,80 10,90;10,10 10,20"
+    // What is level counts from where it begins.
+    assert left_of("30,20 10,20;20,20 25,20") == "20,20 25,20;30,20 10,20"
+}
+
+test "places in a hole or outside are not inside" {
+    let r: Region = Region.new(lines_of("0,0 100,0 100,100 0,100;40,40 40,60 60,60 60,40"))
+    assert [r.holds(p) for p in lines_of("5,50 50,50 50,20 -1,50 50,101 101,50")[0]] == [true, false, true, false, false, false]
+    assert !Region.new([]).holds(geo.WorldPoint { x: 0, y: 0 })
+}

@@ -192,22 +192,21 @@ priv fn Filling.put(mut f: Filling, bin: u64, i: u64, data: [u8]) fails { mvt.Da
     f.bins[bin].count += 1
 }
 
-/// Adds the bins that have something in them to the new layer, cut to the tile and the boxes.
+/// Adds the bins that have something in them to the new layer, cut to the tile and the areas.
 priv fn Filling.draw(mut f: Filling, settings: Settings, data: [u8]) fails { TooFar } {
     let name: str = "${settings.numeric ?? "tippecanoe"}:count"
     let counts: Option<u64> = if settings.names.keeps(name) { .Some(f.made.number_of(name)) } else { .None }
     let tile: geo.Box = geo.Box.from_tile(settings.tile)
     let side: i64 = f.made.layer.extent.to_i64()
     let unit: f64 = (tile.max.x - tile.min.x).to_f64() / side.to_f64()
-    let boxes: Vec<geo.Box> = [geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: side, y: side } }.grown(settings.buffer.to_i64() * side / 256)]
-    for b in settings.boxes {
-        boxes.push(geo.Box { min: rounded(minus(b.min, tile.min), unit)?, max: rounded(minus(b.max, tile.min), unit)? })
-    }
+    let own = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: side, y: side } }
+    let areas: Vec<Area> = [Area.from_box(own.grown(settings.buffer.to_i64() * side / 256))]
+    for a in settings.areas { areas.push(a.in_units(tile.min, unit)?) }
     for bin in mut f.bins {
         if bin.count == 0 { continue }
-        for i in 0..boxes.len() {
+        for i in 0..areas.len() {
             if i == 1 { bin.shape.tidy() }
-            bin.shape.cut(boxes[i])
+            bin.shape.cut_to(areas[i])
         }
         let parts: Vec<Vec<geo.TilePoint>> = bin.shape.round(1.0, false)?
         if parts.len() == 0 { continue }

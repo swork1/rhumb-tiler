@@ -1,4 +1,4 @@
-/// The union of the rings of a polygon, drawn by a line that sweeps over it from the south up. This is
+/// The union of the rings of a polygon, or the part of it inside of another one, drawn by a line that sweeps over it from the south up. This is
 /// how Clipper and Wagyu do it, after Vatti: wherever the area starts or stops being inside, the climb
 /// there draws a side of a loop. A place is inside if the rings wind around it more one way than the
 /// other, so holes stay out and overlapping parts merge.
@@ -6,6 +6,8 @@ namespace repair
 
 struct Sweep {
     front: Front,
+    /// Whether only what is inside of the rings to cut to is inside.
+    cuts: bool,
     /// Where edges may bend.
     pixels: Pixels,
     loops: Loops,
@@ -16,10 +18,11 @@ struct Sweep {
 /// The loops around the area inside the rings of `outline`. They may still touch themselves and each
 /// other.
 fn swept(move outline: Outline) -> Loops {
+    let cuts: bool = outline.cuts
     let front = Front.new(move outline)
     let pixels: Pixels = find_pixels(mut front)
     front.restart()
-    let s = Sweep { front: move front, pixels: move pixels, loops: Loops.new(), souths: [] }
+    let s = Sweep { front: move front, cuts, pixels: move pixels, loops: Loops.new(), souths: [] }
     let crossings: Vec<Crossing> = []
     while s.front.stops.try_pop() is .Some(y) {
         crossings.clear()
@@ -44,20 +47,34 @@ fn swept(move outline: Outline) -> Loops {
 priv fn Sweep.meet(mut s: Sweep, low: Low) {
     let at: u64 = s.front.meet(low)
     let winding: i32 = s.winding_at(at)
-    s.front.climbs[low.left].winding = winding
-    s.front.climbs[low.left + 1].winding = winding
-    if winding == 1 { s.open_loop(low.left, low.left + 1, s.front.edge(low.left).from) }
+    let others: i32 = if s.cuts { s.others_at(at) } else { 0 }
+    for climb in low.left..low.left + 2 {
+        s.front.climbs[climb].winding = winding
+        s.front.climbs[climb].others = others
+    }
+    if winding == 1 && (!s.cuts || others > 0) { s.open_loop(low.left, low.left + 1, s.front.edge(low.left).from) }
 }
 
-/// How often the rings wind around the inner side of the climb at place `at`, from the one west of it.
+/// How often the rings of the same kind wind around the inner side of the climb at place `at`, from the one west of it.
 priv fn Sweep.winding_at(s: Sweep, at: u64) -> i32 {
     let turn: i32 = s.front.climbs[s.front.active[at]].turn
-    if at == 0 { return turn }
-    let west: u64 = s.front.active[at - 1]
+    let cuts: bool = s.front.climbs[s.front.active[at]].cuts
+    let after: u64 = at
+    while after > 0 && s.front.climbs[s.front.active[after - 1]].cuts != cuts { after -= 1 }
+    if after == 0 { return turn }
+    let west: u64 = s.front.active[after - 1]
     let winding: i32 = s.front.climbs[west].winding
     let west_turn: i32 = s.front.climbs[west].turn
     if winding * west_turn == -1 { return turn }
     if west_turn == turn { winding + turn } else { winding }
+}
+
+/// How often the rings of the other kind wind around the place of the climb at `at`.
+priv fn Sweep.others_at(s: Sweep, at: u64) -> i32 {
+    let cuts: bool = s.front.climbs[s.front.active[at]].cuts
+    let sum: i32 = 0
+    for climb in s.front.active.view_of()[..at] { if s.front.climbs[climb].cuts != cuts { sum += s.front.climbs[climb].turn } }
+    sum
 }
 
 /// Takes the crossings on the way to this stop one by one, from south to north.
@@ -91,8 +108,14 @@ priv fn Sweep.are_beside(s: Sweep, c: Crossing) -> bool {
 fn Sweep.cross(mut s: Sweep, a: u64, b: u64, at: At) {
     let a_turn: i32 = s.front.climbs[a].turn
     let b_turn: i32 = s.front.climbs[b].turn
-    s.front.climbs[a].winding = wound(s.front.climbs[a].winding, b_turn)
-    s.front.climbs[b].winding = wound(s.front.climbs[b].winding, -a_turn)
+    let same_kind: bool = s.front.climbs[a].cuts == s.front.climbs[b].cuts
+    if same_kind {
+        s.front.climbs[a].winding = wound(s.front.climbs[a].winding, b_turn)
+        s.front.climbs[b].winding = wound(s.front.climbs[b].winding, -a_turn)
+    } else {
+        s.front.climbs[a].others += b_turn
+        s.front.climbs[b].others -= a_turn
+    }
     let a_winding: i32 = s.front.climbs[a].winding
     let b_winding: i32 = s.front.climbs[b].winding
     // Whether each could be the edge of the inside from here on.
@@ -100,13 +123,19 @@ fn Sweep.cross(mut s: Sweep, a: u64, b: u64, at: At) {
     let b_may: bool = b_winding == 0 || b_winding == 1
     let a_draws: bool = s.draws(a)
     let b_draws: bool = s.draws(b)
-    if a_draws && b_draws && !(a_may && b_may) {
+    if a_draws && b_draws && !(a_may && b_may && same_kind) {
         s.close_loop(a, b, at)
         return
     }
     if !a_draws && !b_draws {
         if !(a_may && b_may) { return }
-        if a_winding == 1 && b_winding == 1 { s.open_loop(a, b, at) } else { s.swap_loops(a, b) }
+        if !same_kind {
+            s.open_loop(a, b, at)
+        } else if a_winding == 1 && b_winding == 1 {
+            if !s.cuts || (s.front.climbs[a].others > 0 && s.front.climbs[b].others > 0) { s.open_loop(a, b, at) }
+        } else {
+            s.swap_loops(a, b)
+        }
         return
     }
     if (a_draws && !b_may) || (b_draws && !a_may) { return }
