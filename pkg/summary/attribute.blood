@@ -60,6 +60,8 @@ enum Kind {
 
 /// One distinct value, as text.
 struct Entry {
+    /// The start of its text, which is mostly enough to compare.
+    first: u64,
     text: str,
     kind: Kind,
 }
@@ -116,23 +118,25 @@ pub fn Attribute.absorb(mut a: Attribute, other: Attribute) {
 
 /// Puts a value in its place unless it is already there or sorts after the last one there is room for.
 fn Attribute.keep(mut a: Attribute, text: str, kind: Kind) {
+    let first: u64 = mvt.first_bytes(std.bytes.of_str(text))
     let low: u64 = 0
     let high: u64 = a.entries.len()
-    if high >= a.room && (high == 0 || a.entries[high - 1].compare(text, kind) == .Less) { return }
+    if high >= a.room && (high == 0 || a.entries[high - 1].compare(first, text, kind) == .Less) { return }
     while low < high {
         let mid: u64 = (low + high) / 2
-        match a.entries[mid].compare(text, kind) {
+        match a.entries[mid].compare(first, text, kind) {
             .Equal => return,
             .Less => low = mid + 1,
             .Greater => high = mid,
         }
     }
     // `low` never passes the end, so there is always a place to insert.
-    a.entries.insert(low, Entry { text: text.clone(), kind }) catch { std.NotFound { .. } => return }
+    a.entries.insert(low, Entry { first, text: text.clone(), kind }) catch { std.NotFound { .. } => return }
     a.entries.truncate(a.room)
 }
 
-fn Entry.compare(e: Entry, text: str, kind: Kind) -> std.Ordering {
+fn Entry.compare(e: Entry, first: u64, text: str, kind: Kind) -> std.Ordering {
+    if e.first != first { return e.first.cmp(first) }
     compare_str(e.text, text).then(e.kind.cmp(kind))
 }
 

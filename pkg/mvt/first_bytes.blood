@@ -1,0 +1,11 @@
+/// Comparing bytes quickly.
+namespace mvt
+
+/// The first eight bytes as a number that sorts as they do. A shorter text ends in zeros. When two of these differ,
+/// the bytes compare as they do.
+pub fn first_bytes(text: [u8]) -> u64 {
+    if text.len() >= 8 { return std.bytes.load_u64_be(text, 0) }
+    let first: u64 = 0
+    for i in 0..text.len() { first |= text[i].to_u64() << (56 - 8 * i) }
+    first
+}

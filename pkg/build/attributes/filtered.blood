@@ -3,7 +3,7 @@
 namespace build
 
 struct Filtered {
-    /// For each feature, in geographic order. Empty if there is no filter.
+    /// For each feature, in geographic order, whatever its own zooms are. Empty if there is no filter.
     left_out: Vec<bool>,
     /// In order of rank.
     hidden: Vec<Hidden>,
@@ -20,18 +20,22 @@ struct Hidden {
 /// Sets which features tiles draw. Call this before adding features.
 pub fn Features.filter_by(mut fs: Features, move f: filter.Filter) { fs.filter = .Some(move f) }
 
+/// Applies the filter to every feature now if it does the same at every zoom. Call this once they are in order.
+fn Features.filter_once(mut fs: Features) {
+    if fs.filter is .Some(f) { if !f.names.contains("$$zoom") { fs.steady = .Some(fs.filter_at(0)) } }
+}
+
 /// Applies the filter at zoom `z`.
 fn Features.filter_at(fs: Features, z: u8) -> Filtered {
     let out = Filtered { left_out: [], hidden: [] }
     if fs.filter is .None { return out }
+    if fs.steady is .Some(f) { return f.clone() }
     let names: Vec<Vec<Option<u64>>> = fs.filter_names()
     let hidden: Vec<u64> = []
     for rank in 0..fs.items.len() {
         let head: Head = fs.head(fs.items[rank].at)
         let place: u64 = fs.places[head.layer.to_u64()].to_u64()
-        // Its own zooms already leave this one out.
-        let elsewhere: bool = z < head.zooms.min || z > head.zooms.max
-        out.left_out.push(!elsewhere && !fs.passes(head, z, names[place], mut hidden))
+        out.left_out.push(!fs.passes(head, z, names[place], mut hidden))
         for name in hidden { if names[place][name] is .Some(number) { out.hidden.push(Hidden { rank: rank.to_u32(), number }) } }
         hidden.clear()
     }

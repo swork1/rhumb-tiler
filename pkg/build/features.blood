@@ -47,6 +47,8 @@ pub struct Features {
     rules: AttributeRules,
     /// Which features tiles draw, if not all.
     filter: Option<filter.Filter>,
+    /// What it does, if that is the same at every zoom.
+    steady: Option<Filtered>,
     tolerance: Tolerance,
     /// Whether to go by the triangles that points make when lines are simplified, instead of by distance.
     by_area: bool,
@@ -111,6 +113,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         grid: geo.Grid.standard(maxzoom),
         rules: move rules,
         filter: .None,
+        steady: .None,
         packed: std.bytes.Bytes.new(),
         items: [],
         came: [],

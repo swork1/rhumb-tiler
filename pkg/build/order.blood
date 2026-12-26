@@ -14,6 +14,7 @@ pub fn Features.sort(mut fs: Features, order: DrawOrder) {
     fs.order = order
     fs.name_layers()
     fs.sort_items()
+    fs.filter_once()
     fs.measure()
 }
 
