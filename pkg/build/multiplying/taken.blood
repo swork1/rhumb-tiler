@@ -11,8 +11,10 @@ struct Taken {
     sequence: u64,
 }
 
-/// Works out the sequence of each, even of those that the tile draws nothing of. They are in order of rank.
+/// Works out the sequence of each if tiles draw groups, even of those that the tile draws nothing of. They are in
+/// order of rank.
 fn Features.count_sequences(fs: Features, mut taken: Vec<Taken>) {
+    if !fs.has_groups() { return }
     let order: Vec<u64> = [i for i in 0..taken.len()]
     order.sort_by_key(|i| fs.came_at(taken[i].rank))
     let next: Vec<u64> = Vec.filled(fs.layers.len(), 0)

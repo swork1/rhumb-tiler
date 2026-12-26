@@ -54,7 +54,7 @@ fn Features.number_items(mut fs: Features) -> Vec<u64> {
 /// Forgets where features come in the input if no option asks for it, because that takes much memory with many
 /// features. Call it once all options are set.
 fn Features.forget_input_order(mut fs: Features) {
-    if fs.order != .Input && !fs.style.labels && fs.style.multiplier.times <= 1 && fs.commands.before is .None && fs.depth.most is .None { fs.came = [] }
+    if fs.order != .Input && !fs.style.labels && !fs.has_groups() && fs.commands.before is .None && fs.depth.most is .None { fs.came = [] }
 }
 
 /// Where the feature at `rank` comes in the input.

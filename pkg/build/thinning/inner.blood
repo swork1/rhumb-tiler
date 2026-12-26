@@ -3,6 +3,7 @@
 /// into it the point is.
 namespace build
 
+@derive(Copy)
 struct Inner {
     /// Whether that is enough for this zoom.
     works: bool = false,
