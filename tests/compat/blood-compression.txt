@@ -1,8 +1,9 @@
-# Tippecanoe tests that depend on the exact compressed size of a tile. We chose to use Blood's own gzip,
-# which gives slightly other sizes than zlib, so these cannot match byte for byte. scripts/compat.sh still
-# runs them, and tests/compat/close checks that nothing else is different.
+# Tippecanoe tests that depend on the exact compressed bytes of a tile. We chose to use Blood's own gzip,
+# which gives slightly other bytes and sizes than zlib, so these cannot match byte for byte. scripts/compat.sh
+# still runs them, and tests/compat/close checks that nothing else is different.
 decode-pmtiles-test
 decode-test
+join-test
 tests/muni/out/-Z11_-z13_-M10000.json
 tests/muni/out/-Z11_-z13_-M10000_-aG.json
 tests/muni/out/-Z11_-z13_-M10000_-ad.json
