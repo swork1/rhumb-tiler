@@ -1,0 +1,156 @@
+/// Reading a file piece by piece. It has the names of all attributes, how positions are written, and then one feature,
+/// one geometry, or a collection of features.
+namespace geobuf
+
+pub struct Stream {
+    /// What is not used yet.
+    rest: std.bytes.Bytes,
+    names: Vec<str>,
+    scale: Scale,
+    /// How many more bytes belong to a collection of features. Nothing outside of one.
+    inside: Option<u64>,
+    /// How many features there were so far.
+    count: u64,
+    /// How many of them have no positions, and are left out.
+    pub without_geometry: u64,
+}
+
+pub fn Stream.new() -> Stream {
+    Stream { rest: std.bytes.Bytes.new(), names: [], scale: Scale { dimensions: 2, divisor: 1e6 }, inside: .None, count: 0, without_geometry: 0 }
+}
+
+/// Takes the next piece of the file, and adds the features that it completes to `out`.
+pub fn Stream.feed(mut s: Stream, piece: [u8], mut out: Vec<geojson.InputFeature>) fails { Broken } {
+    s.rest.push_bytes(piece)
+    s.read(false, mut out)?
+}
+
+/// Call this after the last piece.
+pub fn Stream.finish(mut s: Stream, mut out: Vec<geojson.InputFeature>) fails { Broken } {
+    s.read(true, mut out)?
+    if s.rest.len() > 0 || (s.inside ?? 0) > 0 { fail s.broken(.CutOff) }
+}
+
+/// The most bytes that the start of a field takes: its number, and its value or length.
+priv const START: u64 = 20
+
+/// Reads all fields that are there as a whole. `ended` is whether nothing more comes.
+priv fn Stream.read(mut s: Stream, ended: bool, mut out: Vec<geojson.InputFeature>) fails { Broken } {
+    let at: u64 = 0
+    while at < s.rest.len() && (ended || s.rest.len() - at >= START) {
+        let field: Whole = s.next_field(at)? ?? break
+        if s.inside is .None && field.number == 4 && field.packed {
+            // The features in it are read one at a time.
+            s.inside = .Some(field.from - at + field.length)
+        } else if field.from + field.length > s.rest.len() {
+            break
+        } else {
+            let place = mvt.Span { from: field.from, to: field.from + field.length }
+            s.take(field, place, mut out) catch { problem => fail s.broken(problem) }
+            field.from = place.to
+        }
+        if s.inside is .Some(left) {
+            let used: u64 = field.from - at
+            if used > left { fail s.broken(.Damaged) }
+            s.inside = if used == left { .None } else { .Some(left - used) }
+        }
+        at = field.from
+    }
+    s.rest.consume(at)
+}
+
+/// A field of the file or of its collection.
+@derive(Copy)
+priv struct Whole {
+    number: u64,
+    /// Whether it holds bytes, and not a number.
+    packed: bool,
+    /// Where its bytes start, or its number, and how long that is.
+    from: u64,
+    length: u64,
+}
+
+/// The field that starts at `at`, or nothing if the input ends before it says how long it is.
+priv fn Stream.next_field(s: Stream, at: u64) -> Option<Whole> fails { Broken } {
+    let there: [u8] = s.rest.view_of()
+    let from: u64 = at
+    try {
+        let key: u64 = mvt.checked_varint(there, mut from, there.len())?
+        let kind: u64 = key & 7
+        let length: u64 = match kind {
+            0 => {
+                let end: u64 = from
+                let _ = mvt.checked_varint(there, mut end, there.len())?
+                end - from
+            }
+            1 => 8,
+            2 => mvt.checked_varint(there, mut from, there.len())?,
+            5 => 4,
+            _ => fail s.broken(.Damaged),
+        }
+        if key >> 3 == 0 || length > LONGEST { fail s.broken(.Damaged) }
+        .Some(Whole { number: key >> 3, packed: kind == 2, from, length })
+    } catch {
+        mvt.Damaged {} => if there.len() - at < START { .None } else { fail s.broken(.Damaged) }
+        Broken { feature, problem } => fail Broken { feature, problem }
+    }
+}
+
+/// No file is this long, so a longer field is damaged.
+priv const LONGEST: u64 = 1 << 60
+
+/// Uses the field at `place`.
+priv fn Stream.take(mut s: Stream, field: Whole, place: mvt.Span, mut out: Vec<geojson.InputFeature>) fails { Problem } {
+    let there: [u8] = s.rest.view_of()
+    let is_feature: bool = field.number == (if s.inside is .Some(_) { 1 } else { 5 })
+    if is_feature {
+        if !field.packed { fail Problem.Damaged }
+        let before: u64 = out.len()
+        read_feature(there, place, s.scale, s.names, mut out)?
+        s.settle(before, mut out)
+        return
+    }
+    if s.inside is .Some(_) { return }
+    match (field.number, field.packed) {
+        (1, true) => s.names.push(text(there, place)?),
+        (2, false) => s.scale.dimensions = number_at(there, place)?,
+        (3, false) => s.scale.divisor = power_of_ten(number_at(there, place)?)?,
+        (6, true) => {
+            let shapes: Vec<geojson.Geometry> = []
+            read_shapes(there, place, s.scale, 0, mut shapes)?
+            let before: u64 = out.len()
+            for g in shapes { out.push(geojson.InputFeature { id: .None, text_id: .None, geometry: g.clone(), properties: [], settings: geojson.Settings.none() }) }
+            s.settle(before, mut out)
+        }
+        (n, _) if n >= 1 && n <= 6 => fail Problem.Damaged,
+        _ => {}
+    }
+}
+
+/// Counts what was just added to `out`, from `before` on, as one feature, and takes it out again if it has no positions.
+priv fn Stream.settle(mut s: Stream, before: u64, mut out: Vec<geojson.InputFeature>) {
+    s.count += 1
+    let kept: u64 = before
+    for i in before..out.len() {
+        if out[i].geometry.parts.len() == 0 { continue }
+        if kept < i { out[kept] = out[i].clone() }
+        kept += 1
+    }
+    if kept == before { s.without_geometry += 1 }
+    out.truncate(kept)
+}
+
+priv fn Stream.broken(s: Stream, problem: Problem) -> Broken { Broken { feature: s.count + 1, problem } }
+
+priv fn number_at(there: [u8], place: mvt.Span) -> u64 fails { Problem } {
+    let at: u64 = place.from
+    mvt.checked_varint(there, mut at, place.to) catch { mvt.Damaged {} => fail Problem.Damaged }
+}
+
+/// Exact up to 22, which is far more than positions need.
+priv fn power_of_ten(digits: u64) -> f64 fails { Problem } {
+    if digits > 300 { fail Problem.Damaged }
+    let power: f64 = 1.0
+    for _ in 0..digits { power *= 10.0 }
+    power
+}

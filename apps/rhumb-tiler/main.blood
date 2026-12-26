@@ -124,6 +124,10 @@ priv fn read_file(o: Options, input: Input, mut features: build.Features) needs 
             read_flatgeobuf(input, path, mut features)?
             return
         }
+        if input.is_in("geobuf") {
+            read_geobuf(input, path, mut features)?
+            return
+        }
         if input.is_in("csv") {
             read_csv(o, input, path, mut features)?
             return
@@ -145,6 +149,7 @@ priv fn read_file(o: Options, input: Input, mut features: build.Features) needs 
         std.sys.IoError { kind, .. } => fail command.Stop { status: command.NO_FEATURES, message: "$path: ${kind.message()}" }
         geojson.Broken { line, problem } => fail broken(path, geojson.Broken { line, problem })
         flatgeobuf.Broken { feature, problem } => fail command.Stop { status: command.IMPOSSIBLE, message: flatgeobuf.Broken { feature, problem }.message(path) }
+        geobuf.Broken { feature, problem } => fail command.Stop { status: command.IMPOSSIBLE, message: geobuf.Broken { feature, problem }.message(path) }
         csv.Broken { line, problem } => fail command.Stop { status: command.BAD_CSV, message: csv.Broken { line, problem }.message(path) }
         command.Stop { status, message } => fail command.Stop { status, message }
     }

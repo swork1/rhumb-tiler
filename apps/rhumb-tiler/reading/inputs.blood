@@ -44,7 +44,6 @@ priv fn parse_described(value: [u8]) -> Input fails { command.Stop } {
     let members: Vec<geojson.Property> = parse_object(text, "-L")?
     let file: str = text_of(members, "file") ?? fail command.Stop { status: command.BAD_JSON, message: "-L$text: requires \"file\": filename" }
     let format: str = text_of(members, "format") ?? ""
-    if format == "geobuf" { fail command.unsupported("reading the format \"$format\" is") }
     Input {
         file: std.path.OsPath.from_str(file),
         layer: text_of(members, "layer") ?? "",

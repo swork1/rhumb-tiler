@@ -14,7 +14,7 @@ pub struct Span {
 
 /// What a field holds, by how it is written.
 @derive(Copy)
-enum Content {
+pub enum Content {
     Number(u64),
     Fixed64(u64),
     Fixed32(u32),
@@ -22,13 +22,13 @@ enum Content {
 }
 
 @derive(Copy)
-struct Field {
-    number: u64,
-    content: Content,
+pub struct Field {
+    pub number: u64,
+    pub content: Content,
 }
 
 /// Reads the field at `at` and moves `at` past it. The message ends at `end`.
-fn read_field(tile: [u8], mut at: u64, end: u64) -> Field fails { Damaged } {
+pub fn read_field(tile: [u8], mut at: u64, end: u64) -> Field fails { Damaged } {
     let key: u64 = checked_varint(tile, mut at, end)?
     let content: Content = match key & 7 {
         0 => .Number(checked_varint(tile, mut at, end)?),
@@ -76,7 +76,7 @@ priv fn fixed(tile: [u8], at: Span) -> u64 {
 }
 
 /// The bytes or message in a field.
-fn Field.span(f: Field) -> Span fails { Damaged } {
+pub fn Field.span(f: Field) -> Span fails { Damaged } {
     match f.content {
         .Bytes(at) => at,
         _ => fail Damaged {},
@@ -84,7 +84,7 @@ fn Field.span(f: Field) -> Span fails { Damaged } {
 }
 
 /// The whole number in a field.
-fn Field.whole(f: Field) -> u64 fails { Damaged } {
+pub fn Field.whole(f: Field) -> u64 fails { Damaged } {
     match f.content {
         .Number(n) => n,
         _ => fail Damaged {},

@@ -1,0 +1,17 @@
+/// Geobuf input.
+namespace rhumb_tiler
+
+/// Adds the features of a Geobuf file, called `path` in messages.
+fn read_geobuf(input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, geobuf.Broken } {
+    let pieces = Pieces.open(input)?
+    defer Pieces.close(move pieces)
+    let stream = geobuf.Stream.new()
+    let more: bool = true
+    while more {
+        more = pieces.next()?
+        let found: Vec<geojson.InputFeature> = []
+        if more { stream.feed(pieces.piece.view_of(), mut found)? } else { stream.finish(mut found)? }
+        for f in found { features.add(f, input.layer) }
+    }
+    if stream.without_geometry > 0 { std.sys.Stdio.eprintln("$path: left out ${stream.without_geometry} features without a geometry.") }
+}

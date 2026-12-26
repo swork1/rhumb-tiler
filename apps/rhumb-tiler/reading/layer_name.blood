@@ -1,7 +1,7 @@
 /// Naming a layer after its input file.
 namespace rhumb_tiler
 
-const ENDINGS: [str; 6] = [".gz", ".json", ".geojson", ".csv", ".mbtiles", ".pmtiles"]
+const ENDINGS: [str; 7] = [".gz", ".json", ".geojson", ".geobuf", ".csv", ".mbtiles", ".pmtiles"]
 
 /// The file name without its folder and known endings, keeping only letters, digits, underscores,
 /// and anything outside ASCII. If that leaves nothing, or is not valid UTF-8, the layer is named after
