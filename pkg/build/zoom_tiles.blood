@@ -131,7 +131,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
 priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<Placement>, mut looks: Looks, filtered: Filtered) -> bool {
     let z: u8 = polygons.z
     let goes_on: bool = false
-    for rank in 0..features.items.len() {
+    for rank in 0..if features.polygon_points == 0 { 0 } else { features.items.len() } {
         let head: Head = features.head(features.items[rank].at)
         if head.kind() != .Polygon || z > head.zooms.max { continue }
         let layer: u32 = features.places[head.layer.to_u64()]

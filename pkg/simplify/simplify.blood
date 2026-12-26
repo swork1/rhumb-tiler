@@ -41,26 +41,42 @@ priv fn area_for(tolerance: f64, z: u8) -> f64 {
 /// and both ends stay. So does any point farther than `tolerance`, in world units, from the line that
 /// is left.
 pub fn Simplifier.run(mut s: Simplifier, points: [geo.WorldPoint], tolerance: f64, mut kept: Vec<bool>) {
+    s.run_to(points, tolerance, 0, mut kept)
+}
+
+/// The same for a closed ring, which has its first point again at the end. At least `retain` points stay, however
+/// near they are. If borders are `shared`, those marked before count toward that.
+pub fn Simplifier.polygon(mut s: Simplifier, points: [geo.WorldPoint], tolerance: f64, retain: u64, shared: bool, mut kept: Vec<bool>) {
+    let left: u64 = retain
+    if shared && s.method is .Distance {
+        for i in 1..points.len() { if left > 0 && (kept[i] || i + 1 == points.len()) { left -= 1 } }
+    }
+    s.run_to(points, tolerance, left, mut kept)
+}
+
+priv fn Simplifier.run_to(mut s: Simplifier, points: [geo.WorldPoint], tolerance: f64, retain: u64, mut kept: Vec<bool>) {
     if points.len() == 0 { return }
     kept[0] = true
     kept[points.len() - 1] = true
     if s.method is .Area(z) {
-        keep_by_area(points, area_for(tolerance, z), 0, mut kept)
+        keep_by_area(points, area_for(tolerance, z), retain, mut kept)
         return
     }
     let from: u64 = 0
     for to in 1..points.len() {
         if !kept[to] { continue }
         s.open.push(Stretch { from, to })
-        loop {
-            let stretch: Stretch = s.open.pop() ?? break
-            if stretch.farthest(points, tolerance) is .Some(at) {
-                kept[at] = true
-                s.open.push(Stretch { from: stretch.from, to: at })
-                s.open.push(Stretch { from: at, to: stretch.to })
-            }
-        }
         from = to
+    }
+    let count: u64 = 2
+    while s.open.try_pop() is .Some(stretch) {
+        let at: u64 = stretch.farthest(points, if count < retain { -1.0 } else { tolerance }) ?? continue
+        kept[at] = true
+        count += 1
+        // Which one is next matters while points stay only because there are few.
+        let halves: [Stretch; 2] = [Stretch { from: stretch.from, to: at }, Stretch { from: at, to: stretch.to }]
+        let forward: bool = is_before(points[stretch.from], points[stretch.to])
+        for i in if forward { [0u64, 1] } else { [1u64, 0] } { if halves[i].to - halves[i].from > 1 { s.open.push(halves[i]) } }
     }
 }
 
@@ -72,20 +88,31 @@ priv fn Stretch.farthest(s: Stretch, points: [geo.WorldPoint], least: f64) -> Op
     let way: Way = if forward { Way.new(points[s.from], points[s.to]) } else { Way.new(points[s.to], points[s.from]) }
     let best: Option<u64> = .None
     let most: f64 = least
+    let near: f64 = surely_nearer(most)
     for i in 1..s.to - s.from {
         let at: u64 = if forward { s.from + i } else { s.to - i }
-        let d: f64 = way.distance(points[at])
+        let squared: f64 = way.squared(points[at])
+        // Most points end here, without the slow root.
+        if squared < near { continue }
+        let d: f64 = rounded_root(squared)
         let first: bool = match best {
             .Some(b) => d == most && is_before(points[at], points[b]),
             .None => false,
         }
         if d > most || first {
             most = d
+            near = surely_nearer(most)
             best = .Some(at)
         }
     }
     best
 }
+
+/// A squared distance below this is less than `d` once it is rounded, with room to spare.
+priv fn surely_nearer(d: f64) -> f64 { if d < 1.0 { 0.0 } else { (d - 0.125) * (d - 0.125) } }
+
+/// The root of a squared distance, to a 16th of a world unit.
+priv fn rounded_root(squared: f64) -> f64 { std.f64.floor(std.f64.sqrt(squared) * 16.0 + 0.5) / 16.0 }
 
 priv fn is_before(a: geo.WorldPoint, b: geo.WorldPoint) -> bool { a.y < b.y || (a.y == b.y && a.x < b.x) }
 
@@ -110,8 +137,8 @@ priv fn Way.new(start: geo.WorldPoint, end: geo.WorldPoint) -> Way {
 /// only at high zooms, where a tile unit is not many times that.
 priv fn Way.along(w: Way, x: i64, y: i64) -> i64 { (x / 4) * (w.dx / 8) + (y / 4) * (w.dy / 8) }
 
-/// The distance from `p` to the nearest place on the way, to a 16th of a world unit.
-priv fn Way.distance(w: Way, p: geo.WorldPoint) -> f64 {
+/// The squared distance from `p` to the nearest place on the way.
+priv fn Way.squared(w: Way, p: geo.WorldPoint) -> f64 {
     let x: i64 = p.x - w.start.x
     let y: i64 = p.y - w.start.y
     let along: i64 = w.along(x, y)
@@ -119,73 +146,8 @@ priv fn Way.distance(w: Way, p: geo.WorldPoint) -> f64 {
     let part: f64 = if along <= 0 || w.length == 0 { 0.0 } else if along >= w.length { 1.0 } else { along.to_f64() / w.length.to_f64() }
     let across_x: f64 = x.to_f64() - part * w.dx.to_f64()
     let across_y: f64 = y.to_f64() - part * w.dy.to_f64()
-    std.f64.floor(std.f64.sqrt(across_x * across_x + across_y * across_y) * 16.0 + 0.5) / 16.0
+    across_x * across_x + across_y * across_y
 }
 
 /// The distance from `p` to the nearest place between two points, to a 16th of a unit.
-pub fn distance(p: geo.WorldPoint, from: geo.WorldPoint, to: geo.WorldPoint) -> f64 { Way.new(from, to).distance(p) }
-
-/// Simplifies a closed polygon ring, with `retain` points to keep regardless of distance, as
-/// Tippecanoe does for polygons. `points` includes the repeated closing point at the end. `kept`
-/// marks the points that must stay: endpoints, boundary crossings and shared nodes. When `shared`
-/// is true, the retain count is reduced by one for each such necessary point after the first.
-pub fn Simplifier.polygon(mut s: Simplifier, points: [geo.WorldPoint], tolerance: f64, retain_in: u64, shared: bool, mut kept: Vec<bool>) {
-    let n: u64 = points.len()
-    if n < 2 { return }
-    kept[0] = true
-    kept[n - 1] = true
-    if s.method is .Area(z) {
-        keep_by_area(points, area_for(tolerance, z), retain_in, mut kept)
-        return
-    }
-    let retain: u64 = retain_in
-    if shared {
-        for here in 1..n {
-            if kept[here] && retain > 0 { retain -= 1 }
-        }
-    }
-    let kept_count: u64 = 2
-    let prev: u64 = 0
-    for here in 1..n {
-        if kept[here] {
-            s.open.push(Stretch { from: prev, to: here })
-            prev = here
-        }
-    }
-    loop {
-        let stretch: Stretch = s.open.pop() ?? break
-        let first: u64 = stretch.from
-        let second: u64 = stretch.to
-        let forward: bool = is_before(points[first], points[second])
-        let way: Way = if forward { Way.new(points[first], points[second]) } else { Way.new(points[second], points[first]) }
-        let best: Option<u64> = .None
-        let best_at: u64 = first
-        let most: f64 = -1.0
-        for i in 1..second - first {
-            let at: u64 = if forward { first + i } else { second - i }
-            let d: f64 = way.distance(points[at])
-            if (d > tolerance || kept_count < retain) && (d > most || (d == most && is_before(points[at], points[best_at]))) {
-                most = d
-                best = .Some(at)
-                best_at = at
-            }
-        }
-        if best is .Some(at) {
-            kept[at] = true
-            kept_count += 1
-            if forward {
-                if at - first > 1 { s.open.push(Stretch { from: first, to: at }) }
-                if second - at > 1 { s.open.push(Stretch { from: at, to: second }) }
-            } else {
-                if second - at > 1 { s.open.push(Stretch { from: at, to: second }) }
-                if at - first > 1 { s.open.push(Stretch { from: first, to: at }) }
-            }
-        }
-    }
-}
-
-/// The distance from `point` to the line from `a` to `b`, rounded to a 16th of a world unit, as
-/// Tippecanoe's `distance_from_line` computes it.
-pub fn distance_from_line(point: geo.WorldPoint, a: geo.WorldPoint, b: geo.WorldPoint) -> f64 {
-    Way.new(a, b).distance(point)
-}
+pub fn distance(p: geo.WorldPoint, from: geo.WorldPoint, to: geo.WorldPoint) -> f64 { rounded_root(Way.new(from, to).squared(p)) }
