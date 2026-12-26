@@ -1,0 +1,56 @@
+/// Outputs where only the order of the layers in a tile may differ. When tiles from several tilesets are at the same
+/// place, Tippecanoe joins them in the order of their compressed bytes, and ours are compressed differently.
+namespace compat_close
+
+/// The outputs of `join-test` that join tiles with other layers at the same place.
+const JOINED: [str; 3] = [
+    "tests/join-population/merged.mbtiles.json.check",
+    "tests/join-population/raw-merged-folder.json.check",
+    "tests/join-population/merged-folder.mbtiles.json.check",
+]
+
+/// Whether the layers in the tiles of this output may be in another order.
+pub fn joins_layers(path: str) -> bool {
+    for joined in JOINED {
+        if path == joined { return true }
+    }
+    false
+}
+
+/// What differs besides the order of the layers in each tile.
+pub fn order_differences(ours: std.json.Value, theirs: std.json.Value) -> Vec<str> fails { Odd } {
+    let problems = differences_outside(ours, theirs, "the output")?
+    let tiles: view std.json.Value = member(ours, "features")?
+    let their_tiles: view std.json.Value = member(theirs, "features")?
+    if tiles.len() != their_tiles.len() {
+        problems.push("${tiles.len()} tiles, not ${their_tiles.len()}")
+        return problems
+    }
+    for i in 0..tiles.len() {
+        let tile: view std.json.Value = item(tiles, i)?
+        let other: view std.json.Value = item(their_tiles, i)?
+        problems.append_move(differences_outside(tile, other, "tile number ${i + 1}")?)
+        if sorted_layers(tile)? != sorted_layers(other)? { problems.push("tile number ${i + 1} has other layers") }
+    }
+    problems
+}
+
+/// What differs in two objects, apart from the list of what is in them.
+priv fn differences_outside(ours: std.json.Value, theirs: std.json.Value, place: str) -> Vec<str> fails { Odd } {
+    let problems: Vec<str> = []
+    for name in names_in(ours, theirs)? {
+        if name != "features" && member(ours, name)?.encode() != member(theirs, name)?.encode() {
+            problems.push("$place: $name differs")
+        }
+    }
+    problems
+}
+
+/// Every layer of a tile with all that is in it, as text.
+priv fn sorted_layers(tile: std.json.Value) -> Vec<str> fails { Odd } {
+    let layers: view std.json.Value = member(tile, "features")?
+    let texts: Vec<str> = []
+    for i in 0..layers.len() { texts.push(item(layers, i)?.encode()) }
+    texts.sort()
+    texts
+}

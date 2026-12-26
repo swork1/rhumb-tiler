@@ -160,3 +160,28 @@ test "where the map ends early, nothing is inside, and the metadata counts it" {
     let bad = map_of(2, [(1, 0, 0, 1 << 29), (2, 1, 0, 4096)])?
     assert ending_problems(bad, tiles_of(bad)?)? == ["tile 2/1/0 is inside one where the map ends", "zoom 1: the map ends at 1 tiles, not 2.0"]
 }
+
+/// An output with one tile, which has these layers of one point.
+fn joined(x: u64, name: str, layers: [(str, u64)]) -> std.json.Value fails { std.json.Bad } {
+    let list: str = ""
+    for (called, at) in layers {
+        if list.len() > 0 { list.push(",") }
+        list.push("{\"properties\":{\"layer\":\"$called\"},\"features\":[${dot(at, "")}]}")
+    }
+    std.json.Value.parse("{\"properties\":{\"name\":\"$name\"},\"features\":[{\"properties\":{\"zoom\":3,\"x\":$x,\"y\":0},\"features\":[$list]}]}")?
+}
+
+test "where layers are joined, only their order may differ" {
+    let a = joined(1, "n", [("a", 1), ("b", 2)])?
+    assert order_differences(a, joined(1, "n", [("b", 2), ("a", 1)])?)?.len() == 0
+    assert order_differences(a, joined(1, "n", [("b", 1), ("a", 2)])?)? == ["tile number 1 has other layers"]
+    assert order_differences(a, joined(1, "n", [("a", 1)])?)? == ["tile number 1 has other layers"]
+    assert order_differences(a, joined(2, "n", [("a", 1), ("b", 2)])?)? == ["tile number 1: properties differs"]
+    assert order_differences(a, joined(1, "m", [("a", 1), ("b", 2)])?)? == ["the output: properties differs"]
+}
+
+test "layers may be in another order only in the outputs that join them" {
+    assert joins_layers("tests/join-population/merged.mbtiles.json.check")
+    assert !joins_layers("tests/join-population/joined.mbtiles.json.check")
+    assert !joins_layers("tests/join-population/windows-merged.mbtiles.json.check")
+}

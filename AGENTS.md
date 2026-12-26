@@ -55,7 +55,7 @@ Read only what the task needs.
 - Linking needs LLVM's `lld`. GNU `ld` fails with "TLS definition mismatches non-TLS reference". The setup script handles this.
 - In `f(p, g(mut p))`, `f` can receive `p` after `g` changes it. Copy `p` first.
 - `std.os.args()` leaves out the program name. Use `std.os.argv0_bytes()`.
-- We compress tiles with Blood's own gzip on purpose. Its sizes differ a little from zlib's, so Tippecanoe tests that depend on exact sizes go in `tests/compat/blood-compression.txt`, where `tests/compat/close/` checks everything else. Do not list a test there for any other reason.
+- We compress tiles with Blood's own gzip on purpose. Its bytes and sizes differ a little from zlib's, so Tippecanoe tests that depend on them go in `tests/compat/blood-compression.txt`, where `tests/compat/close/` checks everything else. Do not list a test there for any other reason.
 
 ## Before you finish
 
