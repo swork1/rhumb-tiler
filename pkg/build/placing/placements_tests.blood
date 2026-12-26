@@ -1,0 +1,43 @@
+namespace build
+
+/// What the tiles of some features hold, tile after tile, and what sorting all of it at once gives.
+fn placed(features: Vec<Vec<Placement>>) -> (str, str) {
+    let p = Placements.for_features(features.len())
+    let all: Vec<Placement> = []
+    for f in features {
+        p.add(f)
+        for one in f { all.push(one) }
+    }
+    p.sort()
+    all.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.group().compare(b.group()).then(a.rank.cmp(b.rank)) }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 0)
+    let found: Vec<Placement> = []
+    let next: u64 = 0
+    while next < p.end() { for one in p.take_tile(mut next, fs) { found.push(one) } }
+    (placements_text(found), placements_text(all))
+}
+
+fn placements_text(list: Vec<Placement>) -> str { std.text.join(["${p.tile}/${p.layer}/${p.rank}/${p.at}" for p in list], " ") }
+
+fn in_tile(tile: u64, layer: u32, rank: u32, at: u64) -> Placement { Placement { tile, layer, rank, at } }
+
+test "what features draw beside their tile is put in order with the rest there" {
+    // The last tile also has the first feature, and so its run must not go on with that one.
+    let (found, all) = placed([[in_tile(1, 0, 0, 5), in_tile(2, 0, 0, 6)], [in_tile(2, 0, 1, 7)], [in_tile(2, 0, 2, 8), in_tile(1, 0, 2, 9)]])
+    assert found == all
+    assert all == "1/0/0/5 1/0/2/9 2/0/0/6 2/0/1/7 2/0/2/8"
+}
+
+test "tiles, layers and repeated places of many features come out as one sort gives them" {
+    let seed: u64 = 7
+    let features: Vec<Vec<Placement>> = []
+    for rank in 0..500u32 {
+        let feature: Vec<Placement> = []
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let layer: u32 = (seed >> 60 & 1).to_u32()
+        for k in 0..(seed >> 40) % 4 { feature.push(in_tile(rank.to_u64() / 60 + (seed >> (20 + 4 * k)) % 3, layer, rank, (rank.to_u64() << 40) | k)) }
+        features.push(move feature)
+    }
+    let (found, all) = placed(features)
+    assert found == all
+}

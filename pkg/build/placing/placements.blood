@@ -64,17 +64,26 @@ priv fn Placements.push(mut p: Placements, new: Placement) {
     let last: u64 = p.runs.len()
     if last > 0 && p.runs[last - 1].tile == new.tile && p.runs[last - 1].layer == new.layer && p.runs[last - 1].count < std.u32.MAX {
         p.runs[last - 1].count += 1
+        p.list.push(new.stored())
     } else {
-        p.runs.push(Run { tile: new.tile, layer: new.layer, count: 1, from: p.list.len() })
+        p.start_run(new)
     }
-    p.list.push(Stored { rank: new.rank, high: (new.at >> 32).to_u32(), low: (new.at & 0xffffffff).to_u32() })
 }
+
+priv fn Placements.start_run(mut p: Placements, new: Placement) {
+    p.runs.push(Run { tile: new.tile, layer: new.layer, count: 1, from: p.list.len() })
+    p.list.push(new.stored())
+}
+
+@inline
+priv fn Placement.stored(p: Placement) -> Stored { Stored { rank: p.rank, high: (p.at >> 32).to_u32(), low: (p.at & 0xffffffff).to_u32() } }
 
 fn Placements.sort(mut p: Placements) {
     let apart: Vec<Placement> = std.mem.take(mut p.apart)
     apart.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.group().compare(b.group()).then(a.rank.cmp(b.rank)) }
     p.list.reserve(apart.len())
-    for a in apart { p.push(a) }
+    // The first one never goes on with the run before it, which has other places in the order.
+    for i in 0..apart.len() { if i == 0 { p.start_run(apart[i]) } else { p.push(apart[i]) } }
     p.runs.sort_unstable_by { (a: Run, b: Run) -> std.Ordering => a.group().compare(b.group()).then(a.from.cmp(b.from)) }
     let mixed: Vec<Stored> = []
     let first: u64 = 0
