@@ -1,7 +1,4 @@
 /// The lines of one zoom, cut to its tiles and packed until each tile is put together.
-///
-/// Each one is packed as: how many lines it has in the tile, then for each the number of its points
-/// and the points, in tile units, each as the distance from the one before.
 namespace build
 
 struct Lines {
@@ -16,7 +13,7 @@ struct Lines {
     /// Whether lines are drawn as stairs instead of simplified. As in Tippecanoe, features that a
     /// tile merges because they are the same are still simplified after that.
     stairs: bool,
-    packed: std.bytes.Bytes,
+    packed: Drawings,
     /// Scratch space.
     pieces: clip.Pieces,
     spare: clip.Pieces,
@@ -54,7 +51,7 @@ fn Lines.new(z: u8, grids: Grids, tolerance: Option<f64>, share: geo.Share, note
         tolerance: if grids.whole { .None } else { tolerance },
         merged_tolerance: tolerance,
         stairs: false,
-        packed: std.bytes.Bytes.new(),
+        packed: Drawings.new(),
         pieces: clip.Pieces.new(),
         spare: clip.Pieces.new(),
         drawn: clip.Drawn.new(),
@@ -294,32 +291,7 @@ fn Lines.note(l: Lines, mut looks: Looks, rank: u32) {
 /// Packs `drawn`, turned around if lines are. Returns where it starts.
 priv fn Lines.pack(mut l: Lines) -> u64 {
     l.drawn.turn()
-    let at: u64 = l.packed.len()
-    let last = geo.TilePoint { x: 0, y: 0 }
-    mvt.push_varint(mut l.packed, l.drawn.len())
-    for i in 0..l.drawn.len() {
-        let points: [geo.TilePoint] = l.drawn.points_of(i)
-        mvt.push_varint(mut l.packed, points.len())
-        for p in points {
-            mvt.push_varint(mut l.packed, mvt.zigzag((p.x - last.x).to_i64()))
-            mvt.push_varint(mut l.packed, mvt.zigzag((p.y - last.y).to_i64()))
-            last = p
-        }
-    }
+    let at: u64 = l.packed.start(l.drawn.len())
+    for i in 0..l.drawn.len() { l.packed.add(l.drawn.points_of(i)) }
     at
-}
-
-/// Adds the lines packed at `at` to the latest feature of `layer`.
-fn Lines.read(l: Lines, at: u64, mut layer: mvt.Layer) {
-    let packed: [u8] = l.packed.view_of()
-    let next: u64 = at
-    let p = geo.TilePoint { x: 0, y: 0 }
-    for _ in 0..mvt.read_varint(packed, mut next) {
-        layer.start_part()
-        for _ in 0..mvt.read_varint(packed, mut next) {
-            p.x += mvt.unzigzag(mvt.read_varint(packed, mut next)).to_i32()
-            p.y += mvt.unzigzag(mvt.read_varint(packed, mut next)).to_i32()
-            layer.add_point(p)
-        }
-    }
 }

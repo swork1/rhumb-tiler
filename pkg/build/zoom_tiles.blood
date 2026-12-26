@@ -207,7 +207,7 @@ fn ZoomTiles.draw_from(mut t: ZoomTiles, number: u64, placements: Vec<Placement>
         tile.tiny = t.polygons.tiny_in(number).count
         return tile
     }
-    let packed: (u64, u64) = (t.polygons.packed.len(), t.lines.packed.len())
+    let packed: (u64, u64) = (t.polygons.packed.end(), t.lines.packed.end())
     let choice: Choice = t.choose(number, placements, squeeze, room, features)
     tile.passed = t.passed_on(number, placements.view_of(), choice.gone, choice.absent, features)
     tile.hollow = choice.hollow
@@ -216,8 +216,8 @@ fn ZoomTiles.draw_from(mut t: ZoomTiles, number: u64, placements: Vec<Placement>
     tile.taken = choice.taken.clone()
     t.draw_all(mut tile, choice.placements.view_of(), features, room.cap)
     t.note_unseen(mut tile, choice.placements, features)
-    t.polygons.packed.truncate(packed.0)
-    t.lines.packed.truncate(packed.1)
+    t.polygons.packed.go_back(packed.0)
+    t.lines.packed.go_back(packed.1)
     tile.gone = choice.gone.len() - choice.clustered - choice.spaced_out - choice.thinned_out + choice.joined
     tile.thinned_out = choice.thinned_out
     tile.clustered = choice.clustered
@@ -302,9 +302,9 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
         if kind == .Point {
             layer.add_point(unpack_point(p.at))
         } else if kind == .LineString {
-            t.lines.read(p.at, mut layer)
+            t.lines.packed.read(p.at, mut layer)
         } else {
-            t.polygons.read(p.at, mut layer)
+            t.polygons.packed.read(p.at, mut layer)
         }
     }
     if arranges { layer = t.arrange(layer, members, features, mut tile, place, cap, mut combined) }
