@@ -60,19 +60,20 @@ pub fn Deeper.next(mut d: Deeper, mut reader: tileset.Reader) -> Option<(geo.Til
         .Some((due.at, made.into_vec()))
     } catch {
         mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile ${due.source.z}/${due.source.x}/${due.source.y}" }
+        overzoom.TooFar {} => fail command.Stop { status: command.BAD_TILE, message: "tile ${due.source.z}/${due.source.x}/${due.source.y} has something too far from tile ${due.at.z}/${due.at.x}/${due.at.y}" }
         command.Stop { status, message } => fail command.Stop { status, message: message.clone() }
     }
 }
 
 /// The tile `at` from another one, or nothing if it is empty. If it is only `to_see` whether it is, it has one feature.
-priv fn zoomed(at: geo.TileId, buffer: u32, to_see: bool, source: geo.TileId, data: [u8]) -> Option<std.bytes.Bytes> fails { mvt.Damaged } {
+priv fn zoomed(at: geo.TileId, buffer: u32, to_see: bool, source: geo.TileId, data: [u8]) -> Option<std.bytes.Bytes> fails { mvt.Damaged, overzoom.TooFar } {
     let settings = overzoom.Settings.usual(at)
     settings.detail = .None
     settings.buffer = buffer
     settings.first_only = to_see
     let o = overzoom.Overzoom.new(move settings)
     o.add(source, data)?
-    o.finish()
+    o.finish()?
 }
 
 /// Unpacks the tile at `place` in the tileset, unless it still is. Returns where it is in `unpacked`.

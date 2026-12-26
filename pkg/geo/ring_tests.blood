@@ -1,0 +1,13 @@
+namespace geo
+
+test "a place is inside of a ring that bends around it, but not of its dent" {
+    // A square with a dent in its east side.
+    let ring: Vec<WorldPoint> = [WorldPoint { x, y } for (x, y) in [(0i64, 0i64), (10, 0), (4, 5), (10, 10), (0, 10)]]
+    for closed in [false, true] {
+        if closed { ring.push(ring[0]) }
+        assert is_around(ring, WorldPoint { x: 2, y: 5 }) && is_around(ring, WorldPoint { x: 7, y: 1 })
+        assert !is_around(ring, WorldPoint { x: 8, y: 5 }) && !is_around(ring, WorldPoint { x: -1, y: 5 })
+        // The west side is in, and the east side is out.
+        assert is_around(ring, WorldPoint { x: 0, y: 3 }) && !is_around(ring, WorldPoint { x: 4, y: 5 })
+    }
+}

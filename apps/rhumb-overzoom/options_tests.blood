@@ -33,9 +33,20 @@ test "attributes can be combined" {
     assert status_of(["-o", "o", "-E{\"a\":1}", "a", "0/0/0", "0/0/0"]) == command.BAD_JSON
 }
 
+test "bins are read for the tile to make, wherever its options are" {
+    let bins: str = "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0,0]}}"
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write_os(std.path.OsPath.from_bytes(std.bytes.of_str("bins")), std.bytes.of_str(bins))?
+        let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(a)) for a in ["-o", "o", "--assign-to-bins", "bins", "--bin-by-id-list=ids", "-d10", "a", "0/0/0", "0/0/0"]]
+        let .Some(found) = parse_options(words)?.settings.bins else { fail command.Stop { status: 0, message: "no bins" } }
+        assert found.id_list == .Some("ids")
+    }
+    assert status_of(["-o", "o", "--assign-to-bins", "missing", "a", "0/0/0", "0/0/0"]) == command.CANNOT_OPEN
+}
+
 test "options that make no sense stop, and so do those that are missing here" {
     for args in [["a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "a", "0/0/0"].to_vec(), ["-o", "o", "a", "1/2/0", "1/0/0"].to_vec(), ["-o", "o", "-t", "0/0/0", "a"].to_vec(), ["-o", "o", "-S-1", "a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "-d31", "a", "0/0/0", "0/0/0"].to_vec()] {
         assert status_of(args) == command.USAGE
     }
-    assert status_of(["-o", "o", "--assign-to-bins", "x", "a", "0/0/0", "0/0/0"]) == command.UNSUPPORTED
+    assert status_of(["-o", "o", "--clip-polygon", "x", "a", "0/0/0", "0/0/0"]) == command.UNSUPPORTED
 }

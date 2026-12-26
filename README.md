@@ -4,7 +4,7 @@
 
 A command-line program that turns map data into vector tiles: a map cut into small squares, so that a viewer only loads what it shows. It reads GeoJSON and CSV, and writes MBTiles, PMTiles, or a folder of tiles.
 
-> **Pre-alpha.** Points, lines and polygons work, with most of Tippecanoe's options. `rhumb-join` does not have joins with SQLite yet, `rhumb-overzoom` cannot cut to polygons or gather features in bins yet, and `rhumb-enumerate` reads only MBTiles. The programs stop with a message at an option they do not support.
+> **Pre-alpha.** Points, lines and polygons work, with most of Tippecanoe's options. `rhumb-join` does not have joins with SQLite yet, `rhumb-overzoom` cannot cut to polygons yet, and `rhumb-enumerate` reads only MBTiles. The programs stop with a message at an option they do not support.
 
 <table>
   <tr>

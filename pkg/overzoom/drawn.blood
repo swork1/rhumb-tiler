@@ -11,9 +11,13 @@ struct Drawn {
     order: i64,
 }
 
+/// Something is so far outside of the new tile that its place there does not fit in 32 bits.
+@derive(Copy)
+pub struct TooFar {}
+
 /// Rounds a shape, measured from the corner of the new tile, to tile units. `unit` is how many world units those
 /// are. Unless it is `exact` already, what rounding spoils is repaired.
-fn Shape.round(mut s: Shape, unit: f64, exact: bool) -> Vec<Vec<geo.TilePoint>> fails { mvt.Damaged } {
+fn Shape.round(mut s: Shape, unit: f64, exact: bool) -> Vec<Vec<geo.TilePoint>> fails { TooFar } {
     for i in 0..s.nodes.len() { s.nodes[i].at = rounded(s.nodes[i].at, unit)? }
     let parts: Vec<Vec<geo.TilePoint>> = []
     if s.kind == .Polygon {
@@ -29,11 +33,12 @@ fn Shape.round(mut s: Shape, unit: f64, exact: bool) -> Vec<Vec<geo.TilePoint>> 
     parts
 }
 
-priv fn rounded(p: geo.WorldPoint, unit: f64) -> geo.WorldPoint fails { mvt.Damaged } {
+/// A place in units of the new tile.
+fn rounded(p: geo.WorldPoint, unit: f64) -> geo.WorldPoint fails { TooFar } {
     let x: f64 = std.f64.round(p.x.to_f64() / unit)
     let y: f64 = std.f64.round(p.y.to_f64() / unit)
     let most: f64 = std.i32.MAX.to_f64()
-    if x > most || x < -most || y > most || y < -most { fail mvt.Damaged {} }
+    if x > most || x < -most || y > most || y < -most { fail TooFar {} }
     geo.WorldPoint { x: x.to_i64(), y: y.to_i64() }
 }
 

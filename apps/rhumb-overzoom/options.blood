@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_overzoom
 
-const CHOICES: [command.Choice; 18] = [
+const CHOICES: [command.Choice; 20] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "t", name: "source-tile", takes_value: true },
     command.Choice { short: "y", name: "include", takes_value: true },
@@ -18,6 +18,8 @@ const CHOICES: [command.Choice; 18] = [
     command.Choice { short: "S", name: "line-simplification", takes_value: true },
     command.Choice { short: "", name: "tiny-polygon-size", takes_value: true },
     command.Choice { short: "", name: "clip-bounding-box", takes_value: true },
+    command.Choice { short: "", name: "assign-to-bins", takes_value: true },
+    command.Choice { short: "", name: "bin-by-id-list", takes_value: true },
     command.Choice { short: "", name: "deduplicate-by-id", takes_value: false },
     command.Choice { short: "", name: "no-tile-compression", takes_value: false },
 ]
@@ -38,7 +40,7 @@ pub struct Source {
     pub tile: geo.TileId,
 }
 
-/// Reads the arguments after the program name, and the file with the filter.
+/// Reads the arguments after the program name, and the files with the filter and the bins.
 pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fails { command.Stop } {
     let o = Options {
         sources: [],
@@ -48,6 +50,8 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
     }
     let words: Vec<std.path.OsPath> = []
     let tile: Option<geo.TileId> = .None
+    let bins: Option<std.path.OsPath> = .None
+    let id_list: Option<str> = .None
     for word in command.read_words(args, CHOICES)? {
         match word {
             .File(path) => words.push(path.clone()),
@@ -59,6 +63,8 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
                     let file = std.path.OsPath.from_bytes(value.view_of())
                     o.settings.filter = .Some(parse_filter(file.to_str_lossy(), read_file(file)?)?)
                 }
+                "assign-to-bins" => bins = if value.is_empty() { .None } else { .Some(std.path.OsPath.from_bytes(value.view_of())) },
+                "bin-by-id-list" => id_list = if value.is_empty() { .None } else { .Some(std.text.from_utf8_lossy(value.view_of())) },
                 _ => o.set(name, std.text.from_utf8_lossy(value.view_of()))?,
             },
         }
@@ -73,7 +79,18 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
     if words.len() % 2 == 1 { fail usage("after -t, name each tile file and where it is as zoom/x/y") }
     for i in 0..words.len() / 2 { o.sources.push(Source { file: words[2 * i].clone(), tile: tile_named(words[2 * i + 1].to_str_lossy())? }) }
     if o.output.to_str_lossy() == "" { fail usage("must specify -o out.pbf") }
+    // Bins depend on the tile and its detail.
+    if bins is .Some(file) { o.settings.bins = bins_in(file, o.settings.tile, o.settings.detail ?? geo.USUAL_DETAIL, id_list)? }
     o
+}
+
+priv fn bins_in(file: std.path.OsPath, tile: geo.TileId, detail: u8, id_list: Option<str>) -> Option<overzoom.Bins> needs { std.sys.Fs } fails { command.Stop } {
+    let text: Vec<u8> = read_file(file)?
+    let bins: Option<overzoom.Bins> = overzoom.Bins.read(file.to_str_lossy(), text, tile, detail) catch {
+        overzoom.BadBins { reason } => fail command.Stop { status: command.BAD_JSON, message: reason.clone() }
+    }
+    let .Some(found) = bins else { return .None }
+    .Some(overzoom.Bins { id_list: id_list.clone(), ..found })
 }
 
 priv fn usage(message: str) -> command.Stop { command.Stop { status: command.USAGE, message: message.clone() } }

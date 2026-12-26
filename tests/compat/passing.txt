@@ -1,4 +1,5 @@
 # Tippecanoe tests that our programs pass. scripts/compat.sh --update adds to this list; nothing may leave it.
+accumulate-test
 allow-existing-test
 csv-test
 enumerate-test

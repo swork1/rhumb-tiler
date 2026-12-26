@@ -28,12 +28,18 @@ fn NewLayer.number_of(mut l: NewLayer, name: str) -> u64 {
 
 fn NewLayer.use_id(mut l: NewLayer, id: Option<u64>) { if id is .Some(n) { l.used.insert(n, true) } }
 
-/// Adds a feature from the old layer `stored`. `prefix` is what combined numbers start with.
-fn NewLayer.add(mut l: NewLayer, d: Drawn, data: [u8], stored: mvt.StoredLayer, prefix: Option<str>) {
+/// Adds a feature from the old layer `stored`. `prefix` is what combined numbers start with. `more` are attributes that
+/// take the place of any it has with the same name.
+fn NewLayer.add(mut l: NewLayer, d: Drawn, data: [u8], stored: mvt.StoredLayer, prefix: Option<str>, more: [(u64, mvt.Value)]) {
     l.layer.start_feature(d.id, d.kind)
     l.order.push(d.order)
-    l.add_merged(d.attributes, data, stored, prefix)
-    for part in d.parts {
+    l.add_merged(d.attributes, data, stored, prefix, more)
+    l.add_parts(d.parts)
+}
+
+/// Draws the latest feature.
+fn NewLayer.add_parts(mut l: NewLayer, parts: Vec<Vec<geo.TilePoint>>) {
+    for part in parts {
         l.layer.start_part()
         for p in part { l.layer.add_point(p) }
     }
