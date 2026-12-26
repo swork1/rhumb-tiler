@@ -310,3 +310,6 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
     if arranges { layer = t.arrange(layer, members, features, mut tile, place, cap, mut combined) }
     tile.layers.push(TileLayer { place, drawn: move layer, combined: move combined })
 }
+
+/// How much of the zoom is done, from 0 to 1.
+pub fn ZoomTiles.share_done(t: ZoomTiles) -> f64 { if t.placements.is_empty() { 0.0 } else { t.done.to_f64() / t.placements.len().to_f64() } }

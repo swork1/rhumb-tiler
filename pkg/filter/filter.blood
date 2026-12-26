@@ -6,6 +6,8 @@ pub struct Filter {
     /// The attributes that it looks at or hides. Expressions refer to them by their place here.
     pub names: Vec<str>,
     layers: Vec<LayerFilter>,
+    /// How to spell text before comparing it in Felt's syntax, except in lists.
+    letters: Option<Letters>,
 }
 
 priv struct LayerFilter {
@@ -61,6 +63,6 @@ pub fn Filter.keeps(f: Filter, layer: str, attributes: Vec<Attribute>, mut hidde
 
 /// What the entry for `layer` alone says.
 priv fn Filter.keeps_as(f: Filter, layer: str, attributes: Vec<Attribute>, mut hidden: Vec<u64>) -> bool {
-    for l in f.layers { if l.layer == layer { return l.keeps.evaluate(attributes, mut hidden) == .True } }
+    for l in f.layers { if l.layer == layer { return l.keeps.evaluate(attributes, f.letters, mut hidden) == .True } }
     true
 }

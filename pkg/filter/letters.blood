@@ -1,0 +1,37 @@
+/// Plain spellings for characters, such as "e" for "É", so that text in a filter matches however it is written.
+namespace filter
+
+pub struct Letters {
+    /// What to write for each character, by its number.
+    spellings: Vec<str>,
+}
+
+/// Reads the data of `text-unidecode`: a spelling for every character from number 1 on, with a zero byte after each.
+pub fn Letters.read(data: [u8]) -> Letters {
+    let spellings: Vec<str> = [""]
+    let from: u64 = 0
+    // What is after the last zero byte counts too, even if it is nothing.
+    for at in 0..data.len() + 1 {
+        if at < data.len() && data[at] != 0 { continue }
+        spellings.push(lower(std.text.from_utf8_lossy(data[from..at])))
+        from = at + 1
+    }
+    Letters { spellings }
+}
+
+/// The text in plain lower-case letters. Characters without a spelling stay as they are.
+fn Letters.spell(l: Letters, text: str) -> str {
+    let out: str = ""
+    for c in std.text.chars(text) {
+        let number: u64 = c.to_u64()
+        if number < l.spellings.len() { out.push(l.spellings[number]) } else { std.text.push_char(mut out, c) }
+    }
+    out
+}
+
+/// Only A to Z change.
+priv fn lower(text: str) -> str {
+    let out: str = ""
+    for c in std.text.chars(text) { std.text.push_char(mut out, if c < 128 { std.text.lower_char(c) } else { c }) }
+    out
+}

@@ -8,7 +8,7 @@ test "the last filter counts, and mistakes have Tippecanoe's statuses" {
     for (text, status) in [("[]", command.BAD_JSON), ("{\"*\":[]}", command.BAD_FILTER)] {
         let got: u8 = 0
         try {
-            let _ = parse_filter("-j", std.bytes.of_str(text))?
+            let _ = parse_filter("-j", std.bytes.of_str(text), .None)?
         } catch {
             command.Stop { status: s, .. } => got = s
         }

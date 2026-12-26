@@ -10,13 +10,16 @@ pub struct Wrong {
 }
 
 /// Reads a filter: a JSON object with an expression for each layer. The one for "*" goes for all layers.
-pub fn parse(text: [u8]) -> Filter fails { Wrong } {
+pub fn parse(text: [u8]) -> Filter fails { Wrong } { parse_spelled(text, .None)? }
+
+/// The same, but Felt's syntax compares text by how `letters` spells it, except in lists.
+pub fn parse_spelled(text: [u8], move letters: Option<Letters>) -> Filter fails { Wrong } {
     let doc = std.json.Doc.parse_bytes(text) catch {
         std.json.Bad { .. } => fail Wrong { not_json: true, reason: "it is not valid JSON" }
     }
     let root = doc.root()
     if !root.is_object() { fail Wrong { not_json: true, reason: "it is not a JSON object with a filter for each layer" } }
-    let f = Filter { names: [], layers: [] }
+    let f = Filter { names: [], layers: [], letters: move letters }
     let it = root.fields()
     while it.next(root) is .Some(field) {
         let layer: str = field.key_str()
@@ -39,6 +42,8 @@ priv fn Filter.place_of(mut f: Filter, name: str) -> u64 {
     f.names.push(name.clone())
     f.names.len() - 1
 }
+
+priv fn Filter.spelled(f: Filter, text: str) -> str { if f.letters is .Some(l) { l.spell(text) } else { text.clone() } }
 
 priv fn Filter.read(mut f: Filter, node: std.json.DocNode) -> Expression fails { Wrong } {
     match literal(node)? {
@@ -80,7 +85,7 @@ priv fn Filter.read_felt(mut f: Filter, node: std.json.DocNode) -> Option<Expres
         }
         "cn" | "nc" => {
             let text: str = match literal(right)? {
-                .Text(s) => s.clone(),
+                .Text(s) => f.spelled(s),
                 // Nothing contains null, or lacks it.
                 .Null => return .Some(.CompareAs { name: f.place_of(n), relation: .Equal, to: .Null }),
                 _ => fail wrong(node, "\"$operation\" only goes with text"),
@@ -96,7 +101,10 @@ priv fn Filter.read_felt(mut f: Filter, node: std.json.DocNode) -> Option<Expres
         }
         _ => return .None,
     }
-    let to: Literal = literal(right)?
+    let to: Literal = match literal(right)? {
+        .Text(s) => .Text(f.spelled(s)),
+        other => move other,
+    }
     if to is .Other { fail wrong(node, "\"$operation\" cannot compare with a list or an object") }
     .Some(.CompareAs { name: f.place_of(n), relation, to })
 }

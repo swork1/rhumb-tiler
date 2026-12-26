@@ -5,9 +5,9 @@ namespace command
 /// One option that a program has.
 pub struct Choice {
     /// What follows the dash: one letter, or two for a setting in a group, such as "pk" for `-pk`.
-    /// Empty if the option has only a long name.
+    /// Empty if the option has only a long name. One letter that starts a group gives the whole group a long name.
     pub short: str,
-    /// The long name. Empty if the option is accepted and changes nothing.
+    /// The long name.
     pub name: str,
     pub takes_value: bool,
 }
@@ -46,18 +46,21 @@ priv fn read_long(mut words: Vec<Word>, choices: [Choice], arg: [u8], rest: [std
     while equals < arg.len() && arg[equals] != '=' { equals += 1 }
     let name: str = std.text.from_utf8_lossy(arg[2..equals])
     let at: u64 = named(choices, name)?
+    let group: bool = choices[at].short.len() == 1 && is_group(choices, choices[at].short.byte(0))
     if !choices[at].takes_value {
         if equals < arg.len() { fail Stop { status: USAGE, message: "option '--${choices[at].name}' doesn't allow an argument" } }
         words.push(.Flag { name: choices[at].name.clone(), value: std.bytes.Bytes.new() })
         return 0
     }
-    if equals < arg.len() {
-        words.push(.Flag { name: choices[at].name.clone(), value: bytes_of(arg[equals + 1..arg.len()]) })
-        return 0
+    let used: u64 = if equals < arg.len() { 0 } else { 1 }
+    if used > rest.len() { fail Stop { status: USAGE, message: "option '--${choices[at].name}' requires an argument" } }
+    let value: std.bytes.Bytes = if used == 0 { bytes_of(arg[equals + 1..arg.len()]) } else { rest[0].clone() }
+    if group {
+        read_group(mut words, choices, choices[at].short.byte(0), value.view_of())?
+    } else {
+        words.push(.Flag { name: choices[at].name.clone(), value })
     }
-    if rest.len() == 0 { fail Stop { status: USAGE, message: "option '--${choices[at].name}' requires an argument" } }
-    words.push(.Flag { name: choices[at].name.clone(), value: rest[0].clone() })
-    1
+    used
 }
 
 /// Reads every flag in an argument such as `-qfz0`. Returns how many of the arguments in `rest` it used.
@@ -92,7 +95,7 @@ priv fn read_group(mut words: Vec<Word>, choices: [Choice], group: u8, letters: 
             for l in letters { shown.push(l) }
             fail unsupported("option -${std.text.from_utf8_lossy(shown)} is")
         }
-        if choices[at].name != "" { words.push(.Flag { name: choices[at].name.clone(), value: std.bytes.Bytes.new() }) }
+        words.push(.Flag { name: choices[at].name.clone(), value: std.bytes.Bytes.new() })
     }
 }
 
@@ -108,7 +111,6 @@ priv fn named(choices: [Choice], name: str) -> u64 fails { Stop } {
     let found: Option<u64> = .None
     let several: bool = false
     for i in 0..choices.len() {
-        if choices[i].name == "" { continue }
         if choices[i].name == name { return i }
         if name == "" || !choices[i].name.starts_with(name) { continue }
         if found is .Some(_) { several = true }

@@ -96,3 +96,24 @@ test "mistakes are found even where no feature would get to them" {
     }
     for bad in ["", "[]", "{", "{} x"] { assert mistake(bad).0 }
 }
+
+/// Whether the filter keeps a feature whose "s" is `value`, if "é" and "Q" are spelled "E" and "q".
+fn keeps_spelled(expression: str, value: str) -> bool fails { Wrong } {
+    let data: Vec<u8> = []
+    for number in 1..234 {
+        if number == 233 { data.push('E') } else if number < 128 { data.push(number.to_u8()) }
+        data.push(0)
+    }
+    let f = parse_spelled(std.bytes.of_str("{\"*\":$expression}"), .Some(Letters.read(data)))?
+    let hidden: Vec<u64> = []
+    f.keeps("roads", [.Text(value.clone()) for _ in f.names], mut hidden)
+}
+
+test "Felt's syntax compares spellings, except in lists" {
+    assert keeps_spelled("[\"s\",\"eq\",\"Qé\"]", "qE")? && keeps_spelled("[\"s\",\"cn\",\"É\"]", "aÉ")?
+    assert keeps_spelled("[\"s\",\"gt\",\"A\"]", "é")? && !keeps_spelled("[\"s\",\"ne\",\"E\"]", "é")?
+    assert !keeps_spelled("[\"s\",\"in\",[\"e\"]]", "é")? && keeps_spelled("[\"s\",\"in\",[\"é\"]]", "é")?
+    assert !keeps_spelled("[\"==\",\"s\",\"e\"]", "é")?
+    // The data ends before this one, so it stays as it is.
+    assert !keeps_spelled("[\"s\",\"eq\",\"e\"]", "ê")? && keeps_spelled("[\"s\",\"eq\",\"ê\"]", "ê")?
+}

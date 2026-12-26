@@ -1,0 +1,14 @@
+/// The attribute that says where a feature is in geographic order.
+namespace build
+
+const INDEX_NAME: str = "tippecanoe:index"
+
+/// Gives every feature its place in geographic order as an attribute. Call this before adding features.
+pub fn Features.show_index(mut fs: Features) { fs.shows_index = true }
+
+/// The properties of a feature with its place, which is `key`. That one goes by the same rules as the others.
+fn with_index(properties: Vec<geojson.Property>, key: u64) -> Vec<geojson.Property> {
+    let all: Vec<geojson.Property> = properties.clone()
+    all.push(geojson.Property { key: INDEX_NAME.clone(), value: .Some(mvt.whole_value(key)), written: .None })
+    all
+}

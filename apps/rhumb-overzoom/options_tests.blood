@@ -51,9 +51,9 @@ test "every polygon and box to cut to counts" {
     assert status_of(["-o", "o", "--clip-polygon", "{\"type\":\"Point\",\"coordinates\":[0,0]}", "a", "0/0/0", "0/0/0"]) == command.BAD_JSON
 }
 
-test "options that make no sense stop, and so do those that are missing here" {
+test "options that make no sense stop, and so do unknown ones" {
     for args in [["a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "a", "0/0/0"].to_vec(), ["-o", "o", "a", "1/2/0", "1/0/0"].to_vec(), ["-o", "o", "-t", "0/0/0", "a"].to_vec(), ["-o", "o", "-S-1", "a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "-d31", "a", "0/0/0", "0/0/0"].to_vec()] {
         assert status_of(args) == command.USAGE
     }
-    assert status_of(["-o", "o", "--unidecode-data", "x", "a", "0/0/0", "0/0/0"]) == command.UNSUPPORTED
+    assert status_of(["-o", "o", "--no-such-option", "a", "0/0/0", "0/0/0"]) == command.UNSUPPORTED
 }

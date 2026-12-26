@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_overzoom
 
-const CHOICES: [command.Choice; 22] = [
+const CHOICES: [command.Choice; 23] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "t", name: "source-tile", takes_value: true },
     command.Choice { short: "y", name: "include", takes_value: true },
@@ -13,6 +13,7 @@ const CHOICES: [command.Choice; 22] = [
     command.Choice { short: "", name: "preserve-input-order", takes_value: false },
     command.Choice { short: "j", name: "feature-filter", takes_value: true },
     command.Choice { short: "J", name: "feature-filter-file", takes_value: true },
+    command.Choice { short: "", name: "unidecode-data", takes_value: true },
     command.Choice { short: "E", name: "accumulate-attribute", takes_value: true },
     command.Choice { short: "", name: "accumulate-numeric-attributes", takes_value: true },
     command.Choice { short: "S", name: "line-simplification", takes_value: true },
@@ -54,17 +55,21 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
     let tile: Option<geo.TileId> = .None
     let bins: Option<std.path.OsPath> = .None
     let id_list: Option<str> = .None
+    // The text of the filter, and where it is from.
+    let chosen: Option<(str, Vec<u8>)> = .None
+    let letters: Option<filter.Letters> = .None
     for word in command.read_words(args, CHOICES)? {
         match word {
             .File(path) => words.push(path.clone()),
             .Flag { name, value } => match name {
                 "output" => o.output = std.path.OsPath.from_bytes(value.view_of()),
                 "source-tile" => tile = .Some(tile_named(std.text.from_utf8_lossy(value.view_of()))?),
-                "feature-filter" => o.settings.filter = .Some(parse_filter("-j", value.view_of())?),
+                "feature-filter" => chosen = .Some(("-j", value.view_of().to_vec())),
                 "feature-filter-file" => {
                     let file = std.path.OsPath.from_bytes(value.view_of())
-                    o.settings.filter = .Some(parse_filter(file.to_str_lossy(), read_file(file)?)?)
+                    chosen = .Some((file.to_str_lossy(), read_file(file)?))
                 }
+                "unidecode-data" => letters = .Some(filter.Letters.read(read_file(std.path.OsPath.from_bytes(value.view_of()))?)),
                 "clip-polygon" => o.settings.areas.push(area_in("--clip-polygon", value.view_of())?),
                 "clip-polygon-file" => {
                     let file = std.path.OsPath.from_bytes(value.view_of())
@@ -76,6 +81,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
             },
         }
     }
+    if chosen is .Some((source, text)) { o.settings.filter = .Some(parse_filter(source, text, move letters)?) }
     if tile is .None {
         if words.len() != 3 { fail usage("name a tile file, where it is as zoom/x/y, and the zoom/x/y to make") }
         tile = .Some(tile_named(words[2].to_str_lossy())?)
@@ -172,8 +178,8 @@ fn read_file(file: std.path.OsPath) -> Vec<u8> needs { std.sys.Fs } fails { comm
 }
 
 /// `source` says where `text` is from.
-priv fn parse_filter(source: str, text: [u8]) -> filter.Filter fails { command.Stop } {
-    filter.parse(text) catch {
+priv fn parse_filter(source: str, text: [u8], move letters: Option<filter.Letters>) -> filter.Filter fails { command.Stop } {
+    filter.parse_spelled(text, move letters) catch {
         filter.Wrong { not_json, reason } => fail command.Stop { status: if not_json { command.BAD_JSON } else { command.BAD_FILTER }, message: "$source: $reason" }
     }
 }

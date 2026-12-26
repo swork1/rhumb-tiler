@@ -1,0 +1,12 @@
+namespace rhumb_tiler
+
+test "help has every option and keeps to the width" {
+    let text: str = help("x")
+    for c in CHOICES { assert text.contains("[--${c.name}") }
+    for line in text.lines() { assert line.len() <= WIDTH }
+}
+
+test "the version and help need no other options" {
+    assert options_of(["-v"])?.tells == .Some(VERSION)
+    assert options_of(["-q", "--help"])?.tells is .Some(_)
+}
