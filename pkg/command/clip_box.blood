@@ -1,5 +1,5 @@
 /// The value of `--clip-bounding-box`.
-namespace rhumb_tiler
+namespace command
 
 /// A box that all of the input is cut to, in input positions.
 @derive(Copy, Eq)
@@ -11,15 +11,15 @@ pub struct ClipBox {
 }
 
 /// Reads "west,south,east,north".
-fn parse_clip_box(text: str) -> ClipBox fails { command.Stop } {
-    let problem = command.Stop { status: command.USAGE, message: "Can't parse bounding box --clip-bounding-box=$text" }
+pub fn parse_clip_box(text: str) -> ClipBox fails { Stop } {
+    let problem = Stop { status: USAGE, message: "Can't parse bounding box --clip-bounding-box=$text" }
     let numbers: Vec<f64> = []
     for part in text.split(",") { numbers.push(std.num.parse_f64(std.text.trim(part)) catch { _ => fail problem }) }
     if numbers.len() != 4 { fail problem }
     let box = ClipBox { west: numbers[0], south: numbers[1], east: numbers[2], north: numbers[3] }
     // Nothing is in a box that is the wrong way around.
     if !(box.west <= box.east && box.south <= box.north) {
-        fail command.Stop { status: command.USAGE, message: "--clip-bounding-box=$text: the southwest corner has to come first" }
+        fail Stop { status: USAGE, message: "--clip-bounding-box=$text: the southwest corner has to come first" }
     }
     box
 }

@@ -25,7 +25,7 @@ pub struct Options {
     /// How far tiles reach past their edges, in 256ths of their width.
     pub buffer: u8,
     /// The boxes that all of the input is cut to.
-    pub clip_boxes: Vec<ClipBox>,
+    pub clip_boxes: Vec<command.ClipBox>,
     /// Whether to join lines and rings that jump to the other side of the world.
     pub join_jumps: bool,
     /// Whether tiles hold whole features, and whether only one tile of each zoom does.
@@ -251,7 +251,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "extra-detail" => o.extra_detail = .Some(parse_detail(value, "Extra detail", name)?),
         "minimum-detail" => o.min_detail = parse_detail(value, "Min detail", name)?,
         "buffer" => o.buffer = parse_up_to(value, "Buffer", name, 127)?,
-        "clip-bounding-box" => o.clip_boxes.push(parse_clip_box(value)?),
+        "clip-bounding-box" => o.clip_boxes.push(command.parse_clip_box(value)?),
         "detect-longitude-wraparound" => o.join_jumps = true,
         "no-clipping" => o.whole_features = true,
         "no-duplication" => o.no_copies = true,

@@ -1,0 +1,134 @@
+/// The geometry of one feature on its way to the new tile.
+namespace overzoom
+
+/// Points and lines are in `nodes`, and polygons in `rings`.
+struct Shape {
+    kind: mvt.GeometryType,
+    nodes: Vec<Node>,
+    rings: Vec<repair.Ring>,
+}
+
+/// One point, or one place on a line.
+@derive(Copy, Eq)
+struct Node {
+    at: geo.WorldPoint,
+    /// Whether it starts a line. A line can turn out to have no other places.
+    starts: bool,
+}
+
+/// Farther out than this, positions in world units would not fit in an `i64`.
+const FARTHEST: i64 = (1 << 31) - 1
+
+/// The farthest place from the world that can still be worked with, in world units.
+const FARTHEST_WORLD: i64 = 1 << 48
+
+/// The shape that `steps` draw in `tile`, in world units. The tile is `extent` units across.
+fn Shape.read(kind: mvt.GeometryType, steps: [mvt.Step], tile: geo.TileId, extent: u32) -> Shape fails { mvt.Damaged } {
+    let shape = Shape { kind, nodes: [], rings: [] }
+    let box: geo.Box = geo.Box.from_tile(tile)
+    let side: i64 = box.max.x - box.min.x
+    let open: bool = false
+    for s in steps {
+        if s.action == .Close {
+            open = false
+            continue
+        }
+        if s.x > FARTHEST || s.x < -FARTHEST || s.y > FARTHEST || s.y < -FARTHEST { fail mvt.Damaged {} }
+        let at = geo.WorldPoint { x: s.x * side / extent.to_i64() + box.min.x, y: s.y * side / extent.to_i64() + box.min.y }
+        if at.x > FARTHEST_WORLD || at.x < -FARTHEST_WORLD || at.y > FARTHEST_WORLD || at.y < -FARTHEST_WORLD { fail mvt.Damaged {} }
+        if kind == .Polygon {
+            if !open || s.action == .Move { shape.rings.push(repair.Ring { points: [], outer: true }) }
+            shape.rings[shape.rings.len() - 1].points.push(at)
+        } else {
+            shape.nodes.push(Node { at, starts: !open || s.action == .Move })
+        }
+        open = true
+    }
+    shape
+}
+
+fn Shape.is_empty(s: Shape) -> bool { s.nodes.len() == 0 && s.rings.len() == 0 }
+
+/// Measures positions from `corner` instead.
+fn Shape.move_to(mut s: Shape, corner: geo.WorldPoint) {
+    for n in mut s.nodes { n.at = minus(n.at, corner) }
+    for r in 0..s.rings.len() {
+        for i in 0..s.rings[r].points.len() { s.rings[r].points[i] = minus(s.rings[r].points[i], corner) }
+    }
+}
+
+priv fn minus(a: geo.WorldPoint, b: geo.WorldPoint) -> geo.WorldPoint { geo.WorldPoint { x: a.x - b.x, y: a.y - b.y } }
+
+/// Whether the shape could be in `box`, going by the box around it.
+fn Shape.is_near(s: Shape, box: geo.Box) -> bool {
+    let around: Option<geo.Box> = .None
+    for n in s.nodes { widen(mut around, n.at) }
+    for r in s.rings { for p in r.points { widen(mut around, p) } }
+    let .Some(a) = around else { return false }
+    a.max.x >= box.min.x && a.max.y >= box.min.y && a.min.x <= box.max.x && a.min.y <= box.max.y
+}
+
+priv fn widen(mut box: Option<geo.Box>, at: geo.WorldPoint) {
+    let all: geo.Box = box ?? geo.Box { min: at, max: at }
+    all.add(at)
+    box = .Some(all)
+}
+
+/// Leaves only what is inside `box`.
+fn Shape.cut(mut s: Shape, box: geo.Box) {
+    match s.kind {
+        .Point => s.nodes.retain { n => box.reaches(n.at) },
+        .LineString => s.nodes = cut_lines(s.nodes, box),
+        .Polygon => {
+            let rings: Vec<repair.Ring> = []
+            for r in s.rings {
+                let points: Vec<geo.WorldPoint> = repair.cut_with_repeats(r.points.view_of(), box)
+                if points.len() > 0 { rings.push(repair.Ring { points, outer: r.outer }) }
+            }
+            s.rings = rings
+        }
+    }
+}
+
+/// A segment that is cut becomes a line of its own. As in Tippecanoe, places outside stay as the starts of lines
+/// that go nowhere, until `tidy`.
+priv fn cut_lines(nodes: [Node], box: geo.Box) -> Vec<Node> {
+    let out: Vec<Node> = Vec.with_capacity(nodes.len())
+    for i in 0..nodes.len() {
+        let n: Node = nodes[i]
+        if n.starts {
+            out.push(n)
+            continue
+        }
+        let before: geo.WorldPoint = nodes[i - 1].at
+        if (geo.Segment { from: before, to: n.at }).cut(box) is .Some(inside) {
+            if inside.from == before && inside.to == n.at {
+                out.push(n)
+                continue
+            }
+            out.push(Node { at: inside.from, starts: true })
+            out.push(Node { at: inside.to, starts: false })
+        }
+        out.push(Node { at: n.at, starts: true })
+    }
+    out
+}
+
+/// Takes out places on a line that repeat the one before and lines that go nowhere, and joins lines that go on
+/// where the last one ends.
+fn Shape.tidy(mut s: Shape) {
+    if s.kind != .LineString { return }
+    let moving: Vec<Node> = []
+    for n in s.nodes { if n.starts || moving[moving.len() - 1].at != n.at { moving.push(n) } }
+    let lines: Vec<Node> = []
+    for i in 0..moving.len() {
+        if moving[i].starts && (i + 1 == moving.len() || moving[i + 1].starts) { continue }
+        lines.push(moving[i])
+    }
+    s.nodes.clear()
+    for i in 0..lines.len() {
+        // As in Tippecanoe, this looks at the line as it was before any were joined.
+        if i > 1 && lines[i].starts && !lines[i - 1].starts && lines[i - 1].at == lines[i].at { continue }
+        s.nodes.push(lines[i])
+    }
+}

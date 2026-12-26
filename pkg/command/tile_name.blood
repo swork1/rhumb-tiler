@@ -1,0 +1,13 @@
+/// Tiles as options name them.
+namespace command
+
+/// The numbers in "zoom/x/y", if that is what it is.
+pub fn parse_tile(text: str) -> Option<(u32, u32, u32)> {
+    let numbers: Vec<u32> = []
+    for part in text.split("/") {
+        let number: u64 = std.num.parse_u64(part) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+        if number > std.u32.MAX.to_u64() { return .None }
+        numbers.push(number.to_u32())
+    }
+    if numbers.len() == 3 { .Some((numbers[0], numbers[1], numbers[2])) } else { .None }
+}

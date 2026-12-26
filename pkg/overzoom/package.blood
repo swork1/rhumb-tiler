@@ -1,0 +1,12 @@
+/// `overzoom`: makes a tile out of others, usually from lower zooms.
+Package {
+    name: "overzoom"
+    caps: []
+    deps: [
+        Dep { name: "filter" },
+        Dep { name: "geo" },
+        Dep { name: "mvt" },
+        Dep { name: "repair" },
+        Dep { name: "simplify" },
+    ]
+}

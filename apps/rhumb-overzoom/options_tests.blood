@@ -1,0 +1,34 @@
+namespace rhumb_overzoom
+
+fn options_of(args: [str]) -> Options fails { command.Stop } {
+    let words: Vec<std.bytes.Bytes> = []
+    for a in args { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(a))) }
+    provide { std.sys.MemFs } { parse_options(words)? }
+}
+
+fn status_of(args: [str]) -> u8 {
+    try {
+        let _ = options_of(args)?
+        0
+    } catch { command.Stop { status, .. } => status }
+}
+
+test "one tile comes with its place and the one to make" {
+    let o = options_of(["-o", "out.pbf", "-b20", "-d0", "in.pbf", "1/0/1", "3/2/5"])?
+    assert o.output.to_str_lossy() == "out.pbf" && o.compress
+    assert o.settings.tile == geo.TileId { z: 3, x: 2, y: 5 } && o.settings.buffer == 20 && o.settings.detail is .None
+    assert o.sources.len() == 1 && o.sources[0].tile == geo.TileId { z: 1, x: 0, y: 1 }
+}
+
+test "after -t come any number of tiles" {
+    let o = options_of(["-o", "out.pbf", "-t", "1/0/0", "a.pbf", "0/0/0", "b.pbf", "1/0/0"])?
+    assert [s.file.to_str_lossy() for s in o.sources] == ["a.pbf", "b.pbf"]
+    assert options_of(["-o", "out.pbf", "-t", "1/0/0"])?.sources.len() == 0
+}
+
+test "options that make no sense stop, and so do those that are missing here" {
+    for args in [["a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "a", "0/0/0"].to_vec(), ["-o", "o", "a", "1/2/0", "1/0/0"].to_vec(), ["-o", "o", "-t", "0/0/0", "a"].to_vec(), ["-o", "o", "-S-1", "a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "-d31", "a", "0/0/0", "0/0/0"].to_vec()] {
+        assert status_of(args) == command.USAGE
+    }
+    assert status_of(["-o", "o", "--assign-to-bins", "x", "a", "0/0/0", "0/0/0"]) == command.UNSUPPORTED
+}

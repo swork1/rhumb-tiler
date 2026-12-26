@@ -1,0 +1,41 @@
+/// Features as the new tile draws them.
+namespace overzoom
+
+/// A feature that may still turn out not to be the one that its group keeps.
+struct Drawn {
+    id: Option<u64>,
+    kind: mvt.GeometryType,
+    parts: Vec<Vec<geo.TilePoint>>,
+    /// Pairs of places in the keys and values of its old layer.
+    tags: Vec<u32>,
+    /// Its place in the input, if the tile says so.
+    order: i64,
+}
+
+/// Rounds a shape, measured from the corner of the new tile, to tile units. `unit` is how many world units those
+/// are. Unless it is `exact` already, what rounding spoils is repaired.
+fn Shape.round(mut s: Shape, unit: f64, exact: bool) -> Vec<Vec<geo.TilePoint>> fails { mvt.Damaged } {
+    for i in 0..s.nodes.len() { s.nodes[i].at = rounded(s.nodes[i].at, unit)? }
+    let parts: Vec<Vec<geo.TilePoint>> = []
+    if s.kind == .Polygon {
+        for r in s.rings { parts.push([in_tile(rounded(p, unit)?) for p in r.points]) }
+        return if exact { parts } else { repair.union_again(parts.view_of()) }
+    }
+    if !exact { s.tidy() }
+    for n in s.nodes {
+        // Points are all in one part.
+        if parts.len() == 0 || (n.starts && s.kind == .LineString) { parts.push([]) }
+        parts[parts.len() - 1].push(in_tile(n.at))
+    }
+    parts
+}
+
+priv fn rounded(p: geo.WorldPoint, unit: f64) -> geo.WorldPoint fails { mvt.Damaged } {
+    let x: f64 = std.f64.round(p.x.to_f64() / unit)
+    let y: f64 = std.f64.round(p.y.to_f64() / unit)
+    let most: f64 = std.i32.MAX.to_f64()
+    if x > most || x < -most || y > most || y < -most { fail mvt.Damaged {} }
+    geo.WorldPoint { x: x.to_i64(), y: y.to_i64() }
+}
+
+priv fn in_tile(p: geo.WorldPoint) -> geo.TilePoint { geo.TilePoint { x: p.x.to_i32(), y: p.y.to_i32() } }

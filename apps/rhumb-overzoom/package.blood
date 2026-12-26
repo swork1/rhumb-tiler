@@ -1,0 +1,13 @@
+/// `rhumb-overzoom`: makes one tile out of others, usually from lower zooms. It stands in for `tippecanoe-overzoom`.
+Package {
+    name: "rhumb-overzoom"
+    entry: "rhumb_overzoom.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "filter", caps: [] },
+        Dep { name: "geo", caps: [] },
+        Dep { name: "mvt", caps: [] },
+        Dep { name: "overzoom", caps: [] },
+    ]
+}

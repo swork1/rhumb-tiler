@@ -14,9 +14,9 @@ pub struct Reduced {
     pub reduced: bool,
 }
 
-/// Reduces `rings` in tile-local world units. `accum` is the tile's accumulated tiny area so far.
-pub fn reduce_tiny(mut rings: [Ring], tiny_size: i64, z: u8, detail: u8, mut accum: f64) -> Reduced {
-    let pixel: f64 = (1i64 << (32 - z - detail).to_i64()).to_f64() * tiny_size.to_f64()
+/// Reduces `rings` in tile-local world units. Those up to the size of a square with the side `pixel` are tiny.
+/// `accum` is the tile's accumulated tiny area so far.
+pub fn reduce_tiny(rings: [Ring], pixel: f64, mut accum: f64) -> Reduced {
     let threshold: f64 = pixel * pixel
     let out: Vec<Ring> = []
     let included_last_outer: bool = false

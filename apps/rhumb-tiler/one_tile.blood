@@ -10,16 +10,10 @@ pub struct Place {
 
 /// Applies `-R zoom/x/y`. As in Tippecanoe, it sets both zooms, which options after it can change again.
 fn Options.set_one_tile(mut o: Options, text: str) fails { command.Stop } {
-    let numbers: Vec<u32> = []
-    for part in text.split("/") {
-        let number: u64 = std.num.parse_u64(part) catch { _ => fail not_a_tile() }
-        if number > std.u32.MAX.to_u64() { fail not_a_tile() }
-        numbers.push(number.to_u32())
-    }
-    if numbers.len() != 3 { fail not_a_tile() }
-    o.minzoom = std.num.min(numbers[0], std.u8.MAX.to_u32()).to_u8()
+    let .Some((z, x, y)) = command.parse_tile(text) else { fail command.Stop { status: command.USAGE, message: "--one-tile argument must be z/x/y" } }
+    o.minzoom = std.num.min(z, std.u8.MAX.to_u32()).to_u8()
     o.maxzoom = o.minzoom
-    o.one_tile = .Some(Place { x: numbers[1], y: numbers[2] })
+    o.one_tile = .Some(Place { x, y })
 }
 
 /// The tile that all others are in, if that is not the one of zoom 0.
@@ -31,5 +25,3 @@ fn Options.root(o: Options) -> Option<geo.TileId> fails { command.Stop } {
     }
     if o.minzoom == 0 { .None } else { .Some(geo.TileId { z: o.minzoom, x: place.x, y: place.y }) }
 }
-
-priv fn not_a_tile() -> command.Stop { command.Stop { status: command.USAGE, message: "--one-tile argument must be z/x/y" } }

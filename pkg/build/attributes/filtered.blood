@@ -58,7 +58,7 @@ fn Features.passes(fs: Features, head: Head, z: u8, names: Vec<Option<u64>>, mut
             // The first one with the name counts.
             if names[i] == .Some(p.number) && !seen[i] {
                 seen[i] = true
-                found[i] = filter.stored(fs.packed.view_of(), mvt.stored_value(fs.packed.view_of(), p.value))
+                found[i] = filter.stored_attribute(fs.packed.view_of(), mvt.stored_value(fs.packed.view_of(), p.value))
             }
         }
     }
