@@ -19,9 +19,11 @@ pub struct TileRow {
 /// An MBTiles file being written. `close` it on every path, or the compiler objects.
 pub linear struct Writer {
     db: bsqlite.Database,
-    /// What adds a row to `map`, and one to `images`.
+    /// What adds a row to `map`, and one to `images`. Then the same for `TOGETHER` rows.
     inserts: Vec<bsqlite.Statement>,
-    /// How many tiles it has stored.
+    /// The latest tiles, which are not stored yet.
+    waiting: Vec<TileRow>,
+    /// How many tiles it has, with those.
     pub count: u64,
     /// The last rows of `map` and `images` that were there before, if it adds to a tileset.
     before: Option<(i64, i64)>,
@@ -40,7 +42,7 @@ pub struct AlreadyThere {
 
 /// Creates a new MBTiles file with Tippecanoe's schema and no tiles yet.
 pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.Error } {
-    let w = Writer { db: bsqlite.Database.open_writer(path, "")?, inserts: [], count: 0, before: .None }
+    let w = Writer { db: bsqlite.Database.open_writer(path, "")?, inserts: [], waiting: [], count: 0, before: .None }
     errdefer Writer.close(move w)
     for sql in [CREATE_METADATA, CREATE_MAP, CREATE_IMAGES, CREATE_TILES_VIEW] { let _ = w.db.exec(sql)? }
     w.begin()?
@@ -51,7 +53,7 @@ pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.E
 /// `finish`.
 pub fn Writer.extend(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.Error, NotOurs } {
     let db = bsqlite.Database.open_writer(path, "") catch { bsqlite.Error.Unsupported => fail NotOurs {}, _ => ? }
-    let w = Writer { db: move db, inserts: [], count: 0, before: .None }
+    let w = Writer { db: move db, inserts: [], waiting: [], count: 0, before: .None }
     errdefer Writer.close(move w)
     let view: Vec<bsqlite.OutRow> = w.db.query_params("SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'tiles' AND sql = ?", [bsqlite.OwnedVal.text(CREATE_TILES_VIEW)])?.rows
     if view.len() == 0 { fail NotOurs {} }
@@ -60,11 +62,20 @@ pub fn Writer.extend(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.E
     w
 }
 
+/// How many tiles are stored at once. Each statement takes a while however little it stores.
+const TOGETHER: u64 = 32
+
 /// Gets ready to add tiles. Reading the SQL only once saves much of the time that small tiles take.
 priv fn Writer.begin(mut w: Writer) needs { std.sys.Fs } fails { bsqlite.Error } {
+    // Tiles are written once and hardly read again, so there is little to keep in memory. This is in KiB.
+    let _ = w.db.exec("PRAGMA cache_size = -1024")?
     let _ = w.db.exec("BEGIN")?
-    w.inserts.push(w.db.prepare("INSERT INTO map (zoom_level, tile_column, tile_row, tile_id) VALUES (?, ?, ?, ?)")?)
-    w.inserts.push(w.db.prepare("INSERT INTO images (zoom_level, tile_data, tile_id) VALUES (?, ?, ?)")?)
+    for rows in [1u64, TOGETHER] {
+        for (into, row) in [("map (zoom_level, tile_column, tile_row, tile_id)", "(?, ?, ?, ?)"), ("images (zoom_level, tile_data, tile_id)", "(?, ?, ?)")] {
+            let all: Vec<str> = Vec.filled(rows, row.clone())
+            w.inserts.push(w.db.prepare("INSERT INTO $into VALUES ${std.text.join(all, ", ")}")?)
+        }
+    }
 }
 
 /// Ends a statement of `db`. Saving reports what goes wrong with the file, so this does not.
@@ -89,24 +100,42 @@ priv fn Writer.last_row(mut w: Writer, table: str) -> i64 needs { std.sys.Fs } f
     if rows.len() == 0 { 0 } else { whole(rows[0].vals[0]) }
 }
 
-/// Stores one tile. Tiles can come in any order, but each only once.
-pub fn Writer.add_tile(mut w: Writer, t: TileRow) needs { std.sys.Fs } fails { bsqlite.Error, AlreadyThere } {
+/// Adds one tile. Tiles can come in any order, but each only once.
+pub fn Writer.add_tile(mut w: Writer, move t: TileRow) needs { std.sys.Fs } fails { bsqlite.Error, AlreadyThere } {
     if w.before is .Some(_) {
         let place: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.Int(t.z.to_i64()), bsqlite.OwnedVal.Int(t.x.to_i64()), bsqlite.OwnedVal.Int(tms_row(t.z, t.y).to_i64())]
         if w.db.query_params("SELECT 1 FROM map WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)?.rows.len() > 0 {
             fail AlreadyThere { at: Place { z: t.z, x: t.x, y: t.y } }
         }
     }
-    let id = bsqlite.OwnedVal.text(tile_id(t.z, t.x, t.y))
-    let zoom = bsqlite.OwnedVal.Int(t.z.to_i64())
-    run(mut w.inserts[0], mut w.db, [zoom.clone(), bsqlite.OwnedVal.Int(t.x.to_i64()), bsqlite.OwnedVal.Int(tms_row(t.z, t.y).to_i64()), id.clone()])?
-    run(mut w.inserts[1], mut w.db, [zoom, bsqlite.OwnedVal.Blob(t.data.clone()), id])?
     w.count += 1
+    w.waiting.push(move t)
+    if w.waiting.len() == TOGETHER { w.store_waiting()? }
+}
+
+/// Stores the tiles that wait.
+priv fn Writer.store_waiting(mut w: Writer) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let map: Vec<bsqlite.OwnedVal> = []
+    let images: Vec<bsqlite.OwnedVal> = []
+    for t in move std.mem.take(mut w.waiting) {
+        let TileRow { z, x, y, data } = move t
+        let id = bsqlite.OwnedVal.text(tile_id(z, x, y))
+        let zoom = bsqlite.OwnedVal.Int(z.to_i64())
+        map.append_move([zoom.clone(), bsqlite.OwnedVal.Int(x.to_i64()), bsqlite.OwnedVal.Int(tms_row(z, y).to_i64()), id.clone()])
+        images.append_move([zoom, bsqlite.OwnedVal.Blob(move data), id])
+    }
+    let full: bool = map.len() == 4 * TOGETHER
+    let (rows, first): (u64, u64) = if full { (TOGETHER, 2) } else { (1, 0) }
+    for i in 0..map.len() / 4 / rows {
+        run(mut w.inserts[first], mut w.db, map.view_of()[4 * rows * i..4 * rows * (i + 1)])?
+        run(mut w.inserts[first + 1], mut w.db, images.view_of()[3 * rows * i..3 * rows * (i + 1)])?
+    }
 }
 
 /// Takes out every tile but the first `count`, so that they can be stored again.
 pub fn Writer.keep_first(mut w: Writer, count: u64) needs { std.sys.Fs } fails { bsqlite.Error } {
     if w.count == count { return }
+    w.store_waiting()?
     // Rows are numbered from 1.
     let (map, images) = w.before ?? (0, 0)
     for (sql, before) in [("DELETE FROM map WHERE rowid > ?", map), ("DELETE FROM images WHERE rowid > ?", images)] {
@@ -118,6 +147,7 @@ pub fn Writer.keep_first(mut w: Writer, count: u64) needs { std.sys.Fs } fails {
 /// Stores the metadata rows, saves everything, and builds the indexes. Rows that were there before stay as they are.
 /// Call it once, after the last tile.
 pub fn Writer.finish(mut w: Writer, metadata: [Entry]) needs { std.sys.Fs } fails { bsqlite.Error } {
+    w.store_waiting()?
     for e in metadata {
         if w.before is .Some(_) && w.db.query_params("SELECT 1 FROM metadata WHERE name = ?", [bsqlite.OwnedVal.text(e.name)])?.rows.len() > 0 { continue }
         let _ = w.db.exec_params("INSERT INTO metadata (name, value) VALUES (?, ?)", [

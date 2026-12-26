@@ -30,6 +30,7 @@ pub struct ZoomTiles {
 /// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
     let grids: Grids = features.grids_at(z, range.max)
+    features.forget_input_order()
     if features.commands.before is .Some(_) { cut_features(features, z, grids) } else { place_on(mut features, range, z, grids) }
 }
 
@@ -69,16 +70,17 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
             continue
         }
         let head: Head = features.head(features.items[i].at)
+        latest.clear()
         if head.kind() == .Polygon {
             while next_polygon < from_polygons.len() && from_polygons[next_polygon].rank == rank {
-                placements.push(from_polygons[next_polygon])
+                latest.push(from_polygons[next_polygon])
                 next_polygon += 1
             }
+            placements.add(latest)
             continue
         }
         let layer: u32 = features.places[head.layer.to_u64()]
         let over: bool = z < head.zooms.min || filtered.leaves_out(i)
-        latest.clear()
         if head.kind() == .LineString {
             // Lines are never thinned out.
             if z > head.zooms.max { continue }
@@ -87,7 +89,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
             lines.note(mut looks, rank)
             if over { continue }
             lines.place(mut latest, rank, layer, polygons.edges, features)
-            for p in latest { placements.push(p) }
+            placements.add(latest)
             if features.style.shrink.merges() { lines.save(rank) }
             if thins && !features.starts_itself(rank) { lines.look(mut thinner, rank, layer) }
             continue
@@ -116,9 +118,11 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
             }
             inner.note(features.items[i].key)
         }
-        for p in latest { placements.push(p) }
+        placements.add(latest)
     }
     placements.sort()
+    // Lists that grew left holes behind, which would stay with the program.
+    let _ = std.mem.trim_heap()
     if thins { thinner.finish(mut placements, mut features, z) }
     looks.sort()
     features.find_gaps(looks, z)

@@ -6,6 +6,21 @@ pub fn is_packed(data: [u8]) -> bool {
     data.len() > 2 && ((data[0] == 0x1f && data[1] == 0x8b) || (data[0] == 0x78 && data[1] == 0x9c))
 }
 
+/// Compresses one tile after the other, exactly like `gzip.compress` but with the same scratch space.
+pub struct Packer {
+    scratch: std.compress.deflate.CompressScratch = std.compress.deflate.CompressScratch.new(),
+}
+
+pub fn Packer.new() -> Packer { Packer {} }
+
+pub fn Packer.pack(mut p: Packer, data: [u8]) -> Vec<u8> {
+    // No name and no time. The last byte is for Unix.
+    let out: Vec<u8> = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3]
+    let _ = std.compress.deflate.deflate_with_scratch_into(data, mut p.scratch, mut out)
+    for n in [std.hash.crc32(data), (data.len() & 0xffffffff).to_u32()] { for i in 0u32..4 { out.push(((n >> (8 * i)) & 0xff).to_u8()) } }
+    out
+}
+
 /// Undoes the compression of data that `is_packed`.
 pub fn unpack(data: [u8]) -> Vec<u8> fails { Damaged } {
     if data[0] == 0x1f { return std.compress.gzip.decompress(data, std.u64.MAX) catch { _ => fail Damaged {} } }

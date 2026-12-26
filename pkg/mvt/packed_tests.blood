@@ -1,0 +1,9 @@
+namespace mvt
+
+test "packing is the same as the library's gzip, whatever came before" {
+    let p = Packer.new()
+    for size in [0u64, 1, 700, 70_000, 3] {
+        let data: Vec<u8> = Vec.from_fn(size) { i => (i * i % 251).to_u8() }
+        assert p.pack(data.view_of()) == std.compress.gzip.compress(data.view_of())
+    }
+}

@@ -225,14 +225,14 @@ fn Thinner.finish(mut t: Thinner, mut placements: Placements, mut features: Feat
     if placements.end() == 0 { return }
     t.unsure.sort_by { (a: Look, b: Look) -> std.Ordering => a.group.compare(b.group).then(a.rank.cmp(b.rank)) }
     let looked: u64 = 0
-    let group: Group = placements.runs[0].group
+    let group: Group = placements.runs[0].group()
     let progress = Progress.new()
     // The latest feature that is drawn although it is thinned out.
     let first: Option<u32> = .None
     for run in mut placements.runs {
-        if run.group != group {
+        if run.group() != group {
             t.settle(mut looked, mut progress, group, std.u32.MAX)
-            group = run.group
+            group = run.group()
             progress = Progress.new()
             first = .None
         }

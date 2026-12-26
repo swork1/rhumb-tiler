@@ -25,11 +25,12 @@ pub struct ZoomFit {
     /// How many times the latest tile was drawn.
     tries: u64,
     pub reduced: Reduced,
+    packer: mvt.Packer,
 }
 
 /// For zoom `z`, one of those in `range`.
 pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
-    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none() }
+    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none(), packer: mvt.Packer.new() }
 }
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
@@ -181,7 +182,7 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
 }
 
 /// The bytes of a tile, compressed if the limits say so.
-fn ZoomFit.packed(f: ZoomFit, encoded: std.bytes.Bytes) -> Vec<u8> { if f.limits.compress { std.compress.gzip.compress(encoded.view_of()) } else { encoded.view_of().to_vec() } }
+fn ZoomFit.packed(mut f: ZoomFit, encoded: std.bytes.Bytes) -> Vec<u8> { if f.limits.compress { f.packer.pack(encoded.view_of()) } else { encoded.view_of().to_vec() } }
 
 /// Counts what a finished tile did with its features, even if it draws none.
 fn ZoomFit.count(mut f: ZoomFit, tile: Tile, tiles: ZoomTiles, mut features: Features) {

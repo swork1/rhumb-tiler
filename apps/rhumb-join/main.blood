@@ -38,10 +38,11 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
 /// Writes every tile, and then the metadata.
 priv fn write_tileset(o: Options, move joiner: Joiner, mut sources: Sources, mut database: Database, words: [str], mut w: tileset.Writer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let j = move joiner
+    let packer = mvt.Packer.new()
     while sources.next()? is .Some(stack) {
         if stack.at.z < o.minzoom || stack.at.z > o.maxzoom { continue }
         let .Some(tile) = j.join(stack, mut database)? else { continue }
-        let data: Vec<u8> = if o.compress { std.compress.gzip.compress(tile.view_of()) } else { tile.into_vec() }
+        let data: Vec<u8> = if o.compress { packer.pack(tile.view_of()) } else { tile.into_vec() }
         if data.len() > LARGEST_TILE && !o.any_size {
             tell("Tile ${stack.at.z}/${stack.at.x}/${stack.at.y} size is ${data.len()}, >$LARGEST_TILE. Skipping this tile. You can use --no-tile-size-limit to keep it.")
             continue
