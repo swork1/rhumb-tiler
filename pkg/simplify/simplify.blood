@@ -124,10 +124,13 @@ priv struct Way {
     dy: i64,
     /// Its length times half its length, both in the steps of `along`, or 0 for one too short to have any.
     length: i64,
+    /// Its steps of 8 each way.
+    steps_x: i64,
+    steps_y: i64,
 }
 
 priv fn Way.new(start: geo.WorldPoint, end: geo.WorldPoint) -> Way {
-    let w = Way { start, dx: end.x - start.x, dy: end.y - start.y, length: 0 }
+    let w = Way { start, dx: end.x - start.x, dy: end.y - start.y, length: 0, steps_x: (end.x - start.x) / 8, steps_y: (end.y - start.y) / 8 }
     w.length = w.along(w.dx, w.dy)
     w
 }
@@ -135,9 +138,11 @@ priv fn Way.new(start: geo.WorldPoint, end: geo.WorldPoint) -> Way {
 /// How far along the way a point `x` and `y` from its start is, out of `length`. Like Tippecanoe, it
 /// counts in steps of 4 world units, and the way itself in steps of 8. That changes which points stay
 /// only at high zooms, where a tile unit is not many times that.
-priv fn Way.along(w: Way, x: i64, y: i64) -> i64 { (x / 4) * (w.dx / 8) + (y / 4) * (w.dy / 8) }
+@inline
+priv fn Way.along(w: Way, x: i64, y: i64) -> i64 { (x / 4) * w.steps_x + (y / 4) * w.steps_y }
 
 /// The squared distance from `p` to the nearest place on the way.
+@inline
 priv fn Way.squared(w: Way, p: geo.WorldPoint) -> f64 {
     let x: i64 = p.x - w.start.x
     let y: i64 = p.y - w.start.y

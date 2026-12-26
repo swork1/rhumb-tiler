@@ -105,8 +105,7 @@ priv fn order_from(direction: u64, p: geo.WorldPoint) -> (i64, i64) {
 
 /// Offers `best` the places on grids over the box around `ring`, until one has `enough` room.
 priv fn LabelShape.try_grids(s: LabelShape, ring: Vec<geo.WorldPoint>, enough: f64, mut best: Anchor) {
-    let box = geo.Box { min: ring[0], max: ring[0] }
-    for p in ring { box.add(p) }
+    let box: geo.Box = geo.Box.around(ring.view_of())
     let wide: i64 = box.max.x - box.min.x
     let tall: i64 = box.max.y - box.min.y
     let steps: i64 = 2

@@ -262,6 +262,11 @@ priv fn parse_json(value: [u8], line: u64) -> std.json.Doc from { value } fails 
     std.json.Doc.parse_bytes(value) catch { std.json.Bad { .. } => fail Broken { line, problem: .Json } }
 }
 
+/// The characters that matter outside of quotes, which are brackets, quotes and line ends, by the low and the high
+/// half of each. Those that have a bit in common make one.
+const STOP_LOW: [u8; 16] = [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 4, 0, 4, 0, 0]
+const STOP_HIGH: [u8; 16] = [2, 0, 1, 0, 0, 4, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0]
+
 /// Passes over a value until its brackets close. Returns false when the text runs out first.
 priv fn Stream.skip_on(mut s: Stream) -> bool {
     let k: Skipped = s.skipped
@@ -269,21 +274,21 @@ priv fn Stream.skip_on(mut s: Stream) -> bool {
     let lines: u64 = 0
     let i: u64 = s.at
     while i < text.len && k.depth > 0 {
-        let c: u8 = text[i]
-        i += 1
         if k.escaped {
             k.escaped = false
-        } else if k.quoted {
-            if c == '\\' { k.escaped = true } else if c == '"' { k.quoted = false }
-        } else if c == '"' {
-            k.quoted = true
-        } else if c == '{' || c == '[' {
-            k.depth += 1
-        } else if c == '}' || c == ']' {
-            k.depth -= 1
-        } else if c == '\n' {
-            lines += 1
+            i += 1
+            continue
         }
+        i = if k.quoted { std.bytes.find_byte2(text, i, text.len, '\\', '"') } else { std.bytes.find_stop_nibble(text, i, text.len, STOP_LOW, STOP_HIGH) }
+        if i == text.len { break }
+        match text[i] {
+            '\\' => k.escaped = true,
+            '"' => k.quoted = !k.quoted,
+            '{' | '[' => k.depth += 1,
+            '}' | ']' => k.depth -= 1,
+            _ => lines += 1,
+        }
+        i += 1
     }
     s.at = i
     s.line += lines

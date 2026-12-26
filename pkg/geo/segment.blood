@@ -26,14 +26,23 @@ pub fn Box.grown(b: Box, reach: i64) -> Box {
     Box { min: WorldPoint { x: b.min.x - reach, y: b.min.y - reach }, max: WorldPoint { x: b.max.x + reach, y: b.max.y + reach } }
 }
 
+/// The smallest box that holds all of `points`, of which there is at least one.
+pub fn Box.around(points: [WorldPoint]) -> Box {
+    let box = Box { min: points[0], max: points[0] }
+    for p in points { box.add(p) }
+    box
+}
+
 /// Makes the box hold `at`.
+@inline
 pub fn Box.add(mut b: Box, at: WorldPoint) {
     b.min = WorldPoint { x: std.num.min(b.min.x, at.x), y: std.num.min(b.min.y, at.y) }
     b.max = WorldPoint { x: std.num.max(b.max.x, at.x), y: std.num.max(b.max.y, at.y) }
 }
 
 /// Whether `at` is inside, or on an edge.
-pub fn Box.reaches(b: Box, at: WorldPoint) -> bool { !b.side_of(at).is_outside() }
+@inline
+pub fn Box.reaches(b: Box, at: WorldPoint) -> bool { at.x >= b.min.x && at.x <= b.max.x && at.y >= b.min.y && at.y <= b.max.y }
 
 /// Whether all of `other` is inside, without touching an edge.
 pub fn Box.holds(b: Box, other: Box) -> bool {
@@ -68,12 +77,15 @@ priv struct Side {
     y: i64,
 }
 
+@inline
 priv fn Side.is_outside(s: Side) -> bool { s.x != 0 || s.y != 0 }
 
+@inline
 priv fn Box.side_of(b: Box, p: WorldPoint) -> Side {
     Side { x: side(p.x, b.min.x, b.max.x), y: side(p.y, b.min.y, b.max.y) }
 }
 
+@inline
 priv fn side(v: i64, min: i64, max: i64) -> i64 {
     if v < min { -1 } else if v > max { 1 } else { 0 }
 }

@@ -95,8 +95,7 @@ priv fn Grid.touched(g: Grid, points: [WorldPoint], z: u8) -> Vec<TileId> {
 /// The tiles that hold the middle of the box around `points`, of which there is at least one. It can be
 /// two, because of how halves are rounded.
 priv fn Grid.centered(g: Grid, points: [WorldPoint], z: u8) -> Vec<TileId> {
-    let around = Box { min: points[0], max: points[0] }
-    for p in points { around.add(p) }
+    let around: Box = Box.around(points)
     let middle = WorldPoint { x: floor_div(around.min.x + around.max.x, 2), y: floor_div(around.min.y + around.max.y, 2) }
     let near: TileBox = g.tiles_near(middle, WorldPoint { x: middle.x + 1, y: middle.y + 1 }, z)
     let out: Vec<TileId> = []

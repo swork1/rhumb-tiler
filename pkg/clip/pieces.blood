@@ -46,12 +46,14 @@ fn Pieces.clear_tiles(mut p: Pieces) {
 }
 
 /// Starts another line.
+@inline
 pub fn Pieces.start_line(mut p: Pieces) {
     let at: u64 = p.points.len()
     p.lines.push(Line { from: at, to: at })
 }
 
 /// Adds a point to the latest line, and whether it has to stay when the line is simplified.
+@inline
 pub fn Pieces.add_point(mut p: Pieces, at: geo.WorldPoint, stays: bool) {
     p.points.push(at)
     p.kept.push(stays)
@@ -63,9 +65,7 @@ fn Pieces.finish_tile(mut p: Pieces, x: u32, y: u32, from: u64, passed: Option<g
     let none = geo.WorldPoint { x: 0, y: 0 }
     let around = geo.Box { min: none, max: none }
     if from < p.lines.len() {
-        let start: u64 = p.lines[from].from
-        around = geo.Box { min: p.points[start], max: p.points[start] }
-        for i in start..p.points.len() { around.add(p.points[i]) }
+        around = geo.Box.around(p.points.view_of()[p.lines[from].from..])
     }
     p.tiles.push(InTile { x, y, from, to: p.lines.len(), around })
     p.passed.push(passed ?? around)
@@ -104,7 +104,15 @@ fn Pieces.cut(mut p: Pieces, whole: Pieces, tile: InTile, box: geo.Box) {
     let first: u64 = p.lines.len()
     for l in tile.from..tile.to {
         let line: Line = whole.lines[l]
+        // Whether the latest line ends at the point before, and is not a dot.
+        let goes_on: bool = false
         for i in line.from + 1..line.to {
+            let is_in: bool = box.reaches(whole.points[i])
+            if goes_on && is_in {
+                p.add_point(whole.points[i], whole.kept[i])
+                continue
+            }
+            goes_on = false
             let s = geo.Segment { from: whole.points[i - 1], to: whole.points[i] }
             if s.cut(box) is .Some(inside) {
                 p.drop_dot(first)
@@ -114,6 +122,7 @@ fn Pieces.cut(mut p: Pieces, whole: Pieces, tile: InTile, box: geo.Box) {
                     p.add_point(inside.from, whole.kept[i - 1] && inside.from == s.from)
                 }
                 p.add_point(inside.to, whole.kept[i] && inside.to == s.to)
+                goes_on = is_in && inside.from != inside.to
             }
         }
     }
