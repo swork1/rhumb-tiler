@@ -63,12 +63,14 @@ pub fn Grid.spots(g: Grid, points: [WorldPoint], z: u8, mut out: Vec<Spot>) {
 
 /// Adds each point for every tile whose box holds it, buffer and edges included.
 priv fn Grid.add_parts(g: Grid, points: [WorldPoint], z: u8, mut out: Vec<Spot>) {
+    let reach: i64 = g.reach(z)
     for shift in [0i64, TILE_SPAN, -TILE_SPAN] {
         // Only the tile of zoom 0 makes those copies.
         if shift != 0 && g.root is .Some(_) { return }
         for p in points {
             let snapped: WorldPoint = g.snap(p)
             let at = WorldPoint { x: snapped.x + shift, y: snapped.y }
+            if at.x + reach < 0 || at.x - reach > TILE_SPAN { continue }
             let near: TileBox = g.tiles_near(at, at, z)
             for y in near.north..=near.south {
                 for x in near.west..=near.east { out.push(Spot { tile: TileId { z, x: x.to_u32(), y: y.to_u32() }, at }) }

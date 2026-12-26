@@ -74,6 +74,7 @@ pub fn TileBox.holds(b: TileBox, tile: TileId) -> bool {
 }
 
 /// The tiles whose buffered boxes touch the box from `min` to `max`.
+@inline
 pub fn Grid.tiles_near(g: Grid, min: WorldPoint, max: WorldPoint, z: u8) -> TileBox {
     let span: i64 = TILE_SPAN >> z.to_i64()
     let last: i64 = (1 << z.to_i64()) - 1

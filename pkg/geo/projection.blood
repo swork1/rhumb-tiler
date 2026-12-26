@@ -75,14 +75,22 @@ priv fn from_middle(place: f64) -> f64 {
     std.num.clamp(meters * half / RADIUS / std.f64.PI + half, -FARTHEST, FARTHEST)
 }
 
-/// Undoes `place`: the input position of a place on the world grid. The place is in decimals so that one
-/// far outside the world still has a position.
-pub fn Projection.position(p: Projection, x: f64, y: f64) -> (f64, f64) {
+/// Undoes `place` for the first number of a position. Places are in decimals here so that one far outside the
+/// world still has a position.
+pub fn Projection.east(p: Projection, x: f64) -> f64 {
     let span: f64 = TILE_SPAN.to_f64()
-    let half: f64 = span / 2.0
     match p {
-        .Degrees => (360.0 * x / span - 180.0, std.f64.atan(std.f64.sinh(std.f64.PI * (1.0 - 2.0 * y / span))) * 180.0 / std.f64.PI),
-        .WebMeters => ((x - half) * std.f64.PI * RADIUS / half, (span - 1.0 - y - half) * std.f64.PI * RADIUS / half),
+        .Degrees => 360.0 * x / span - 180.0,
+        .WebMeters => (x - span / 2.0) * std.f64.PI * RADIUS / (span / 2.0),
+    }
+}
+
+/// The same for the second number.
+pub fn Projection.north(p: Projection, y: f64) -> f64 {
+    let span: f64 = TILE_SPAN.to_f64()
+    match p {
+        .Degrees => std.f64.atan(std.f64.sinh(std.f64.PI * (1.0 - 2.0 * y / span))) * 180.0 / std.f64.PI,
+        .WebMeters => (span - 1.0 - y - span / 2.0) * std.f64.PI * RADIUS / (span / 2.0),
     }
 }
 

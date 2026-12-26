@@ -144,18 +144,27 @@ priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<
 
 /// Sorts what one zoom draws, and leaves out what is thinned out after all if the zoom `thins`.
 priv fn arrange(mut placements: Vec<Placement>, mut features: Features, mut thinner: Thinner, thins: bool, z: u8) {
-    // Comparing only tiles is faster, which shows with millions of points.
-    if features.layers.len() == 1 {
-        placements.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.tile.cmp(b.tile) }
-    } else {
-        placements.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.group().compare(b.group()) }
-    }
+    gather(mut placements)
     if thins { thinner.finish(mut placements, mut features, z) }
     if features.order == .Input {
         placements.sort_by { (a: Placement, b: Placement) -> std.Ordering =>
             a.group().compare(b.group()).then(features.came_at(a.rank).cmp(features.came_at(b.rank)))
         }
     }
+}
+
+/// Sorts placements by tile, then by layer. Features next to each other are mostly in the same tile, so this moves
+/// whole runs of them.
+priv fn gather(mut placements: Vec<Placement>) {
+    let starts: Vec<u64> = []
+    for i in 0..placements.len() {
+        if i == 0 || placements[i].tile != placements[i - 1].tile || placements[i].layer != placements[i - 1].layer { starts.push(i) }
+    }
+    let runs: Vec<(u64, u64)> = [(starts[r], if r + 1 < starts.len() { starts[r + 1] } else { placements.len() }) for r in 0..starts.len()]
+    runs.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => placements[a.0].group().compare(placements[b.0].group()) }
+    let sorted: Vec<Placement> = Vec.with_capacity(placements.len())
+    for (from, to) in runs { for i in from..to { sorted.push(placements[i]) } }
+    placements = move sorted
 }
 
 /// Where the feature at `rank` is packed.

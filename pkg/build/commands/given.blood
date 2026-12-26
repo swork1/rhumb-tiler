@@ -77,6 +77,7 @@ fn cut_features(features: Features, z: u8, grids: Grids) -> ZoomTiles {
 fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     let standings = Standings.new(features, t.z)
+    let places = geojson.InWorld.whole(features.projection)
     for rank in t.looks.ranks_in(tile) {
         let item: Item = features.items[rank.to_u64()]
         let head: Head = features.head(item.at)
@@ -97,7 +98,7 @@ fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -
         out.push_str(" }, \"properties\": {")
         features.push_properties(mut out, head, t.filtered.hidden_from(rank))
         out.push_str(" }, \"geometry\": {")
-        geojson.push_geometry(mut out, mvt.geometry_code(head.kind()), steps_of(parts, head.kind()), geojson.InWorld.whole(features.projection))
+        geojson.push_geometry(mut out, mvt.geometry_code(head.kind()), steps_of(parts, head.kind()), mut places)
         out.push_str(" } }\n")
     }
     out

@@ -27,7 +27,7 @@ priv fn Features.sort_items(mut fs: Features) {
     let small: bool = fs.packed.len() <= BIG * fs.items.len()
     starts.push(fs.packed.len())
     for i in 0..fs.items.len() { fs.items[i].at = i }
-    fs.items.sort_by { (a: Item, b: Item) -> std.Ordering => a.key.cmp(b.key) }
+    fs.items.sort_unstable_by { (a: Item, b: Item) -> std.Ordering => if a.key != b.key { a.key.cmp(b.key) } else { a.at.cmp(b.at) } }
     fs.came = [item.at.to_u32() for item in fs.items]
     if !small {
         for item in mut fs.items { item.at = starts[item.at] }

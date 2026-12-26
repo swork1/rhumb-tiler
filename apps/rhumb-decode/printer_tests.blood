@@ -26,8 +26,9 @@ fn tile_of(kind: mvt.GeometryType, parts: [[(i32, i32)]]) -> std.bytes.Bytes {
 
 /// What is written for a tile at zoom 1.
 fn written(args: [str], tile: std.bytes.Bytes) -> str fails { command.Stop } {
-    let p = Printer.new()
-    p.push_tile(options_of(args)?, geo.TileId { z: 1, x: 1, y: 0 }, tile.view_of())?
+    let o: Options = options_of(args)?
+    let p = Printer.new(o)
+    p.push_tile(o, geo.TileId { z: 1, x: 1, y: 0 }, tile.view_of())?
     std.text.from_utf8_lossy(p.text.view_of())
 }
 
@@ -70,7 +71,8 @@ test "packed tiles are unpacked, and damaged ones stop" {
     let packed = std.bytes.Bytes.from_vec(std.compress.gzip.compress(point.view_of()))
     assert written(["-c"], packed)? == written(["-c"], point)?
     for broken in [packed.view_range(0, packed.len() - 9), point.view_range(0, 5)] {
-        let p = Printer.new()
-        assert (try p.push_tile(options_of([])?, geo.TileId { z: 0, x: 0, y: 0 }, broken)) is .Err(_)
+        let o: Options = options_of([])?
+        let p = Printer.new(o)
+        assert (try p.push_tile(o, geo.TileId { z: 0, x: 0, y: 0 }, broken)) is .Err(_)
     }
 }

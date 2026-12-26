@@ -10,7 +10,7 @@ test "a feature is written with Tippecanoe's spaces" {
     out.push_str(" }, \"geometry\": {")
     // The middle of tile 1/1/0, where one unit is a quarter of it.
     let places = InWorld.of(.Degrees, geo.TileId { z: 1, x: 1, y: 0 }, 4)
-    push_geometry(mut out, 1, [mvt.Step { action: .Move, x: 2, y: 4 }], places)
+    push_geometry(mut out, 1, [mvt.Step { action: .Move, x: 2, y: 4 }], mut places)
     out.push_str(" } }")
     assert std.text.from_utf8_lossy(out.view_of()) == "{ \"type\": \"Feature\", \"id\": 7, \"properties\": { \"a\": 1.5, \"b\": \"y\" }, \"geometry\": { \"type\": \"Point\", \"coordinates\": [ 90.000000, 0.000000 ] } }"
 }

@@ -109,14 +109,30 @@ priv fn push_values(mut out: std.bytes.Bytes, layer: Layer) -> Vec<u64> {
     let bytes: [u8] = layer.values.view_of()
     let tags: [Tag] = layer.tags.view_of()
     let (first, which) = different_values(bytes, tags)
-    let order: Vec<u64> = Vec.from_fn(first.len()) { i => i }
-    order.sort_unstable_by { (a: u64, b: u64) -> std.Ordering => std.bytes.cmp(value_of(bytes, tags[first[a]]), value_of(bytes, tags[first[b]])) }
+    let order: Vec<Sorted> = Vec.from_fn(first.len()) { i => Sorted { start: start_of(value_of(bytes, tags[first[i]])), at: i } }
+    order.sort_unstable_by { (a: Sorted, b: Sorted) -> std.Ordering =>
+        if a.start != b.start { a.start.cmp(b.start) } else { std.bytes.cmp(value_of(bytes, tags[first[a.at]]), value_of(bytes, tags[first[b.at]])) }
+    }
     let numbers: Vec<u64> = Vec.filled(order.len(), 0)
     for i in 0..order.len() {
-        push_bytes_field(mut out, 4, value_of(bytes, tags[first[order[i]]]))
-        numbers[order[i]] = i
+        push_bytes_field(mut out, 4, value_of(bytes, tags[first[order[i].at]]))
+        numbers[order[i].at] = i
     }
     [numbers[w] for w in which]
+}
+
+/// A value to sort. Most differ in their first bytes, and comparing those as one number is quick.
+@derive(Copy)
+priv struct Sorted {
+    start: u64,
+    at: u64,
+}
+
+/// The first eight bytes of a value as a number that sorts as they do. A shorter one ends in zeros.
+priv fn start_of(value: [u8]) -> u64 {
+    let start: u64 = 0
+    for i in 0..std.num.min(value.len(), 8) { start |= value[i].to_u64() << (56 - 8 * i) }
+    start
 }
 
 priv fn value_of(bytes: [u8], t: Tag) -> [u8] { bytes[t.from..t.to] }
