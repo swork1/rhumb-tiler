@@ -3,7 +3,7 @@ namespace build
 test "low zooms keep the features that are farthest from the one before" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 3)
     fs.items = [Item { key: k, at: 0 } for k in [100u64, 1_000, 1_100, 5_000, 5_100, 5_200]]
-    fs.drop_denser(100)
+    fs.style.denser = 100
     fs.lowest = Vec.filled(6, 0)
     let all: Vec<u64> = [i for i in 0..6]
     fs.thin_denser(all, Thinning { base: 2, rate: 2.0 })
@@ -14,6 +14,6 @@ test "low zooms keep the features that are farthest from the one before" {
 test "which features are thinned out by how close they are depends on their last two digits" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 3)
     assert !fs.is_denser(0)
-    fs.drop_denser(60)
+    fs.style.denser = 60
     assert fs.is_denser(1_259) && !fs.is_denser(1_260)
 }

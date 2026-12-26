@@ -80,8 +80,8 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
         looks.add_cut(c, rank)
         if look || c.stray { continue }
         let part = Part { tile: c.tile, rank, layer, rings: std.mem.take(mut c.rings), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
-        if features.labels.wanted {
-            if p.place_labels(part, features, mut out) && features.keeps_nodes && p.border_tolerance is .Some(_) { p.edges.add(c.tile, rank, c.crossings.view_of()) }
+        if features.style.labels {
+            if p.place_labels(part, features, mut out) && features.style.keeps_nodes && p.border_tolerance is .Some(_) { p.edges.add(c.tile, rank, c.crossings.view_of()) }
             continue
         }
         if looks.wanted && part.rings.len() > 0 {
@@ -90,7 +90,7 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
         }
         if p.reduces {
             let tiny: Tiny = p.tiny_in(tile)
-            part.reduce(features.tiny_size, p.z, p.detail, mut tiny)
+            part.reduce(features.style.tiny_size, p.z, p.detail, mut tiny)
             p.tiny.insert(tile, tiny)
             if part.reduced { p.tiny_polygons += 1 }
         }
@@ -98,11 +98,11 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
             p.undrawn.push(part.unseen())
             continue
         }
-        if features.keeps_nodes && p.border_tolerance is .Some(_) {
+        if features.style.keeps_nodes && p.border_tolerance is .Some(_) {
             p.edges.add(c.tile, rank, c.crossings.view_of())
             part.waits = part.simplify && part.may_share(c.crossings.view_of())
         }
-        if part.waits || features.shares_borders {
+        if part.waits || features.style.shares_borders {
             p.waiting.push(part)
         } else if p.drawn(part, features) is .Some(placement) {
             out.push(placement)
@@ -122,7 +122,7 @@ fn Polygons.finish(mut p: Polygons, features: Features, mut out: Vec<Placement>)
     p.raw.sort()
     let parts: Vec<Part> = []
     std.mem.swap(mut parts, mut p.waiting)
-    if features.shares_borders {
+    if features.style.shares_borders {
         let drawn: Vec<Option<Placement>> = p.drawn_together(mut parts, features)
         for i in 0..parts.len() { if drawn[i] is .Some(placement) { out.push(placement) } else { p.undrawn.push(parts[i].unseen()) } }
         return
@@ -136,7 +136,7 @@ priv fn Part.unseen(part: Part) -> Look { Look { group: Group { tile: tile_key(p
 fn Polygons.raw_part(p: Polygons, tile: u64, polygon: Candidate, features: Features) -> Part {
     let rings: Vec<repair.Ring> = p.raw.find(tile, polygon.rank)
     let simplify: bool = p.simplifies()
-    Part { tile: tile_id(p.z, tile), rank: polygon.rank, layer: polygon.layer, rings, simplify, waits: simplify && features.keeps_nodes, reduced: false, merged: false }
+    Part { tile: tile_id(p.z, tile), rank: polygon.rank, layer: polygon.layer, rings, simplify, waits: simplify && features.style.keeps_nodes, reduced: false, merged: false }
 }
 
 /// Replaces the tiny rings of a part with squares, or with nothing until there are enough of them.
@@ -181,7 +181,7 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
 /// Simplifies, rounds and repairs a part, and packs what is left to draw, if anything. If tiles merge
 /// features that are the same, one with nothing left gets a placement too, as for lines.
 fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Placement> {
-    if p.whole { return p.drawn_whole(part, features.arrangement.merges) }
+    if p.whole { return p.drawn_whole(part, features.style.arrangement.merges) }
     let unit: f64 = unit_at(p.z, p.drawn_detail)
     let changed: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { [] }
     let whole: [repair.Ring] = if p.stairs { changed.view_of() } else { part.rings.view_of() }
@@ -191,7 +191,7 @@ fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Pla
     let rounded: Vec<Vec<geo.TilePoint>> = [[geo.local_point(at, p.z, p.drawn_detail) for at in ring.points] for ring in rings]
     let drawn: Vec<Vec<geo.TilePoint>> = repair.union(rounded.view_of())
     if drawn.len() == 0 {
-        if repair.stand_in(rounded.view_of(), area) is .Some(ring) { drawn.push(ring) } else if !features.arrangement.merges { return .None }
+        if repair.stand_in(rounded.view_of(), area) is .Some(ring) { drawn.push(ring) } else if !features.style.arrangement.merges { return .None }
     }
     let at: u64 = p.pack(drawn)
     .Some(Placement { tile: tile_key(part.tile), rank: part.rank, layer: part.layer, at })
@@ -229,7 +229,7 @@ priv fn Polygons.simplified(p: Polygons, part: Part, features: Features) -> Vec<
     if !part.merged { return p.simplified_rings(part.rings, part, features, tolerance, true) }
     let whole: Vec<repair.Ring> = repair.union_of_world(part.rings.view_of())
     let rings: Vec<repair.Ring> = p.simplified_rings(whole, part, features, tolerance, true)
-    if !features.keeps_nodes { return rings }
+    if !features.style.keeps_nodes { return rings }
     // Nodes between the merged polygons are not needed any more.
     p.simplified_rings(rings, part, features, CORNER_TOLERANCE * unit_at(p.z, p.detail), false)
 }
@@ -248,14 +248,14 @@ fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Part, f
         for at in ring.points { closed.push(at) }
         closed.push(ring.points[0])
         clip.ring_outline(closed.view_of(), box, mut outline)
-        if features.keeps_nodes {
+        if features.style.keeps_nodes {
             for i in 0..outline.points.len() {
                 let at = geo.WorldPoint { x: outline.points[i].x + corner.x, y: outline.points[i].y + corner.y }
                 let on_edge: bool = beside_edge(part.tile, at) && (!part.waits || p.edges.has(part.tile, at))
                 if on_edge || (at_nodes && features.is_node(at)) { outline.kept[i] = true }
             }
         }
-        simplifier.polygon(outline.points.view_of(), tolerance, 4, features.keeps_nodes, mut outline.kept)
+        simplifier.polygon(outline.points.view_of(), tolerance, 4, features.style.keeps_nodes, mut outline.kept)
         let points: Vec<geo.WorldPoint> = []
         for i in 0..outline.points.len() {
             if outline.kept[i] { points.push(outline.points[i]) }

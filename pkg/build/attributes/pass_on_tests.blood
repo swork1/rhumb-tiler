@@ -15,7 +15,7 @@ fn combined(values: Vec<Option<mvt.Value>>, method: combine.Method) -> (str, u64
     rules.methods = [combine.Rule { name: "a", method }, combine.Rule { name: "a", method: .Count }]
     let fs = Features.new(move rules, .Degrees, 0)
     for v in values { fs.add(with_a(v), "t") }
-    fs.shrink_by(.DropInZoom)
+    fs.style.shrink = .DropInZoom
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
     let tile: Tile = tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false)
@@ -89,7 +89,7 @@ test "text that was cut short counts in the statistics once it stands for severa
     rules.longest_text = 2
     let fs = Features.new(move rules, .Degrees, 0)
     for text in ["111", "222"] { fs.add(with_a(.Some(.String(text.clone()))), "t") }
-    fs.shrink_by(.DropInZoom)
+    fs.style.shrink = .DropInZoom
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
     fs.count_combined(tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false))
@@ -101,7 +101,7 @@ test "numbers combine in four ways under new names, and others do not" {
     rules.numeric = .Some("all")
     let fs = Features.new(move rules, .Degrees, 0)
     for value in [mvt.Value.Int(4), .Int(7), .String("x")] { fs.add(with_a(.Some(value.clone())), "t") }
-    fs.shrink_by(.DropInZoom)
+    fs.style.shrink = .DropInZoom
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ONLY_0, 0)
     fs.count_combined(tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false))

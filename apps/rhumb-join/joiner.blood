@@ -9,11 +9,11 @@ pub struct Joiner {
     filter: Option<filter.Filter>,
     /// How many values of an attribute to remember for the statistics.
     room: u64,
-    pub layers: Vec<JoinedLayer>,
-    pub reach: Reach,
+    pub layers: Vec<JoinedLayer> = [],
+    pub reach: Reach = Reach.new(),
     /// Features left out because they are not points, lines or polygons.
-    pub unknown: u64,
-    feature: mvt.StoredFeature,
+    pub unknown: u64 = 0,
+    feature: mvt.StoredFeature = mvt.StoredFeature.new(),
 }
 
 /// A layer of the new tileset.
@@ -41,10 +41,6 @@ pub fn Joiner.new(o: Options, move chosen: Option<filter.Filter>, move table: Ta
         filter: move chosen,
         // Unlike when tiles are made, this can be fewer than are listed.
         room: o.stats.sampled,
-        layers: [],
-        reach: Reach.new(),
-        unknown: 0,
-        feature: mvt.StoredFeature.new(),
     }
 }
 

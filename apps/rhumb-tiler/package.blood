@@ -6,7 +6,7 @@ Package {
     deps: [
         Dep { name: "build", caps: [] },
         Dep { name: "combine", caps: [] },
-        Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "csv", caps: [] },
         Dep { name: "csv.read", caps: [.Fs, .Stdio] },
         Dep { name: "filter", caps: [] },

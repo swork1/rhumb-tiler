@@ -29,16 +29,16 @@ fn Features.place(mut fs: Features, g: geojson.Geometry) -> Placed {
     let parts: Vec<Vec<geo.WorldPoint>> = Vec.with_capacity(g.parts.len())
     for part in g.parts { parts.push([fs.projection.place(p.lon, p.lat) for p in part]) }
     for part in parts { for at in part { fs.reach.add_given(at) } }
-    if fs.joins_jumps && g.kind != .Point { parts = joined_jumps(parts, g.kind == .Polygon) }
+    if fs.style.joins_jumps && g.kind != .Point { parts = joined_jumps(parts, g.kind == .Polygon) }
     if fs.boxes.len() == 0 {
         for part in parts { for at in part { fs.reach.add_kept(at) } }
         if g.kind != .Polygon { return Placed { parts: move parts, rings: [] } }
-        return Placed { parts: [], rings: grid_rings(parts, g.outers, fs.outsides, fs.grid) }
+        return Placed { parts: [], rings: grid_rings(parts, g.outers, fs.style.outsides, fs.grid) }
     }
     let placed: Placed = match g.kind {
         .Point => Placed { parts: fs.points_in_boxes(parts), rings: [] },
         .LineString => Placed { parts: fs.lines_in_boxes(parts), rings: [] },
-        .Polygon => Placed { parts: [], rings: fs.rings_in_boxes(grid_rings(parts, g.outers, fs.outsides, fs.grid)) },
+        .Polygon => Placed { parts: [], rings: fs.rings_in_boxes(grid_rings(parts, g.outers, fs.style.outsides, fs.grid)) },
     }
     for part in placed.parts { for at in part { fs.reach.add_kept(at) } }
     for ring in placed.rings { for at in ring.points { fs.reach.add_kept(fs.grid.from_units(at)) } }

@@ -23,7 +23,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Fs, std.sys.Stdio } fails { comm
     let printer = Printer.new(o.extract, o.wrap)
     for file in o.files {
         let name: str = file.to_str_lossy()
-        let reader = geojson.read.Reader.open(file) catch { std.sys.IoError { kind, .. } => fail cannot_read(name, kind) }
+        let reader = geojson.read.Reader.open(file) catch { std.sys.IoError { kind, .. } => fail command.cannot_open(name, kind) }
         print_file(move reader, name, mut finder, mut tables, mut printer)?
     }
     if o.files.len() == 0 {
@@ -34,10 +34,6 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Fs, std.sys.Stdio } fails { comm
 
 priv fn close_all(move tables: Vec<Table>) needs { std.sys.Fs } {
     for t in move tables { Table.close(move t) }
-}
-
-priv fn cannot_read(name: str, kind: std.sys.IoKind) -> command.Stop {
-    command.Stop { status: command.CANNOT_OPEN, message: "$name: ${kind.message()}" }
 }
 
 /// Joins and prints everything that `reader` finds in the input called `name`.
@@ -57,7 +53,7 @@ priv fn print_file(move reader: geojson.read.Reader, name: str, mut finder: Find
             std.sys.Stdio.eprintln("$name:${n.line}: left out: ${n.reason}. Others like it are not listed.")
         }
     } catch {
-        std.sys.IoError { kind, .. } => fail cannot_read(name, kind)
+        std.sys.IoError { kind, .. } => fail command.cannot_open(name, kind)
         geojson.Broken { line, problem } => {
             let status: u8 = if problem == .Gzip { command.BAD_GZIP } else { command.BAD_JSON }
             fail command.Stop { status, message: geojson.Broken { line, problem }.message(name) }

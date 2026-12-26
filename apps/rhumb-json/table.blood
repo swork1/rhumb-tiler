@@ -19,7 +19,7 @@ pub linear struct Table {
 pub fn Table.open(file: std.path.OsPath, skip_empty: bool) -> Table needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let path: str = file.to_str_lossy()
     let reader = csv.read.Reader.open(file) catch {
-        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+        std.sys.IoError { kind, .. } => fail command.cannot_open(path, kind)
     }
     let t = Table { reader: move reader, path, names: [], row: [], last: "", skip_empty, warned: false }
     errdefer Table.close(move t)
@@ -70,7 +70,7 @@ pub fn Table.join(mut t: Table, mut f: Found, extract: Option<str>) needs { std.
 /// Goes to the next row.
 priv fn Table.advance(mut t: Table) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let next = t.reader.next() catch {
-        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "${t.path}: ${kind.message()}" }
+        std.sys.IoError { kind, .. } => fail command.cannot_open(t.path, kind)
         csv.Broken { line, problem } => fail command.Stop { status: command.BAD_CSV, message: csv.Broken { line, problem }.message(t.path) }
     }
     t.row = next ?? []

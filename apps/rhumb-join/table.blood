@@ -41,7 +41,7 @@ pub fn Table.read(file: std.path.OsPath, skip_empty: bool) -> Table needs { std.
         }
         table
     } catch {
-        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+        std.sys.IoError { kind, .. } => fail command.cannot_open(path, kind)
         csv.Broken { line, problem } => fail command.Stop { status: command.BAD_CSV, message: csv.Broken { line, problem }.message(path) }
         command.Stop { status, message } => fail command.Stop { status, message }
     }

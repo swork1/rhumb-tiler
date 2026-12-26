@@ -6,29 +6,29 @@ pub struct Settings {
     /// The new tile is `2^detail` units across. Without it, about as many as the old one.
     pub detail: Option<u8>,
     /// How far features go past the sides, in parts of 256 to a tile.
-    pub buffer: u32,
+    pub buffer: u32 = 5,
     pub names: NameRules,
     /// How to combine attributes of features that make way for another one of their group.
-    pub methods: Vec<combine.Rule>,
+    pub methods: Vec<combine.Rule> = [],
     /// What new attributes start with that combine all numbers without a method. Without it there are none.
-    pub numeric: Option<str>,
+    pub numeric: Option<str> = .None,
     /// Features are cut to all of these.
-    pub areas: Vec<Area>,
+    pub areas: Vec<Area> = [],
     /// Whether to keep one feature of each group that `--retain-points-multiplier` left together.
-    pub thins_groups: bool,
+    pub thins_groups: bool = false,
     /// Whether those then go back to the order of the input.
-    pub restores_order: bool,
-    pub filter: Option<filter.Filter>,
+    pub restores_order: bool = false,
+    pub filter: Option<filter.Filter> = .None,
     /// How far lines may move when points are left out, in units of the new tile. At 0, all stay.
-    pub simplification: f64,
+    pub simplification: f64 = 0.0,
     /// The side of a square that is as big as a tiny polygon, in units of the new tile. At 0, none are.
-    pub tiny_size: f64,
+    pub tiny_size: f64 = 0.0,
     /// Whether only the first feature of a layer with an id counts.
-    pub unique_ids: bool,
+    pub unique_ids: bool = false,
     /// What to gather the features in. The new tile then shows the bins with something in them instead.
-    pub bins: Option<Bins>,
+    pub bins: Option<Bins> = .None,
     /// Whether to stop once there is a feature, to see only whether there is one.
-    pub first_only: bool,
+    pub first_only: bool = false,
 }
 
 /// How far features go past the sides, in world units.
@@ -53,21 +53,5 @@ pub fn NameRules.keeps(r: NameRules, name: str) -> bool {
 
 /// `tile` with what `tippecanoe-overzoom` does unless asked for something else.
 pub fn Settings.usual(tile: geo.TileId) -> Settings {
-    Settings {
-        tile,
-        detail: .Some(geo.USUAL_DETAIL),
-        buffer: 5,
-        names: NameRules.all(),
-        methods: [],
-        numeric: .None,
-        areas: [],
-        thins_groups: false,
-        restores_order: false,
-        filter: .None,
-        simplification: 0.0,
-        tiny_size: 0.0,
-        unique_ids: false,
-        bins: .None,
-        first_only: false,
-    }
+    Settings { tile, detail: .Some(geo.USUAL_DETAIL), names: NameRules.all() }
 }

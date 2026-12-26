@@ -14,7 +14,7 @@ fn second_gap(fs: Features, z: u8, x: u32, y: u32) -> Option<u64> { fs.gaps.find
 
 test "a feature gets a gap in the first tile without the one at the same place, and keeps it further down" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 5)
-    fs.shrink_by(.DropDensest)
+    fs.style.shrink = .DropDensest
     for f in [box_around(1.0), box_around(40.0)] { fs.add(f, "t") }
     fs.sort(.Geographic)
     assert fs.measures[0] > 0 && fs.measures[1] == 0
@@ -28,7 +28,7 @@ test "a feature gets a gap in the first tile without the one at the same place, 
 test "a point just past the buffer of a tile is still the one before" {
     // The point is 5.5 256ths of a tile of zoom 1 east of the west one, which only the line reaches.
     let fs = packed([pt(180.0 * 5.5 / 256.0, 60.0), line(1, [(-20.0, 60.0), (-10.0, 60.0)])])
-    fs.shrink_by(.ClusterDensest)
+    fs.style.shrink = .ClusterDensest
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ZoomRange { min: 1, max: 1 }, 1)
     // Only tiles that can part features at the same place need to know.
@@ -40,7 +40,7 @@ test "a point just past the buffer of a tile is still the one before" {
 
 test "a tile looks at a dot on its edge although it holds nothing of it" {
     let fs = packed([line(1, [(90.0, 10.0), (90.0, 10.0)])])
-    fs.shrink_by(.ClusterDensest)
+    fs.style.shrink = .ClusterDensest
     fs.sort(.Geographic)
     let tiles = place_features(mut fs, ZoomRange { min: 2, max: 2 }, 2)
     for x in [2u32, 3] { assert tiles.looks.ranks_in(tile_key(geo.TileId { z: 2, x, y: 1 })).len() == 1 }

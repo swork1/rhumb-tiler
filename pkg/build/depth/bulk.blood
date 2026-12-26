@@ -108,7 +108,7 @@ priv fn Bulk.push_feature(b: Bulk, mut out: std.bytes.Bytes, features: Features,
 
 /// Whether any option needs to know how close features are. Without one, Tippecanoe leaves out their places on the curve.
 priv fn Features.goes_by_places(fs: Features) -> bool {
-    !(fs.shrink is .Coarser) || fs.raises_gamma || fs.gamma > 0.0 || fs.shows_density || fs.labels.wanted || fs.clustering.distance > 0 || fs.multiplier.times > 1 || fs.multiplier.density > 0
+    !(fs.style.shrink is .Coarser) || fs.style.raises_gamma || fs.style.gamma > 0.0 || fs.style.shows_density || fs.style.labels || fs.style.clustering.distance > 0 || fs.style.multiplier.times > 1 || fs.style.multiplier.density > 0
 }
 
 /// A place in a list of `length` bytes that is always the same for the same value.

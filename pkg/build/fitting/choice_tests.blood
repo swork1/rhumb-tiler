@@ -4,7 +4,7 @@ namespace build
 fn squeezed(inputs: [geojson.InputFeature], shrink: Shrink) -> Tile {
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
     for f in inputs { fs.add(f, "t") }
-    fs.shrink_by(shrink)
+    fs.style.shrink = shrink
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     fs.sort(.Input)
     let tiles = place_features(mut fs, ONLY_0, 0)

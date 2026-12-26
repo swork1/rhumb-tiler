@@ -18,12 +18,6 @@ struct Spacing {
     closest: f64,
 }
 
-/// Sets how much features are spaced out. 0 leaves out none, and more leaves out more. Call this before `sort`.
-pub fn Features.space_out(mut fs: Features, gamma: f64) { fs.gamma = gamma }
-
-/// Has tiles that are too big raise that until they fit. Call this before `sort`.
-pub fn Features.space_out_as_needed(mut fs: Features) { fs.raises_gamma = true }
-
 /// Tiles do not raise gamma any more from here on, as in Tippecanoe.
 const HIGH_GAMMA: f64 = 10.0
 

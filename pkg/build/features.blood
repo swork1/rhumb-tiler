@@ -8,94 +8,62 @@
 namespace build
 
 pub struct Features {
-    packed: std.bytes.Bytes,
+    packed: std.bytes.Bytes = std.bytes.Bytes.new(),
     /// The features in geographic order, once sorted.
-    items: Vec<Item>,
+    items: Vec<Item> = [],
     /// Where each item comes in the input, once sorted.
-    came: Vec<u32>,
-    order: DrawOrder,
-    arrangement: Arrangement,
-    clustering: Clustering,
-    /// How much features are spaced out.
-    gamma: f64,
-    /// Whether tiles that are too big raise it.
-    raises_gamma: bool,
-    /// Whether tiles say how dense features are.
-    shows_density: bool,
-    /// Whether features get their place in geographic order as an attribute.
-    shows_index: bool,
-    thinned: Thinned,
-    multiplier: Multiplier,
+    came: Vec<u32> = [],
+    order: DrawOrder = .Geographic,
+    pub style: Style = Style {},
     /// How big each item is. Empty unless tiles draw features by size.
-    sizes: Vec<i64>,
+    sizes: Vec<i64> = [],
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
-    lowest: Vec<u8>,
-    drop_rate: f64,
-    /// How many percent of the items zooms thin out by how close together they are.
-    denser: u64,
-    /// As for `fill_holes`.
-    hole_density: u64,
-    /// What tiles do when they are too big, and what that takes to know about each item.
-    shrink: Shrink,
-    measures: Vec<u64>,
-    gaps: Gaps,
+    lowest: Vec<u8> = [],
+    drop_rate: f64 = 1.0,
+    measures: Vec<u64> = [],
+    gaps: Gaps = Gaps.new(),
     projection: geo.Projection,
     detail: geo.Detail,
     /// What tiles of the highest zoom are drawn with in the end, if not that.
-    extra_detail: Option<u8>,
+    extra_detail: Option<u8> = .None,
     grid: geo.Grid,
     rules: AttributeRules,
     /// Which features tiles draw, if not all.
-    filter: Option<filter.Filter>,
+    filter: Option<filter.Filter> = .None,
     /// What it does, if that is the same at every zoom.
-    steady: Option<Filtered>,
-    tolerance: Tolerance,
-    /// Whether to go by the triangles that points make when lines are simplified, instead of by distance.
-    by_area: bool,
+    steady: Option<Filtered> = .None,
+    tolerance: Tolerance = Tolerance { below: .None, last: .None },
     /// Where lines meet, once they are simplified without losing those places.
-    nodes: Option<simplify.Nodes>,
-    keeps_nodes: bool,
+    nodes: Option<simplify.Nodes> = .None,
     /// The layers with features in them, in order of name once sorted.
-    layers: Vec<LayerBuild>,
-    layer_numbers: std.Map<str, u64>,
+    layers: Vec<LayerBuild> = [],
+    layer_numbers: std.Map<str, u64> = std.Map.new(),
     /// What the metadata says about layers, by their names.
-    descriptions: std.Map<str, str>,
+    descriptions: std.Map<str, str> = std.Map.new(),
     /// Where the layer with each number is in `layers`, once sorted.
-    places: Vec<u32>,
+    places: Vec<u32> = [],
     /// The layer of the latest feature.
-    latest: u64,
+    latest: u64 = 0,
     /// Whether any feature sets its own lowest or highest zoom.
-    has_zooms: bool,
-    /// How small polygons are reduced to squares or dropped, as Tippecanoe does.
-    tiny_size: u32,
-    tiny_mode: TinyMode,
-    /// Whether zooms below the highest draw lines and polygons as stairs.
-    stairs: bool,
-    /// Whether lines are drawn in one direction, whichever way they come.
-    turns_lines: bool,
-    labels: Labels,
-    /// Whether borders that polygons share are simplified only once.
-    shares_borders: bool,
+    has_zooms: bool = false,
+    labels: Labels = Labels.new(),
     /// How many points the lines have together.
-    line_points: u64,
+    line_points: u64 = 0,
     /// How many points the polygons have together.
-    polygon_points: u64,
-    reach: Reach,
+    polygon_points: u64 = 0,
+    reach: Reach = Reach.new(),
     /// What all of the input is cut to, in world units.
-    boxes: Vec<geo.Box>,
-    /// Whether lines and rings that jump to the other side of the world are joined.
-    joins_jumps: bool,
-    outsides: Outsides,
-    commands: Commands,
-    depth: Depth,
+    boxes: Vec<geo.Box> = [],
+    commands: Commands = Commands { before: .None, after: .None },
+    depth: Depth = Depth.new(),
     /// If these are what a command gave back for one tile, whether each one is thinned out there.
-    dropped: Option<Vec<bool>>,
+    dropped: Option<Vec<bool>> = .None,
     /// The layers of what commands gave back.
-    returned: Vec<LayerBuild>,
+    returned: Vec<LayerBuild> = [],
     /// Scratch space.
-    value: std.bytes.Bytes,
-    properties: std.bytes.Bytes,
-    lines: clip.Pieces,
+    value: std.bytes.Bytes = std.bytes.Bytes.new(),
+    properties: std.bytes.Bytes = std.bytes.Bytes.new(),
+    lines: clip.Pieces = clip.Pieces.new(),
 }
 
 /// Where a feature is packed, and its place in geographic order.
@@ -109,60 +77,8 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
     Features {
         projection,
         detail: geo.Detail.standard(maxzoom),
-        extra_detail: .None,
         grid: geo.Grid.standard(maxzoom),
         rules: move rules,
-        filter: .None,
-        steady: .None,
-        packed: std.bytes.Bytes.new(),
-        items: [],
-        came: [],
-        order: .Geographic,
-        arrangement: Arrangement.new(),
-        clustering: Clustering.new(),
-        gamma: 0.0,
-        raises_gamma: false,
-        shows_density: false,
-        shows_index: false,
-        thinned: Thinned { lines: false, polygons: false },
-        multiplier: Multiplier.new(),
-        sizes: [],
-        tolerance: Tolerance { below: .None, last: .None },
-        by_area: false,
-        nodes: .None,
-        keeps_nodes: false,
-        lowest: [],
-        drop_rate: 1.0,
-        denser: 0,
-        hole_density: 0,
-        shrink: .Coarser,
-        measures: [],
-        gaps: Gaps.new(),
-        layers: [],
-        layer_numbers: std.Map.new(),
-        descriptions: std.Map.new(),
-        places: [],
-        latest: 0,
-        has_zooms: false,
-        tiny_size: 2,
-        tiny_mode: .Always,
-        stairs: false,
-        turns_lines: false,
-        labels: Labels.new(),
-        shares_borders: false,
-        line_points: 0,
-        polygon_points: 0,
-        reach: Reach.new(),
-        boxes: [],
-        joins_jumps: false,
-        outsides: .First,
-        commands: Commands { before: .None, after: .None },
-        depth: Depth.new(),
-        dropped: .None,
-        returned: [],
-        value: std.bytes.Bytes.new(),
-        properties: std.bytes.Bytes.new(),
-        lines: clip.Pieces.new(),
     }
 }
 
@@ -176,9 +92,6 @@ pub fn Features.draw_with(mut fs: Features, detail: geo.Detail, buffer: u8, maxz
 /// Keeps positions as exact as they come, instead of rounding them for the highest zoom. Tilesets that can
 /// get more zooms need this. Call it after `draw_with`, and before adding features.
 pub fn Features.keep_exact(mut fs: Features) { fs.grid.shift = 0 }
-
-/// Sets how tiles that are too big get smaller. Call this before adding features.
-pub fn Features.shrink_by(mut fs: Features, shrink: Shrink) { fs.shrink = shrink }
 
 /// Sets what tiles hold of features that are in more than one. Call this after `draw_with`.
 pub fn Features.share_by(mut fs: Features, share: geo.Share) { fs.grid.share = share }
@@ -208,9 +121,9 @@ fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, pl
     let key: u64 = match f.geometry.kind {
         .Point => points_key(placed.parts, fs.grid.curve),
         .LineString => fs.line_key(placed.parts),
-        .Polygon => polygon_key(placed.rings, fs.grid, fs.shrink.uses_middles()),
+        .Polygon => polygon_key(placed.rings, fs.grid, fs.style.shrink.uses_middles()),
     }
-    let id: Option<u64> = if fs.shows_index { fs.pack_properties(with_index(f.properties, key), number.to_u64()) } else { fs.pack_properties(f.properties, number.to_u64()) }
+    let id: Option<u64> = if fs.style.shows_index { fs.pack_properties(with_index(f.properties, key), number.to_u64()) } else { fs.pack_properties(f.properties, number.to_u64()) }
     if id is .None { id = f.id }
     if id is .None && fs.rules.text_ids { id = f.text_id }
     if id is .None && fs.rules.numbered { id = .Some(fs.items.len() + 1) }
@@ -346,7 +259,7 @@ fn Features.line_key(mut fs: Features, parts: Vec<Vec<geo.WorldPoint>>) -> u64 {
         fs.lines.start_line()
         for p in part { fs.lines.add_point(fs.grid.snap(p), false) }
     }
-    if fs.keeps_nodes { fs.lines.tidy() }
+    if fs.style.keeps_nodes { fs.lines.tidy() }
     let points: [geo.WorldPoint] = fs.lines.all_points()
     if points.len() == 0 { return 0 }
     let unit: i64 = fs.grid.unit()
@@ -377,7 +290,7 @@ fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
             if points == 1 { out.add_point(p, marks && fs.is_node(p)) }
         }
     }
-    if fs.keeps_nodes && fs.grid.only is .None { out.tidy() }
+    if fs.style.keeps_nodes && fs.grid.only is .None { out.tidy() }
 }
 
 /// Replaces `out` with the rings of the polygon that `head` starts, without closing points.
@@ -391,7 +304,7 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
 fn Features.polygon_cuts(fs: Features, head: Head, z: u8, strays: bool) -> Vec<repair.Cut> {
     let raw: Vec<repair.Ring> = []
     fs.read_polygons(head, mut raw)
-    let cuts: Vec<repair.Cut> = repair.cut_to_zoom(move raw, z, fs.grid, repair.Extras { crossings: fs.keeps_nodes, strays })
+    let cuts: Vec<repair.Cut> = repair.cut_to_zoom(move raw, z, fs.grid, repair.Extras { crossings: fs.style.keeps_nodes, strays })
     if !fs.depth.ended.is_empty() { cuts.retain({ c => !fs.depth.ended.is_past(c.tile) }) }
     cuts
 }
@@ -449,12 +362,6 @@ pub enum TinyMode {
     Always,
     Never,
     NotAtMax,
-}
-
-/// Sets how small a polygon may be before it is reduced to a square or left out, and when.
-pub fn Features.tiny_polygons(mut fs: Features, size: u32, mode: TinyMode) {
-    fs.tiny_size = size
-    fs.tiny_mode = mode
 }
 
 /// Whether there are no features.

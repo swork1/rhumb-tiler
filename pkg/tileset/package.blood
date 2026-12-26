@@ -3,7 +3,7 @@ Package {
     name: "tileset"
     caps: [.Clock, .Env, .Fs, .Stdio]
     deps: [
-        Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "folder", caps: [.Fs] },
         Dep { name: "geo", caps: [] },
         Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },

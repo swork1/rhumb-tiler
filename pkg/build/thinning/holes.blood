@@ -10,10 +10,6 @@ struct Holes {
     before: Vec<u64>,
 }
 
-/// Has zooms keep a feature if there is no other within one part in `density` of a tile's width. 0 keeps
-/// no more than the drop rate does. Call this before `thin`.
-pub fn Features.fill_holes(mut fs: Features, density: u64) { fs.hole_density = density }
-
 fn Holes.new(density: u64, highest: u8) -> Holes {
     let gaps: Vec<u64> = []
     for z in 0..highest { if far_at(density, z) is .Some(gap) { gaps.push(gap) } }

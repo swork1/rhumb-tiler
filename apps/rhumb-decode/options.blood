@@ -18,19 +18,19 @@ const CHOICES: [command.Choice; 11] = [
 pub struct Options {
     pub file: std.path.OsPath,
     /// The one tile to decode. Without it, every tile is decoded.
-    pub tile: Option<geo.TileId>,
-    pub minzoom: u8,
-    pub maxzoom: u8,
-    pub coordinates: Coordinates,
-    pub projection: geo.Projection,
-    pub shape: Shape,
+    pub tile: Option<geo.TileId> = .None,
+    pub minzoom: u8 = 0,
+    pub maxzoom: u8 = 32,
+    pub coordinates: Coordinates = .World,
+    pub projection: geo.Projection = .Degrees,
+    pub shape: Shape = .Nested,
     /// The layers and attributes to show. Empty means all of them.
-    pub layers: Vec<std.bytes.Bytes>,
-    pub attributes: Vec<std.bytes.Bytes>,
+    pub layers: Vec<std.bytes.Bytes> = [],
+    pub attributes: Vec<std.bytes.Bytes> = [],
     /// Metadata rows to leave out.
-    pub hidden_rows: Vec<std.bytes.Bytes>,
+    pub hidden_rows: Vec<std.bytes.Bytes> = [],
     /// Whether to carry on after polygons that are drawn wrongly.
-    pub force: bool,
+    pub force: bool = false,
 }
 
 /// How to write the place of a point.
@@ -58,19 +58,7 @@ pub enum Shape {
 /// Reads the arguments after the program name.
 pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } {
     let words: Vec<std.path.OsPath> = []
-    let o = Options {
-        file: std.path.OsPath.from_bytes([]),
-        tile: .None,
-        minzoom: 0,
-        maxzoom: 32,
-        coordinates: .World,
-        projection: .Degrees,
-        shape: .Nested,
-        layers: [],
-        attributes: [],
-        hidden_rows: [],
-        force: false,
-    }
+    let o = Options { file: std.path.OsPath.from_bytes([]) }
     for word in command.read_words(args, CHOICES)? {
         match word {
             .File(path) => words.push(path.clone()),
@@ -78,7 +66,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         }
     }
     if words.len() != 1 && words.len() != 4 {
-        fail command.Stop { status: command.USAGE, message: "name one file, and add a zoom, column, and row to decode one tile: file.mbtiles [zoom x y]" }
+        fail command.usage("name one file, and add a zoom, column, and row to decode one tile: file.mbtiles [zoom x y]")
     }
     o.file = words[0].clone()
     if words.len() == 4 { o.tile = .Some(place_of(words[1].to_str_lossy(), words[2].to_str_lossy(), words[3].to_str_lossy())?) }
@@ -92,12 +80,12 @@ priv fn Options.set(mut o: Options, name: str, value: std.bytes.Bytes) fails { c
         "projection" => o.projection = match text {
             "EPSG:4326" => .Degrees,
             "EPSG:3857" => .WebMeters,
-            _ => fail command.Stop { status: command.USAGE, message: "Unknown projection (-s): $text" },
+            _ => fail command.usage("Unknown projection (-s): $text"),
         },
         "fractional-coordinates" => o.coordinates = .Fraction,
         "integer-coordinates" => o.coordinates = .Whole,
-        "maximum-zoom" => o.maxzoom = std.num.min(parse_number(text, "Maximum zoom")?, 32).to_u8(),
-        "minimum-zoom" => o.minzoom = std.num.min(parse_number(text, "Minimum zoom")?, 33).to_u8(),
+        "maximum-zoom" => o.maxzoom = std.num.min(command.parse_count(text, "Maximum zoom")?, 32).to_u8(),
+        "minimum-zoom" => o.minzoom = std.num.min(command.parse_count(text, "Minimum zoom")?, 33).to_u8(),
         "layer" => o.layers.push(value.clone()),
         // Stats win over lines, whichever comes first.
         "tag-layer-and-zoom" => if o.shape == .Nested { o.shape = .Lines },
@@ -110,17 +98,11 @@ priv fn Options.set(mut o: Options, name: str, value: std.bytes.Bytes) fails { c
 }
 
 priv fn place_of(zoom: str, column: str, row: str) -> geo.TileId fails { command.Stop } {
-    let z: u64 = parse_number(zoom, "Zoom")?
-    let x: u64 = parse_number(column, "Column")?
-    let y: u64 = parse_number(row, "Row")?
+    let z: u64 = command.parse_count(zoom, "Zoom")?
+    let x: u64 = command.parse_count(column, "Column")?
+    let y: u64 = command.parse_count(row, "Row")?
     if z > 31 || x >> z != 0 || y >> z != 0 {
         fail command.Stop { status: command.IMPOSSIBLE, message: "Impossible tile $z/$x/$y" }
     }
     geo.TileId { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() }
-}
-
-priv fn parse_number(text: str, what: str) -> u64 fails { command.Stop } {
-    std.num.parse_u64(text) catch {
-        _ => fail command.Stop { status: command.USAGE, message: "$what must be a number (got $text)" }
-    }
 }

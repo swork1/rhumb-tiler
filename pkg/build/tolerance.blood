@@ -14,7 +14,7 @@ pub struct Tolerance {
 /// then not rounded for the highest zoom, those of points included, and lines are tidied up at the
 /// start. Call this before adding features.
 pub fn Features.keep_nodes(mut fs: Features) {
-    fs.keeps_nodes = true
+    fs.style.keeps_nodes = true
     fs.keep_exact()
 }
 
@@ -22,14 +22,11 @@ pub fn Features.keep_nodes(mut fs: Features) {
 /// features are added.
 pub fn Features.simplify(mut fs: Features, tolerance: Tolerance) {
     fs.tolerance = tolerance
-    if fs.keeps_nodes && (fs.line_points > 0 || fs.polygon_points > 0) && (tolerance.below is .Some(_) || tolerance.last is .Some(_)) { fs.nodes = .Some(fs.find_nodes()) }
+    if fs.style.keeps_nodes && (fs.line_points > 0 || fs.polygon_points > 0) && (tolerance.below is .Some(_) || tolerance.last is .Some(_)) { fs.nodes = .Some(fs.find_nodes()) }
 }
 
-/// Chooses the points that lines keep by how big a triangle they make with those beside them, and not by distance.
-pub fn Features.simplify_by_area(mut fs: Features) { fs.by_area = true }
-
 /// How to choose the points that lines keep at zoom `z`.
-fn Features.method_at(fs: Features, z: u8) -> simplify.Method { if fs.by_area { .Area(z) } else { .Distance } }
+fn Features.method_at(fs: Features, z: u8) -> simplify.Method { if fs.style.by_area { .Area(z) } else { .Distance } }
 
 /// Whether lines are known to meet at `p`.
 fn Features.is_node(fs: Features, p: geo.WorldPoint) -> bool { if fs.nodes is .Some(n) { n.has(p) } else { false } }
@@ -43,15 +40,15 @@ priv fn Features.find_nodes(fs: Features) -> simplify.Nodes {
             let head: Head = fs.head(item.at)
             if head.kind() == .LineString {
                 fs.read_lines(head, mut lines)
-                for l in 0..lines.len() { if first { search.count(lines.points_of(l)) } else { search.visit(lines.points_of(l)) } }
+                for l in 0..lines.len() { if first { search.count(lines.points_of(l)) } else { search.visit(lines.points_of(l), false) } }
                 continue
             }
             if head.kind() != .Polygon { continue }
             fs.read_polygons(head, mut rings)
             for ring in rings {
                 if ring.points.len() < 3 { continue }
-                if first { search.count_ring(ring.points.view_of()) } else {
-                    search.visit_ring(ring.points.view_of())
+                if first { search.count(ring.points.view_of()) } else {
+                    search.visit(ring.points.view_of(), true)
                     search.force_point(ring.points[0])
                     let which: u64 = furthest_from(ring.points.view_of())
                     search.force_point(ring.points[which])

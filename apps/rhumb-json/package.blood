@@ -5,7 +5,7 @@ Package {
     entry: "rhumb_json.main"
     caps: [.Env, .Fs, .Stdio]
     deps: [
-        Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "csv", caps: [] },
         Dep { name: "csv.read", caps: [.Fs, .Stdio] },
         Dep { name: "geojson", caps: [] },

@@ -4,9 +4,9 @@ namespace build
 
 /// Measures every feature, if that is needed to choose. Features have to be in geographic order.
 fn Features.measure(mut fs: Features) {
-    fs.measures = if fs.shrink.is_densest() { fs.world_gaps() } else if fs.shrink.is_smallest() { [at_least_0(a) for a in fs.areas()] } else { [] }
-    fs.sizes = if fs.arrangement.by_size() { fs.areas() } else { [] }
-    fs.gaps.wanted = fs.shrink.is_densest() && fs.can_part()
+    fs.measures = if fs.style.shrink.is_densest() { fs.world_gaps() } else if fs.style.shrink.is_smallest() { [at_least_0(a) for a in fs.areas()] } else { [] }
+    fs.sizes = if fs.style.arrangement.by_size() { fs.areas() } else { [] }
+    fs.gaps.wanted = fs.style.shrink.is_densest() && fs.can_part()
 }
 
 /// The area of each feature. A line counts as a circle that it goes across. Points get 0 here, because

@@ -43,7 +43,7 @@ priv fn Output.old_files(o: Output) -> Vec<str> needs { std.sys.Fs } fails { com
     try {
         o.files()?
     } catch {
-        std.sys.IoError { kind, path } => fail cannot_open(path, kind)
+        std.sys.IoError { kind, path } => fail command.cannot_open(path, kind)
         folder.Impossible { path } => fail command.Stop { status: command.IMPOSSIBLE, message: "$path: there is no such tile" }
     }
 }
@@ -82,7 +82,7 @@ pub fn Output.spare(o: Output, inputs: [std.path.OsPath]) needs { std.sys.Fs } f
             }
         }
     } catch {
-        std.sys.IoError { kind, path } => fail cannot_open(path, kind)
+        std.sys.IoError { kind, path } => fail command.cannot_open(path, kind)
         command.Stop { status, message } => fail command.Stop { status, message }
     }
 }
@@ -92,6 +92,6 @@ pub fn Output.clear(o: Output) needs { std.sys.Fs } fails { command.Stop } {
     if !o.replace { return }
     for file in o.old_files()? {
         if o.folder && o.add && file != folder.metadata_path(o.path) { continue }
-        std.sys.Fs.remove(file) catch { std.sys.IoError { kind, path } => fail cannot_open(path, kind) }
+        std.sys.Fs.remove(file) catch { std.sys.IoError { kind, path } => fail command.cannot_open(path, kind) }
     }
 }

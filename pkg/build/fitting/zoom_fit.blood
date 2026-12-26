@@ -129,7 +129,7 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
     let lower: u8 = 0
     // Whether the tile has to say what it could drop. If it runs a command, it does so from the start, so that no try
     // only finds out that it has to.
-    let choose: bool = features.runs_commands() && features.shrink != .Coarser
+    let choose: bool = features.runs_commands() && features.style.shrink != .Coarser
     loop {
         f.tries += 1
         let tile: Tile = f.draw(id, grids.coarser(lower), mut tiles, mut features, squeeze, choose)
@@ -147,8 +147,8 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
         let data: Vec<u8> = if too_many || nothing { [] } else { f.packed(encoded) }
         let size: u64 = tally.estimate(data.len())
         if !nothing && (too_many || tally.is_too_large(size)) {
-            let raised: Option<f64> = if features.raises_gamma { raised_gamma(std.num.max(features.gamma, squeeze.gamma)) } else { .None }
-            if raised is .None && features.shrink != .Coarser && tile.samples is .None {
+            let raised: Option<f64> = if features.style.raises_gamma { raised_gamma(std.num.max(features.style.gamma, squeeze.gamma)) } else { .None }
+            if raised is .None && features.style.shrink != .Coarser && tile.samples is .None {
                 choose = true
                 continue
             }
@@ -163,8 +163,8 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
             if raised is .Some(gamma) {
                 squeeze.gamma = gamma
                 f.raise_gamma(gamma)
-            } else if features.shrinks_at(f.z) && features.shrink.drops(tile.len() + tile.hollow, tile.seen_layers) {
-                share = std.num.min(share * tally.stretched(too_big.limit).to_f64() / too_big.size.to_f64() * features.shrink.margin(!too_many), 0.8)
+            } else if features.shrinks_at(f.z) && features.style.shrink.drops(tile.len() + tile.hollow, tile.seen_layers) {
+                share = std.num.min(share * tally.stretched(too_big.limit).to_f64() / too_big.size.to_f64() * features.style.shrink.margin(!too_many), 0.8)
                 squeeze.after = f.go_further(tile, features, share, squeeze.after) ?? fail too_big
             } else {
                 if too_many || grids.detail - lower <= f.limits.min_detail { fail too_big }
@@ -184,7 +184,7 @@ fn ZoomFit.packed(f: ZoomFit, encoded: std.bytes.Bytes) -> Vec<u8> { if f.limits
 
 /// Counts what a finished tile did with its features, even if it draws none.
 fn ZoomFit.count(mut f: ZoomFit, tile: Tile, tiles: ZoomTiles, mut features: Features) {
-    if features.shrink.merges() || features.shrink == .ClusterDensest { f.reduced.merged += tile.gone } else { f.reduced.dropped += tile.gone }
+    if features.style.shrink.merges() || features.style.shrink == .ClusterDensest { f.reduced.merged += tile.gone } else { f.reduced.dropped += tile.gone }
     f.reduced.clustered += tile.clustered
     f.reduced.spaced_out += tile.spaced_out
     f.reduced.thinned_out += tile.thinned_out
@@ -223,7 +223,7 @@ priv fn ZoomFit.go_further(mut f: ZoomFit, tile: Tile, features: Features, share
     let .Some(samples) = tile.samples else { return .None }
     let further: u64 = samples.drop_up_to(share, after) ?? return .None
     f.drops = true
-    if features.shrink != .DropInTile { f.furthest.after = std.num.max(f.furthest.after, further) }
+    if features.style.shrink != .DropInTile { f.furthest.after = std.num.max(f.furthest.after, further) }
     .Some(further)
 }
 

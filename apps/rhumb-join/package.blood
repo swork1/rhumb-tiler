@@ -5,7 +5,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Stdio]
     deps: [
         Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
-        Dep { name: "command", caps: [.Env, .Stdio] },
+        Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "csv", caps: [] },
         Dep { name: "csv.read", caps: [.Fs, .Stdio] },
         Dep { name: "filter", caps: [] },

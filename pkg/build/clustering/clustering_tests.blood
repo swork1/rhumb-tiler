@@ -3,7 +3,7 @@ namespace build
 /// What zoom 0 draws of these features.
 fn clustered(features: [geojson.InputFeature], clustering: Clustering) -> Tile {
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
-    fs.cluster_by(clustering)
+    fs.style.clustering = clustering
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     for f in features { fs.add(f, "t") }
     fs.sort(.Geographic)
@@ -50,8 +50,8 @@ test "clustering raises the guess for the highest zoom, but not past the zooms t
     fs.sort(.Geographic)
     let detail = geo.Detail { last: 12, below: 12 }
     let plain: u8 = (fs.guess_highest_zoom(detail, false) ?? fail NotFound {}).zoom
-    fs.cluster_by(Clustering { distance: 100, end: 25, keeps_place: false })
+    fs.style.clustering = Clustering { distance: 100, end: 25, keeps_place: false }
     let apart: u8 = (fs.guess_highest_zoom(detail, false) ?? fail NotFound {}).zoom
-    fs.cluster_until(plain + 2)
+    fs.style.clustering.end = plain + 2
     assert apart > plain + 1 && (fs.guess_highest_zoom(detail, false) ?? fail NotFound {}).zoom == plain + 1
 }

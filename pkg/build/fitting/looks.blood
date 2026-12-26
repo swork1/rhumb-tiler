@@ -101,7 +101,7 @@ fn ZoomTiles.candidates(t: ZoomTiles, tile: u64, placements: [Placement], featur
         let kind: mvt.GeometryType = features.drawn_kind(head)
         let score: u64 = features.score(rank)
         let over: bool = t.passes_over(rank, head)
-        if !over && features.shrink.is_smallest() && head.kind() == .Point {
+        if !over && features.style.shrink.is_smallest() && head.kind() == .Point {
             score = point_area(item.key, point_before)
             point_before = item.key
         }

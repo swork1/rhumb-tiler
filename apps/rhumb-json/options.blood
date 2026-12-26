@@ -32,7 +32,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options fails { command.Stop } 
         }
     }
     if o.wrap && o.extract is .Some(_) {
-        fail command.Stop { status: command.USAGE, message: "--wrap and --extract not supported together" }
+        fail command.usage("--wrap and --extract not supported together")
     }
     o
 }

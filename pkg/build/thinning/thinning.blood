@@ -30,18 +30,15 @@ pub struct Thinned {
     pub polygons: bool,
 }
 
-/// Has zooms thin out these too. Call this before `thin`.
-pub fn Features.thin_shapes(mut fs: Features, thinned: Thinned) { fs.thinned = thinned }
-
 /// Whether any zoom can thin out lines or polygons.
-fn Features.thins_shapes(fs: Features) -> bool { (fs.thinned.lines || fs.thinned.polygons) && fs.lowest.len() > 0 }
+fn Features.thins_shapes(fs: Features) -> bool { (fs.style.thinned.lines || fs.style.thinned.polygons) && fs.lowest.len() > 0 }
 
 /// Whether features of this kind are thinned out.
 priv fn Features.thins_kind(fs: Features, kind: mvt.GeometryType) -> bool {
     match kind {
         .Point => true,
-        .LineString => fs.thinned.lines,
-        .Polygon => fs.thinned.polygons,
+        .LineString => fs.style.thinned.lines,
+        .Polygon => fs.style.thinned.polygons,
     }
 }
 
@@ -53,9 +50,9 @@ pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
     if thinning.rate <= 1.0 { return }
     let counter = Counter.new(thinning, range.max)
     if counter.intervals.len() == 0 { return }
-    let holes = Holes.new(fs.hole_density, range.max)
+    let holes = Holes.new(fs.style.hole_density, range.max)
     fs.lowest.reserve(fs.items.len())
-    if fs.denser == 0 && !fs.has_zooms && fs.line_points == 0 && fs.polygon_points == 0 {
+    if fs.style.denser == 0 && !fs.has_zooms && fs.line_points == 0 && fs.polygon_points == 0 {
         for item in fs.items { fs.lowest.push(holes.fill(counter.next(), item.key)) }
         return
     }

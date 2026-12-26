@@ -12,27 +12,27 @@ struct Lines {
     merged_tolerance: Option<f64>,
     /// Whether lines are drawn as stairs instead of simplified. As in Tippecanoe, features that a
     /// tile merges because they are the same are still simplified after that.
-    stairs: bool,
-    packed: Drawings,
+    stairs: bool = false,
+    packed: Drawings = Drawings.new(),
     /// Scratch space.
-    pieces: clip.Pieces,
-    spare: clip.Pieces,
-    drawn: clip.Drawn,
-    simpler: clip.Drawn,
+    pieces: clip.Pieces = clip.Pieces.new(),
+    spare: clip.Pieces = clip.Pieces.new(),
+    drawn: clip.Drawn = clip.Drawn.new(),
+    simpler: clip.Drawn = clip.Drawn.new(),
     outline: clip.Outline,
     simplifier: simplify.Simplifier,
     /// The tiles near the latest feature that draw none of it.
-    undrawn: Vec<u64>,
+    undrawn: Vec<u64> = [],
     /// The tiles that the feature cut last is only passed to. Empty unless this `wants_strays`.
-    strays: Vec<geo.TileId>,
-    wants_strays: bool,
+    strays: Vec<geo.TileId> = [],
+    wants_strays: bool = false,
     /// Only if tiles may merge features.
-    raw: RawShapes,
+    raw: RawShapes = RawShapes.new(),
     /// Whether to note `hollow` lines.
     notes: bool,
-    hollow: Vec<Hollow>,
+    hollow: Vec<Hollow> = [],
     /// Lines that the count leaves out. As in Tippecanoe, only turning lines around notices them.
-    uncounted: Vec<Hollow>,
+    uncounted: Vec<Hollow> = [],
 }
 
 /// A line that a tile takes in although nothing is left of it once it is simplified. As in Tippecanoe, others
@@ -50,27 +50,11 @@ fn Lines.new(z: u8, grids: Grids, tolerance: Option<f64>, share: geo.Share, note
         drawn_detail: grids.drawn,
         tolerance: if grids.whole { .None } else { tolerance },
         merged_tolerance: tolerance,
-        stairs: false,
-        packed: Drawings.new(),
-        pieces: clip.Pieces.new(),
-        spare: clip.Pieces.new(),
-        drawn: clip.Drawn.new(),
-        simpler: clip.Drawn.new(),
         outline: clip.Outline.new(share),
         simplifier: simplify.Simplifier.new(.Distance),
-        undrawn: [],
-        strays: [],
-        wants_strays: false,
-        raw: RawShapes.new(),
         notes,
-        hollow: [],
-        uncounted: [],
     }
 }
-
-/// Draws lines in one direction, whichever way they come, so that more of them meet end to end when they are
-/// merged. Call this before adding features.
-pub fn Features.turn_lines(mut fs: Features) { fs.turns_lines = true }
 
 /// The same for one zoom.
 fn Lines.turn(mut l: Lines, curve: geo.Curve) {
@@ -96,12 +80,12 @@ fn Lines.cut(mut l: Lines, features: Features, head: Head) -> bool {
 /// that are the same, one that only simplifying leaves nothing of gets a placement too, because it still
 /// comes between others. `edges` has the edge nodes, if lines keep nodes.
 fn Lines.place(mut l: Lines, mut out: Vec<Placement>, rank: u32, layer: u32, edges: EdgeNodes, features: Features) {
-    let merges: bool = features.arrangement.merges
+    let merges: bool = features.style.arrangement.merges
     l.undrawn.clear()
     for i in 0..l.pieces.tile_count() {
         let (x, y) = l.pieces.tile_at(i)
         let tile = geo.TileId { z: l.z, x, y }
-        let between: bool = features.keeps_nodes && l.tolerance is .Some(_) && !l.stairs
+        let between: bool = features.style.keeps_nodes && l.tolerance is .Some(_) && !l.stairs
         if l.drawn_detail != l.detail && !l.is_taken(i, tile) {
             l.undrawn.push(tile_key(tile))
             continue
@@ -174,8 +158,7 @@ priv fn Lines.draw_stairs(mut l: Lines, tile: geo.TileId) {
         for at in 1..points.len() { add_stairs(in_units(points[at - 1]), in_units(points[at]), mut stairs) }
         for at in 0..stairs.len() { l.simpler.add(geo.WorldPoint { x: corner.x + stairs[at].x * unit, y: corner.y + stairs[at].y * unit }, at == 0) }
     }
-    l.simpler.finish()
-    std.mem.swap(mut l.drawn, mut l.simpler)
+    l.take_simpler()
 }
 
 /// Leaves out points of `drawn` that its lines hardly need.
@@ -185,8 +168,7 @@ priv fn Lines.simplify(mut l: Lines, tile: geo.TileId, tolerance: f64) {
         l.drawn.outline(i, mut l.outline)
         l.draw_simpler(tolerance)
     }
-    l.simpler.finish()
-    std.mem.swap(mut l.drawn, mut l.simpler)
+    l.take_simpler()
 }
 
 /// Replaces `drawn` with what tile `i` draws, without the points its lines hardly need but with every
@@ -196,14 +178,10 @@ priv fn Lines.simplify_between(mut l: Lines, i: u64, tile: geo.TileId, edges: Ed
     let (from, to) = l.pieces.lines_in(i)
     for line in from..to {
         l.pieces.outline(line, tile, mut l.outline)
-        for at in 0..l.outline.points.len() {
-            let p: geo.WorldPoint = l.outline.points[at]
-            if beside_edge(tile, p) && edges.has(tile, p) { l.outline.kept[at] = true }
-        }
+        l.keep_edge_nodes(tile, edges)
         l.draw_simpler(tolerance)
     }
-    l.simpler.finish()
-    std.mem.swap(mut l.drawn, mut l.simpler)
+    l.take_simpler()
 }
 
 /// Keeps the feature cut last as it is, so that others can be merged into it, or it into another.
@@ -225,7 +203,7 @@ fn Lines.merge(mut l: Lines, tile: geo.TileId, rank: u32, others: Vec<u32>, edge
         let more: Vec<repair.Ring> = l.raw.find(tile_key(tile), other)
         if more.any({ r => l.goes_anywhere(r.points.view_of(), tile) }) { lines.append_move(more) }
     }
-    if features.keeps_nodes && !l.stairs && l.tolerance is .Some(t) {
+    if features.style.keeps_nodes && !l.stairs && l.tolerance is .Some(t) {
         l.simplify_merged(lines, tile, edges, features, t)
     } else {
         // Lines that meet end to end become one here, before they are simplified.
@@ -242,21 +220,29 @@ priv fn Lines.simplify_merged(mut l: Lines, lines: Vec<repair.Ring>, tile: geo.T
     l.simpler.begin(tile, l.drawn_detail)
     for line in lines {
         clip.line_outline(line.points.view_of(), tile, mut l.outline)
-        for i in 0..l.outline.points.len() {
-            let p: geo.WorldPoint = l.outline.points[i]
-            if features.is_node(p) || (beside_edge(tile, p) && edges.has(tile, p)) { l.outline.kept[i] = true }
-        }
+        for i in 0..l.outline.points.len() { if features.is_node(l.outline.points[i]) { l.outline.kept[i] = true } }
+        l.keep_edge_nodes(tile, edges)
         l.simplifier.run(l.outline.points.view_of(), l.in_world(tolerance), mut l.outline.kept)
         let left: Vec<geo.WorldPoint> = []
         for i in 0..l.outline.points.len() { if l.outline.kept[i] { left.push(l.outline.points[i]) } }
         // Nodes between the merged lines are not needed any more.
         clip.line_outline(left.view_of(), tile, mut l.outline)
-        for i in 0..l.outline.points.len() {
-            let p: geo.WorldPoint = l.outline.points[i]
-            if beside_edge(tile, p) && edges.has(tile, p) { l.outline.kept[i] = true }
-        }
+        l.keep_edge_nodes(tile, edges)
         l.draw_simpler(CORNER_TOLERANCE)
     }
+    l.take_simpler()
+}
+
+/// Makes the points of `outline` that are edge nodes stay.
+priv fn Lines.keep_edge_nodes(mut l: Lines, tile: geo.TileId, edges: EdgeNodes) {
+    for i in 0..l.outline.points.len() {
+        let p: geo.WorldPoint = l.outline.points[i]
+        if beside_edge(tile, p) && edges.has(tile, p) { l.outline.kept[i] = true }
+    }
+}
+
+/// Puts `simpler`, now done, in place of `drawn`.
+priv fn Lines.take_simpler(mut l: Lines) {
     l.simpler.finish()
     std.mem.swap(mut l.drawn, mut l.simpler)
 }

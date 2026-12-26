@@ -1,11 +1,6 @@
 /// Joining lines and rings that cross the antimeridian in data whose longitudes stop at 180 degrees.
 namespace build
 
-/// Joins them for all features added later: where one position is more than half the world from the one before,
-/// the rest of the line or ring moves over by a world. A jump of exactly one world stays, since some data has
-/// lines all the way across on purpose.
-pub fn Features.join_jumps(mut fs: Features) { fs.joins_jumps = true }
-
 /// `rings` says whether the parts are rings, which come without their closing point. Where that ends up a world
 /// away from the first one, it is added. Like Tippecanoe, this leaves a jump between the first two positions of
 /// a feature as it is.

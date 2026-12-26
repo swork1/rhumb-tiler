@@ -24,8 +24,8 @@ fn Features.remade(mut fs: Features, tiles: ZoomTiles, tile: u64) -> Features ne
     let marks: Vec<Marks> = [returned.marks[k.0] for k in kept]
     made.dropped = .Some([m.dropped for m in marks])
     made.name_layers()
-    if fs.shrink.is_smallest() { made.measures = [at_least_0(m.extent) for m in marks] } else if fs.shrink.is_densest() { made.measures = made.world_gaps() }
-    if fs.arrangement.by_size() { made.sizes = [m.extent for m in marks] }
+    if fs.style.shrink.is_smallest() { made.measures = [at_least_0(m.extent) for m in marks] } else if fs.style.shrink.is_densest() { made.measures = made.world_gaps() }
+    if fs.style.arrangement.by_size() { made.sizes = [m.extent for m in marks] }
     made.change_with(Commands { before: .None, after: fs.commands.after.clone() })
     made
 }
@@ -41,23 +41,9 @@ priv fn Features.empty_for(fs: Features, tile: geo.TileId) -> Features {
     made.extra_detail = fs.extra_detail
     made.grid = geo.Grid { only: .Some(tile), ..fs.grid }
     made.order = fs.order
-    made.arrangement = fs.arrangement.clone()
-    made.clustering = fs.clustering
-    made.gamma = fs.gamma
-    made.raises_gamma = fs.raises_gamma
-    made.shows_density = fs.shows_density
-    made.multiplier = fs.multiplier
+    made.style = Style { shows_index: false, thinned: Thinned { lines: false, polygons: false }, denser: 0, hole_density: 0, ..fs.style.clone() }
     made.drop_rate = fs.drop_rate
-    made.shrink = fs.shrink
     made.tolerance = fs.tolerance
-    made.by_area = fs.by_area
-    made.keeps_nodes = fs.keeps_nodes
-    made.tiny_size = fs.tiny_size
-    made.tiny_mode = fs.tiny_mode
-    made.stairs = fs.stairs
-    made.turns_lines = fs.turns_lines
-    made.shares_borders = fs.shares_borders
-    made.labels.wanted = fs.labels.wanted
     made
 }
 

@@ -15,7 +15,7 @@ fn nodes_of(lines: [[i64]]) -> Vec<i64> {
     }
     let search = NodeSearch.new(points)
     for l in drawn { search.count(l.view_of()) }
-    for l in drawn { search.visit(l.view_of()) }
+    for l in drawn { search.visit(l.view_of(), false) }
     let nodes = search.finish()
     let found: Vec<i64> = []
     for n in 1i64..9 { if nodes.has(at(n)) { found.push(n) } }
@@ -58,7 +58,7 @@ test "a node is one in every copy of the world" {
     let search = NodeSearch.new(6)
     let lines: Vec<Vec<geo.WorldPoint>> = [[over[0], over[1], over[2]], [over[3], over[1], over[0]]]
     for l in lines { search.count(l.view_of()) }
-    for l in lines { search.visit(l.view_of()) }
+    for l in lines { search.visit(l.view_of(), false) }
     let nodes = search.finish()
     assert nodes.has(over[1]) && nodes.has(at(2))
     assert !nodes.has(over[2]) && !nodes.has(at(3))
@@ -82,8 +82,8 @@ fn ring_nodes_of(rings: [[i64]], forced: [i64]) -> Vec<i64> {
         drawn.push(move r)
     }
     let search = NodeSearch.new(points)
-    for r in drawn { search.count_ring(r.view_of()) }
-    for r in drawn { search.visit_ring(r.view_of()) }
+    for r in drawn { search.count(r.view_of()) }
+    for r in drawn { search.visit(r.view_of(), true) }
     for n in forced { search.force_point(at(n)) }
     let nodes = search.finish()
     let found: Vec<i64> = []

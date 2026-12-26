@@ -66,7 +66,7 @@ fn ThinningOptions.set_base(mut t: ThinningOptions, text: str) fails { command.S
         return
     }
     let zoom: i64 = std.num.parse_i64(text) catch {
-        _ => fail command.Stop { status: command.USAGE, message: "Basezoom must be a number (got $text)" }
+        _ => fail command.usage("Basezoom must be a number (got $text)")
     }
     if zoom < 0 { fail command.unsupported("a base zoom below 0 is") }
     t.base = .At(std.num.min(zoom, std.u32.MAX.to_i64()).to_u32())
@@ -84,7 +84,7 @@ fn ThinningOptions.set_rate(mut t: ThinningOptions, text: str) fails { command.S
         return
     }
     let rate: f64 = std.num.parse_f64(text) catch {
-        _ => fail command.Stop { status: command.USAGE, message: "Drop rate must be a number (got $text)" }
+        _ => fail command.usage("Drop rate must be a number (got $text)")
     }
     if !(rate >= 0.0 && rate < std.f64.INFINITY) { fail command.unsupported("a drop rate of $text is") }
     t.rate = .By(rate)
@@ -96,9 +96,9 @@ priv fn ThinningOptions.set_markers(mut t: ThinningOptions, text: str, letter: s
     if text == "g" { return }
     let kind: str = text[0..1]
     let number: f64 = std.num.parse_f64(text[1..text.len()]) catch {
-        _ => fail command.Stop { status: command.USAGE, message: "Marker width must be a number (got ${text[1..text.len()]})" }
+        _ => fail command.usage("Marker width must be a number (got ${text[1..text.len()]})")
     }
-    if !(number > 0.0) { fail command.Stop { status: command.USAGE, message: "Must specify value >0 with -$letter$kind" } }
+    if !(number > 0.0) { fail command.usage("Must specify value >0 with -$letter$kind") }
     t.marker_width = if kind == "g" { number } else { std.f64.sqrt(MOST_MARKERS / number) }
-    if t.room() == 0 { fail command.Stop { status: command.USAGE, message: "-$letter$text leaves no room for any feature" } }
+    if t.room() == 0 { fail command.usage("-$letter$text leaves no room for any feature") }
 }

@@ -128,7 +128,7 @@ priv fn push_number(mut out: std.bytes.Bytes, name: str, value: str) { if value 
 
 /// The area of the feature at `rank`, if tiles need to know it.
 fn Features.extent_of(fs: Features, rank: u32) -> i64 {
-    if fs.sizes.len() > 0 { fs.sizes[rank.to_u64()] } else if fs.shrink.is_smallest() { fs.measures[rank.to_u64()].to_i64() } else { 0 }
+    if fs.sizes.len() > 0 { fs.sizes[rank.to_u64()] } else if fs.style.shrink.is_smallest() { fs.measures[rank.to_u64()].to_i64() } else { 0 }
 }
 
 priv fn Features.push_properties(fs: Features, mut out: std.bytes.Bytes, head: Head, hidden: [Hidden]) {

@@ -10,7 +10,7 @@ pub struct Place {
 
 /// Applies `-R zoom/x/y`. As in Tippecanoe, it sets both zooms, which options after it can change again.
 fn Options.set_one_tile(mut o: Options, text: str) fails { command.Stop } {
-    let .Some((z, x, y)) = command.parse_tile(text) else { fail command.Stop { status: command.USAGE, message: "--one-tile argument must be z/x/y" } }
+    let .Some((z, x, y)) = command.parse_tile(text) else { fail command.usage("--one-tile argument must be z/x/y") }
     o.minzoom = std.num.min(z, std.u8.MAX.to_u32()).to_u8()
     o.maxzoom = o.minzoom
     o.one_tile = .Some(Place { x, y })
@@ -21,7 +21,7 @@ fn Options.root(o: Options) -> Option<geo.TileId> fails { command.Stop } {
     let .Some(place) = o.one_tile else { return .None }
     let across: u64 = 1 << o.minzoom.to_u64()
     if place.x.to_u64() >= across || place.y.to_u64() >= across {
-        fail command.Stop { status: command.USAGE, message: "--one-tile: zoom ${o.minzoom} has no tile ${place.x}/${place.y}" }
+        fail command.usage("--one-tile: zoom ${o.minzoom} has no tile ${place.x}/${place.y}")
     }
     if o.minzoom == 0 { .None } else { .Some(geo.TileId { z: o.minzoom, x: place.x, y: place.y }) }
 }

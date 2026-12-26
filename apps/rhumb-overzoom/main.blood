@@ -17,7 +17,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     let settings: overzoom.Settings = o.settings
     let made = overzoom.Overzoom.new(move settings)
     for source in o.sources {
-        let data: Vec<u8> = read_file(source.file)?
+        let data: Vec<u8> = command.read_file(source.file)?
         try {
             if mvt.is_packed(data) { data = mvt.unpack(data)? }
             made.add(source.tile, data)?

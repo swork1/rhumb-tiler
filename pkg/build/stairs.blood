@@ -3,10 +3,6 @@
 /// slivers show.
 namespace build
 
-/// Draws lines and polygons as stairs below the highest zoom, instead of simplifying them. Tiny polygons are
-/// then not reduced to squares at any zoom. Call this before adding features.
-pub fn Features.draw_stairs(mut fs: Features) { fs.stairs = true }
-
 /// Adds the points of the stairs from `from` to `to`, both included, or only one if they are the same. Points
 /// are in units of the grid. Stairs are the same in both directions: they are worked out from the south.
 fn add_stairs(from: geo.WorldPoint, to: geo.WorldPoint, mut out: Vec<geo.WorldPoint>) {
