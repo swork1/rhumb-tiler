@@ -1,0 +1,92 @@
+/// The parts of FlatBuffers that FlatGeobuf uses. A message is made of tables, and each table says where its fields are.
+/// Every place is checked, because the file can be damaged.
+namespace flatgeobuf
+
+/// A table in a message.
+@derive(Copy)
+struct Table {
+    at: u64,
+    /// Where it lists the places of its fields, from `at`, and where that list ends.
+    fields: u64,
+    end: u64,
+}
+
+/// Items that follow each other.
+@derive(Copy)
+struct Items {
+    from: u64,
+    count: u64,
+}
+
+/// The table that a message starts from.
+fn main_table(message: [u8]) -> Table fails { Problem } { table_at(message, follow(message, 0)?)? }
+
+fn table_at(message: [u8], at: u64) -> Table fails { Problem } {
+    let back: i64 = signed(number_at(message, at, 4)?, 4)
+    let list: i64 = at.to_i64() - back
+    if list < 0 { fail Problem.Damaged }
+    let start: u64 = list.to_u64()
+    Table { at, fields: start + 4, end: start + number_at(message, start, 2)? }
+}
+
+/// Where a field is, or nothing if the table leaves it out.
+priv fn Table.place(t: Table, message: [u8], field: u64) -> Option<u64> fails { Problem } {
+    let entry: u64 = t.fields + field * 2
+    if entry + 2 > t.end { return .None }
+    let offset: u64 = number_at(message, entry, 2)?
+    if offset == 0 { .None } else { .Some(t.at + offset) }
+}
+
+/// The number in a field of `width` bytes, or nothing if the table leaves it out.
+fn Table.number(t: Table, message: [u8], field: u64, width: u64) -> Option<u64> fails { Problem } {
+    let at: u64 = t.place(message, field)? ?? return .None
+    .Some(number_at(message, at, width)?)
+}
+
+fn Table.table(t: Table, message: [u8], field: u64) -> Option<Table> fails { Problem } {
+    let at: u64 = t.place(message, field)? ?? return .None
+    .Some(table_at(message, follow(message, at)?)?)
+}
+
+/// The items in a field, each `width` bytes, or nothing if the table leaves it out.
+fn Table.items(t: Table, message: [u8], field: u64, width: u64) -> Option<Items> fails { Problem } {
+    let at: u64 = follow(message, t.place(message, field)? ?? return .None)?
+    let count: u64 = number_at(message, at, 4)?
+    let from: u64 = at + 4
+    if count * width > message.len() - from { fail Problem.Damaged }
+    .Some(Items { from, count })
+}
+
+/// The tables in a field.
+fn Table.tables(t: Table, message: [u8], field: u64) -> Vec<Table> fails { Problem } {
+    let items: Items = t.items(message, field, 4)? ?? return []
+    let tables: Vec<Table> = []
+    for i in 0..items.count { tables.push(table_at(message, follow(message, items.from + i * 4)?)?) }
+    tables
+}
+
+/// The place that the offset at `at` leads to.
+priv fn follow(message: [u8], at: u64) -> u64 fails { Problem } { at + number_at(message, at, 4)? }
+
+/// A number of `width` bytes, with its lowest byte first.
+fn number_at(message: [u8], at: u64, width: u64) -> u64 fails { Problem } {
+    if at > message.len() || width > message.len() - at { fail Problem.Damaged }
+    match width {
+        1 => message[at].to_u64(),
+        2 => std.bytes.load_u16_le(message, at).to_u64(),
+        4 => std.bytes.load_u32_le(message, at).to_u64(),
+        _ => std.bytes.load_u64_le(message, at),
+    }
+}
+
+/// The number that `bits` stand for if they may be negative: the upper half of what fits in `width` bytes is.
+fn signed(bits: u64, width: u64) -> i64 {
+    let highest: u64 = std.u64.MAX >> (64 - width * 8)
+    if bits <= highest / 2 { bits.to_i64() } else { -(highest - bits).to_i64() - 1 }
+}
+
+fn text(message: [u8], items: Items) -> str fails { Problem } {
+    let bytes: [u8] = message[items.from..items.from + items.count]
+    if !std.bytes.is_valid_utf8(bytes) { fail Problem.Text }
+    std.text.from_utf8_lossy(bytes)
+}

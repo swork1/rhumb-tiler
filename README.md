@@ -2,9 +2,9 @@
 
 # Rhumb Tiler
 
-A command-line program that turns map data into vector tiles: a map cut into small squares, so that a viewer only loads what it shows. It reads GeoJSON and CSV, and writes MBTiles, PMTiles, or a folder of tiles.
+A command-line program that turns map data into vector tiles: a map cut into small squares, so that a viewer only loads what it shows. It reads GeoJSON, FlatGeobuf, and CSV, and writes MBTiles, PMTiles, or a folder of tiles.
 
-> **Pre-alpha.** Points, lines and polygons work, with Tippecanoe's options. `rhumb-tiler` cannot read FlatGeobuf or Geobuf yet.
+> **Pre-alpha.** Points, lines and polygons work, with Tippecanoe's options. `rhumb-tiler` cannot read Geobuf yet.
 
 <table>
   <tr>
@@ -45,7 +45,7 @@ For MBTiles, end the name of the map file in `.mbtiles` instead. For a folder of
 
 | Folder | What's inside |
 | --- | --- |
-| [apps/rhumb-tiler/](apps/rhumb-tiler/) | Turns GeoJSON and CSV into vector tiles. Stands in for `tippecanoe` |
+| [apps/rhumb-tiler/](apps/rhumb-tiler/) | Turns GeoJSON, FlatGeobuf, and CSV into vector tiles. Stands in for `tippecanoe` |
 | [apps/rhumb-decode/](apps/rhumb-decode/) | Turns vector tiles back into GeoJSON. Stands in for `tippecanoe-decode` |
 | [apps/rhumb-enumerate/](apps/rhumb-enumerate/) | Lists the tiles in MBTiles files. Stands in for `tippecanoe-enumerate` |
 | [apps/rhumb-join/](apps/rhumb-join/) | Puts tilesets together, and adds attributes from a CSV file or an SQLite database. Stands in for `tile-join` |

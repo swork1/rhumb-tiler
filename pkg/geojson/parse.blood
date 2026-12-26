@@ -202,7 +202,7 @@ priv fn outer_flags(count: u64) -> Vec<bool> {
 }
 
 /// Opens each ring by dropping the repeated closing point, as the encoder expects.
-priv fn open_rings(rings: Vec<Vec<LonLat>>) -> Vec<Vec<LonLat>> {
+pub fn open_rings(rings: Vec<Vec<LonLat>>) -> Vec<Vec<LonLat>> {
     let out: Vec<Vec<LonLat>> = []
     for ring in rings {
         let open = ring.clone()

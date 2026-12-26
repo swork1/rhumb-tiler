@@ -1,0 +1,22 @@
+namespace rhumb_tiler
+
+/// How long each piece of the input is.
+fn sizes(input: Input) -> Vec<u64> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let pieces = Pieces.open(input)?
+    defer Pieces.close(move pieces)
+    let out: Vec<u64> = []
+    while pieces.next()? { out.push(pieces.piece.len()) }
+    out
+}
+
+test "a file or standard input is read to its end" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let long: Vec<u8> = Vec.filled(PIECE + 5, 7)
+        std.sys.Fs.write("/a.fgb", long)?
+        let total: u64 = 0
+        for size in sizes(Input.of(std.path.OsPath.from_str("/a.fgb")))? { total += size }
+        assert total == PIECE + 5
+        std.sys.Stdio.Capture.feed([1, 2, 3])
+        assert sizes(Input.of(std.path.OsPath.from_str("")))? == [3]
+    }
+}

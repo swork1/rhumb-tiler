@@ -16,7 +16,7 @@ pkg/*      one job each: readers, geometry steps, encoders, writers
 pkg/geo    coordinates, tile math, and geometry types
 ```
 
-- A package may use the ones below it, never the ones above or beside it, except that filters, readers, and writers may use `pkg/mvt`.
+- A package may use the ones below it, never the ones above or beside it, except that filters, readers, and writers may use `pkg/mvt`, and readers of other formats use `pkg/geojson` for the features that they all make.
 - Geometry and encoding packages declare `caps: []`, so the compiler stops them from touching files or the network. Only `apps/`, `pkg/command`, readers, and writers do I/O. A reader keeps parsing in `pkg/<format>/` with `caps: []` and puts file reading in a child package such as `pkg/geojson/read/` with `caps: [.Fs, .Stdio]`, so `pkg/build` can use the parser without reaching the filesystem.
 - Each geometry step is its own package. There is no general "tile" package for everything to pile into.
 - A folder without its own `package.blood`, such as `pkg/build/thinning/`, is part of the package around it and shares its namespace. Use one when a package has too many files for one folder.
@@ -26,7 +26,7 @@ pkg/geo    coordinates, tile math, and geometry types
 | Adding... | Put it in |
 | --- | --- |
 | A command-line flag | `apps/<tool>/`. `scripts/compat.sh` lists the tool names. The code that reads options and stops with a message is in `pkg/command/` |
-| An input format | `pkg/<format>/`, such as `pkg/geojson/`, which also writes the GeoJSON of `rhumb-decode` and of commands. `pkg/csv/` only knows rows and columns; what they mean is up to each app |
+| An input format | `pkg/<format>/`, such as `pkg/geojson/`, which also writes the GeoJSON of `rhumb-decode` and of commands. `pkg/csv/` only knows rows and columns; what they mean is up to each app. A reader that takes pieces of a file, such as `pkg/flatgeobuf/`, needs no package for reading files: `apps/rhumb-tiler/reading/pieces.blood` does that |
 | An output format | `pkg/<format>/`, such as `pkg/mbtiles/`. `pkg/pmtiles/` only knows the format, and `pkg/pmtiles/read/` and `pkg/pmtiles/write/` read and make the files. `pkg/folder/` reads and writes folders of tiles. `pkg/tileset/` is what apps use: it opens and makes tilesets of every kind |
 | A change to one geometry step | `pkg/clip/`, `pkg/repair/`, or `pkg/simplify/` |
 | Filter expressions | `pkg/filter/` |

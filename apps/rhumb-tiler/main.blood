@@ -120,7 +120,11 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
 priv fn read_file(o: Options, input: Input, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let path: str = if input.is_standard() { "standard input" } else { input.file.to_str_lossy() }
     try {
-        if input.is_csv() {
+        if input.is_in("fgb") {
+            read_flatgeobuf(input, path, mut features)?
+            return
+        }
+        if input.is_in("csv") {
             read_csv(o, input, path, mut features)?
             return
         }
@@ -140,6 +144,7 @@ priv fn read_file(o: Options, input: Input, mut features: build.Features) needs 
     } catch {
         std.sys.IoError { kind, .. } => fail command.Stop { status: command.NO_FEATURES, message: "$path: ${kind.message()}" }
         geojson.Broken { line, problem } => fail broken(path, geojson.Broken { line, problem })
+        flatgeobuf.Broken { feature, problem } => fail command.Stop { status: command.IMPOSSIBLE, message: flatgeobuf.Broken { feature, problem }.message(path) }
         csv.Broken { line, problem } => fail command.Stop { status: command.BAD_CSV, message: csv.Broken { line, problem }.message(path) }
         command.Stop { status, message } => fail command.Stop { status, message }
     }

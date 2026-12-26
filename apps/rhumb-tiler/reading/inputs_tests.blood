@@ -32,11 +32,11 @@ test "standard input has an empty name, and its layer is named after the output"
 
 test "a file is CSV by its name or its format" {
     let o = options_of(["-oo", "a.csv", "a.csv.gz", ".csv", "-L{\"file\":\"b\",\"format\":\"csv\"}"])?
-    assert [i.is_csv() for i in o.inputs] == [true, true, false, false]
+    assert [i.is_in("csv") for i in o.inputs] == [true, true, false, false]
 }
 
 test "mistakes in -L stop with Tippecanoe's status" {
     for text in ["-Lx", "-L:a.json", "-L[1]"] { assert stop_of(["-o", "o.mbtiles", text.clone()]).status == command.USAGE }
     for text in ["-L{", "-L{\"file\":3}", "-L{\"layer\":\"x\"}"] { assert stop_of(["-o", "o.mbtiles", text.clone()]).status == command.BAD_JSON }
-    assert stop_of(["-o", "o.mbtiles", "-L{\"file\":\"a\",\"format\":\"fgb\"}"]).status == command.UNSUPPORTED
+    assert stop_of(["-o", "o.mbtiles", "-L{\"file\":\"a\",\"format\":\"geobuf\"}"]).status == command.UNSUPPORTED
 }

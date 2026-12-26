@@ -1,0 +1,69 @@
+/// Reading a file piece by piece: a mark, a header, maybe an index, and then features, each after its size.
+namespace flatgeobuf
+
+pub struct Stream {
+    /// What is not used yet.
+    rest: std.bytes.Bytes,
+    header: Option<Header>,
+    /// How many bytes of the index are still to come.
+    index: u64,
+    numbered: bool,
+    /// How many features there were so far.
+    count: u64,
+    /// How many of them have no geometry, and are left out.
+    pub without_geometry: u64,
+}
+
+/// "fgb", and the version. Four more bytes follow, which may change without a new format.
+priv const MARK: [u8; 4] = [0x66, 0x67, 0x62, 3]
+
+pub fn Stream.new() -> Stream { Stream { rest: std.bytes.Bytes.new(), header: .None, index: 0, numbered: false, count: 0, without_geometry: 0 } }
+
+/// Takes the next piece of the file, and adds the features that it completes to `out`.
+pub fn Stream.feed(mut s: Stream, piece: [u8], mut out: Vec<geojson.InputFeature>) fails { Broken } {
+    s.rest.push_bytes(piece)
+    let at: u64 = 0
+    if s.header is .None {
+        if s.rest.len() >= 4 && s.rest.view_range(0, 4) != MARK { fail Broken { feature: 0, problem: .Format } }
+        let end: u64 = s.message_end(8) ?? return
+        let header: Header = read_header(s.rest.view_range(12, end)) catch { problem => fail Broken { feature: 0, problem } }
+        s.index = header.index
+        s.numbered = header.index > 0
+        s.header = .Some(header)
+        at = end
+    }
+    let skipped: u64 = std.num.min(s.index, s.rest.len() - at)
+    s.index -= skipped
+    at += skipped
+    while s.message_end(at) is .Some(end) {
+        s.read_one(at + 4, end, mut out)?
+        at = end
+    }
+    s.rest.consume(at)
+}
+
+/// Where the message that starts with its size at `at` ends, or nothing if not all of it is there.
+priv fn Stream.message_end(s: Stream, at: u64) -> Option<u64> {
+    let there: [u8] = s.rest.view_of()
+    if there.len() < at + 4 { return .None }
+    let end: u64 = at + 4 + std.bytes.load_u32_le(there, at).to_u64()
+    if end <= there.len() { .Some(end) } else { .None }
+}
+
+priv fn Stream.read_one(mut s: Stream, from: u64, to: u64, mut out: Vec<geojson.InputFeature>) fails { Broken } {
+    let .Some(header) = s.header else { return }
+    let id: Option<u64> = if s.numbered { .Some(s.count) } else { .None }
+    s.count += 1
+    let f: geojson.InputFeature = read_feature(s.rest.view_range(from, to), header, id) catch { problem => fail Broken { feature: s.count, problem } }
+    if f.geometry.parts.len() == 0 {
+        s.without_geometry += 1
+        return
+    }
+    out.push(f)
+}
+
+/// Call this after the last piece.
+pub fn Stream.finish(s: Stream) fails { Broken } {
+    if s.header is .None { fail Broken { feature: 0, problem: if s.rest.len() < 4 { .Format } else { .CutOff } } }
+    if s.index > 0 || s.rest.len() > 0 { fail Broken { feature: s.count + 1, problem: .CutOff } }
+}
