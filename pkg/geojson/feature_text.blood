@@ -37,12 +37,43 @@ pub struct InWorld {
     left: f64,
     top: f64,
     unit: f64,
-    /// Rows, and how far north each is. Many places are in the same rows, and working one out is slow.
-    rows: Vec<(f64, f64)>,
+    /// Many places are in the same rows and columns, and working one out is slow.
+    rows: Written = Written {},
+    columns: Written = Written {},
 }
 
-/// How many rows to remember.
-const ROWS: u64 = 4096
+/// The text of rows or columns written before, each at a place worked out from its number in the tile.
+priv struct Written {
+    /// Where each is in the world, and how long its text is.
+    lines: Vec<(f64, u64)> = [],
+    /// `ROOM` bytes for each.
+    text: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+/// How many to remember, and the longest text.
+const LINES: u64 = 4096
+const ROOM: u64 = 24
+
+/// Writes the one at `at`, whose number is `n`. `value` works out what to write.
+@inline
+priv fn Written.push(mut w: Written, mut out: std.bytes.Bytes, n: i64, at: f64, value: f64 -> f64) {
+    if w.lines.len() == 0 {
+        w.lines = Vec.filled(LINES, (std.f64.NAN, 0))
+        w.text.resize(LINES * ROOM, 0)
+    }
+    let slot: u64 = n.to_u64() & (LINES - 1)
+    let line: (f64, u64) = w.lines[slot]
+    if line.0 == at {
+        out.push_bytes(w.text.view_range(slot * ROOM, slot * ROOM + line.1))
+        return
+    }
+    let from: u64 = out.len()
+    mvt.push_fixed(mut out, value(at))
+    let length: u64 = out.len() - from
+    if length > ROOM { return }
+    for i in 0..length { w.text.set(slot * ROOM + i, out.byte(from + i)) }
+    w.lines[slot] = (at, length)
+}
 
 /// For `tile`, which is `extent` units across.
 pub fn InWorld.of(projection: geo.Projection, tile: geo.TileId, extent: u32) -> InWorld {
@@ -52,29 +83,26 @@ pub fn InWorld.of(projection: geo.Projection, tile: geo.TileId, extent: u32) -> 
         left: (tile.x.to_i64() * span).to_f64(),
         top: (tile.y.to_i64() * span).to_f64(),
         unit: (span / extent.to_i64()).to_f64(),
-        rows: [],
     }
 }
 
 /// Goes on to another tile.
 pub fn InWorld.move_to(mut p: InWorld, tile: geo.TileId, extent: u32) {
-    let rows: Vec<(f64, f64)> = std.mem.take(mut p.rows)
-    p = InWorld.of(p.projection, tile, extent)
-    p.rows = move rows
+    let next = InWorld.of(p.projection, tile, extent)
+    p.left = next.left
+    p.top = next.top
+    p.unit = next.unit
 }
 
 /// For places in world units.
-pub fn InWorld.whole(projection: geo.Projection) -> InWorld { InWorld { projection, left: 0.0, top: 0.0, unit: 1.0, rows: [] } }
+pub fn InWorld.whole(projection: geo.Projection) -> InWorld { InWorld { projection, left: 0.0, top: 0.0, unit: 1.0 } }
 
 impl Places for InWorld {
     fn push_place(mut p: InWorld, mut out: std.bytes.Bytes, s: mvt.Step) {
-        if p.rows.len() == 0 { p.rows = Vec.filled(ROWS, (std.f64.NAN, 0.0)) }
-        let y: f64 = p.top + p.unit * s.y.to_f64()
-        let slot: u64 = s.y.to_u64() & (ROWS - 1)
-        if p.rows[slot].0 != y { p.rows[slot] = (y, p.projection.north(y)) }
-        mvt.push_fixed(mut out, p.projection.east(p.left + p.unit * s.x.to_f64()))
+        let projection: geo.Projection = p.projection
+        p.columns.push(mut out, s.x, p.left + p.unit * s.x.to_f64()) { x => projection.east(x) }
         out.push_str(", ")
-        mvt.push_fixed(mut out, p.rows[slot].1)
+        p.rows.push(mut out, s.y, p.top + p.unit * s.y.to_f64()) { y => projection.north(y) }
     }
 }
 

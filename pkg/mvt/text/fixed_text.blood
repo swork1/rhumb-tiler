@@ -38,10 +38,12 @@ pub fn push_fixed(mut out: std.bytes.Bytes, x: f64) {
 priv fn push_parts(mut out: std.bytes.Bytes, negative: bool, whole: u64, millionths: u64) {
     if negative { out.push_byte('-') }
     out.push_u64(whole)
-    out.push_byte('.')
-    let digit: u64 = 100_000
-    while digit > 0 {
-        out.push_byte('0' + (millionths / digit % 10).to_u8())
-        digit /= 10
-    }
+    // Dividing by a number that is known here is much faster than by one that changes.
+    let high: u64 = millionths / 1000
+    let low: u64 = millionths % 1000
+    let decimals: [u8; 7] = ['.', digit(high / 100), digit(high / 10 % 10), digit(high % 10), digit(low / 100), digit(low / 10 % 10), digit(low % 10)]
+    out.push_bytes(decimals)
 }
+
+@inline
+priv fn digit(d: u64) -> u8 { '0' + d.to_u8() }
