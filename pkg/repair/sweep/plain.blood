@@ -1,0 +1,45 @@
+/// Polygons that need no sweep: one ring with one high and one low point, whose two sides stay clear of
+/// each other. Most buildings are like that, and most of what is left of small polygons at low zooms.
+namespace repair
+
+/// What a sweep would make of `ring`: its corners, from the high point where it starts to come down. `None` if
+/// that takes a sweep to find out.
+fn plain(ring: [At]) -> Option<Vec<At>> {
+    let corners: Vec<At> = corners_of(ring)
+    let n: u64 = corners.len()
+    if n == 0 { return .None }
+    let start: u64 = after_high_point(corners.view_of())
+    let low: u64 = 0
+    while way(corners.view_of(), start + low) != .Up { low += 1 }
+    for i in low..n { if way(corners.view_of(), start + i) == .Down { return .None } }
+    let round: Vec<At> = [corners[(start + i) % n] for i in 0..n]
+    // Both sides from the low point up. An outside comes down in the east.
+    let east: Vec<At> = [round[low - i] for i in 0..=low]
+    let west: Vec<At> = [round[i % n] for i in low..=n]
+    if stays_clear(east.view_of(), west.view_of(), 1) && stays_clear(west.view_of(), east.view_of(), -1) { .Some(round) } else { .None }
+}
+
+/// Whether no edge of `side` passes through a corner, as `Sweep.draw_pixels` tells, and all corners of the `other`
+/// side are west of it, or east if `sign` is -1.
+priv fn stays_clear(side: [At], other: [At], sign: i64) -> bool {
+    let next: u64 = 0
+    for i in 1..side.len {
+        let edge: Edge = Edge.new(side[i - 1], side[i])
+        // Next to a flat edge, one that doubles back can pass through its other end.
+        if i > 1 && doubles_back(side[i - 2], side[i - 1], side[i]) && (edge.is_flat() || side[i - 2].y == side[i - 1].y) { return false }
+        while next < other.len && other[next].y > edge.from.y { next += 1 }
+        let at: u64 = next
+        while at < other.len && other[at].y >= edge.to.y {
+            let corner: At = other[at]
+            at += 1
+            if corner == edge.from || corner == edge.to { continue }
+            let (from, to) = edge.span_at(corner.y)
+            let nearest: i64 = if sign > 0 { std.num.max(from, std.num.min(edge.from.x, edge.to.x)) } else { std.num.min(to, std.num.max(edge.from.x, edge.to.x)) }
+            if (nearest - corner.x) * sign <= 0 { return false }
+        }
+    }
+    true
+}
+
+/// Whether the way from `a` over `b` to `c` turns from east to west there, or from west to east.
+priv fn doubles_back(a: At, b: At, c: At) -> bool { if a.x < b.x { c.x < b.x } else { a.x > b.x && c.x > b.x } }

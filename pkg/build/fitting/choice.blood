@@ -181,7 +181,7 @@ fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squ
 /// By layer, then in the order to draw, then a feature before those that are merged into it.
 priv fn compare_drawn(a: (Placement, u32), b: (Placement, u32), features: Features) -> std.Ordering {
     let by_feature: std.Ordering = if features.order == .Input {
-        features.at(a.0.rank).cmp(features.at(b.0.rank))
+        features.came_at(a.0.rank).cmp(features.came_at(b.0.rank))
     } else {
         a.0.rank.cmp(b.0.rank)
     }

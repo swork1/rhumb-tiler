@@ -80,8 +80,7 @@ priv fn Bulk.push_feature(b: Bulk, mut out: std.bytes.Bytes, features: Features,
     let kind: mvt.GeometryType = head.kind()
     out.push_byte(mvt.geometry_code(kind).to_u8())
     mvt.push_varint(mut out, (head.layer.to_u64() << 8) | 32)
-    // About how many features come before it in the input.
-    mvt.push_varint(mut out, item.at * features.items.len() / features.packed.len() * 2)
+    mvt.push_varint(mut out, features.came_at(rank).to_u64() * 2)
     if head.id is .Some(id) { mvt.push_varint(mut out, id) }
     out.push_byte(0)
     let last: geo.WorldPoint = b.first
@@ -128,9 +127,9 @@ priv fn push_step(mut out: std.bytes.Bytes, starts: bool, at: geo.WorldPoint, mu
 /// Where the first feature in the input starts.
 priv fn Features.first_place(fs: Features) -> geo.WorldPoint {
     let shape = Shape.new()
-    for item in fs.items {
-        if item.at != 0 { continue }
-        for part in shape.parts_of(fs, fs.head(0)) { if part.points.len() > 0 { return part.points[0] } }
+    for rank in 0..fs.items.len() {
+        if fs.came[rank] != 0 { continue }
+        for part in shape.parts_of(fs, fs.head(fs.items[rank].at)) { if part.points.len() > 0 { return part.points[0] } }
     }
     geo.WorldPoint { x: 0, y: 0 }
 }

@@ -11,6 +11,8 @@ pub struct Features {
     packed: std.bytes.Bytes,
     /// The features in geographic order, once sorted.
     items: Vec<Item>,
+    /// Where each item comes in the input, once sorted.
+    came: Vec<u32>,
     order: DrawOrder,
     arrangement: Arrangement,
     clustering: Clustering,
@@ -94,7 +96,7 @@ pub struct Features {
     lines: clip.Pieces,
 }
 
-/// Where a feature is packed, and its place in geographic order. Later features are packed further on.
+/// Where a feature is packed, and its place in geographic order.
 @derive(Copy)
 struct Item {
     key: u64,
@@ -111,6 +113,7 @@ pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxz
         filter: .None,
         packed: std.bytes.Bytes.new(),
         items: [],
+        came: [],
         order: .Geographic,
         arrangement: Arrangement.new(),
         clustering: Clustering.new(),
@@ -213,7 +216,7 @@ fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, pl
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
     if f.geometry.kind == .Polygon {
-        fs.note_label(at, placed.rings)
+        fs.note_label(placed.rings)
         fs.pack_rings(placed.rings)
     } else {
         let last: geo.WorldPoint = ORIGIN

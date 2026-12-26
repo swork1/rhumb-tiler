@@ -105,8 +105,10 @@ priv fn without_repeats(ring: [At]) -> Vec<At> {
 
 /// The union in units `scale` times finer, or `None` if one of its points is not at a whole unit.
 priv fn union_at(rings: [Vec<At>], scale: i64) -> Option<Vec<Vec<At>>> {
+    let finer: Vec<Vec<At>> = [[At { x: p.x * scale, y: p.y * scale } for p in ring] for ring in rings]
+    if finer.len() == 1 && plain(finer[0].view_of()) is .Some(ring) { return .Some([[At { x: p.x / scale, y: p.y / scale } for p in ring]]) }
     let outline = Outline.new()
-    for ring in rings { outline.add([At { x: p.x * scale, y: p.y * scale } for p in ring].view_of()) }
+    for ring in finer { outline.add(ring.view_of()) }
     drawn_by(move outline, scale)
 }
 

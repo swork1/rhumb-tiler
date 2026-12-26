@@ -46,7 +46,7 @@ fn ZoomTiles.arrange(t: ZoomTiles, drawn: mvt.Layer, members: Vec<Member>, featu
     }
     if features.order == .Input {
         let groups: Vec<Vec<Arranged>> = in_groups(kept)
-        groups.sort_by_key(|g| features.at(members[g[0].at].rank))
+        groups.sort_by_key(|g| features.came_at(members[g[0].at].rank))
         kept = features.out_of_groups(groups, members)
     }
     if how.by.len() > 0 {

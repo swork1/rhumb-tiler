@@ -10,16 +10,17 @@ fn Features.remade(mut fs: Features, tiles: ZoomTiles, tile: u64) -> Features ne
     // They are packed in input order, because tiles can draw them in that.
     let order: Vec<u64> = [i for i in 0..returned.features.len()]
     order.sort_by_key(|i| returned.marks[i].sequence)
-    let kept: Vec<(u64, Item)> = []
+    let kept: Vec<(u64, u32, Item)> = []
     for i in order {
         let f: geojson.InputFeature = returned.features[i]
         let placed: Placed = placed_again(f.geometry, fs.projection, fs.grid)
         if placed.is_empty() { continue }
         made.add_placed(geojson.InputFeature { settings: geojson.Settings { layer: f.settings.layer, ..geojson.Settings.none() }, ..f.clone() }, NO_LAYER, placed)
-        kept.push((i, Item { key: returned.marks[i].index, at: made.items[made.items.len() - 1].at }))
+        kept.push((i, kept.len().to_u32(), Item { key: returned.marks[i].index, at: made.items[made.items.len() - 1].at }))
     }
     kept.sort_by_key(|k| k.0)
-    made.items = [k.1 for k in kept]
+    made.items = [k.2 for k in kept]
+    made.came = [k.1 for k in kept]
     let marks: Vec<Marks> = [returned.marks[k.0] for k in kept]
     made.dropped = .Some([m.dropped for m in marks])
     made.name_layers()
