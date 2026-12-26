@@ -25,21 +25,26 @@ pub const BUFFER: u8 = 5
 pub fn Grid.standard(maxzoom: u8) -> Grid { Detail.standard(maxzoom).grid(maxzoom, BUFFER) }
 
 /// The distance between two positions next to each other, in world units.
+@inline
 pub fn Grid.unit(g: Grid) -> i64 { 1 << g.shift.to_i64() }
 
 /// Rounds `p` to the grid. Tippecanoe does this before it makes any tile, so lower zooms round an
 /// already rounded position.
+@inline
 pub fn Grid.snap(g: Grid, p: WorldPoint) -> WorldPoint {
     g.from_units(g.to_units(p))
 }
 
 /// `p` in units of the grid, rounded.
+@inline
 pub fn Grid.to_units(g: Grid, p: WorldPoint) -> WorldPoint { WorldPoint { x: round_local(p.x, g.shift), y: round_local(p.y, g.shift) } }
 
 /// Undoes `to_units`, but for the rounding.
+@inline
 pub fn Grid.from_units(g: Grid, p: WorldPoint) -> WorldPoint { WorldPoint { x: p.x * g.unit(), y: p.y * g.unit() } }
 
 /// Width of the buffer at zoom `z` in world units. It is a whole number at every zoom.
+@inline
 pub fn Grid.reach(g: Grid, z: u8) -> i64 { (TILE_SPAN >> z.to_i64()) * g.buffer.to_i64() / 256 }
 
 /// The zoom of the tile that all others are in.
@@ -69,6 +74,7 @@ pub fn TileBox.holds(b: TileBox, tile: TileId) -> bool {
 }
 
 /// The tiles whose buffered boxes touch the box from `min` to `max`.
+@inline
 pub fn Grid.tiles_near(g: Grid, min: WorldPoint, max: WorldPoint, z: u8) -> TileBox {
     let span: i64 = TILE_SPAN >> z.to_i64()
     let last: i64 = (1 << z.to_i64()) - 1

@@ -1,0 +1,96 @@
+/// Positions packed small: each as the distance from the one before, first across and then down. What takes
+/// more than one position is packed as their number, then the positions.
+namespace build
+
+const ORIGIN: geo.WorldPoint = geo.WorldPoint { x: 0, y: 0 }
+
+/// Packs `at`. `last` is the position packed before it.
+@inline
+fn push_position(mut out: std.bytes.Bytes, at: geo.WorldPoint, mut last: geo.WorldPoint) {
+    mvt.push_varint(mut out, mvt.zigzag(at.x - last.x))
+    mvt.push_varint(mut out, mvt.zigzag(at.y - last.y))
+    last = at
+}
+
+/// Moves `last` to the position packed at `next`.
+@inline
+fn read_position(packed: [u8], mut next: u64, mut last: geo.WorldPoint) {
+    last.x += mvt.unzigzag(mvt.read_varint(packed, mut next))
+    last.y += mvt.unzigzag(mvt.read_varint(packed, mut next))
+}
+
+fn push_positions(mut out: std.bytes.Bytes, points: [geo.WorldPoint], mut last: geo.WorldPoint) {
+    mvt.push_varint(mut out, points.len())
+    for at in points { push_position(mut out, at, mut last) }
+}
+
+/// Adds the positions packed at `next` to `out`, each `unit` times as far.
+fn read_positions(packed: [u8], mut next: u64, unit: i64, mut last: geo.WorldPoint, mut out: Vec<geo.WorldPoint>) {
+    let count: u64 = mvt.read_varint(packed, mut next)
+    out.reserve(count)
+    for _ in 0..count {
+        read_position(packed, mut next, mut last)
+        out.push(geo.WorldPoint { x: last.x * unit, y: last.y * unit })
+    }
+}
+
+/// Packs a line or ring after a byte that is 1 if it is an outer ring.
+fn push_ring(mut out: std.bytes.Bytes, points: [geo.WorldPoint], outer: bool, mut last: geo.WorldPoint) {
+    out.push_byte(if outer { 1 } else { 0 })
+    push_positions(mut out, points, mut last)
+}
+
+/// Adds the lines or rings packed at `next`, after their number, to `out`.
+fn read_rings(packed: [u8], mut next: u64, unit: i64, mut out: Vec<repair.Ring>) {
+    let last: geo.WorldPoint = ORIGIN
+    for _ in 0..mvt.read_varint(packed, mut next) {
+        let outer: bool = packed[next] != 0
+        next += 1
+        let points: Vec<geo.WorldPoint> = []
+        read_positions(packed, mut next, unit, mut last, mut points)
+        out.push(repair.Ring { points, outer })
+    }
+}
+
+/// What the tiles of one zoom draw of lines or polygons, in tile units.
+///
+/// Each drawing is packed as: how many lines or rings it has, then those.
+struct Drawings {
+    packed: std.bytes.Bytes,
+    /// The position packed last.
+    last: geo.WorldPoint,
+}
+
+fn Drawings.new() -> Drawings { Drawings { packed: std.bytes.Bytes.new(), last: ORIGIN } }
+
+/// Starts a drawing, and returns where. Then `add` each of its `parts`.
+fn Drawings.start(mut d: Drawings, parts: u64) -> u64 {
+    let at: u64 = d.packed.len()
+    d.last = ORIGIN
+    mvt.push_varint(mut d.packed, parts)
+    at
+}
+
+fn Drawings.add(mut d: Drawings, points: [geo.TilePoint]) {
+    mvt.push_varint(mut d.packed, points.len())
+    for p in points { push_position(mut d.packed, geo.WorldPoint { x: p.x.to_i64(), y: p.y.to_i64() }, mut d.last) }
+}
+
+fn Drawings.end(d: Drawings) -> u64 { d.packed.len() }
+
+/// Takes out the drawings from `at` on.
+fn Drawings.go_back(mut d: Drawings, at: u64) { d.packed.truncate(at) }
+
+/// Adds the drawing packed at `at` to the latest feature of `layer`.
+fn Drawings.read(d: Drawings, at: u64, mut layer: mvt.Layer) {
+    let packed: [u8] = d.packed.view_of()
+    let next: u64 = at
+    let last: geo.WorldPoint = ORIGIN
+    for _ in 0..mvt.read_varint(packed, mut next) {
+        layer.start_part()
+        for _ in 0..mvt.read_varint(packed, mut next) {
+            read_position(packed, mut next, mut last)
+            layer.add_point(geo.TilePoint { x: last.x.to_i32(), y: last.y.to_i32() })
+        }
+    }
+}

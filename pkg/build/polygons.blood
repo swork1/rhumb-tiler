@@ -1,8 +1,5 @@
 /// The polygons of one zoom, cut, reduced, simplified and repaired for each tile they reach, and
 /// packed until each tile is put together.
-///
-/// Each one is packed as: how many rings it has in the tile, then for each the number of its points
-/// and the points, in tile units, each as the distance from the one before.
 namespace build
 
 struct Polygons {
@@ -16,7 +13,7 @@ struct Polygons {
     border_tolerance: Option<f64>,
     /// Whether polygons are only rounded, and not simplified or repaired.
     whole: bool,
-    packed: std.bytes.Bytes,
+    packed: Drawings,
     tiny: std.Map<u64, Tiny>,
     /// How many features this zoom reduced as tiny polygons.
     tiny_polygons: u64,
@@ -63,7 +60,7 @@ struct Part {
 /// `tolerance` is in tile units. `reduces` says whether tiny polygons are reduced to squares.
 fn Polygons.new(z: u8, grids: Grids, tolerance: Option<f64>, reduces: bool) -> Polygons {
     let in_world: Option<f64> = if tolerance is .Some(t) { .Some(t * unit_at(z, grids.detail)) } else { .None }
-    Polygons { z, detail: grids.detail, drawn_detail: grids.drawn, tolerance: if grids.whole { .None } else { in_world }, border_tolerance: in_world, whole: grids.whole, packed: std.bytes.Bytes.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], reduces, stairs: false, raw: RawShapes.new() }
+    Polygons { z, detail: grids.detail, drawn_detail: grids.drawn, tolerance: if grids.whole { .None } else { in_world }, border_tolerance: in_world, whole: grids.whole, packed: Drawings.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], reduces, stairs: false, raw: RawShapes.new() }
 }
 
 fn Polygons.simplifies(p: Polygons) -> bool { p.tolerance is .Some(_) && !p.stairs }
@@ -77,19 +74,19 @@ fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64()).to_f
 fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<Placement>, mut looks: Looks, rank: u32, layer: u32, look: bool) -> bool {
     let cuts: Vec<repair.Cut> = features.polygon_cuts(head, p.z, looks.strays)
     let reached: bool = false
-    for c in cuts {
+    for c in mut cuts {
         if c.reached { reached = true }
         let tile: u64 = tile_key(c.tile)
         looks.add_cut(c, rank)
         if look || c.stray { continue }
-        let part = Part { tile: c.tile, rank, layer, rings: c.rings.clone(), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
+        let part = Part { tile: c.tile, rank, layer, rings: std.mem.take(mut c.rings), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
         if features.labels.wanted {
             if p.place_labels(part, features, mut out) && features.keeps_nodes && p.border_tolerance is .Some(_) { p.edges.add(c.tile, rank, c.crossings.view_of()) }
             continue
         }
-        if looks.wanted && c.rings.len() > 0 {
-            p.raw.start(tile, rank, c.rings.len())
-            for ring in c.rings { p.raw.add(ring.points.view_of(), ring.outer) }
+        if looks.wanted && part.rings.len() > 0 {
+            p.raw.start(tile, rank, part.rings.len())
+            for ring in part.rings { p.raw.add(ring.points.view_of(), ring.outer) }
         }
         if p.reduces {
             let tiny: Tiny = p.tiny_in(tile)
@@ -186,9 +183,11 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
 fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Placement> {
     if p.whole { return p.drawn_whole(part, features.arrangement.merges) }
     let unit: f64 = unit_at(p.z, p.drawn_detail)
-    let whole: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { part.rings.clone() }
-    let area: f64 = repair.area(whole.view_of()) / (unit * unit)
-    let rings: Vec<repair.Ring> = if part.simplify { p.simplified(part, features) } else { whole }
+    let changed: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { [] }
+    let whole: [repair.Ring] = if p.stairs { changed.view_of() } else { part.rings.view_of() }
+    let area: f64 = repair.area(whole) / (unit * unit)
+    let simpler: Vec<repair.Ring> = if part.simplify { p.simplified(part, features) } else { [] }
+    let rings: [repair.Ring] = if part.simplify { simpler.view_of() } else { whole }
     let rounded: Vec<Vec<geo.TilePoint>> = [[geo.local_point(at, p.z, p.drawn_detail) for at in ring.points] for ring in rings]
     let drawn: Vec<Vec<geo.TilePoint>> = repair.union(rounded.view_of())
     if drawn.len() == 0 {
@@ -276,32 +275,8 @@ fn box_from_corner(tile: geo.TileId) -> geo.Box {
 }
 
 /// Packs the rings of one tile. Returns where they start.
-fn Polygons.pack(mut p: Polygons, rings: Vec<Vec<geo.TilePoint>>) -> u64 {
-    let at: u64 = p.packed.len()
-    let last = geo.TilePoint { x: 0, y: 0 }
-    mvt.push_varint(mut p.packed, rings.len())
-    for ring in rings {
-        mvt.push_varint(mut p.packed, ring.len())
-        for pt in ring {
-            mvt.push_varint(mut p.packed, mvt.zigzag((pt.x - last.x).to_i64()))
-            mvt.push_varint(mut p.packed, mvt.zigzag((pt.y - last.y).to_i64()))
-            last = pt
-        }
-    }
+priv fn Polygons.pack(mut p: Polygons, rings: Vec<Vec<geo.TilePoint>>) -> u64 {
+    let at: u64 = p.packed.start(rings.len())
+    for ring in rings { p.packed.add(ring.view_of()) }
     at
-}
-
-/// Adds the rings packed at `at` to the latest feature of `layer`.
-fn Polygons.read(p: Polygons, at: u64, mut layer: mvt.Layer) {
-    let packed: [u8] = p.packed.view_of()
-    let next: u64 = at
-    let pt = geo.TilePoint { x: 0, y: 0 }
-    for _ in 0..mvt.read_varint(packed, mut next) {
-        layer.start_part()
-        for _ in 0..mvt.read_varint(packed, mut next) {
-            pt.x += mvt.unzigzag(mvt.read_varint(packed, mut next)).to_i32()
-            pt.y += mvt.unzigzag(mvt.read_varint(packed, mut next)).to_i32()
-            layer.add_point(pt)
-        }
-    }
 }

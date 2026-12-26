@@ -21,10 +21,9 @@ fn LabelShape.new(rings: Vec<repair.Ring>) -> LabelShape {
 
 /// The box around all rings, if there are any.
 fn LabelShape.around(s: LabelShape) -> Option<geo.Box> {
-    if s.rings.len() == 0 { return .None }
-    let box = geo.Box { min: s.rings[0][0], max: s.rings[0][0] }
-    for ring in s.rings { for p in ring { box.add(p) } }
-    .Some(box)
+    let box: Option<geo.Box> = .None
+    for ring in s.rings { geo.widen(mut box, ring.view_of()) }
+    box
 }
 
 /// How far the nearest side is from `at`, or 0 outside of the polygon.

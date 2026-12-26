@@ -86,7 +86,7 @@ fn furthest_from_line(points: [geo.WorldPoint], which: u64) -> u64 {
     let best: u64 = 0
     let most: f64 = 0.0
     for k in 1..points.len() {
-        let d: f64 = simplify.distance_from_line(points[k], points[0], points[which])
+        let d: f64 = simplify.distance(points[k], points[0], points[which])
         if d > most || (d == most && repair.earlier(points[k], points[best])) {
             most = d
             best = k

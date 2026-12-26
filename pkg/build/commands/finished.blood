@@ -37,7 +37,7 @@ priv fn Tile.text(t: Tile, fs: Features, detail: u8) -> std.bytes.Bytes {
                 geojson.push_attribute(mut out, std.bytes.of_str(names[key]), mvt.stored_value(values, at), values, mut first)
             }
             out.push_str(" }, \"geometry\": {")
-            geojson.push_geometry(mut out, mvt.geometry_code(l.drawn.kind_of(f)), l.drawn.steps_of(f), places)
+            geojson.push_geometry(mut out, mvt.geometry_code(l.drawn.kind_of(f)), l.drawn.steps_of(f), mut places)
             out.push_str(" } }\n")
         }
     }

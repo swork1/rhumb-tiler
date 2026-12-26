@@ -62,7 +62,9 @@ test "a tileset can have many property names" {
 test "positions come back as they were, across parts" {
     let f = feature(.Some(9), ["a"])
     f.geometry.parts = [[geojson.LonLat { lon: -400.0, lat: 95.0 }], [], [geojson.LonLat { lon: 400.0, lat: -95.0 }, geojson.LonLat { lon: 5.0, lat: 5.0 }]]
-    let fs = packed([f])
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
+    fs.keep_exact()
+    fs.add(f, "t")
     let points: Vec<geo.WorldPoint> = []
     fs.read_points(fs.head(fs.items[0].at), mut points)
     assert points.len() == 3

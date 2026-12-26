@@ -21,13 +21,16 @@ struct Edge {
     lean: f64,
 }
 
+@inline
 fn Edge.new(from: At, to: At) -> Edge {
     let lean: f64 = if from.y == to.y { std.f64.INFINITY } else { (to.x - from.x).to_f64() / (to.y - from.y).to_f64() }
     Edge { from, to, lean }
 }
 
+@inline
 fn Edge.is_flat(e: Edge) -> bool { e.from.y == e.to.y }
 
+@inline
 fn Edge.x_at(e: Edge, y: i64) -> f64 {
     if y == e.to.y { e.to.x.to_f64() } else { e.from.x.to_f64() + e.lean * (y - e.from.y).to_f64() }
 }
@@ -38,6 +41,7 @@ enum Side { Front, Back }
 
 struct Climb {
     /// The edge the sweep is at, where that ends, and the edge after the last.
+    now: Edge,
     edge: u64,
     top: i64,
     end: u64,
@@ -140,8 +144,8 @@ fn Outline.add_up(mut o: Outline, corners: [At], low: u64, top: u64) {
 }
 
 fn Outline.add_climb(mut o: Outline, first: u64, turn: i32) {
-    let at: At = o.edges[first].from
-    o.climbs.push(Climb { edge: first, top: at.y, end: o.edges.len(), first, mate: NONE, turn, winding: 0, cuts: o.cuts, others: 0, x: 0.0, place: 0, draws: NONE, side: .Front, last: at })
+    let now: Edge = o.edges[first]
+    o.climbs.push(Climb { now, edge: first, top: now.from.y, end: o.edges.len(), first, mate: NONE, turn, winding: 0, cuts: o.cuts, others: 0, x: 0.0, place: 0, draws: NONE, side: .Front, last: now.from })
 }
 
 fn Outline.pair(mut o: Outline, a: u64, b: u64) {
@@ -150,17 +154,17 @@ fn Outline.pair(mut o: Outline, a: u64, b: u64) {
 }
 
 @derive(Copy, Eq)
-priv enum Way { Up, Flat, Down }
+enum Way { Up, Flat, Down }
 
 /// Which way the ring goes from corner `i`.
-priv fn way(corners: [At], i: u64) -> Way {
+fn way(corners: [At], i: u64) -> Way {
     let from: i64 = corners[i % corners.len()].y
     let to: i64 = corners[(i + 1) % corners.len()].y
     if to < from { .Up } else if to > from { .Down } else { .Flat }
 }
 
 /// The first corner where the ring starts to come down after going up.
-priv fn after_high_point(corners: [At]) -> u64 {
+fn after_high_point(corners: [At]) -> u64 {
     let rising: bool = way(corners, corners.len() - 1) == .Up
     for i in 0..corners.len() {
         match way(corners, i) {
@@ -175,7 +179,7 @@ priv fn after_high_point(corners: [At]) -> u64 {
 
 /// The points of a ring where it really turns: none in line with its neighbours, and no spikes. Empty if
 /// that leaves nothing of the ring.
-priv fn corners_of(ring: [At]) -> Vec<At> {
+fn corners_of(ring: [At]) -> Vec<At> {
     if ring.len() < 3 { return [] }
     let out: Vec<At> = []
     let end: u64 = ring.len()

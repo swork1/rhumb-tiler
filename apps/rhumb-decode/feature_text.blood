@@ -16,7 +16,7 @@ fn Printer.push_feature(mut p: Printer, o: Options, tile: [u8], layer: mvt.Store
         if !geojson.ends_closed(p.feature.steps) { p.allow(o, "Ring does not end with closepath")? }
         if geojson.starts_with_hole(p.feature.steps) { p.allow(o, "Polygon begins with an inner ring")? }
     }
-    geojson.push_geometry(mut p.text, p.feature.kind, p.feature.steps, Grid.of(o, layer.extent, at))
+    geojson.push_geometry(mut p.text, p.feature.kind, p.feature.steps, mut p.grid)
     p.text.push_str(" } }")
 }
 
@@ -45,20 +45,22 @@ priv fn Printer.push_attributes(mut p: Printer, o: Options, tile: [u8], layer: m
 }
 
 /// How the points of a layer become coordinates.
-@derive(Copy)
-priv struct Grid {
+struct Grid {
     coordinates: Coordinates,
     extent: f64,
     world: geojson.InWorld,
 }
 
-priv fn Grid.of(o: Options, extent: u32, at: geo.TileId) -> Grid {
-    let tile = geo.TileId { z: at.z, x: at.x, y: at.y }
-    Grid { coordinates: o.coordinates, extent: extent.to_f64(), world: geojson.InWorld.of(o.projection, tile, extent) }
+fn Grid.new(o: Options) -> Grid { Grid { coordinates: o.coordinates, extent: 1.0, world: geojson.InWorld.whole(o.projection) } }
+
+/// Goes on to another layer.
+fn Grid.move_to(mut g: Grid, at: geo.TileId, extent: u32) {
+    g.extent = extent.to_f64()
+    g.world.move_to(at, extent)
 }
 
 impl geojson.Places for Grid {
-    fn push_place(g: Grid, mut out: std.bytes.Bytes, s: mvt.Step) {
+    fn push_place(mut g: Grid, mut out: std.bytes.Bytes, s: mvt.Step) {
         if g.coordinates == .World {
             g.world.push_place(mut out, s)
             return

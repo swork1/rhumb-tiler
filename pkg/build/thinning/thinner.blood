@@ -37,8 +37,7 @@ struct Look {
 @derive(Copy)
 struct Drawn {
     tile: u64,
-    min: geo.WorldPoint,
-    max: geo.WorldPoint,
+    around: geo.Box,
 }
 
 const BEGUN: u64 = 4096
@@ -119,11 +118,10 @@ priv fn Thinner.strays(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) -> Ve
     let _ = t.find_parents(points, z - 1)
     for p in t.parents {
         let parent: geo.TileId = tile_id(z - 1, p.tile)
-        let held = geo.Box { min: p.min, max: p.max }
-        let passed: geo.Box = held
-        if t.grid.root is .Some(root) && parent == root { passed = t.box_around(points) }
-        for a in above { if a.tile == tile_key(parent.parent()) { passed = geo.Box { min: a.min, max: a.max } } }
-        t.grid.strays(parent, passed, held, mut out)
+        let passed: geo.Box = p.around
+        if t.grid.root is .Some(root) && parent == root { passed = geo.Box.around(points.view_of()) }
+        for a in above { if a.tile == tile_key(parent.parent()) { passed = a.around } }
+        t.grid.strays(parent, passed, p.around, mut out)
     }
     if !t.ended.is_empty() { out.retain({ tile => !t.ended.is_past(tile) }) }
     out
@@ -148,7 +146,7 @@ fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
     t.nearby.clear()
     if t.grid.only is .Some(_) { return }
     if t.grid.root is .Some(root) && z == root.z {
-        let around: geo.Box = t.box_around(points)
+        let around: geo.Box = geo.Box.around(points.view_of())
         if t.tiles.len() == 0 && t.grid.tiles_near(around.min, around.max, z).holds(root) { t.nearby.push(tile_key(root)) }
         return
     }
@@ -163,7 +161,7 @@ fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
     if t.find_parents(points, z - 1) == 1 && share != .Once { return }
     for i in 0..t.parents.len() {
         let p: Drawn = t.parents[i]
-        let near: geo.TileBox = t.grid.tiles_near(p.min, p.max, z)
+        let near: geo.TileBox = t.grid.tiles_near(p.around.min, p.around.max, z)
         let x: i64 = (p.tile >> 32).to_i64() * 2
         let y: i64 = (p.tile & 0xffffffff).to_i64() * 2
         for row in std.num.max(y, near.north)..=std.num.min(y + 1, near.south) {
@@ -173,14 +171,6 @@ fn Thinner.find_nearby(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8) {
             }
         }
     }
-}
-
-/// The box around the points, once they are rounded.
-priv fn Thinner.box_around(t: Thinner, points: Vec<geo.WorldPoint>) -> geo.Box {
-    let first: geo.WorldPoint = t.grid.snap(points[0])
-    let around = geo.Box { min: first, max: first }
-    for p in points { around.add(t.grid.snap(p)) }
-    around
 }
 
 /// Finds what each tile of zoom `z` draws of a feature. Returns how many points that is, counting one
@@ -195,29 +185,20 @@ priv fn Thinner.find_parents(mut t: Thinner, points: Vec<geo.WorldPoint>, z: u8)
 
 priv fn Thinner.add_parent(mut t: Thinner, tile: u64, at: geo.WorldPoint) {
     for i in 0..t.parents.len() {
-        let p: Drawn = t.parents[i]
-        if p.tile != tile { continue }
-        let min = geo.WorldPoint { x: std.num.min(p.min.x, at.x), y: std.num.min(p.min.y, at.y) }
-        let max = geo.WorldPoint { x: std.num.max(p.max.x, at.x), y: std.num.max(p.max.y, at.y) }
-        t.parents[i] = Drawn { tile, min, max }
+        if t.parents[i].tile != tile { continue }
+        t.parents[i].around.add(at)
         return
     }
-    t.parents.push(Drawn { tile, min: at, max: at })
+    t.parents.push(Drawn { tile, around: geo.Box { min: at, max: at } })
 }
 
 /// Whether zoom 0 looks at a feature it cannot draw: one whose box touches the tile, or reaches the
 /// antimeridian anywhere, even past the poles.
 priv fn zoom_0_looks_at(points: Vec<geo.WorldPoint>, grid: geo.Grid) -> bool {
-    let min: geo.WorldPoint = grid.snap(points[0])
-    let max = min
-    for p in points {
-        let at: geo.WorldPoint = grid.snap(p)
-        min = geo.WorldPoint { x: std.num.min(min.x, at.x), y: std.num.min(min.y, at.y) }
-        max = geo.WorldPoint { x: std.num.max(max.x, at.x), y: std.num.max(max.y, at.y) }
-    }
+    let around: geo.Box = geo.Box.around(points.view_of())
     let reach: i64 = grid.reach(0)
-    if min.x <= reach || max.x >= geo.TILE_SPAN - reach { return true }
-    let near: geo.TileBox = grid.tiles_near(min, max, 0)
+    if around.min.x <= reach || around.max.x >= geo.TILE_SPAN - reach { return true }
+    let near: geo.TileBox = grid.tiles_near(around.min, around.max, 0)
     near.north <= near.south
 }
 

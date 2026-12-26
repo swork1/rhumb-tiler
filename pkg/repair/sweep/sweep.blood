@@ -24,7 +24,7 @@ fn swept(move outline: Outline) -> Loops {
     front.restart()
     let s = Sweep { front: move front, cuts, pixels: move pixels, loops: Loops.new(), souths: [] }
     let crossings: Vec<Crossing> = []
-    while s.front.stops.try_pop() is .Some(y) {
+    while s.front.next_stop() is .Some(y) {
         crossings.clear()
         s.front.move_to(y, mut crossings)
         if crossings.len() > 0 { s.cross_all(mut crossings) }
@@ -192,7 +192,7 @@ priv fn Sweep.end_pair(mut s: Sweep, at: u64, mate: u64) -> bool {
     for beside in at + 1..s.front.active.len() {
         let other: u64 = s.front.active[beside]
         if other == mate {
-            s.front.active[beside] = NONE
+            s.front.end(beside)
             break
         }
         if other == NONE { continue }
@@ -202,7 +202,7 @@ priv fn Sweep.end_pair(mut s: Sweep, at: u64, mate: u64) -> bool {
         crossed = true
     }
     if s.draws(climb) && s.draws(mate) { s.close_loop(climb, mate, top) }
-    s.front.active[place] = NONE
+    s.front.end(place)
     crossed
 }
 
@@ -238,8 +238,8 @@ priv fn Sweep.follow_flat_edge(mut s: Sweep, at: u64, y: i64) -> bool {
         s.draw_to(climb, meeting)
         if other == mate {
             if s.draws(climb) && s.draws(mate) { s.close_loop(climb, mate, edge.to) }
-            s.front.active[beside] = NONE
-            s.front.active[place] = NONE
+            s.front.end(beside)
+            s.front.end(place)
             return east && place != at
         }
         if east { s.cross(climb, other, meeting) } else { s.cross(other, climb, meeting) }
@@ -247,7 +247,7 @@ priv fn Sweep.follow_flat_edge(mut s: Sweep, at: u64, y: i64) -> bool {
         place = beside
     }
     s.draw_to(climb, edge.to)
-    if !s.front.advance(climb) { s.front.active[place] = NONE }
+    if !s.front.advance(climb) { s.front.end(place) }
     east && place != at
 }
 

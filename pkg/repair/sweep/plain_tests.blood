@@ -1,0 +1,23 @@
+namespace repair
+
+test "a ring that needs no sweep comes out as from one" {
+    let seed: u64 = 1
+    let plain_ones: u64 = 0
+    for round in 0u64..20000 {
+        let ring: Vec<At> = []
+        for _ in 0..3 + round % 9 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+            let size: u64 = 4 + round % 13
+            let at = At { x: ((seed >> 33) % size).to_i64() * 16, y: ((seed >> 45) % size).to_i64() * 16 }
+            // Every other one is made of steps.
+            if round % 2 == 1 && ring.len() > 0 { ring.push(At { x: ring[ring.len() - 1].x, y: at.y }) }
+            ring.push(at)
+        }
+        let .Some(found) = plain(ring.view_of()) else { continue }
+        plain_ones += 1
+        let outline = Outline.new()
+        outline.add(ring.view_of())
+        assert drawn_by(move outline, 1) == .Some([found])
+    }
+    assert plain_ones > 1000
+}

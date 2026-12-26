@@ -7,12 +7,13 @@ pub struct Printer {
     /// Whether a feature was written on a line of its own, so that the next one starts a new line.
     pub on_line: bool,
     feature: mvt.StoredFeature,
+    grid: Grid,
     /// What is wrong with the first polygon of each kind that `--force` let through.
     pub notes: Vec<str>,
 }
 
-pub fn Printer.new() -> Printer {
-    Printer { text: std.bytes.Bytes.new(), on_line: false, feature: mvt.StoredFeature.new(), notes: [] }
+pub fn Printer.new(o: Options) -> Printer {
+    Printer { text: std.bytes.Bytes.new(), on_line: false, feature: mvt.StoredFeature.new(), grid: Grid.new(o), notes: [] }
 }
 
 /// Reads the layers of a tile and writes them.
@@ -56,6 +57,7 @@ priv fn Printer.push_layers(mut p: Printer, o: Options, tile: [u8], layers: [mvt
             p.text.push_str(", \"version\": ${layer.version}, \"extent\": ${layer.extent} }, \"features\": [\n")
         }
         first = false
+        p.grid.move_to(at, layer.extent)
         for i in 0..layer.features.len() {
             if nested && i > 0 { p.text.push_str(",\n") }
             if !nested && p.on_line { p.text.push_byte('\n') }

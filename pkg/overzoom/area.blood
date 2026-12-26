@@ -26,13 +26,7 @@ pub fn Area.read(source: str, text: [u8]) -> Area fails { Unreadable } {
 
 priv fn Area.from_rings(move rings: Vec<repair.Ring>) -> Area {
     let box: Option<geo.Box> = .None
-    for r in rings {
-        for p in r.points {
-            let wider: geo.Box = box ?? geo.Box { min: p, max: p }
-            wider.add(p)
-            box = .Some(wider)
-        }
-    }
+    for r in rings { geo.widen(mut box, r.points.view_of()) }
     let nowhere = geo.WorldPoint { x: 0, y: 0 }
     let points: Vec<Vec<geo.WorldPoint>> = [r.points.clone() for r in rings]
     let cutter: clip.Region = clip.Region.new(points)

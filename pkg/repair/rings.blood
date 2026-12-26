@@ -45,18 +45,21 @@ pub fn cut_to_box(points: [geo.WorldPoint], box: geo.Box) -> Vec<geo.WorldPoint>
 /// The part of `points` inside `box`, worked out as distances from `corner`. With `proper`, the ring also
 /// gets points where it crosses the sides of that.
 priv fn cut_ring(points: [geo.WorldPoint], corner: geo.WorldPoint, box: geo.Box, proper: Option<geo.Box>, mut crossings: Vec<geo.WorldPoint>) -> Vec<geo.WorldPoint> {
-    let ring: Vec<geo.WorldPoint> = []
-    for p in points { if ring.len() == 0 || ring[ring.len() - 1] != p { ring.push(p) } }
-    if ring.len() > 1 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
-    if ring.len() < 2 { return [] }
+    let out: Vec<Point> = Vec.with_capacity(points.len + 1)
+    for i in 0..points.len { if i == 0 || points[i - 1] != points[i] { out.push(Point.of(points[i], corner)) } }
+    if out.len() > 1 && points[0] == points[points.len - 1] { out.truncate(out.len() - 1) }
+    if out.len() < 2 { return [] }
     let sides: Sides = Sides.of(box, corner)
     let marked: Option<Sides> = if proper is .Some(b) { .Some(Sides.of(b, corner)) } else { .None }
     // With the closing point, a ring that starts inside still starts there once it is cut.
-    ring.push(ring[0])
-    let out: Vec<Point> = [Point.of(p, corner) for p in ring]
+    out.push(out[0])
+    let around: geo.Box = geo.Box.around(points)
+    let ends: Sides = Sides.of(around, corner)
     let crossed: Vec<Point> = []
     for edge in 0..4 {
         if out.len() == 0 { break }
+        // Most rings are past few sides, if any.
+        if sides.hold_all(ends, edge) && (marked is .None || (marked is .Some(tile) && tile.hold_all(ends, edge))) { continue }
         out = cut_at(out.view_of(), edge, sides, marked, mut crossed)
     }
     for p in crossed { crossings.push(p.rounded(corner)) }
@@ -113,7 +116,11 @@ struct Sides {
 
 fn Sides.of(box: geo.Box, corner: geo.WorldPoint) -> Sides { Sides { min: Point.of(box.min, corner), max: Point.of(box.max, corner) } }
 
+/// Whether all of what reaches from `ends.min` to `ends.max` is strictly inside `edge`.
+priv fn Sides.hold_all(s: Sides, ends: Sides, edge: u64) -> bool { s.hold(ends.min, edge) && s.hold(ends.max, edge) }
+
 /// Whether `p` is strictly inside `edge`: 0 top, 1 right, 2 bottom, 3 left.
+@inline
 fn Sides.hold(s: Sides, p: Point, edge: u64) -> bool {
     match edge {
         0 => p.y > s.min.y,

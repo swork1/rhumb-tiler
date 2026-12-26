@@ -20,12 +20,12 @@ priv fn union_of_tile(rings: [Vec<geo.TilePoint>], scale: i64) -> Vec<Vec<geo.Ti
     let given: Vec<Vec<At>> = [[At { x: p.x.to_i64(), y: p.y.to_i64() } for p in ring] for ring in rings]
     // Rounding a crossing to finer units moves the edges less. But if one is not at a whole tile unit,
     // rounding that again could make edges cross, so then all is done in tile units.
-    [[geo.TilePoint { x: at.x.to_i32(), y: at.y.to_i32() } for at in ring] for ring in union_in(given.view_of(), scale)]
+    [[geo.TilePoint { x: at.x.to_i32(), y: at.y.to_i32() } for at in ring] for ring in union_in(move given, scale)]
 }
 
 /// The same for rings in world units, which are fine enough as they are.
 pub fn union_of_world(rings: [Ring]) -> Vec<Ring> {
-    rings_from(union_in(places_of(rings).view_of(), 1))
+    rings_from(union_in(places_of(rings), 1))
 }
 
 /// The part of `rings` that is inside of the rings of `limit`, all in world units. It also makes them valid.
@@ -50,13 +50,13 @@ priv fn rings_from(rings: Vec<Vec<At>>) -> Vec<Ring> {
 }
 
 /// The union, swept in units `scale` times finer if the result allows it.
-priv fn union_in(rings: [Vec<At>], scale: i64) -> Vec<Vec<At>> {
-    if middle(rings) is .Some(m) {
-        let halves: Vec<Vec<At>> = union_in(rings[..m], scale)
-        halves.append_move(union_in(rings[m..], scale))
-        return union_whole(halves.view_of(), scale)
+priv fn union_in(move rings: Vec<Vec<At>>, scale: i64) -> Vec<Vec<At>> {
+    if middle(rings.view_of()) is .Some(m) {
+        let halves: Vec<Vec<At>> = union_in(rings.view_of()[..m].to_vec(), scale)
+        halves.append_move(union_in(rings.view_of()[m..].to_vec(), scale))
+        return union_whole(move halves, scale)
     }
-    union_whole(rings, scale)
+    union_whole(move rings, scale)
 }
 
 /// Where to split a polygon of many points: at the first outside ring in its second half. `None` if it
@@ -73,7 +73,7 @@ priv fn middle(rings: [Vec<At>]) -> Option<u64> {
     .None
 }
 
-priv fn goes_around_outside(ring: [At]) -> bool {
+fn goes_around_outside(ring: [At]) -> bool {
     let doubled: f64 = 0.0
     for i in 0..ring.len() {
         let a: At = ring[i]
@@ -83,30 +83,28 @@ priv fn goes_around_outside(ring: [At]) -> bool {
     doubled > 0.0
 }
 
-priv fn union_whole(rings: [Vec<At>], scale: i64) -> Vec<Vec<At>> {
-    let proper: Vec<Vec<At>> = proper_ones(rings)
-    if scale == 1 { return union_at(proper.view_of(), 1) ?? [] }
-    union_at(proper.view_of(), scale) ?? (union_at(proper.view_of(), 1) ?? [])
+priv fn union_whole(move rings: Vec<Vec<At>>, scale: i64) -> Vec<Vec<At>> {
+    let proper: Vec<Vec<At>> = proper_ones(move rings)
+    if scale > 1 && union_at(proper.view_of(), scale) is .Some(finer) { return finer }
+    union_at(proper.view_of(), 1) ?? []
 }
 
-priv fn proper_ones(rings: [Vec<At>]) -> Vec<Vec<At>> {
-    let proper: Vec<Vec<At>> = [without_repeats(ring.view_of()) for ring in rings]
-    proper.retain { ring => ring.len() >= 3 }
-    proper
-}
-
-/// A ring without the points that are at the same place as the one before.
-priv fn without_repeats(ring: [At]) -> Vec<At> {
-    let out: Vec<At> = ring.to_vec()
-    out.dedup()
-    while out.len() > 1 && out[0] == out[out.len() - 1] { out.truncate(out.len() - 1) }
-    out
+/// The rings without the points that are at the same place as the one before, if that leaves any area.
+priv fn proper_ones(move rings: Vec<Vec<At>>) -> Vec<Vec<At>> {
+    for ring in mut rings {
+        ring.dedup()
+        while ring.len() > 1 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
+    }
+    rings.retain { ring => ring.len() >= 3 }
+    rings
 }
 
 /// The union in units `scale` times finer, or `None` if one of its points is not at a whole unit.
 priv fn union_at(rings: [Vec<At>], scale: i64) -> Option<Vec<Vec<At>>> {
+    let finer: Vec<Vec<At>> = [[At { x: p.x * scale, y: p.y * scale } for p in ring] for ring in rings]
+    if finer.len() == 1 && plain(finer[0].view_of()) is .Some(ring) { return .Some([[At { x: p.x / scale, y: p.y / scale } for p in ring]]) }
     let outline = Outline.new()
-    for ring in rings { outline.add([At { x: p.x * scale, y: p.y * scale } for p in ring].view_of()) }
+    for ring in finer { outline.add(ring.view_of()) }
     drawn_by(move outline, scale)
 }
 

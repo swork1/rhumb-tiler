@@ -40,14 +40,16 @@ priv fn Outline.trace(mut out: Outline, line: [geo.WorldPoint], kept: Option<[bo
 }
 
 /// Adds the places where `s` crosses the edge of `box`, if the outline has those.
+@inline
 priv fn Outline.add_crossings(mut o: Outline, s: geo.Segment, box: geo.Box) {
-    if !o.crosses { return }
+    if !o.crosses || (box.reaches(s.from) && box.reaches(s.to)) { return }
     if s.cut(box) is .Some(inside) {
         if inside.from != s.from { o.add(inside.from, true) }
         if inside.to != s.to { o.add(inside.to, true) }
     }
 }
 
+@inline
 priv fn Outline.add(mut o: Outline, at: geo.WorldPoint, stays: bool) {
     o.points.push(at)
     o.kept.push(stays)

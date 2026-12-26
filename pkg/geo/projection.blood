@@ -75,14 +75,22 @@ priv fn from_middle(place: f64) -> f64 {
     std.num.clamp(meters * half / RADIUS / std.f64.PI + half, -FARTHEST, FARTHEST)
 }
 
-/// Undoes `place`: the input position of a place on the world grid. The place is in decimals so that one
-/// far outside the world still has a position.
-pub fn Projection.position(p: Projection, x: f64, y: f64) -> (f64, f64) {
+/// Undoes `place` for the first number of a position. Places are in decimals here so that one far outside the
+/// world still has a position.
+pub fn Projection.east(p: Projection, x: f64) -> f64 {
     let span: f64 = TILE_SPAN.to_f64()
-    let half: f64 = span / 2.0
     match p {
-        .Degrees => (360.0 * x / span - 180.0, std.f64.atan(std.f64.sinh(std.f64.PI * (1.0 - 2.0 * y / span))) * 180.0 / std.f64.PI),
-        .WebMeters => ((x - half) * std.f64.PI * RADIUS / half, (span - 1.0 - y - half) * std.f64.PI * RADIUS / half),
+        .Degrees => 360.0 * x / span - 180.0,
+        .WebMeters => (x - span / 2.0) * std.f64.PI * RADIUS / (span / 2.0),
+    }
+}
+
+/// The same for the second number.
+pub fn Projection.north(p: Projection, y: f64) -> f64 {
+    let span: f64 = TILE_SPAN.to_f64()
+    match p {
+        .Degrees => std.f64.atan(std.f64.sinh(std.f64.PI * (1.0 - 2.0 * y / span))) * 180.0 / std.f64.PI,
+        .WebMeters => (span - 1.0 - y - span / 2.0) * std.f64.PI * RADIUS / (span / 2.0),
     }
 }
 
@@ -103,6 +111,7 @@ pub fn tile_at(p: WorldPoint, z: u8) -> TileId {
 
 /// Position of `p` inside tile `t`, which is `2^detail` units across, rounded to nearest with exact
 /// halves away from zero. Points in the tile buffer land outside `0 .. 2^detail`.
+@inline
 pub fn local(p: WorldPoint, t: TileId, detail: u8) -> TilePoint {
     let shift: u8 = 32 - t.z - detail
     let span: i64 = TILE_SPAN >> t.z.to_i64()
@@ -116,12 +125,14 @@ pub fn local(p: WorldPoint, t: TileId, detail: u8) -> TilePoint {
 
 /// Rounds a tile-local position in world units to tile units at zoom `z`, with exact halves away
 /// from zero.
+@inline
 pub fn local_point(p: WorldPoint, z: u8, detail: u8) -> TilePoint {
     let shift: u8 = 32 - z - detail
     TilePoint { x: round_local(p.x, shift).to_i32(), y: round_local(p.y, shift).to_i32() }
 }
 
 /// Divides by `2^shift`, rounding exact halves away from zero.
+@inline
 fn round_local(v: i64, shift: u8) -> i64 {
     if shift == 0 {
         return v
@@ -141,6 +152,7 @@ priv fn wrap(v: i64, m: i64) -> i64 {
 }
 
 /// `a / b` rounded down, for `b > 0`.
+@inline
 fn floor_div(a: i64, b: i64) -> i64 {
     let q: i64 = a / b
     if a < 0 && a % b != 0 { q - 1 } else { q }

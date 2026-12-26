@@ -25,8 +25,7 @@ pub fn Features.is_too_wide_at(fs: Features, z: u8, maxzoom: u8) -> bool {
 /// How far `points` reach, across or down. Near the antimeridian that is the whole world, because they get
 /// copies on the other side.
 priv fn Features.width_of(fs: Features, points: [geo.WorldPoint]) -> i64 {
-    let around = geo.Box { min: points[0], max: points[0] }
-    for p in points { around.add(p) }
+    let around: geo.Box = geo.Box.around(points)
     let reach: i64 = fs.grid.reach(0)
     let across: i64 = if fs.grid.root is .None && (around.min.x <= reach || around.max.x >= geo.TILE_SPAN - reach) { geo.TILE_SPAN } else { around.max.x - around.min.x }
     std.num.max(across, around.max.y - around.min.y)

@@ -5,6 +5,7 @@ namespace clip
 pub struct Drawn {
     tile: geo.TileId,
     detail: u8,
+    corner: geo.WorldPoint,
     points: Vec<geo.TilePoint>,
     /// Where each point was before rounding.
     places: Vec<geo.WorldPoint>,
@@ -14,7 +15,7 @@ pub struct Drawn {
     course: Course,
 }
 
-pub fn Drawn.new() -> Drawn { Drawn { tile: geo.TileId { z: 0, x: 0, y: 0 }, detail: 0, points: [], places: [], lines: [], follows: .None, course: Course.new() } }
+pub fn Drawn.new() -> Drawn { Drawn { tile: geo.TileId { z: 0, x: 0, y: 0 }, detail: 0, corner: geo.WorldPoint { x: 0, y: 0 }, points: [], places: [], lines: [], follows: .None, course: Course.new() } }
 
 /// How many lines there are.
 pub fn Drawn.len(d: Drawn) -> u64 { d.lines.len() }
@@ -41,16 +42,18 @@ pub fn Drawn.begin(mut d: Drawn, tile: geo.TileId, detail: u8) {
     d.course = Course.new()
     d.tile = tile
     d.detail = detail
+    d.corner = geo.Box.from_tile(tile).min
 }
 
 /// Adds the next point, which can start a line. A line that rounding shrinks to a dot is left out, and
 /// one that then goes on where the last one ended becomes part of it.
+@inline
 pub fn Drawn.add(mut d: Drawn, place: geo.WorldPoint, starts: bool) {
     if starts { d.drop_dot() }
     if d.follows is .Some(_) { d.course.add(place, starts) }
-    let at: geo.TilePoint = geo.local(place, d.tile, d.detail)
+    let at: geo.TilePoint = geo.local_point(geo.WorldPoint { x: place.x - d.corner.x, y: place.y - d.corner.y }, d.tile.z, d.detail)
     let end: u64 = d.points.len()
-    if end > 0 && d.points[end - 1] == at { return }
+    if end > 0 && d.points[end - 1].x == at.x && d.points[end - 1].y == at.y { return }
     if starts { d.lines.push(Line { from: end, to: end }) }
     d.points.push(at)
     d.places.push(place)

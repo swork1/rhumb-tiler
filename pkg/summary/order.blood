@@ -2,13 +2,4 @@
 namespace summary
 
 /// Compares two texts by their bytes.
-pub fn compare_str(a: str, b: str) -> std.Ordering {
-    let n: u64 = std.num.min(a.len(), b.len())
-    for i in 0..n {
-        let ca: u8 = a.byte(i)
-        let cb: u8 = b.byte(i)
-        if ca < cb { return .Less }
-        if ca > cb { return .Greater }
-    }
-    if a.len() < b.len() { .Less } else if a.len() > b.len() { .Greater } else { .Equal }
-}
+pub fn compare_str(a: str, b: str) -> std.Ordering { std.bytes.cmp(std.bytes.of_str(a), std.bytes.of_str(b)) }

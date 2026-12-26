@@ -19,6 +19,8 @@ pub struct TileRow {
 /// An MBTiles file being written. `close` it on every path, or the compiler objects.
 pub linear struct Writer {
     db: bsqlite.Database,
+    /// What adds a row to `map`, and one to `images`.
+    inserts: Vec<bsqlite.Statement>,
     /// How many tiles it has stored.
     pub count: u64,
     /// The last rows of `map` and `images` that were there before, if it adds to a tileset.
@@ -38,11 +40,10 @@ pub struct AlreadyThere {
 
 /// Creates a new MBTiles file with Tippecanoe's schema and no tiles yet.
 pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.Error } {
-    let w = Writer { db: bsqlite.Database.open_writer(path, "")?, count: 0, before: .None }
+    let w = Writer { db: bsqlite.Database.open_writer(path, "")?, inserts: [], count: 0, before: .None }
     errdefer Writer.close(move w)
-    for sql in [CREATE_METADATA, CREATE_MAP, CREATE_IMAGES, CREATE_TILES_VIEW, "BEGIN"] {
-        let _ = w.db.exec(sql)?
-    }
+    for sql in [CREATE_METADATA, CREATE_MAP, CREATE_IMAGES, CREATE_TILES_VIEW] { let _ = w.db.exec(sql)? }
+    w.begin()?
     w
 }
 
@@ -50,13 +51,37 @@ pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.E
 /// `finish`.
 pub fn Writer.extend(path: str) -> Writer needs { std.sys.Fs } fails { bsqlite.Error, NotOurs } {
     let db = bsqlite.Database.open_writer(path, "") catch { bsqlite.Error.Unsupported => fail NotOurs {}, _ => ? }
-    let w = Writer { db: move db, count: 0, before: .None }
+    let w = Writer { db: move db, inserts: [], count: 0, before: .None }
     errdefer Writer.close(move w)
     let view: Vec<bsqlite.OutRow> = w.db.query_params("SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'tiles' AND sql = ?", [bsqlite.OwnedVal.text(CREATE_TILES_VIEW)])?.rows
     if view.len() == 0 { fail NotOurs {} }
-    let _ = w.db.exec("BEGIN")?
     w.before = .Some((w.last_row("map")?, w.last_row("images")?))
+    w.begin()?
     w
+}
+
+/// Gets ready to add tiles. Reading the SQL only once saves much of the time that small tiles take.
+priv fn Writer.begin(mut w: Writer) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = w.db.exec("BEGIN")?
+    w.inserts.push(w.db.prepare("INSERT INTO map (zoom_level, tile_column, tile_row, tile_id) VALUES (?, ?, ?, ?)")?)
+    w.inserts.push(w.db.prepare("INSERT INTO images (zoom_level, tile_data, tile_id) VALUES (?, ?, ?)")?)
+}
+
+/// Ends a statement of `db`. Saving reports what goes wrong with the file, so this does not.
+priv fn end(move s: bsqlite.Statement, mut db: bsqlite.Database) needs { std.sys.Fs } {
+    match move bsqlite.Statement.finish(move s, mut db) {
+        .Closed => {}
+        .Failed(_) => {}
+        // Only for a statement of another database, which there is none of.
+        .WrongOwner(same) => end(move same, mut db)
+    }
+}
+
+/// Runs a statement with these values.
+priv fn run(mut s: bsqlite.Statement, mut db: bsqlite.Database, values: [bsqlite.OwnedVal]) needs { std.sys.Fs } fails { bsqlite.Error } {
+    for i in 0..values.len() { s.bind(i.to_u32() + 1, values[i])? }
+    let _ = s.step(mut db)?
+    s.reset(mut db)?
 }
 
 priv fn Writer.last_row(mut w: Writer, table: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
@@ -72,18 +97,10 @@ pub fn Writer.add_tile(mut w: Writer, t: TileRow) needs { std.sys.Fs } fails { b
             fail AlreadyThere { at: Place { z: t.z, x: t.x, y: t.y } }
         }
     }
-    let id: str = tile_id(t.z, t.x, t.y)
-    let _ = w.db.exec_params("INSERT INTO map (zoom_level, tile_column, tile_row, tile_id) VALUES (?, ?, ?, ?)", [
-        bsqlite.OwnedVal.Int(t.z.to_i64()),
-        bsqlite.OwnedVal.Int(t.x.to_i64()),
-        bsqlite.OwnedVal.Int(tms_row(t.z, t.y).to_i64()),
-        bsqlite.OwnedVal.text(id),
-    ])?
-    let _ = w.db.exec_params("INSERT INTO images (zoom_level, tile_data, tile_id) VALUES (?, ?, ?)", [
-        bsqlite.OwnedVal.Int(t.z.to_i64()),
-        bsqlite.OwnedVal.Blob(t.data.clone()),
-        bsqlite.OwnedVal.text(id),
-    ])?
+    let id = bsqlite.OwnedVal.text(tile_id(t.z, t.x, t.y))
+    let zoom = bsqlite.OwnedVal.Int(t.z.to_i64())
+    run(mut w.inserts[0], mut w.db, [zoom.clone(), bsqlite.OwnedVal.Int(t.x.to_i64()), bsqlite.OwnedVal.Int(tms_row(t.z, t.y).to_i64()), id.clone()])?
+    run(mut w.inserts[1], mut w.db, [zoom, bsqlite.OwnedVal.Blob(t.data.clone()), id])?
     w.count += 1
 }
 
@@ -119,6 +136,7 @@ pub fn Writer.finish(mut w: Writer, metadata: [Entry]) needs { std.sys.Fs } fail
 
 /// Closes the file. Tiles added since `create` are lost unless `finish` succeeded.
 pub fn Writer.close(move w: Writer) needs { std.sys.Fs } {
-    let Writer { db, .. } = move w
+    let Writer { db, inserts, .. } = move w
+    for s in move inserts { end(move s, mut db) }
     bsqlite.Database.close(move db)
 }

@@ -7,13 +7,11 @@ namespace build
 struct TileCuts {
     /// Points, lines and polygons alike.
     raw: RawShapes,
-    /// Where each feature comes in the input.
-    sequence: Vec<u32>,
     /// How many of the shapes in `raw` are done.
     done: u64,
 }
 
-fn TileCuts.none() -> TileCuts { TileCuts { raw: RawShapes.new(), sequence: [], done: 0 } }
+fn TileCuts.none() -> TileCuts { TileCuts { raw: RawShapes.new(), done: 0 } }
 
 /// Goes past the next tile that holds anything, and returns it.
 fn TileCuts.next(mut c: TileCuts) -> Option<u64> {
@@ -71,23 +69,15 @@ fn cut_features(features: Features, z: u8, grids: Grids) -> ZoomTiles {
     looks.sort()
     raw.append(lines.raw)
     raw.sort()
-    let cuts = TileCuts { raw: move raw, sequence: features.input_order(), done: 0 }
+    let cuts = TileCuts { raw: move raw, done: 0 }
     ZoomTiles { z, grids, placements: [], lines: move lines, polygons: Polygons.new(z, grids, .None, false), looks: move looks, filtered: move filtered, cuts: move cuts, done: 0, fullest: .None, most: 0, thinned_out: 0, tiny_polygons: 0, goes_on }
-}
-
-/// For each feature in geographic order, where it comes in the input.
-priv fn Features.input_order(fs: Features) -> Vec<u32> {
-    let ranks: Vec<u32> = [i.to_u32() for i in 0..fs.items.len()]
-    ranks.sort_by_key(|r| fs.at(r))
-    let out: Vec<u32> = Vec.filled(ranks.len(), 0)
-    for i in 0..ranks.len() { out[ranks[i].to_u64()] = i.to_u32() }
-    out
 }
 
 /// The features of `tile` as GeoJSON, one to a line.
 fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     let standings = Standings.new(features, t.z)
+    let places = geojson.InWorld.whole(features.projection)
     for rank in t.looks.ranks_in(tile) {
         let item: Item = features.items[rank.to_u64()]
         let head: Head = features.head(item.at)
@@ -103,12 +93,12 @@ fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -
         mvt.push_quoted(mut out, std.bytes.of_str(features.layers[features.places[head.layer.to_u64()].to_u64()].name))
         out.push_str(if dropped { ", \"dropped\": true" } else { ", \"dropped\": false" })
         if features.uses_places() { push_number(mut out, "index", "${item.key}") }
-        push_number(mut out, "sequence", "${t.cuts.sequence[rank.to_u64()]}")
+        push_number(mut out, "sequence", "${features.came_at(rank)}")
         push_number(mut out, "extent", "${features.extent_of(rank)}")
         out.push_str(" }, \"properties\": {")
         features.push_properties(mut out, head, t.filtered.hidden_from(rank))
         out.push_str(" }, \"geometry\": {")
-        geojson.push_geometry(mut out, mvt.geometry_code(head.kind()), steps_of(parts, head.kind()), geojson.InWorld.whole(features.projection))
+        geojson.push_geometry(mut out, mvt.geometry_code(head.kind()), steps_of(parts, head.kind()), mut places)
         out.push_str(" } }\n")
     }
     out

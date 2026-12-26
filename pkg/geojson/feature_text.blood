@@ -27,18 +27,22 @@ pub fn push_attribute(mut out: std.bytes.Bytes, name: [u8], value: mvt.StoredVal
 /// How to write the places in a geometry.
 pub trait Places {
     /// Writes one place, as two numbers with a comma between them.
-    fn push_place(p: Self, mut out: std.bytes.Bytes, s: mvt.Step);
+    fn push_place(mut p: Self, mut out: std.bytes.Bytes, s: mvt.Step);
 }
 
 /// Places in a tile, written as longitude and latitude or in the meters of a web map.
-@derive(Copy)
 pub struct InWorld {
     projection: geo.Projection,
     /// The north-west corner of the tile and the size of a tile unit, on the world grid.
     left: f64,
     top: f64,
     unit: f64,
+    /// Rows, and how far north each is. Many places are in the same rows, and working one out is slow.
+    rows: Vec<(f64, f64)>,
 }
+
+/// How many rows to remember.
+const ROWS: u64 = 4096
 
 /// For `tile`, which is `extent` units across.
 pub fn InWorld.of(projection: geo.Projection, tile: geo.TileId, extent: u32) -> InWorld {
@@ -48,27 +52,38 @@ pub fn InWorld.of(projection: geo.Projection, tile: geo.TileId, extent: u32) -> 
         left: (tile.x.to_i64() * span).to_f64(),
         top: (tile.y.to_i64() * span).to_f64(),
         unit: (span / extent.to_i64()).to_f64(),
+        rows: [],
     }
 }
 
+/// Goes on to another tile.
+pub fn InWorld.move_to(mut p: InWorld, tile: geo.TileId, extent: u32) {
+    let rows: Vec<(f64, f64)> = std.mem.take(mut p.rows)
+    p = InWorld.of(p.projection, tile, extent)
+    p.rows = move rows
+}
+
 /// For places in world units.
-pub fn InWorld.whole(projection: geo.Projection) -> InWorld { InWorld { projection, left: 0.0, top: 0.0, unit: 1.0 } }
+pub fn InWorld.whole(projection: geo.Projection) -> InWorld { InWorld { projection, left: 0.0, top: 0.0, unit: 1.0, rows: [] } }
 
 impl Places for InWorld {
-    fn push_place(p: InWorld, mut out: std.bytes.Bytes, s: mvt.Step) {
-        let (east, north) = p.projection.position(p.left + p.unit * s.x.to_f64(), p.top + p.unit * s.y.to_f64())
-        mvt.push_fixed(mut out, east)
+    fn push_place(mut p: InWorld, mut out: std.bytes.Bytes, s: mvt.Step) {
+        if p.rows.len() == 0 { p.rows = Vec.filled(ROWS, (std.f64.NAN, 0.0)) }
+        let y: f64 = p.top + p.unit * s.y.to_f64()
+        let slot: u64 = s.y.to_u64() & (ROWS - 1)
+        if p.rows[slot].0 != y { p.rows[slot] = (y, p.projection.north(y)) }
+        mvt.push_fixed(mut out, p.projection.east(p.left + p.unit * s.x.to_f64()))
         out.push_str(", ")
-        mvt.push_fixed(mut out, north)
+        mvt.push_fixed(mut out, p.rows[slot].1)
     }
 }
 
 /// Writes the inside of a geometry. `kind` is as in tiles: 1 for points, 2 for lines, and 3 for polygons.
-pub fn push_geometry<P: Places>(mut out: std.bytes.Bytes, kind: u64, steps: [mvt.Step], places: P) {
+pub fn push_geometry<P: Places>(mut out: std.bytes.Bytes, kind: u64, steps: [mvt.Step], mut places: P) {
     match kind {
-        1 => push_points(mut out, places, steps),
-        2 => push_lines(mut out, places, steps),
-        3 => push_polygons(mut out, places, rings_of(steps)),
+        1 => push_points(mut out, mut places, steps),
+        2 => push_lines(mut out, mut places, steps),
+        3 => push_polygons(mut out, mut places, rings_of(steps)),
         // Nothing is known about other kinds.
         _ => out.push_str(" "),
     }
@@ -88,47 +103,47 @@ pub fn starts_with_hole(steps: [mvt.Step]) -> bool {
     rings.len() > 0 && !rings[0].outer
 }
 
-priv fn push_points<P: Places>(mut out: std.bytes.Bytes, places: P, steps: [mvt.Step]) {
+priv fn push_points<P: Places>(mut out: std.bytes.Bytes, mut places: P, steps: [mvt.Step]) {
     if steps.len() == 1 {
         out.push_str(" \"type\": \"Point\", \"coordinates\": ")
-        push_one(mut out, places, steps[0])
+        push_one(mut out, mut places, steps[0])
         return
     }
     out.push_str(" \"type\": \"MultiPoint\", \"coordinates\": ")
-    push_list(mut out, places, steps)
+    push_list(mut out, mut places, steps)
 }
 
-priv fn push_one<P: Places>(mut out: std.bytes.Bytes, places: P, s: mvt.Step) {
+priv fn push_one<P: Places>(mut out: std.bytes.Bytes, mut places: P, s: mvt.Step) {
     out.push_str("[ ")
     places.push_place(mut out, s)
     out.push_str(" ]")
 }
 
 /// Writes places between square brackets.
-priv fn push_list<P: Places>(mut out: std.bytes.Bytes, places: P, steps: [mvt.Step]) {
+priv fn push_list<P: Places>(mut out: std.bytes.Bytes, mut places: P, steps: [mvt.Step]) {
     out.push_byte('[')
     for i in 0..steps.len() {
         out.push_str(if i > 0 { ", " } else { " " })
-        push_one(mut out, places, steps[i])
+        push_one(mut out, mut places, steps[i])
     }
     out.push_str(" ]")
 }
 
-priv fn push_lines<P: Places>(mut out: std.bytes.Bytes, places: P, steps: [mvt.Step]) {
+priv fn push_lines<P: Places>(mut out: std.bytes.Bytes, mut places: P, steps: [mvt.Step]) {
     let starts: Vec<u64> = []
     for i in 0..steps.len() {
         if steps[i].action == .Move { starts.push(i) }
     }
     if starts.len() < 2 {
         out.push_str(" \"type\": \"LineString\", \"coordinates\": ")
-        push_list(mut out, places, steps)
+        push_list(mut out, mut places, steps)
         return
     }
     out.push_str(" \"type\": \"MultiLineString\", \"coordinates\": [")
     for i in 0..starts.len() {
         out.push_str(if i > 0 { ", " } else { " " })
         let from: u64 = if i > 0 { starts[i] } else { 0 }
-        push_list(mut out, places, steps[from..if i + 1 < starts.len() { starts[i + 1] } else { steps.len() }])
+        push_list(mut out, mut places, steps[from..if i + 1 < starts.len() { starts[i + 1] } else { steps.len() }])
     }
     out.push_str(" ]")
 }
@@ -165,7 +180,7 @@ priv fn twice_area(ring: [mvt.Step]) -> f64 {
 }
 
 /// Writes rings as polygons. Each outer ring starts one, and the inner rings after it are its holes.
-priv fn push_polygons<P: Places>(mut out: std.bytes.Bytes, places: P, rings: Vec<RingSteps>) {
+priv fn push_polygons<P: Places>(mut out: std.bytes.Bytes, mut places: P, rings: Vec<RingSteps>) {
     let several: bool = false
     for i in 1..rings.len() {
         if rings[i].outer { several = true }
@@ -174,7 +189,7 @@ priv fn push_polygons<P: Places>(mut out: std.bytes.Bytes, places: P, rings: Vec
     if rings.len() == 0 { out.push_str(" [ ]") }
     for i in 0..rings.len() {
         out.push_str(if i == 0 { " " } else if rings[i].outer { " ], [ " } else { ", " })
-        push_list(mut out, places, rings[i].steps)
+        push_list(mut out, mut places, rings[i].steps)
     }
     out.push_str(if several { " ] ]" } else { " ]" })
 }

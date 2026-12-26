@@ -76,7 +76,6 @@ fn Shape.new() -> Shape { Shape { points: [], lines: clip.Pieces.new(), rings: [
 fn Shape.read(mut s: Shape, fs: Features, head: Head) {
     if head.kind() == .Point {
         fs.read_points(head, mut s.points)
-        for p in mut s.points { p = fs.grid.snap(p) }
         return
     }
     s.points.clear()

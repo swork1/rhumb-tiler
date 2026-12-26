@@ -9,10 +9,10 @@ struct Labels {
     spots: Vec<LabelSpot>,
 }
 
-/// The label of the feature that is packed at `at`.
+/// The label of the feature that `comes` after so many others.
 @derive(Copy)
 priv struct LabelSpot {
-    at: u64,
+    came: u32,
     key: u64,
 }
 
@@ -21,16 +21,16 @@ fn Labels.new() -> Labels { Labels { wanted: false, spots: [] } }
 /// Draws polygons as labels. Call this before adding features.
 pub fn Features.label_polygons(mut fs: Features) { fs.labels.wanted = true }
 
-/// Finds the place for the label of the polygon packed at `at`.
-fn Features.note_label(mut fs: Features, at: u64, rings: Vec<repair.Ring>) {
-    if fs.labels.wanted { fs.labels.spots.push(LabelSpot { at, key: label_key(rings, fs.grid) }) }
+/// Finds the place for the label of the polygon that is added next.
+fn Features.note_label(mut fs: Features, rings: Vec<repair.Ring>) {
+    if fs.labels.wanted { fs.labels.spots.push(LabelSpot { came: fs.items.len().to_u32(), key: label_key(rings, fs.grid) }) }
 }
 
 /// That place. What a command gave back has none. As in Tippecanoe, its labels go around the corner of the world.
 priv fn Features.label_of(fs: Features, rank: u32) -> geo.WorldPoint {
-    let at: u64 = fs.at(rank)
-    let i: u64 = fs.labels.spots.view_of().partition_point(|s: LabelSpot| -> bool { s.at < at })
-    let has: bool = !fs.is_remade() && i < fs.labels.spots.len() && fs.labels.spots[i].at == at
+    let came: u32 = fs.came_at(rank)
+    let i: u64 = fs.labels.spots.view_of().partition_point(|s: LabelSpot| -> bool { s.came < came })
+    let has: bool = !fs.is_remade() && i < fs.labels.spots.len() && fs.labels.spots[i].came == came
     fs.grid.curve.position(if has { fs.labels.spots[i].key } else { 0 })
 }
 

@@ -2,6 +2,7 @@
 namespace mvt
 
 /// Appends `value` as a base-128 varint.
+@inline
 pub fn push_varint(mut out: std.bytes.Bytes, value: u64) {
     let v = value
     while v >= 0x80 {
@@ -12,6 +13,7 @@ pub fn push_varint(mut out: std.bytes.Bytes, value: u64) {
 }
 
 /// Reads a varint at `at` and moves `at` past it. The bytes must come from `push_varint`.
+@inline
 pub fn read_varint(bytes: [u8], mut at: u64) -> u64 {
     let value: u64 = 0
     let shift: u64 = 0
@@ -25,20 +27,14 @@ pub fn read_varint(bytes: [u8], mut at: u64) -> u64 {
 }
 
 /// Zigzag encoding: small negative numbers stay small.
+@inline
 pub fn zigzag(value: i64) -> u64 {
-    if value >= 0 {
-        value.to_u64() * 2
-    } else {
-        // Adding first keeps the most negative number in range.
-        (0 - (value + 1)).to_u64() * 2 + 1
-    }
+    ((value << 1) ^ (value >> 63)).to_u64()
 }
 
 /// Undoes `zigzag`.
-pub fn unzigzag(value: u64) -> i64 {
-    let half: i64 = (value >> 1).to_i64()
-    if value & 1 == 0 { half } else { -half - 1 }
-}
+@inline
+pub fn unzigzag(value: u64) -> i64 { (value >> 1).to_i64() ^ -(value & 1).to_i64() }
 
 /// Appends the key of field `field` with wire type `wire`.
 pub fn push_tag(mut out: std.bytes.Bytes, field: u64, wire: u64) {

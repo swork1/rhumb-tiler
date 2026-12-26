@@ -13,9 +13,38 @@ pub enum DrawOrder {
 pub fn Features.sort(mut fs: Features, order: DrawOrder) {
     fs.order = order
     fs.name_layers()
-    fs.items.sort_by { (a: Item, b: Item) -> std.Ordering => a.key.cmp(b.key) }
+    fs.sort_items()
+    fs.filter_once()
     fs.measure()
 }
+
+/// Features that take more bytes than this on average stay where they are when they are sorted.
+const BIG: u64 = 256
+
+/// Puts features in geographic order, and packs small ones again in it. Tiles look at them in that order, which is
+/// much faster when they are next to each other. With big ones that makes no difference, but takes much memory.
+priv fn Features.sort_items(mut fs: Features) {
+    let starts: Vec<u64> = [item.at for item in fs.items]
+    let small: bool = fs.packed.len() <= BIG * fs.items.len()
+    starts.push(fs.packed.len())
+    for i in 0..fs.items.len() { fs.items[i].at = i }
+    fs.items.sort_unstable_by { (a: Item, b: Item) -> std.Ordering => if a.key != b.key { a.key.cmp(b.key) } else { a.at.cmp(b.at) } }
+    fs.came = [item.at.to_u32() for item in fs.items]
+    if !small {
+        for item in mut fs.items { item.at = starts[item.at] }
+        return
+    }
+    let packed = std.bytes.Bytes.with_capacity(fs.packed.len())
+    for item in mut fs.items {
+        let number: u64 = item.at
+        item.at = packed.len()
+        packed.push_bytes(fs.packed.view_of()[starts[number]..starts[number + 1]])
+    }
+    fs.packed = packed
+}
+
+/// Where the feature at `rank` comes in the input.
+fn Features.came_at(fs: Features, rank: u32) -> u32 { fs.came[rank.to_u64()] }
 
 /// Puts layers in order of name, and names the attributes that tiles work out.
 fn Features.name_layers(mut fs: Features) {
