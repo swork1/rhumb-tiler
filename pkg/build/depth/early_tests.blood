@@ -43,7 +43,7 @@ test "a tile right inside one where the map ended can be the fullest" {
     fs.sort(.Geographic)
     fs.depth.ended.add(geo.TileId { z: 1, x: 1, y: 0 })
     let tiles = place_features(mut fs, ZoomRange { min: 0, max: 2 }, 2)
-    assert tiles.is_past_end(fs) && tiles.placements.len() == 0
+    assert tiles.is_past_end(fs) && tiles.placements.end() == 0
     tiles.count_past_end(mut fs)
     assert tiles.fullest == .Some(geo.TileId { z: 2, x: 3, y: 1 })
 }

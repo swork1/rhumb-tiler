@@ -1,0 +1,101 @@
+/// Sorting many small features without ever holding all of them twice. While they are read, each batch is sorted
+/// and packed in pieces. In the end the batches are merged, and every piece goes as soon as it is used up.
+namespace build
+
+/// How many bytes of features make a batch, and about how many a piece of one has.
+const BATCH: u64 = 67_108_864
+const PIECE: u64 = 1_048_576
+
+/// How many pieces are used up before their memory goes back to the system.
+const SPENT: u64 = 32
+
+/// Features in geographic order. Each is packed as: how far its key is from the one before, its number in the
+/// input, its size, and the feature.
+struct Batch {
+    pieces: Vec<std.bytes.Bytes> = [],
+    /// The key of the feature that comes next, or nothing at the end. Then where the rest of it is.
+    key: Option<u64> = .None,
+    piece: u64 = 0,
+    at: u64 = 0,
+}
+
+/// Whether features take so few bytes on average that sorting them is worth it.
+fn Features.has_small(fs: Features) -> bool { fs.packed.len() <= 256 * fs.items.len() }
+
+/// Ends the batch if it is full. Call this after adding a feature.
+@inline
+fn Features.end_full_batch(mut fs: Features) { if fs.packed.len() >= fs.batch && fs.has_small() { fs.end_batch() } }
+
+/// Makes a batch of the features added since the last one.
+fn Features.end_batch(mut fs: Features) {
+    let starts: Vec<u64> = fs.number_items()
+    let b = Batch {}
+    let piece = std.bytes.Bytes.with_capacity(PIECE)
+    let before: u64 = 0
+    for item in fs.items {
+        let feature: [u8] = fs.packed.view_of()[starts[item.at]..starts[item.at + 1]]
+        if piece.len() + feature.len() > PIECE && piece.len() > 0 { b.pieces.push(std.mem.replace(mut piece, std.bytes.Bytes.with_capacity(PIECE))) }
+        mvt.push_varint(mut piece, item.key - before)
+        mvt.push_varint(mut piece, fs.batched + item.at)
+        mvt.push_varint(mut piece, feature.len())
+        piece.push_bytes(feature)
+        before = item.key
+    }
+    b.pieces.push(move piece)
+    b.read_key(0)
+    fs.batches.push(move b)
+    fs.batched += fs.items.len()
+    fs.items.clear()
+    fs.packed.clear()
+}
+
+/// Replaces the features with those of all batches.
+fn Features.merge_batches(mut fs: Features) {
+    let batches: Vec<Batch> = std.mem.take(mut fs.batches)
+    let size: u64 = 0
+    for b in batches { for piece in b.pieces { size += piece.len() } }
+    fs.packed = std.bytes.Bytes.with_capacity(size)
+    fs.items = Vec.with_capacity(fs.batched)
+    fs.came = Vec.with_capacity(fs.batched)
+    fs.batched = 0
+    let spent: u64 = 0
+    loop {
+        // Of those with the same key, the first in the input comes first.
+        let first: Option<(u64, u64)> = .None
+        for i in 0..batches.len() {
+            let .Some(key) = batches[i].key else { continue }
+            if first is .Some(f) && f.0 <= key { continue }
+            first = .Some((key, i))
+        }
+        let .Some((key, i)) = first else { break }
+        fs.items.push(Item { key, at: fs.packed.len() })
+        fs.came.push(batches[i].take(mut fs.packed, key, mut spent).to_u32())
+        if spent == SPENT {
+            let _ = std.mem.trim_heap()
+            spent = 0
+        }
+    }
+}
+
+/// Adds the next feature, which has this key, to `out`. Returns its number.
+priv fn Batch.take(mut b: Batch, mut out: std.bytes.Bytes, key: u64, mut spent: u64) -> u64 {
+    let packed: [u8] = b.pieces[b.piece].view_of()
+    let next: u64 = b.at
+    let number: u64 = mvt.read_varint(packed, mut next)
+    let size: u64 = mvt.read_varint(packed, mut next)
+    out.push_bytes(packed[next..next + size])
+    b.at = next + size
+    if b.at == packed.len() {
+        b.pieces[b.piece] = std.bytes.Bytes.new()
+        b.piece += 1
+        b.at = 0
+        spent += 1
+    }
+    b.read_key(key)
+    number
+}
+
+/// Reads the key of the next feature, which comes after `before`.
+priv fn Batch.read_key(mut b: Batch, before: u64) {
+    b.key = if b.piece < b.pieces.len() { .Some(before + mvt.read_varint(b.pieces[b.piece].view_of(), mut b.at)) } else { .None }
+}

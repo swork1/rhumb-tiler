@@ -36,9 +36,10 @@ pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
 /// is the zoom, made from `features`.
 pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
     if features.depth.most is .Some(_) && features.commands.before is .None { return f.next_or_last(mut tiles, mut features)? }
-    while tiles.done < tiles.placements.len() {
-        let next: u64 = tiles.done + tiles.placements_from(tiles.done).len()
-        let packed: Option<Packed> = f.fit_next(tile_id(f.z, tiles.placements[tiles.done].tile), tiles.grids, mut tiles, mut features)?
+    while tiles.done < tiles.placements.end() {
+        let next: u64 = tiles.done
+        tiles.placements.pass_tile(mut next)
+        let packed: Option<Packed> = f.fit_next(tile_id(f.z, tiles.placements.tile(tiles.done)), tiles.grids, mut tiles, mut features)?
         tiles.done = next
         if packed is .Some(p) { return .Some(p) }
     }
@@ -203,7 +204,7 @@ priv fn ZoomFit.count_undrawn(mut f: ZoomFit, mut tiles: ZoomTiles, mut features
         if tiles.go_to(tile_id(f.z, tile)) { continue }
         f.count(tiles.draw_from(tile, [], features, f.after, f.room(), false), tiles, mut features)
     }
-    tiles.done = tiles.placements.len()
+    tiles.done = tiles.placements.end()
 }
 
 fn ZoomFit.note_too_big(mut f: ZoomFit, big: TooBig) {

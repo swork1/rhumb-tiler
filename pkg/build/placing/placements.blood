@@ -1,0 +1,90 @@
+/// What the tiles of one zoom draw, by tile. That can fill most of the memory, so it is packed small and stays
+/// where it is. Features next to each other are mostly in the same tile, so only whole runs of them are sorted.
+namespace build
+
+/// One point in one tile, or all that one tile draws of a line. `rank` is the feature's place in
+/// geographic order.
+@derive(Copy)
+struct Placement {
+    tile: u64,
+    rank: u32,
+    /// The place of its layer in the tileset.
+    layer: u32,
+    /// The position of a point, packed, or where the line starts in `Lines`.
+    at: u64,
+}
+
+struct Placements {
+    /// In geographic order.
+    list: Vec<Stored> = [],
+    /// Sorted by tile, then by layer, then as in `list`, once `sort` has been called.
+    runs: Vec<Run> = [],
+}
+
+/// A placement without what its run has. `high` and `low` are the halves of `at`.
+@derive(Copy)
+struct Stored {
+    rank: u32,
+    high: u32,
+    low: u32,
+}
+
+/// Placements next to each other in one layer of one tile.
+@derive(Copy)
+struct Run {
+    group: Group,
+    count: u32,
+    from: u64,
+}
+
+/// With memory set aside for this many, which costs nothing before it is used.
+fn Placements.for_features(count: u64) -> Placements { Placements { list: Vec.with_capacity(count) } }
+
+@inline
+fn Placements.push(mut p: Placements, new: Placement) {
+    let last: u64 = p.runs.len()
+    if last > 0 && p.runs[last - 1].group == new.group() && p.runs[last - 1].count < std.u32.MAX {
+        p.runs[last - 1].count += 1
+    } else {
+        p.runs.push(Run { group: new.group(), count: 1, from: p.list.len() })
+    }
+    p.list.push(Stored { rank: new.rank, high: (new.at >> 32).to_u32(), low: (new.at & 0xffffffff).to_u32() })
+}
+
+fn Placements.sort(mut p: Placements) {
+    p.runs.sort_by { (a: Run, b: Run) -> std.Ordering => a.group.compare(b.group) }
+}
+
+/// How many runs there are, which is where the last tile ends.
+fn Placements.end(p: Placements) -> u64 { p.runs.len() }
+
+/// The tile of a run.
+fn Placements.tile(p: Placements, run: u64) -> u64 { p.runs[run].group.tile }
+
+/// The first run of this tile, or of the one after it if this one draws nothing.
+fn Placements.find(p: Placements, tile: u64) -> u64 { p.runs.view_of().partition_point(|r: Run| -> bool { r.group.tile < tile }) }
+
+/// Everything in the tile whose first run is `next`, by layer and in the order it is drawn. Goes past it.
+fn Placements.take_tile(p: Placements, mut next: u64, features: Features) -> Vec<Placement> {
+    let first: u64 = next
+    p.pass_tile(mut next)
+    let out: Vec<Placement> = []
+    for run in first..next {
+        let r: Run = p.runs[run]
+        for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] {
+            out.push(Placement { tile: r.group.tile, layer: r.group.layer, rank: s.rank, at: (s.high.to_u64() << 32) | s.low.to_u64() })
+        }
+    }
+    if features.order == .Input {
+        out.sort_by { (a: Placement, b: Placement) -> std.Ordering =>
+            a.layer.cmp(b.layer).then(features.came_at(a.rank).cmp(features.came_at(b.rank)))
+        }
+    }
+    out
+}
+
+/// Goes past the tile whose first run is `next`.
+fn Placements.pass_tile(p: Placements, mut next: u64) {
+    let tile: u64 = p.tile(next)
+    while next < p.runs.len() && p.tile(next) == tile { next += 1 }
+}

@@ -76,14 +76,15 @@ pub fn TileBox.holds(b: TileBox, tile: TileId) -> bool {
 /// The tiles whose buffered boxes touch the box from `min` to `max`.
 @inline
 pub fn Grid.tiles_near(g: Grid, min: WorldPoint, max: WorldPoint, z: u8) -> TileBox {
-    let span: i64 = TILE_SPAN >> z.to_i64()
     let last: i64 = (1 << z.to_i64()) - 1
     let reach: i64 = g.reach(z)
+    // Shifting divides by the width of a tile, rounding down.
+    let shift: i64 = 32 - z.to_i64()
     TileBox {
-        west: std.num.max(floor_div(min.x - reach - 1, span), 0),
-        east: std.num.min(floor_div(max.x + reach, span), last),
-        north: std.num.max(floor_div(min.y - reach - 1, span), 0),
-        south: std.num.min(floor_div(max.y + reach, span), last),
+        west: std.num.max((min.x - reach - 1) >> shift, 0),
+        east: std.num.min((max.x + reach) >> shift, last),
+        north: std.num.max((min.y - reach - 1) >> shift, 0),
+        south: std.num.min((max.y + reach) >> shift, last),
     }
 }
 

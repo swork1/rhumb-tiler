@@ -18,19 +18,17 @@ pub fn Features.sort(mut fs: Features, order: DrawOrder) {
     fs.measure()
 }
 
-/// Features that take more bytes than this on average stay where they are when they are sorted.
-const BIG: u64 = 256
-
 /// Puts features in geographic order, and packs small ones again in it. Tiles look at them in that order, which is
 /// much faster when they are next to each other. With big ones that makes no difference, but takes much memory.
 priv fn Features.sort_items(mut fs: Features) {
-    let starts: Vec<u64> = [item.at for item in fs.items]
-    let small: bool = fs.packed.len() <= BIG * fs.items.len()
-    starts.push(fs.packed.len())
-    for i in 0..fs.items.len() { fs.items[i].at = i }
-    fs.items.sort_unstable_by { (a: Item, b: Item) -> std.Ordering => if a.key != b.key { a.key.cmp(b.key) } else { a.at.cmp(b.at) } }
+    if fs.batches.len() > 0 {
+        fs.end_batch()
+        fs.merge_batches()
+        return
+    }
+    let starts: Vec<u64> = fs.number_items()
     fs.came = [item.at.to_u32() for item in fs.items]
-    if !small {
+    if !fs.has_small() {
         for item in mut fs.items { item.at = starts[item.at] }
         return
     }
@@ -41,6 +39,16 @@ priv fn Features.sort_items(mut fs: Features) {
         packed.push_bytes(fs.packed.view_of()[starts[number]..starts[number + 1]])
     }
     fs.packed = packed
+}
+
+/// Puts items in geographic order, each with its number instead of where it is packed. Returns where every
+/// number is packed, and then where the last one ends.
+fn Features.number_items(mut fs: Features) -> Vec<u64> {
+    let starts: Vec<u64> = [item.at for item in fs.items]
+    starts.push(fs.packed.len())
+    for i in 0..fs.items.len() { fs.items[i].at = i }
+    fs.items.sort_unstable_by { (a: Item, b: Item) -> std.Ordering => if a.key != b.key { a.key.cmp(b.key) } else { a.at.cmp(b.at) } }
+    starts
 }
 
 /// Where the feature at `rank` comes in the input.
