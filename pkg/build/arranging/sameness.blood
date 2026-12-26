@@ -25,7 +25,7 @@ fn sameness(l: mvt.Layer, feature: u64, late: u64, names: Vec<str>) -> std.bytes
             .Bool(_) => 2,
             .Null => 3,
         })
-        out.push_str(text_in(l.property_values(), at))
+        out.push_str(combine.text_in(l.property_values(), at))
         out.push_byte(0)
     }
     out

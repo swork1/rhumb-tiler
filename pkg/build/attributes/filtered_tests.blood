@@ -1,7 +1,7 @@
 namespace build
 
 /// Points one degree apart from west to east, with these values of "a". A nothing is a null.
-fn filtered(values: [Option<i64>], expression: str, zooms: ZoomRange, methods: Vec<MethodRule>) -> Features fails { filter.Wrong } {
+fn filtered(values: [Option<i64>], expression: str, zooms: ZoomRange, methods: Vec<combine.Rule>) -> Features fails { filter.Wrong } {
     let rules = AttributeRules.new()
     rules.methods = methods.clone()
     let fs = Features.new(move rules, .Degrees, zooms.max)
@@ -52,7 +52,7 @@ test "a feature left out by a filter is not the first of its tile" {
 test "a feature passes on neither what it hides nor anything if it is left out" {
     let range = ZoomRange { min: 0, max: 0 }
     let values: [Option<i64>; 4] = [.Some(1), .Some(10), .Some(100), .Some(1000)]
-    let sum: Vec<MethodRule> = [MethodRule { name: "a", method: .Sum }]
+    let sum: Vec<combine.Rule> = [combine.Rule { name: "a", method: .Sum }]
     let fs = filtered(values, "[\"all\",[\"!=\",\"a\",10],[\"attribute-filter\",\"a\",[\"!=\",\"a\",100]]]", range, sum)?
     fs.thin(Thinning { base: 1, rate: 10.0 }, range)
     let tiles = place_features(mut fs, range, 0)

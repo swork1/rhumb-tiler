@@ -3,6 +3,7 @@ Package {
     name: "overzoom"
     caps: []
     deps: [
+        Dep { name: "combine" },
         Dep { name: "filter" },
         Dep { name: "geo" },
         Dep { name: "mvt" },

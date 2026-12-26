@@ -3,6 +3,9 @@
 /// before it, in geographic order, that stayed in the same layer with the same kind of geometry.
 namespace build
 
+/// As in Tippecanoe, `true` counts as 0 here.
+const TRUTH: f64 = 0.0
+
 /// A value worked out for one feature of a tile.
 struct Combined {
     /// The number of the attribute's name.
@@ -90,7 +93,7 @@ priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, g
         let p: PackedProperty = fs.read_property(mut next)
         if p.shows(filtered.hidden_from(rank)) { own.push(p) }
     }
-    let totals: Vec<Total> = []
+    let totals: Vec<combine.Total> = []
     for giver in givers { fs.add_values(fs.head(fs.at(giver.rank)), filtered.hidden_from(giver.rank), own, mut totals) }
     // As in Tippecanoe, an attribute that gets a value goes last, but not in what a command gave back.
     if !fs.is_remade() { own.retain({ p => totals.find_index({ t => t.number == p.number }) is .None }) }
@@ -113,9 +116,10 @@ priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, g
 }
 
 /// Adds what `total` comes to as an attribute of the feature that `head` starts.
-priv fn Features.add_total(fs: Features, mut layer: mvt.Layer, head: Head, total: Total, mut combined: Vec<Combined>) {
+priv fn Features.add_total(fs: Features, mut layer: mvt.Layer, head: Head, total: combine.Total, mut combined: Vec<Combined>) {
     let packed: [u8] = fs.packed.view_of()
-    if total.packed_at() is .Some(at) {
+    let outcome: combine.Outcome = total.outcome()
+    if outcome is .One(at) {
         layer.add_property(total.number, packed[at.from..at.to])
         // The statistics have the value unless its attribute is new or they leave out the input. They have the whole text, but not what is
         // left of it here.
@@ -126,11 +130,26 @@ priv fn Features.add_total(fs: Features, mut layer: mvt.Layer, head: Head, total
         }
         return
     }
-    let written: Written = total.worked_out(packed)
+    let written: Written = match outcome {
+        .Text(text) => Written { value: .String(text.clone()), text: text.clone() },
+        .Number(n) => from_number(n),
+        .One(at) => as_written(value_in(packed, at)),
+    }
     let value = std.bytes.Bytes.new()
     mvt.push_value(mut value, written.value)
     layer.add_property(total.number, value.view_of())
     combined.push(Combined { number: total.number, written })
+}
+
+/// A packed value as it was before.
+fn value_in(packed: [u8], at: mvt.Span) -> mvt.Value {
+    match mvt.stored_value(packed, at) {
+        .Int(i) => .Int(i),
+        .Uint(u) => .Uint(u),
+        .Number(d) => .Double(d),
+        .Bool(b) => .Bool(b),
+        .Text(_) | .Null => .String(combine.text_in(packed, at)),
+    }
 }
 
 /// Whether the attribute `number` is not in the input, for a feature in the layer of the one that `head` starts.
@@ -140,7 +159,7 @@ priv fn Features.is_new(fs: Features, head: Head, number: u64) -> bool {
 }
 
 /// Adds the values of the feature that `giver` starts to `totals`. A total starts with the value in `own`.
-priv fn Features.add_values(fs: Features, giver: Head, hidden: [Hidden], own: Vec<PackedProperty>, mut totals: Vec<Total>) {
+priv fn Features.add_values(fs: Features, giver: Head, hidden: [Hidden], own: Vec<PackedProperty>, mut totals: Vec<combine.Total>) {
     let packed: [u8] = fs.packed.view_of()
     let layer: LayerBuild = fs.layers[fs.places[giver.layer.to_u64()].to_u64()]
     let next: u64 = giver.properties
@@ -149,24 +168,24 @@ priv fn Features.add_values(fs: Features, giver: Head, hidden: [Hidden], own: Ve
         if !p.shows(hidden) { continue }
         if layer.uses[p.number].method is .Some(method) {
             add_value(p.number, p, method, packed, own, mut totals)
-        } else if p.number < layer.numeric_numbers.len() && layer.numeric_numbers[p.number].len() > 0 && is_numeric(packed, p.value) {
-            for i in 0..NUMERIC.len() { add_value(layer.numeric_numbers[p.number][i], p, NUMERIC[i].1, packed, own, mut totals) }
+        } else if p.number < layer.numeric_numbers.len() && layer.numeric_numbers[p.number].len() > 0 && combine.is_numeric(packed, p.value) {
+            for i in 0..combine.NUMERIC.len() { add_value(layer.numeric_numbers[p.number][i], p, combine.NUMERIC[i].1, packed, own, mut totals) }
         }
     }
 }
 
 /// Adds the value of `p` to the total for the attribute `number`. If there is none yet, it starts with the
 /// feature's own value of that attribute, or else with a copy of its value of the one that `p` is of.
-priv fn add_value(number: u64, p: PackedProperty, method: Method, packed: [u8], own: Vec<PackedProperty>, mut totals: Vec<Total>) {
+priv fn add_value(number: u64, p: PackedProperty, method: combine.Method, packed: [u8], own: Vec<PackedProperty>, mut totals: Vec<combine.Total>) {
     let i: u64 = 0
     while i < totals.len() && totals[i].number != number { i += 1 }
     if i == totals.len() {
         if own.find_index({ o => o.number == number }) is .Some(mine) {
-            totals.push(Total.of(number, own[mine].value))
+            totals.push(combine.Total.of(number, own[mine].value, TRUTH))
         } else if own.find_index({ o => o.number == p.number }) is .Some(source) {
-            totals.push(Total.of(number, own[source].value))
+            totals.push(combine.Total.of(number, own[source].value, TRUTH))
         } else {
-            totals.push(Total.passed_on(number, p.value, method, packed))
+            totals.push(combine.Total.passed_on(number, p.value, TRUTH, method, packed))
             return
         }
     }

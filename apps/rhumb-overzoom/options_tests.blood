@@ -26,6 +26,13 @@ test "after -t come any number of tiles" {
     assert options_of(["-o", "out.pbf", "-t", "1/0/0"])?.sources.len() == 0
 }
 
+test "attributes can be combined" {
+    let o = options_of(["-o", "o", "-Ea:sum", "-E{\"b\":\"max\"}", "--accumulate-numeric-attributes=all", "a", "0/0/0", "0/0/0"])?
+    assert ["${r.name}" for r in o.settings.methods] == ["a", "b"] && o.settings.numeric == .Some("all")
+    assert status_of(["-o", "o", "-Ea", "a", "0/0/0", "0/0/0"]) == command.USAGE
+    assert status_of(["-o", "o", "-E{\"a\":1}", "a", "0/0/0", "0/0/0"]) == command.BAD_JSON
+}
+
 test "options that make no sense stop, and so do those that are missing here" {
     for args in [["a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "a", "0/0/0"].to_vec(), ["-o", "o", "a", "1/2/0", "1/0/0"].to_vec(), ["-o", "o", "-t", "0/0/0", "a"].to_vec(), ["-o", "o", "-S-1", "a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "-d31", "a", "0/0/0", "0/0/0"].to_vec()] {
         assert status_of(args) == command.USAGE

@@ -19,7 +19,12 @@ fn Options.set_about_attributes(mut o: Options, name: str, value: str) fails { c
             o.attributes.types.push(build.TypeRule { name: value[0..colon].clone(), kind: parse_type(value[colon + 1..value.len()])? })
         }
         "set-attribute" => o.set_attribute(value)?,
-        "accumulate-attribute" => o.attributes.add_methods(value)?,
+        "accumulate-attribute" => {
+            let rules: Vec<combine.Rule> = combine.read_rules(value) catch {
+                combine.Wrong { not_json, reason } => fail command.Stop { status: if not_json { command.BAD_JSON } else { command.USAGE }, message: reason.clone() }
+            }
+            for r in move rules { o.attributes.methods.push(move r) }
+        }
         "accumulate-numeric-attributes" => o.attributes.numeric = if value == "" { .None } else { .Some(value.clone()) },
         "single-precision" => o.attributes.single = true,
         "use-attribute-for-id" => o.attributes.id_from = .Some(value.clone()),
@@ -87,33 +92,6 @@ priv fn build.AttributeRules.set_value(mut r: build.AttributeRules, property: ge
 priv fn is_number(text: str) -> bool {
     let _ = std.num.parse_f64(text) catch { std.Malformed { .. } => return false }
     true
-}
-
-/// Applies `-E`.
-priv fn build.AttributeRules.add_methods(mut r: build.AttributeRules, text: str) fails { command.Stop } {
-    if text.starts_with("{") {
-        for p in parse_object(text, "-E")? {
-            let .Some(.String(method)) = p.value else { fail command.Stop { status: command.BAD_JSON, message: "-E$text: the method for ${p.key} is not a string" } }
-            r.methods.push(build.MethodRule { name: p.key.clone(), method: parse_method(method)? })
-        }
-        return
-    }
-    let colon: u64 = text.find(":") ?? fail command.Stop { status: command.USAGE, message: "-E$text option must be in the form -Ename:method" }
-    r.methods.push(build.MethodRule { name: text[0..colon].clone(), method: parse_method(text[colon + 1..text.len()])? })
-}
-
-priv fn parse_method(text: str) -> build.Method fails { command.Stop } {
-    match text {
-        "sum" => .Sum,
-        "product" => .Product,
-        "mean" => .Mean,
-        "max" => .Max,
-        "min" => .Min,
-        "concat" => .Concat,
-        "comma" => .Comma,
-        "count" => .Count,
-        _ => fail command.Stop { status: command.USAGE, message: "Attribute method ($text) must be sum, product, mean, max, min, concat, comma, or count" },
-    }
 }
 
 /// The names and values in a JSON object, which came after `option`.

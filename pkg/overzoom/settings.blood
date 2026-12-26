@@ -8,6 +8,10 @@ pub struct Settings {
     /// How far features go past the sides, in parts of 256 to a tile.
     pub buffer: u32,
     pub names: NameRules,
+    /// How to combine attributes of features that make way for another one of their group.
+    pub methods: Vec<combine.Rule>,
+    /// What new attributes start with that combine all numbers without a method. Without it there are none.
+    pub numeric: Option<str>,
     /// Features are cut to all of these, in world units.
     pub boxes: Vec<geo.Box>,
     /// Whether to keep one feature of each group that `--retain-points-multiplier` left together.
@@ -52,6 +56,8 @@ pub fn Settings.usual(tile: geo.TileId) -> Settings {
         detail: .Some(geo.USUAL_DETAIL),
         buffer: 5,
         names: NameRules.all(),
+        methods: [],
+        numeric: .None,
         boxes: [],
         thins_groups: false,
         restores_order: false,

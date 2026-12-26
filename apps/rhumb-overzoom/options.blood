@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_overzoom
 
-const CHOICES: [command.Choice; 16] = [
+const CHOICES: [command.Choice; 18] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "t", name: "source-tile", takes_value: true },
     command.Choice { short: "y", name: "include", takes_value: true },
@@ -13,6 +13,8 @@ const CHOICES: [command.Choice; 16] = [
     command.Choice { short: "", name: "preserve-input-order", takes_value: false },
     command.Choice { short: "j", name: "feature-filter", takes_value: true },
     command.Choice { short: "J", name: "feature-filter-file", takes_value: true },
+    command.Choice { short: "E", name: "accumulate-attribute", takes_value: true },
+    command.Choice { short: "", name: "accumulate-numeric-attributes", takes_value: true },
     command.Choice { short: "S", name: "line-simplification", takes_value: true },
     command.Choice { short: "", name: "tiny-polygon-size", takes_value: true },
     command.Choice { short: "", name: "clip-bounding-box", takes_value: true },
@@ -94,6 +96,13 @@ priv fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop 
         }
         "filter-points-multiplier" => o.settings.thins_groups = true,
         "preserve-input-order" => o.settings.restores_order = true,
+        "accumulate-attribute" => {
+            let rules: Vec<combine.Rule> = combine.read_rules(value) catch {
+                combine.Wrong { not_json, reason } => fail command.Stop { status: if not_json { command.BAD_JSON } else { command.USAGE }, message: reason.clone() }
+            }
+            for r in move rules { o.settings.methods.push(move r) }
+        }
+        "accumulate-numeric-attributes" => o.settings.numeric = if value == "" { .None } else { .Some(value.clone()) },
         "line-simplification" => o.settings.simplification = size(value, name)?,
         "tiny-polygon-size" => o.settings.tiny_size = size(value, name)?,
         "clip-bounding-box" => {

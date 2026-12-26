@@ -1,0 +1,168 @@
+/// The attributes of a feature that also stands for others in its group.
+namespace overzoom
+
+struct Merged {
+    /// Those that stay as they are: the number in the new layer, and the place of the value in the old one.
+    plain: Vec<(u64, u64)>,
+    /// Those that can change, by their numbers in the new layer.
+    totals: Vec<combine.Total>,
+    /// For each of `totals`, whether numbers of others are added to it, or to copies of it under other names.
+    numeric: Vec<bool>,
+    /// The place in `totals` of each number.
+    places: std.Map<u64, u64>,
+}
+
+/// One of the names that a number of another feature is added under, such as `PREFIX:sum:NAME`.
+@derive(Copy)
+struct Way {
+    method: combine.Method,
+    /// The numbers in the new layer of that name, and of the one without the prefix.
+    into: u64,
+    source: u64,
+    /// Whether the number already comes from several features.
+    is_total: bool,
+    /// If a feature has this attribute, that one counts instead.
+    unless: Option<u64>,
+}
+
+/// In stored tiles, `true` counts as 1.
+const TRUTH: f64 = 1.0
+
+/// Starts with a feature of its own.
+fn Merged.start(tags: [u32], data: [u8], old: Old, all_numbers: bool) -> Merged {
+    let m = Merged { plain: [], totals: [], numeric: [], places: std.Map.new() }
+    for t in 0..tags.len() / 2 {
+        let key: u64 = tags[2 * t].to_u64()
+        let value: u64 = tags[2 * t + 1].to_u64()
+        let .Some(number) = old.numbers[key] else { continue }
+        let at: mvt.Span = old.stored.encoded[value]
+        let numeric: bool = old.methods[key] is .None && all_numbers && combine.is_numeric(data, at)
+        if numeric || old.methods[key] is .Some(_) {
+            m.push(combine.Total.of(number, at, TRUTH), numeric)
+        } else {
+            m.plain.push((number, value))
+        }
+    }
+    m
+}
+
+priv fn Merged.push(mut m: Merged, move total: combine.Total, numeric: bool) {
+    if !m.places.contains(total.number) { m.places.insert(total.number, m.totals.len()) }
+    m.totals.push(move total)
+    m.numeric.push(numeric)
+}
+
+/// Adds what another feature has.
+fn Merged.add(mut m: Merged, tags: [u32], data: [u8], old: Old) {
+    for t in 0..tags.len() / 2 {
+        let key: u64 = tags[2 * t].to_u64()
+        let .Some(number) = old.numbers[key] else { continue }
+        let at: mvt.Span = old.stored.encoded[tags[2 * t + 1].to_u64()]
+        if old.methods[key] is .Some(method) {
+            if m.places.get_cloned(number) is .Some(place) {
+                m.totals[place].add(at, method, data)
+            } else {
+                m.push(combine.Total.passed_on(number, at, TRUTH, method, data), false)
+            }
+        } else if old.ways[key].len() > 0 && combine.is_numeric(data, at) {
+            for w in old.ways[key] { if !has(tags, old, w.unless) { m.add_number(w, at, data) } }
+        }
+    }
+}
+
+priv fn has(tags: [u32], old: Old, number: Option<u64>) -> bool {
+    if number is .None { return false }
+    for t in 0..tags.len() / 2 { if old.numbers[tags[2 * t].to_u64()] == number { return true } }
+    false
+}
+
+/// Adds the number at `at` under one name.
+priv fn Merged.add_number(mut m: Merged, w: Way, at: mvt.Span, data: [u8]) {
+    // How many features it stands for.
+    let count: f64 = if w.is_total { combine.number_in(data, at, TRUTH) } else { 1.0 }
+    if m.places.get_cloned(w.into) is .None {
+        let own: Option<u64> = m.places.get_cloned(w.source)
+        if own is .Some(i) && !m.numeric[i] { own = .None }
+        if w.method == .Count {
+            m.push(combine.Total.from_number(w.into, if own is .Some(_) { count + 1.0 } else { count }), true)
+            return
+        }
+        let .Some(i) = own else {
+            m.push(combine.Total.of(w.into, at, TRUTH), true)
+            return
+        }
+        let copy: combine.Total = m.totals[i].clone()
+        copy.number = w.into
+        m.push(move copy, true)
+    }
+    let .Some(place) = m.places.get_cloned(w.into) else { return }
+    if w.method == .Count { m.totals[place].add_number(count, data) } else { m.totals[place].add(at, w.method, data) }
+}
+
+/// The names that the numbers of an attribute are added under, if its feature makes way for another one. `names` are
+/// all of those in the old layer.
+fn NewLayer.ways_for(mut l: NewLayer, name: str, prefix: str, names: Vec<str>, rules: NameRules) -> Vec<Way> {
+    let ways: Vec<Way> = []
+    for (way, method) in combine.NUMERIC {
+        let start: str = "$prefix:$way:"
+        let is_total: bool = name.starts_with(start)
+        // It is a total of another kind.
+        if !is_total && name.starts_with("$prefix:") { continue }
+        let from: u64 = if is_total { start.len() } else { 0 }
+        let source: str = "${name[from..name.len()]}"
+        if !rules.keeps("$start$source") { continue }
+        let better: str = "$start$name"
+        let unless: Option<u64> = if names.contains(better) && rules.keeps(better) { .Some(l.number_of(better)) } else { .None }
+        ways.push(Way { method, into: l.number_of("$start$source"), source: l.number_of(source), is_total, unless })
+    }
+    ways
+}
+
+/// Adds the attributes to the latest feature.
+fn NewLayer.add_merged(mut l: NewLayer, m: Merged, data: [u8], stored: mvt.StoredLayer, prefix: Option<str>) {
+    let means: Vec<(u64, f64)> = if prefix is .Some(p) { l.means_of(m, data, stored, p) } else { [] }
+    for (number, value) in m.plain {
+        let at: mvt.Span = stored.encoded[value]
+        if !is_mean(means, number) && stored.values[value] is .Null == false { l.layer.add_property(number, data[at.from..at.to]) }
+    }
+    for t in m.totals {
+        if is_mean(means, t.number) { continue }
+        match t.outcome() {
+            .One(at) => if mvt.stored_value(data, at) is .Null == false { l.layer.add_property(t.number, data[at.from..at.to]) },
+            .Number(n) => l.add_value(t.number, .Double(n)),
+            .Text(text) => l.add_value(t.number, .String(text.clone())),
+        }
+    }
+    for (number, mean) in means { l.add_value(number, .Double(mean)) }
+}
+
+priv fn is_mean(means: Vec<(u64, f64)>, number: u64) -> bool {
+    for (n, _) in means { if n == number { return true } }
+    false
+}
+
+priv fn NewLayer.add_value(mut l: NewLayer, number: u64, value: mvt.Value) {
+    let encoded = std.bytes.Bytes.new()
+    mvt.push_value(mut encoded, value)
+    l.layer.add_property(number, encoded.view_of())
+}
+
+/// The mean of every attribute that has a sum and a count, with the number of its name.
+priv fn NewLayer.means_of(mut l: NewLayer, m: Merged, data: [u8], stored: mvt.StoredLayer, prefix: str) -> Vec<(u64, f64)> {
+    let found: std.Map<str, f64> = std.Map.new()
+    let sums: Vec<(str, f64)> = []
+    let start: str = "$prefix:sum:"
+    let all: Vec<(u64, f64)> = [(number, combine.number_in(data, stored.encoded[value], TRUTH)) for (number, value) in m.plain]
+    for t in m.totals { all.push((t.number, t.value(data))) }
+    for (number, value) in all {
+        let name: str = l.names[number].clone()
+        if name.starts_with(start) { sums.push((name[start.len()..name.len()].clone(), value)) }
+        if name.starts_with("$prefix:count:") { found.insert(name, value) }
+    }
+    let means: Vec<(u64, f64)> = []
+    for (name, sum) in sums {
+        let .Some(count) = found.get_cloned("$prefix:count:$name") else { continue }
+        if count > 0.0 { means.push((l.number_of("$prefix:mean:$name"), sum / count)) }
+    }
+    means
+}
