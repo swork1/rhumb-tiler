@@ -20,7 +20,6 @@ env:
   REPO_URL: https://github.com/${{ github.repository }}.git
   SHA: ${{ github.sha }}
   SIZE: ${{ inputs.size }}
-  TESTS: ${{ matrix.tests }}
 
 jobs:
   benchmark:
@@ -43,4 +42,6 @@ jobs:
       - name: Check out the repository
         run: git clone -q "$REPO_URL" . && git checkout -q --detach "$SHA"
       - name: Build both programs and time them
+        env:
+          TESTS: ${{ matrix.tests }}
         run: bench/compare.sh --size "$SIZE" --summary "$GITHUB_STEP_SUMMARY" $TESTS
