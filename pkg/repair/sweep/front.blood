@@ -15,6 +15,16 @@ struct Front {
     active: Vec<u64>,
     /// Whether any has ended since the last clean-up.
     ended: bool,
+    turns: Turns,
+}
+
+/// The climbs with a corner where the line stops: they are between these places on it, unless `mixed`. That is when
+/// one ends or has a flat edge next, or when climbs crossed on the way.
+@derive(Copy)
+struct Turns {
+    first: u64 = 0,
+    end: u64 = 0,
+    mixed: bool = false,
 }
 
 /// Where two climbs cross, `a` coming from the west.
@@ -31,7 +41,7 @@ fn Front.new(move outline: Outline) -> Front {
     lows.sort_by { (a: Low, b: Low) -> std.Ordering => b.y.cmp(a.y).then(if a.flat == b.flat { .Equal } else if a.flat { .Less } else { .Greater }) }
     let stops: Vec<i64> = stops_of(edges, lows)
     let left: u64 = stops.len()
-    Front { edges, climbs, lows, next_low: 0, stops, stops_left: left, active: [], ended: false }
+    Front { edges, climbs, lows, next_low: 0, stops, stops_left: left, active: [], ended: false, turns: Turns {} }
 }
 
 /// The height of every corner, from north to south. That of a low point comes once for each one there.
@@ -135,13 +145,15 @@ priv fn Front.goes_before(f: Front, new: u64, old: u64) -> bool {
 /// Moves the line up to `y`, and the climbs that cross on the way to their new places. Adds each
 /// crossing to `crossings`.
 fn Front.move_to(mut f: Front, y: i64, mut crossings: Vec<Crossing>) {
+    f.turns = Turns {}
     let moved: bool = false
     let west: f64 = -std.f64.INFINITY
     for i in 0..f.active.len() {
         let climb: u64 = f.active[i]
-        let x: f64 = f.edge(climb).x_at(y)
+        let x: f64 = f.climbs[climb].now.x_at(y)
         f.climbs[climb].x = x
         f.climbs[climb].place = i
+        if f.climbs[climb].top == y { f.note_turn(i, climb) }
         if x < west { moved = true }
         west = x
     }
@@ -153,11 +165,23 @@ fn Front.move_to(mut f: Front, y: i64, mut crossings: Vec<Crossing>) {
             if f.climbs[a].x > f.climbs[b].x && !are_parallel(f.edge(a), f.edge(b)) {
                 crossings.push(f.crossing(a, b))
                 f.active.swap(i - 1, i)
+                f.turns.mixed = true
                 moved = true
             }
         }
     }
 }
+
+/// Notes that the climb at a place has a corner here.
+priv fn Front.note_turn(mut f: Front, place: u64, climb: u64) {
+    if f.turns.end == 0 { f.turns.first = place }
+    f.turns.end = place + 1
+    let next: u64 = f.climbs[climb].edge + 1
+    if next == f.climbs[climb].end || f.edges[next].is_flat() { f.turns.mixed = true }
+}
+
+/// The places to look at for climbs with a corner here.
+fn Front.turning(f: Front) -> std.Range { if f.turns.mixed { 0..f.active.len() } else { f.turns.first..f.turns.end } }
 
 /// Puts the climbs back in the order they had before the last move.
 fn Front.undo_order(mut f: Front) {

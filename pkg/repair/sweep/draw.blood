@@ -60,10 +60,16 @@ priv fn Sweep.draw_pixels(mut s: Sweep, climb: u64, to: At) {
     let edge: Edge = s.front.edge(climb)
     let l: u64 = s.front.climbs[climb].draws
     let side: Side = s.front.climbs[climb].side
+    let flat: bool = edge.is_flat()
+    // How far from the edge to look, give or take a unit. For a flat one no x is too far, not even the one worked out below.
+    let reach: f64 = std.f64.abs(edge.lean) * 0.5 + 1.0
     for r in s.pixels.first_row(from.y)..s.pixels.rows.len() {
+        if s.pixels.rows[r].y < to.y { break }
+        // Most rows have few pixels, and none of them near.
+        let x: f64 = edge.from.x.to_f64() + edge.lean * (s.pixels.rows[r].y - edge.from.y).to_f64()
+        if s.pixels.rows[r].east < x - reach || s.pixels.rows[r].west > x + reach { continue }
         let row: Row = s.pixels.rows[r]
-        if row.y < to.y { break }
-        let (first, end) = s.pixels.near(edge, row)
+        let (first, end) = if flat { (row.first, row.end) } else { s.pixels.near(row, x, reach) }
         if first == end { continue }
         let (west, east) = edge.span_at(row.y)
         west = std.num.max(west, std.num.min(from.x, to.x))

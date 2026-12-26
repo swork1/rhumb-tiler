@@ -1,0 +1,54 @@
+/// Reading a feature in one go. Most say first that they are one, so nothing has to look for features inside them.
+/// If one turns out to be unusual, the stream goes back and takes it apart as it does with any object. It then finds
+/// what is wrong, too.
+namespace geojson
+
+const STARTS: [str; 3] = ["{\"type\":\"Feature\"", "{\"type\": \"Feature\"", "{ \"type\": \"Feature\""]
+
+/// Whether a feature starts here that is not inside of another.
+fn Stream.starts_feature(s: Stream) -> bool {
+    for outer in s.open { if outer.role == .Feature || outer.role == .Geometry { return false } }
+    let text: [u8] = s.text.view_of()[s.at..]
+    for start in STARTS { if std.bytes.starts_with(text, std.bytes.of_str(start)) { return true } }
+    false
+}
+
+/// Reads the feature that was passed over.
+fn Stream.end_feature<S: Sink>(mut s: Stream, mut out: S) fails { Broken } {
+    let start: Skipped = s.skipped
+    let doc = parse_json(s.text.view_range(start.start, s.at), start.line) catch {
+        Broken { .. } => {
+            s.go_into(start)
+            return
+        }
+    }
+    if !is_usual(doc.root()) {
+        s.go_into(start)
+        return
+    }
+    out.take_feature(doc.root(), start.line, mut s.notes)?
+    s.note_feature()
+    s.value_done(true)
+}
+
+/// Goes back to an object that was passed over, to look at what is inside.
+fn Stream.go_into(mut s: Stream, start: Skipped) {
+    s.skipped.depth = 0
+    s.at = start.start
+    s.line = start.line
+    s.open_here(false)
+    s.at += 1
+}
+
+/// Whether no member of a feature could have another feature inside that is not its content.
+priv fn is_usual(feature: std.json.DocNode) -> bool {
+    let it = feature.fields()
+    while it.next(feature) is .Some(f) {
+        if !f.value.is_object() && !f.value.is_array() { continue }
+        match f.key_str() {
+            "properties" | "geometry" | "tippecanoe" | "coordinates" | "geometries" => {}
+            _ => return false,
+        }
+    }
+    true
+}
