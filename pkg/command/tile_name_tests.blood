@@ -1,0 +1,6 @@
+namespace command
+
+test "a tile is three numbers" {
+    assert parse_tile("5/17/11") == .Some((5, 17, 11))
+    for text in ["", "5", "5/1", "5/1/2/3", "5/a/1", "5//1", "-1/0/0", "1/2/4294967296"] { assert parse_tile(text) is .None }
+}

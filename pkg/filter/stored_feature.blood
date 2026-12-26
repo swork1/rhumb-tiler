@@ -1,0 +1,27 @@
+/// Asking a filter about features in tiles.
+namespace filter
+
+/// The place of an attribute among the names in the filter, if it is there.
+pub fn Filter.find_name(f: Filter, name: str) -> Option<u64> {
+    for i in 0..f.names.len() { if f.names[i] == name { return .Some(i) } }
+    .None
+}
+
+/// Whether the filter keeps a feature of `stored`, which is a layer in the tile `data` and goes by the name `layer`.
+/// `asked` has the result of `find_name` for each of its keys. Replaces `hidden` with the places of the names to hide.
+pub fn Filter.keeps_stored(f: Filter, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature, asked: [Option<u64>], layer: str, kind: mvt.GeometryType, z: u8, mut hidden: Vec<u64>) -> bool fails { mvt.Damaged } {
+    let found: Vec<Attribute> = [stand_in(name, feature.id, kind, z) for name in f.names]
+    let seen: Vec<bool> = Vec.filled(found.len(), false)
+    for t in 0..feature.tags.len() / 2 {
+        let key: u64 = feature.tags[2 * t].to_u64()
+        let value: u64 = feature.tags[2 * t + 1].to_u64()
+        if key >= asked.len() || value >= stored.values.len() { fail mvt.Damaged {} }
+        // The first one with the name counts.
+        let .Some(place) = asked[key] else { continue }
+        if seen[place] { continue }
+        seen[place] = true
+        found[place] = stored_attribute(data, stored.values[value])
+    }
+    hidden.clear()
+    f.keeps(layer, found, mut hidden)
+}

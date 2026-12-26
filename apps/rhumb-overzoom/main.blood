@@ -1,0 +1,35 @@
+/// The program: read the old tiles, and write the new one.
+namespace rhumb_overzoom
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            run(std.os.args_bytes())?
+            0
+        } catch {
+            stop => command.report(stop)
+        }
+    }
+}
+
+fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    let o: Options = parse_options(args)?
+    let settings: overzoom.Settings = o.settings
+    let made = overzoom.Overzoom.new(move settings)
+    for source in o.sources {
+        let data: Vec<u8> = read_file(source.file)?
+        try {
+            if mvt.is_packed(data) { data = mvt.unpack(data)? }
+            made.add(source.tile, data)?
+        } catch {
+            mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "${source.file.to_str_lossy()}: not a vector tile, or damaged" }
+        }
+    }
+    let tile: Vec<u8> = if made.finish() is .Some(t) { t.into_vec() } else { [] }
+    if made.unknown > 0 { std.sys.Stdio.eprintln("${command.program_name()}: Left out ${made.unknown} features that are not points, lines or polygons.") }
+    // A tile with nothing in it is an empty file.
+    if o.compress && tile.len() > 0 { tile = std.compress.gzip.compress(tile.view_of()) }
+    std.sys.Fs.write_os(o.output, tile) catch {
+        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_WRITE, message: "${o.output.to_str_lossy()}: ${kind.message()}" }
+    }
+}

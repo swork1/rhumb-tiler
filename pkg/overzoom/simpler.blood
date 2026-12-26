@@ -1,0 +1,34 @@
+/// Leaving out what is too small to see in the new tile.
+namespace overzoom
+
+/// Leaves out the points that lines and rings hardly need. `tolerance` is in world units.
+fn Shape.simplify(mut s: Shape, tolerance: f64) {
+    let simplifier = simplify.Simplifier.new(.Distance)
+    if s.kind == .LineString {
+        let nodes: Vec<Node> = []
+        let from: u64 = 0
+        while from < s.nodes.len() {
+            let to: u64 = from + 1
+            while to < s.nodes.len() && !s.nodes[to].starts { to += 1 }
+            let points: Vec<geo.WorldPoint> = [n.at for n in s.nodes.view_of()[from..to]]
+            for at in needed(mut simplifier, points, tolerance, 0) { nodes.push(s.nodes[from + at]) }
+            from = to
+        }
+        s.nodes = nodes
+    }
+    for ring in mut s.rings {
+        let closed: Vec<geo.WorldPoint> = ring.points.clone()
+        closed.push(closed[0])
+        let points: Vec<geo.WorldPoint> = [closed[at] for at in needed(mut simplifier, closed, tolerance, 4)]
+        points.truncate(std.num.max(points.len(), 2) - 1)
+        ring.points = points
+    }
+}
+
+/// The places of the points that stay. At least `least` of them do, if there are that many.
+priv fn needed(mut simplifier: simplify.Simplifier, points: [geo.WorldPoint], tolerance: f64, least: u64) -> Vec<u64> {
+    let kept: Vec<bool> = Vec.filled(points.len(), false)
+    kept[0] = true
+    simplifier.polygon(points, tolerance, least, false, mut kept)
+    [i for i in 0..points.len() if kept[i]]
+}

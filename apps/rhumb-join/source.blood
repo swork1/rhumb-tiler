@@ -4,6 +4,8 @@ namespace rhumb_join
 /// A layer in a stored tile, with what to do with its attributes.
 pub struct Source {
     keys: Vec<Key>,
+    /// The place of each key among the names in the filter.
+    asked: Vec<Option<u64>>,
     /// The columns of the table after the first one.
     columns: Vec<Key>,
     /// For each stored value, the attribute that it was last counted for. Most tiles repeat the same values.
@@ -52,39 +54,25 @@ priv enum Origin {
 const NEVER: u64 = std.u64.MAX
 
 pub fn Source.new(data: [u8], stored: mvt.StoredLayer, rules: AttributeRules, table: Table, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) -> Source {
-    let s = Source { keys: [], columns: [], counted: Vec.filled(stored.values.len(), NEVER), hidden: [], picked: [] }
+    let s = Source { keys: [], asked: [], columns: [], counted: Vec.filled(stored.values.len(), NEVER), hidden: [], picked: [] }
     for k in stored.keys { s.keys.push(key_of(std.text.from_utf8_lossy(data[k.from..k.to]), rules, table, chosen, room, mut layer)) }
+    for k in s.keys { s.asked.push(k.asked) }
     for i in 1..std.num.max(table.columns.len(), 1) { s.columns.push(key_of(table.columns[i], rules, table, chosen, room, mut layer)) }
     s
 }
 
 priv fn key_of(name: str, rules: AttributeRules, table: Table, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) -> Key {
-    let asked: Option<u64> = .None
-    if chosen is .Some(f) {
-        for i in 0..f.names.len() { if f.names[i] == name { asked = .Some(i) } }
-    }
     Key {
         number: layer.number_of(name, room),
         shows: if rules.kept.contains(name) { .Always } else if rules.keeps(name) { .UnlessHidden } else { .Never },
-        asked,
+        asked: if chosen is .Some(f) { f.find_name(name) } else { .None },
         joins: table.columns.len() > 0 && table.columns[0] == name,
     }
 }
 
 /// Whether the filter lets the feature through.
 pub fn Source.passes(mut s: Source, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature, f: filter.Filter, layer: str, kind: mvt.GeometryType, z: u8) -> bool fails { mvt.Damaged } {
-    let found: Vec<filter.Attribute> = [filter.stand_in(name, feature.id, kind, z) for name in f.names]
-    let seen: Vec<bool> = Vec.filled(found.len(), false)
-    for t in 0..feature.tags.len() / 2 {
-        let (key, value) = s.tag(stored, feature, t)?
-        // The first one with the name counts.
-        let .Some(place) = s.keys[key].asked else { continue }
-        if seen[place] { continue }
-        seen[place] = true
-        found[place] = filter.stored(data, stored.values[value])
-    }
-    s.hidden.clear()
-    f.keeps(layer, found, mut s.hidden)
+    f.keeps_stored(data, stored, feature, s.asked.view_of(), layer, kind, z, mut s.hidden)?
 }
 
 /// The places of a key and a value in the stored layer.

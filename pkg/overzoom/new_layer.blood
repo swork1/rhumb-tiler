@@ -1,0 +1,65 @@
+/// A layer of the new tile.
+namespace overzoom
+
+struct NewLayer {
+    layer: mvt.Layer,
+    /// The names of attributes, by number.
+    names: Vec<str>,
+    numbers: std.Map<str, u64>,
+    /// The place of each feature in the input, if the old tiles say so.
+    order: Vec<i64>,
+    /// Ids that cannot be used again. Those of features that are not drawn count too.
+    used: std.Map<u64, bool>,
+}
+
+fn NewLayer.new(name: str, version: u32, extent: u32) -> NewLayer {
+    let layer = mvt.Layer.new(name, extent)
+    layer.version = version
+    NewLayer { layer, names: [], numbers: std.Map.new(), order: [], used: std.Map.new() }
+}
+
+fn NewLayer.number_of(mut l: NewLayer, name: str) -> u64 {
+    if l.numbers.get_cloned(name) is .Some(n) { return n }
+    let n: u64 = l.names.len()
+    l.numbers.insert(name.clone(), n)
+    l.names.push(name.clone())
+    n
+}
+
+fn NewLayer.use_id(mut l: NewLayer, id: Option<u64>) { if id is .Some(n) { l.used.insert(n, true) } }
+
+/// Adds a feature from the old layer `stored`. `numbers` has the number of each of its keys here, or nothing for
+/// those that are left out.
+fn NewLayer.add(mut l: NewLayer, d: Drawn, data: [u8], stored: mvt.StoredLayer, numbers: [Option<u64>]) {
+    l.layer.start_feature(d.id, d.kind)
+    l.order.push(d.order)
+    for t in 0..d.tags.len() / 2 {
+        let value: u64 = d.tags[2 * t + 1].to_u64()
+        // Nulls are the same as nothing.
+        if stored.values[value] is .Null { continue }
+        if numbers[d.tags[2 * t].to_u64()] is .Some(number) {
+            let at: mvt.Span = stored.encoded[value]
+            l.layer.add_property(number, data[at.from..at.to])
+        }
+    }
+    for part in d.parts {
+        l.layer.start_part()
+        for p in part { l.layer.add_point(p) }
+    }
+}
+
+/// Puts the features in the order of the input.
+fn NewLayer.restore_order(mut l: NewLayer) {
+    let places: Vec<u64> = [i for i in 0..l.order.len()]
+    places.sort_by { (a: u64, b: u64) -> std.Ordering => l.order[a].cmp(l.order[b]) }
+    let sorted = mvt.Layer.new(l.layer.name, l.layer.extent)
+    sorted.version = l.layer.version
+    for i in places {
+        sorted.start_copy(l.layer, i, .None)
+        for part in 0..l.layer.part_count(i) {
+            sorted.start_part()
+            for p in l.layer.points_of(i, part) { sorted.add_point(p) }
+        }
+    }
+    l.layer = sorted
+}

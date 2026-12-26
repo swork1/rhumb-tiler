@@ -21,6 +21,21 @@ pub fn clipped(points: [geo.WorldPoint], tile: geo.TileId, reach: i64, marks: bo
     cut_ring(points, proper.min, proper.grown(reach), if marks { .Some(proper) } else { .None }, mut crossings)
 }
 
+/// The part of the ring `points` inside `box`, cut in the same way, but with every point that repeats the one
+/// before it. Nothing is left of a ring that comes down to one point.
+pub fn cut_with_repeats(points: [geo.WorldPoint], box: geo.Box) -> Vec<geo.WorldPoint> {
+    let origin = geo.WorldPoint { x: 0, y: 0 }
+    let sides: Sides = Sides.of(box, origin)
+    let crossed: Vec<Point> = []
+    let out: Vec<Point> = [Point.of(p, origin) for p in points]
+    // With the closing point, as above. It is still there if the ring starts inside.
+    if out.len() > 0 { out.push(out[0]) }
+    for edge in 0..4 { if out.len() > 0 { out = cut_at(out.view_of(), edge, sides, .None, mut crossed) } }
+    if out.len() > 1 && out[0].x == out[out.len() - 1].x && out[0].y == out[out.len() - 1].y { out.truncate(out.len() - 1) }
+    if out.len() < 2 { return [] }
+    [p.rounded(origin) for p in out]
+}
+
 /// The part of `points` inside `box`, cut in the same way.
 pub fn cut_to_box(points: [geo.WorldPoint], box: geo.Box) -> Vec<geo.WorldPoint> {
     let crossings: Vec<geo.WorldPoint> = []

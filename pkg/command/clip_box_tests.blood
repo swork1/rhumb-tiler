@@ -1,0 +1,19 @@
+namespace command
+
+fn clip_message(text: str) -> str {
+    try {
+        let _ = parse_clip_box(text)?
+        ""
+    } catch { Stop { message, .. } => message.clone() }
+}
+
+test "a box is west, south, east and north" {
+    assert parse_clip_box("-110,27,-92.5, 52")? == ClipBox { west: -110.0, south: 27.0, east: -92.5, north: 52.0 }
+}
+
+test "a box that is not one stops" {
+    assert clip_message("1,2,3") == "Can't parse bounding box --clip-bounding-box=1,2,3"
+    assert clip_message("1,2,3,x") == "Can't parse bounding box --clip-bounding-box=1,2,3,x"
+    assert clip_message("3,2,1,4") == "--clip-bounding-box=3,2,1,4: the southwest corner has to come first"
+    assert clip_message("nan,2,1,4") == "--clip-bounding-box=nan,2,1,4: the southwest corner has to come first"
+}

@@ -1,0 +1,61 @@
+/// How to make the new tile.
+namespace overzoom
+
+pub struct Settings {
+    pub tile: geo.TileId,
+    /// The new tile is `2^detail` units across. Without it, about as many as the old one.
+    pub detail: Option<u8>,
+    /// How far features go past the sides, in parts of 256 to a tile.
+    pub buffer: u32,
+    pub names: NameRules,
+    /// Features are cut to all of these, in world units.
+    pub boxes: Vec<geo.Box>,
+    /// Whether to keep one feature of each group that `--retain-points-multiplier` left together.
+    pub thins_groups: bool,
+    /// Whether those then go back to the order of the input.
+    pub restores_order: bool,
+    pub filter: Option<filter.Filter>,
+    /// How far lines may move when points are left out, in units of the new tile. At 0, all stay.
+    pub simplification: f64,
+    /// The side of a square that is as big as a tiny polygon, in units of the new tile. At 0, none are.
+    pub tiny_size: f64,
+    /// Whether only the first feature of a layer with an id counts.
+    pub unique_ids: bool,
+}
+
+/// How far features go past the sides, in world units.
+fn Settings.reach(s: Settings) -> i64 { (geo.TILE_SPAN >> s.tile.z.to_i64()) * s.buffer.to_i64() / 256 }
+
+/// Which attributes to keep.
+pub struct NameRules {
+    /// Empty means all of them.
+    pub kept: Vec<str>,
+    pub excluded: Vec<str>,
+    pub excluded_starts: Vec<str>,
+}
+
+pub fn NameRules.all() -> NameRules { NameRules { kept: [], excluded: [], excluded_starts: [] } }
+
+pub fn NameRules.keeps(r: NameRules, name: str) -> bool {
+    if r.kept.len() > 0 && !r.kept.contains(name) { return false }
+    if r.excluded.contains(name) { return false }
+    for start in r.excluded_starts { if name.starts_with(start) { return false } }
+    true
+}
+
+/// `tile` with what `tippecanoe-overzoom` does unless asked for something else.
+pub fn Settings.usual(tile: geo.TileId) -> Settings {
+    Settings {
+        tile,
+        detail: .Some(geo.USUAL_DETAIL),
+        buffer: 5,
+        names: NameRules.all(),
+        boxes: [],
+        thins_groups: false,
+        restores_order: false,
+        filter: .None,
+        simplification: 0.0,
+        tiny_size: 0.0,
+        unique_ids: false,
+    }
+}

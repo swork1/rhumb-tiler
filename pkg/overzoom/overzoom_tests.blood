@@ -1,0 +1,143 @@
+namespace overzoom
+
+const WHOLE: geo.TileId = geo.TileId { z: 0, x: 0, y: 0 }
+
+/// One feature for `tile_of`: its id, kind, parts and attributes.
+struct Made {
+    id: u64,
+    kind: mvt.GeometryType,
+    parts: Vec<Vec<(i32, i32)>>,
+    tags: Vec<(str, mvt.Value)>,
+}
+
+fn dot(id: u64, x: i32, tags: Vec<(str, mvt.Value)>) -> Made { Made { id, kind: .Point, parts: [[(x, 1000)]], tags: tags.clone() } }
+
+/// A tile with one layer, "a", that is 4096 units across.
+fn tile_of(features: [Made]) -> Vec<u8> {
+    let layer = mvt.Layer.new("a", 4096)
+    let names: Vec<str> = []
+    for f in features {
+        layer.start_feature(.Some(f.id), f.kind)
+        for (name, value) in f.tags {
+            if !names.contains(name) { names.push(name.clone()) }
+            let encoded = std.bytes.Bytes.new()
+            mvt.push_value(mut encoded, value)
+            for i in 0..names.len() { if names[i] == name { layer.add_property(i, encoded.view_of()) } }
+        }
+        for part in f.parts {
+            layer.start_part()
+            for (x, y) in part { layer.add_point(geo.TilePoint { x, y }) }
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    mvt.push_layer(mut out, layer, names)
+    out.into_vec()
+}
+
+/// What the new tile has: the id, the steps and the number of attributes of each feature.
+fn drawn(move settings: Settings, tiles: [Vec<u8>]) -> Vec<(u64, Vec<(i64, i64)>, u64)> fails { mvt.Damaged } {
+    let o = Overzoom.new(move settings)
+    for t in tiles { o.add(WHOLE, t)? }
+    let .Some(tile) = o.finish() else { return [] }
+    let out: Vec<(u64, Vec<(i64, i64)>, u64)> = []
+    let f = mvt.StoredFeature.new()
+    for layer in mvt.read_layers(tile.view_of())? {
+        for message in layer.features {
+            f.read(tile.view_of(), message)?
+            out.push((f.id ?? 0, [(s.x, s.y) for s in f.steps if s.action != .Close], f.tags.len() / 2))
+        }
+    }
+    out
+}
+
+fn ids(features: Vec<(u64, Vec<(i64, i64)>, u64)>) -> Vec<u64> { [id for (id, _, _) in features] }
+
+test "a tile below shows its part, twice as large and with a buffer" {
+    let tile: Vec<u8> = tile_of([dot(1, 100, []), dot(2, 2048, []), dot(3, 2100, []), dot(4, 4000, [])])
+    let west: Vec<(u64, Vec<(i64, i64)>, u64)> = drawn(Settings.usual(geo.TileId { z: 1, x: 0, y: 0 }), [tile.clone()])?
+    assert ids(west) == [1, 2] && west[0].1 == [(200, 2000)]
+    assert ids(drawn(Settings.usual(geo.TileId { z: 1, x: 1, y: 0 }), [tile.clone()])?) == [2, 3, 4]
+    assert drawn(Settings.usual(geo.TileId { z: 1, x: 0, y: 1 }), [tile])?.len() == 0
+}
+
+test "a line that leaves the tile and comes back becomes two" {
+    let tile: Vec<u8> = tile_of([Made { id: 1, kind: .LineString, parts: [[(1000, 100), (3000, 100), (3000, 200), (1000, 200)]], tags: [] }])
+    let o: Settings = Settings.usual(geo.TileId { z: 1, x: 0, y: 0 })
+    o.buffer = 0
+    assert drawn(move o, [tile])?[0].1 == [(2000, 200), (4096, 200), (4096, 400), (2000, 400)]
+}
+
+test "the same tile keeps its points, even those that repeat" {
+    let ring: Vec<(i32, i32)> = [(10, 10), (500, 10), (500, 10), (500, 500)]
+    let tile: Vec<u8> = tile_of([Made { id: 1, kind: .Polygon, parts: [ring], tags: [] }])
+    assert drawn(Settings.usual(WHOLE), [tile])?[0].1 == [(10, 10), (500, 10), (500, 10), (500, 500)]
+}
+
+test "polygons too small to see make way for a square once there are enough" {
+    let small: Vec<Made> = [Made { id: i, kind: .Polygon, parts: [[(10, 10), (13, 10), (13, 13), (10, 13)]], tags: [] } for i in 1..5]
+    let o: Settings = Settings.usual(WHOLE)
+    o.tiny_size = 5.0
+    assert ids(drawn(move o, [tile_of(small)])?) == [3]
+}
+
+test "each group keeps its first feature that the filter lets through" {
+    let first: (str, mvt.Value) = (FIRST, .Bool(true))
+    
+    let tile: Vec<u8> = tile_of([
+        dot(1, 1, [first.clone(), (SEQUENCE, .Int(9))]),
+        dot(2, 2, [("k", .Int(1)), (SEQUENCE, .Int(8))]),
+        dot(3, 3, [("k", .Int(1)), (SEQUENCE, .Int(7))]),
+        dot(4, 4, [("k", .Int(1)), first.clone(), (SEQUENCE, .Int(2))]),
+        dot(5, 5, [("k", .Int(1)), (FIRST, .Bool(false)), (SEQUENCE, .Int(3))]),
+    ])
+    let o: Settings = Settings.usual(WHOLE)
+    o.thins_groups = true
+    assert ids(drawn(o.clone(), [tile.clone()])?) == [1, 4]
+    o.filter = .Some(filter.parse(std.bytes.of_str("{\"*\":[\"has\",\"k\"]}")) catch { _ => fail mvt.Damaged {} })
+    let kept: Vec<(u64, Vec<(i64, i64)>, u64)> = drawn(o.clone(), [tile.clone()])?
+    assert ids(kept) == [2, 4] && kept[0].2 == 1
+    o.restores_order = true
+    assert ids(drawn(move o, [tile])?) == [4, 2]
+}
+
+test "an id counts once, even if its feature is not drawn" {
+    let out: Vec<u8> = tile_of([dot(1, 9000, []), dot(2, 5, [])])
+    let more: Vec<u8> = tile_of([dot(1, 5, []), dot(2, 6, []), dot(3, 7, [])])
+    let o: Settings = Settings.usual(WHOLE)
+    assert ids(drawn(o.clone(), [out.clone(), more.clone()])?) == [2, 1, 2, 3]
+    o.unique_ids = true
+    assert ids(drawn(move o, [out, more])?) == [2, 3]
+}
+
+test "attributes stay by name" {
+    let r: NameRules = NameRules.all()
+    assert r.keeps("name")
+    r.excluded_starts.push("na")
+    assert !r.keeps("name") && r.keeps("x")
+    r.kept = ["name", "y"]
+    r.excluded = ["y"]
+    assert !r.keeps("name") && !r.keeps("x") && !r.keeps("y")
+}
+
+test "features are cut to each box" {
+    let tile: Vec<u8> = tile_of([dot(1, 100, []), dot(2, 1000, []), dot(3, 3000, [])])
+    let o: Settings = Settings.usual(WHOLE)
+    let unit: i64 = geo.TILE_SPAN / 4096
+    o.boxes = [geo.Box { min: geo.WorldPoint { x: 500 * unit, y: 0 }, max: geo.WorldPoint { x: 2000 * unit, y: geo.TILE_SPAN } }]
+    assert ids(drawn(move o, [tile])?) == [2]
+}
+
+test "a damaged tile stops or gives a tile, whatever is wrong with it" {
+    let tile: Vec<u8> = tile_of([dot(1, 5, [("k", .Bool(true))]), Made { id: 2, kind: .Polygon, parts: [[(0, 0), (2147483647, 0), (5, 5)]], tags: [] }])
+    let stopped: u64 = 0
+    for at in 0..tile.len() {
+        for bad in [0u8, 127, 255] {
+            let other: Vec<u8> = tile.clone()
+            other[at] = bad
+            try {
+                let _ = drawn(Settings.usual(WHOLE), [other])?
+            } catch { mvt.Damaged {} => stopped += 1 }
+        }
+    }
+    assert stopped > 0 && stopped < 3 * tile.len()
+}

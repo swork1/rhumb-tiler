@@ -146,7 +146,7 @@ fn Polygons.raw_part(p: Polygons, tile: u64, polygon: Candidate, features: Featu
 /// `tiny` is what the tile has of those so far.
 fn Part.reduce(mut part: Part, tiny_size: u32, z: u8, detail: u8, mut tiny: Tiny) {
     let area: f64 = tiny.area
-    let reduced = repair.reduce_tiny(mut part.rings, tiny_size.to_i64(), z, detail, mut area)
+    let reduced = repair.reduce_tiny(part.rings.view_of(), unit_at(z, detail) * tiny_size.to_f64(), mut area)
     tiny.area = reduced.accum
     if reduced.reduced { tiny.count += 1 }
     part.simplify = part.simplify && reduced.still

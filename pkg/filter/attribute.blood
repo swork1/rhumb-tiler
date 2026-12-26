@@ -27,7 +27,7 @@ pub fn stand_in(name: str, id: Option<u64>, kind: mvt.GeometryType, z: u8) -> At
 }
 
 /// An attribute with a value in `tile`.
-pub fn stored(tile: [u8], value: mvt.StoredValue) -> Attribute {
+pub fn stored_attribute(tile: [u8], value: mvt.StoredValue) -> Attribute {
     match value {
         .Null => .Null,
         .Text(s) => .Text(std.text.from_utf8_lossy(tile[s.from..s.to])),

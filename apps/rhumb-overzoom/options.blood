@@ -1,0 +1,139 @@
+/// The options that this program has, with Tippecanoe's names and letters for them.
+namespace rhumb_overzoom
+
+const CHOICES: [command.Choice; 16] = [
+    command.Choice { short: "o", name: "output", takes_value: true },
+    command.Choice { short: "t", name: "source-tile", takes_value: true },
+    command.Choice { short: "y", name: "include", takes_value: true },
+    command.Choice { short: "x", name: "exclude", takes_value: true },
+    command.Choice { short: "", name: "exclude-prefix", takes_value: true },
+    command.Choice { short: "d", name: "full-detail", takes_value: true },
+    command.Choice { short: "b", name: "buffer", takes_value: true },
+    command.Choice { short: "m", name: "filter-points-multiplier", takes_value: false },
+    command.Choice { short: "", name: "preserve-input-order", takes_value: false },
+    command.Choice { short: "j", name: "feature-filter", takes_value: true },
+    command.Choice { short: "J", name: "feature-filter-file", takes_value: true },
+    command.Choice { short: "S", name: "line-simplification", takes_value: true },
+    command.Choice { short: "", name: "tiny-polygon-size", takes_value: true },
+    command.Choice { short: "", name: "clip-bounding-box", takes_value: true },
+    command.Choice { short: "", name: "deduplicate-by-id", takes_value: false },
+    command.Choice { short: "", name: "no-tile-compression", takes_value: false },
+]
+
+/// More detail than this would not fit in a tile.
+const MOST_DETAIL: u64 = 30
+
+pub struct Options {
+    pub sources: Vec<Source>,
+    pub output: std.path.OsPath,
+    pub compress: bool,
+    pub settings: overzoom.Settings,
+}
+
+/// A tile to make the new one from.
+pub struct Source {
+    pub file: std.path.OsPath,
+    pub tile: geo.TileId,
+}
+
+/// Reads the arguments after the program name, and the file with the filter.
+pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fails { command.Stop } {
+    let o = Options {
+        sources: [],
+        output: std.path.OsPath.from_bytes([]),
+        compress: true,
+        settings: overzoom.Settings.usual(geo.TileId { z: 0, x: 0, y: 0 }),
+    }
+    let words: Vec<std.path.OsPath> = []
+    let tile: Option<geo.TileId> = .None
+    for word in command.read_words(args, CHOICES)? {
+        match word {
+            .File(path) => words.push(path.clone()),
+            .Flag { name, value } => match name {
+                "output" => o.output = std.path.OsPath.from_bytes(value.view_of()),
+                "source-tile" => tile = .Some(tile_named(std.text.from_utf8_lossy(value.view_of()))?),
+                "feature-filter" => o.settings.filter = .Some(parse_filter("-j", value.view_of())?),
+                "feature-filter-file" => {
+                    let file = std.path.OsPath.from_bytes(value.view_of())
+                    o.settings.filter = .Some(parse_filter(file.to_str_lossy(), read_file(file)?)?)
+                }
+                _ => o.set(name, std.text.from_utf8_lossy(value.view_of()))?,
+            },
+        }
+    }
+    if tile is .None {
+        if words.len() != 3 { fail usage("name a tile file, where it is as zoom/x/y, and the zoom/x/y to make") }
+        tile = .Some(tile_named(words[2].to_str_lossy())?)
+        words.truncate(2)
+    }
+    if tile is .Some(t) { o.settings.tile = t }
+    // After -t there can be none. Then nothing is in the new tile.
+    if words.len() % 2 == 1 { fail usage("after -t, name each tile file and where it is as zoom/x/y") }
+    for i in 0..words.len() / 2 { o.sources.push(Source { file: words[2 * i].clone(), tile: tile_named(words[2 * i + 1].to_str_lossy())? }) }
+    if o.output.to_str_lossy() == "" { fail usage("must specify -o out.pbf") }
+    o
+}
+
+priv fn usage(message: str) -> command.Stop { command.Stop { status: command.USAGE, message: message.clone() } }
+
+/// Applies one option, by its long name.
+priv fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
+    match name {
+        "include" => o.settings.names.kept.push(value.clone()),
+        "exclude" => o.settings.names.excluded.push(value.clone()),
+        "exclude-prefix" => o.settings.names.excluded_starts.push(value.clone()),
+        "full-detail" => {
+            let detail: u64 = whole(value, name)?
+            if detail > MOST_DETAIL { fail usage("--full-detail can be at most $MOST_DETAIL") }
+            o.settings.detail = if detail == 0 { .None } else { .Some(detail.to_u8()) }
+        }
+        "buffer" => {
+            let buffer: u64 = whole(value, name)?
+            if buffer > std.u16.MAX.to_u64() { fail usage("--buffer can be at most ${std.u16.MAX}") }
+            o.settings.buffer = buffer.to_u32()
+        }
+        "filter-points-multiplier" => o.settings.thins_groups = true,
+        "preserve-input-order" => o.settings.restores_order = true,
+        "line-simplification" => o.settings.simplification = size(value, name)?,
+        "tiny-polygon-size" => o.settings.tiny_size = size(value, name)?,
+        "clip-bounding-box" => {
+            let b: command.ClipBox = command.parse_clip_box(value)?
+            o.settings.boxes.push(geo.Box { min: geo.project(b.west, b.north), max: geo.project(b.east, b.south) })
+        }
+        "deduplicate-by-id" => o.settings.unique_ids = true,
+        "no-tile-compression" => o.compress = false,
+        _ => fail command.unsupported("option --$name is"),
+    }
+}
+
+priv fn whole(value: str, name: str) -> u64 fails { command.Stop } {
+    std.num.parse_u64(value) catch { _ => fail usage("--$name: \"$value\" is not a whole number of 0 or more") }
+}
+
+priv fn size(value: str, name: str) -> f64 fails { command.Stop } {
+    let number: f64 = std.num.parse_f64(value) catch { _ => fail usage("--$name: \"$value\" is not a number") }
+    if !number.is_finite() || number < 0.0 { fail usage("--$name: \"$value\" is not a number of 0 or more") }
+    number
+}
+
+priv fn tile_named(text: str) -> geo.TileId fails { command.Stop } {
+    let .Some((z, x, y)) = command.parse_tile(text) else { fail usage("$text: not in z/x/y form") }
+    let tile = geo.TileId { z: std.num.min(z, std.u8.MAX.to_u32()).to_u8(), x, y }
+    if !geo.is_valid(tile) { fail usage("$text: there is no such tile") }
+    tile
+}
+
+fn read_file(file: std.path.OsPath) -> Vec<u8> needs { std.sys.Fs } fails { command.Stop } {
+    let data = std.bytes.Bytes.new()
+    std.sys.Fs.read_into_os(file, mut data) catch {
+        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "${file.to_str_lossy()}: ${kind.message()}" }
+    }
+    data.into_vec()
+}
+
+/// `source` says where `text` is from.
+priv fn parse_filter(source: str, text: [u8]) -> filter.Filter fails { command.Stop } {
+    filter.parse(text) catch {
+        filter.Wrong { not_json, reason } => fail command.Stop { status: if not_json { command.BAD_JSON } else { command.BAD_FILTER }, message: "$source: $reason" }
+    }
+}
