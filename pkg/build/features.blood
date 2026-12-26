@@ -288,6 +288,18 @@ fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
     let unit: i64 = fs.grid.unit()
     let marks: bool = fs.nodes is .Some(_)
     let last: geo.WorldPoint = ORIGIN
+    if !one && !marks {
+        let points: Vec<geo.WorldPoint> = []
+        for _ in 0..mvt.read_varint(packed, mut next) {
+            points.clear()
+            read_positions(packed, mut next, unit, mut last, mut points)
+            // A line of one position goes nowhere, like one whose positions are all the same.
+            if points.len() == 1 { points.push(points[0]) }
+            if points.len() > 0 { out.add_line(points) }
+        }
+        if fs.style.keeps_nodes && fs.grid.only is .None { out.tidy() }
+        return
+    }
     for _ in 0..if one { 1 } else { mvt.read_varint(packed, mut next) } {
         let points: u64 = if one { 1 } else { mvt.read_varint(packed, mut next) }
         if points > 0 { out.start_line() }

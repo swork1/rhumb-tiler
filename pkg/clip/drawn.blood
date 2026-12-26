@@ -29,7 +29,7 @@ pub fn Pieces.draw(p: Pieces, i: u64, z: u8, detail: u8, mut out: Drawn) {
     out.begin(geo.TileId { z, x: tile.x, y: tile.y }, detail)
     for l in tile.from..tile.to {
         let line: Line = p.lines[l]
-        for at in line.from..line.to { out.add(p.points[at], at == line.from) }
+        out.add_line(p.points.view_of()[line.from..line.to])
     }
     out.finish()
 }
@@ -43,6 +43,26 @@ pub fn Drawn.begin(mut d: Drawn, tile: geo.TileId, detail: u8) {
     d.tile = tile
     d.detail = detail
     d.corner = geo.Box.from_tile(tile).min
+}
+
+/// Adds all points of a line.
+pub fn Drawn.add_line(mut d: Drawn, line: [geo.WorldPoint]) {
+    if line.len() == 0 { return }
+    d.add(line[0], true)
+    if d.follows is .Some(_) {
+        for i in 1..line.len() { d.add(line[i], false) }
+        return
+    }
+    let before: geo.TilePoint = d.points[d.points.len() - 1]
+    for i in 1..line.len() {
+        let place: geo.WorldPoint = line[i]
+        let at: geo.TilePoint = geo.local_point(geo.WorldPoint { x: place.x - d.corner.x, y: place.y - d.corner.y }, d.tile.z, d.detail)
+        if at.x == before.x && at.y == before.y { continue }
+        before = at
+        d.points.push(at)
+        d.places.push(place)
+    }
+    d.lines[d.lines.len() - 1].to = d.points.len()
 }
 
 /// Adds the next point, which can start a line. A line that rounding shrinks to a dot is left out, and
