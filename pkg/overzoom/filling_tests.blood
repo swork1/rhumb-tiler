@@ -6,7 +6,7 @@ fn column(id: u64, west: i32, east: i32, more: str) -> str {
     "{\"type\":\"Feature\",\"id\":$id,\"properties\":{\"n\":$id$more},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[$ring]]}}\n"
 }
 
-fn settings_for(text: str, id_list: Option<str>) -> Settings fails { BadBins } {
+fn settings_for(text: str, id_list: Option<str>) -> Settings fails { Unreadable } {
     let settings: Settings = Settings.usual(WHOLE)
     let .Some(bins) = Bins.read("bins", std.bytes.of_str(text), WHOLE, geo.USUAL_DETAIL)? else { return settings }
     settings.bins = .Some(Bins { id_list: id_list.clone(), ..bins })
@@ -82,7 +82,7 @@ test "bins that cannot be read stop, and no bins are nothing" {
         ("{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}", "bins:1: null geometry"),
     ] {
         let said: str = ""
-        try { let _ = Bins.read("bins", std.bytes.of_str(text), WHOLE, 12)? } catch { BadBins { reason } => said = reason.clone() }
+        try { let _ = Bins.read("bins", std.bytes.of_str(text), WHOLE, 12)? } catch { Unreadable { reason } => said = reason.clone() }
         assert said == reason
     }
 }

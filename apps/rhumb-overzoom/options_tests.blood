@@ -44,9 +44,16 @@ test "bins are read for the tile to make, wherever its options are" {
     assert status_of(["-o", "o", "--assign-to-bins", "missing", "a", "0/0/0", "0/0/0"]) == command.CANNOT_OPEN
 }
 
+test "every polygon and box to cut to counts" {
+    let square: str = "{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[9,0],[9,9],[0,0]]]}"
+    assert options_of(["-o", "o", "--clip-polygon", square.clone(), "--clip-polygon", square, "--clip-bounding-box=0,0,1,1", "a", "0/0/0", "0/0/0"])?.settings.areas.len() == 3
+    assert status_of(["-o", "o", "--clip-polygon-file", "missing", "a", "0/0/0", "0/0/0"]) == command.CANNOT_OPEN
+    assert status_of(["-o", "o", "--clip-polygon", "{\"type\":\"Point\",\"coordinates\":[0,0]}", "a", "0/0/0", "0/0/0"]) == command.BAD_JSON
+}
+
 test "options that make no sense stop, and so do those that are missing here" {
     for args in [["a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "a", "0/0/0"].to_vec(), ["-o", "o", "a", "1/2/0", "1/0/0"].to_vec(), ["-o", "o", "-t", "0/0/0", "a"].to_vec(), ["-o", "o", "-S-1", "a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "-d31", "a", "0/0/0", "0/0/0"].to_vec()] {
         assert status_of(args) == command.USAGE
     }
-    assert status_of(["-o", "o", "--clip-polygon", "x", "a", "0/0/0", "0/0/0"]) == command.UNSUPPORTED
+    assert status_of(["-o", "o", "--unidecode-data", "x", "a", "0/0/0", "0/0/0"]) == command.UNSUPPORTED
 }

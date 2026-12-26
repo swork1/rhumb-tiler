@@ -6,11 +6,14 @@ namespace geo
 pub fn is_around(ring: [WorldPoint], at: WorldPoint) -> bool {
     let inside: bool = false
     for i in 0..ring.len() {
-        let from: WorldPoint = ring[if i == 0 { ring.len() - 1 } else { i - 1 }]
-        let to: WorldPoint = ring[i]
-        if (from.y > at.y) == (to.y > at.y) { continue }
-        let across: f64 = (from.x - to.x).wrapping_mul(at.y - to.y).to_f64() / (from.y - to.y).to_f64()
-        if at.x.to_f64() < across + to.x.to_f64() { inside = !inside }
+        if is_west_of(at, ring[if i == 0 { ring.len() - 1 } else { i - 1 }], ring[i]) { inside = !inside }
     }
     inside
+}
+
+/// Whether a line from `at` to the east crosses the way between two places.
+pub fn is_west_of(at: WorldPoint, from: WorldPoint, to: WorldPoint) -> bool {
+    if (from.y > at.y) == (to.y > at.y) { return false }
+    let across: f64 = (from.x - to.x).wrapping_mul(at.y - to.y).to_f64() / (from.y - to.y).to_f64()
+    at.x.to_f64() < across + to.x.to_f64()
 }

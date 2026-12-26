@@ -4,6 +4,8 @@ namespace overzoom
 /// The tile being made. Add old tiles, and then `finish`.
 pub struct Overzoom {
     settings: Settings,
+    /// Whether the tile is all outside of a polygon to cut to.
+    sees_nothing: bool,
     layers: Vec<NewLayer>,
     feature: mvt.StoredFeature,
     /// Features left out because they are not points, lines or polygons.
@@ -16,18 +18,17 @@ pub fn Overzoom.new(move settings: Settings) -> Overzoom {
     let s = move settings
     // Large shapes are simpler to cut to the new tile once more if they are not much larger than it.
     let reach: geo.Box = geo.Box.from_tile(s.tile).grown(s.reach())
-    for b in mut s.boxes {
-        b = geo.Box {
-            min: geo.WorldPoint { x: std.num.max(b.min.x, reach.min.x), y: std.num.max(b.min.y, reach.min.y) },
-            max: geo.WorldPoint { x: std.num.min(b.max.x, reach.max.x), y: std.num.min(b.max.y, reach.max.y) },
-        }
-    }
+    let areas: Vec<Area> = []
+    for a in s.areas { if a.within(reach) is .Some(part) { areas.push(move part) } }
+    let sees_nothing: bool = areas.len() < s.areas.len()
+    s.areas = move areas
     if s.bins is .Some(b) { s.detail = .Some(b.detail) }
-    Overzoom { settings: move s, layers: [], feature: mvt.StoredFeature.new(), unknown: 0, unbinned: 0 }
+    Overzoom { settings: move s, sees_nothing, layers: [], feature: mvt.StoredFeature.new(), unknown: 0, unbinned: 0 }
 }
 
 /// Adds what the new tile shows of an unpacked tile.
 pub fn Overzoom.add(mut o: Overzoom, tile: geo.TileId, data: [u8]) fails { mvt.Damaged, TooFar } {
+    if o.sees_nothing { return }
     let layers: Vec<mvt.StoredLayer> = mvt.read_layers(data)?
     for stored in move layers {
         if stored.extent == 0 { fail mvt.Damaged {} }
@@ -91,7 +92,7 @@ priv fn Overzoom.add_features(mut o: Overzoom, mut old: Old, data: [u8], place: 
     for d in waiting { o.put(place, d, data, old) }
 }
 
-/// Cuts a shape to the boxes and then to the new tile, and measures it from the corner of that.
+/// Cuts a shape to the areas and then to the new tile, and measures it from the corner of that.
 priv fn Overzoom.cut(o: Overzoom, mut shape: Shape) {
     let tile: geo.Box = geo.Box.from_tile(o.settings.tile)
     // Bins that stick out of the tile count what is in all of them.
@@ -99,7 +100,7 @@ priv fn Overzoom.cut(o: Overzoom, mut shape: Shape) {
         shape.move_to(tile.min)
         return
     }
-    for box in o.settings.boxes { shape.cut(box) }
+    for area in o.settings.areas { shape.cut_to(area) }
     shape.move_to(tile.min)
     let side: i64 = tile.max.x - tile.min.x
     let own = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: side, y: side } }

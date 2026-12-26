@@ -6,6 +6,7 @@ enumerate-test
 join-filter-test
 json-tool-test
 layer-json-test
+overzoom-test
 parallel-test
 pbf-test
 pmtiles-test

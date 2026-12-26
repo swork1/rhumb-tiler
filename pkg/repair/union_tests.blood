@@ -87,3 +87,22 @@ test "polygons in world units merge, and holes stay holes" {
     assert whole[0].outer && area_of(whole[0].points.view_of()) == 162.0
     assert !whole[1].outer && whole[1].points.len() == 3
 }
+
+/// The part of `from` that is in `limit`.
+fn part_in(from: str, limit: str) -> str {
+    let rings: Vec<Vec<Ring>> = []
+    for text in [from.clone(), limit.clone()] {
+        let world: Vec<Ring> = []
+        for r in rings_of(text) { world.push(Ring { points: [geo.WorldPoint { x: p.x.to_i64(), y: p.y.to_i64() } for p in r], outer: world.len() == 0 }) }
+        rings.push(move world)
+    }
+    let made: Vec<Ring> = cut_to_region(rings[0], rings[1])
+    std.text.join([std.text.join(["${p.x},${p.y}" for p in r.points], " ") for r in made], ";")
+}
+
+test "cutting leaves what is in both" {
+    assert part_in("0,0 4,0 4,4 0,4", "2,2 6,2 6,6 2,6") == "4,4 2,4 2,2 4,2"
+    assert part_in("0,0 4,0 4,4 0,4", "5,0 9,0 9,4 5,4") == ""
+    // Its own holes and those of what it is cut to stay.
+    assert part_in("0,0 9,0 9,9 0,9;1,1 1,3 3,3 3,1", "0,0 8,0 8,8 0,8;5,5 5,7 7,7 7,5") == "8,0 8,8 0,8 0,0;5,7 7,7 7,5 5,5;1,3 3,3 3,1 1,1"
+}

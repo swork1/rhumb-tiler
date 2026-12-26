@@ -25,9 +25,23 @@ priv fn union_of_tile(rings: [Vec<geo.TilePoint>], scale: i64) -> Vec<Vec<geo.Ti
 
 /// The same for rings in world units, which are fine enough as they are.
 pub fn union_of_world(rings: [Ring]) -> Vec<Ring> {
-    let given: Vec<Vec<At>> = [[At { x: p.x, y: p.y } for p in ring.points] for ring in rings]
+    rings_from(union_in(places_of(rings).view_of(), 1))
+}
+
+/// The part of `rings` that is inside of the rings of `limit`, all in world units. It also makes them valid.
+pub fn cut_to_region(rings: [Ring], limit: [Ring]) -> Vec<Ring> {
+    let outline = Outline.new()
+    for ring in proper_ones(places_of(rings)) { outline.add(ring) }
+    outline.cuts = true
+    for ring in proper_ones(places_of(limit)) { outline.add(ring) }
+    rings_from(drawn_by(move outline, 1) ?? [])
+}
+
+priv fn places_of(rings: [Ring]) -> Vec<Vec<At>> { [[At { x: p.x, y: p.y } for p in ring.points] for ring in rings] }
+
+priv fn rings_from(rings: Vec<Vec<At>>) -> Vec<Ring> {
     let out: Vec<Ring> = []
-    for ring in union_in(given.view_of(), 1) {
+    for ring in rings {
         let points: Vec<geo.WorldPoint> = [geo.WorldPoint { x: at.x, y: at.y } for at in ring]
         let outer: bool = area_of(points.view_of()) > 0.0
         out.push(Ring { points, outer })
@@ -70,10 +84,15 @@ priv fn goes_around_outside(ring: [At]) -> bool {
 }
 
 priv fn union_whole(rings: [Vec<At>], scale: i64) -> Vec<Vec<At>> {
-    let proper: Vec<Vec<At>> = [without_repeats(ring.view_of()) for ring in rings]
-    proper.retain { ring => ring.len() >= 3 }
+    let proper: Vec<Vec<At>> = proper_ones(rings)
     if scale == 1 { return union_at(proper.view_of(), 1) ?? [] }
     union_at(proper.view_of(), scale) ?? (union_at(proper.view_of(), 1) ?? [])
+}
+
+priv fn proper_ones(rings: [Vec<At>]) -> Vec<Vec<At>> {
+    let proper: Vec<Vec<At>> = [without_repeats(ring.view_of()) for ring in rings]
+    proper.retain { ring => ring.len() >= 3 }
+    proper
 }
 
 /// A ring without the points that are at the same place as the one before.
@@ -88,6 +107,11 @@ priv fn without_repeats(ring: [At]) -> Vec<At> {
 priv fn union_at(rings: [Vec<At>], scale: i64) -> Option<Vec<Vec<At>>> {
     let outline = Outline.new()
     for ring in rings { outline.add([At { x: p.x * scale, y: p.y * scale } for p in ring].view_of()) }
+    drawn_by(move outline, scale)
+}
+
+/// The rings around the inside of `outline`, or `None` if one of their points is not at a whole unit.
+priv fn drawn_by(move outline: Outline, scale: i64) -> Option<Vec<Vec<At>>> {
     let loops: Loops = swept(move outline)
     loops.settle()
     let out: Vec<Vec<At>> = []
