@@ -36,6 +36,7 @@ fn Pixels.first_row(p: Pixels, y: i64) -> u64 {
 }
 
 /// The pixels of a row that an edge may pass through, give or take a unit, as the first and the end.
+@inline
 fn Pixels.near(p: Pixels, edge: Edge, row: Row) -> (u64, u64) {
     if edge.is_flat() { return (row.first, row.end) }
     let x: f64 = edge.x_at(row.y)
@@ -48,6 +49,7 @@ fn Pixels.near(p: Pixels, edge: Edge, row: Row) -> (u64, u64) {
 }
 
 /// The westernmost and easternmost whole x that an edge comes to within half a unit of `y`.
+@inline
 fn Edge.span_at(e: Edge, y: i64) -> (i64, i64) {
     if e.is_flat() { return (std.num.min(e.from.x, e.to.x), std.num.max(e.from.x, e.to.x)) }
     let up: f64 = (y - e.from.y).to_f64()
@@ -65,7 +67,7 @@ fn Edge.span_at(e: Edge, y: i64) -> (i64, i64) {
 fn find_pixels(mut f: Front) -> Pixels {
     let pixels: Vec<At> = Vec.with_capacity(f.edges.len() + f.lows.len())
     let crossings: Vec<Crossing> = []
-    while f.stops.try_pop() is .Some(y) {
+    while f.next_stop() is .Some(y) {
         crossings.clear()
         f.move_to(y, mut crossings)
         for c in crossings { pixels.push(At { x: nearest_up(c.x), y: nearest_up(c.y) }) }

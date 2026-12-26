@@ -5,6 +5,7 @@ namespace repair
 /// How many steps apart two equal numbers may be.
 const STEPS: u64 = 4
 
+@inline
 fn nearly(a: f64, b: f64) -> bool {
     if a == b { return true }
     if std.f64.is_nan(a) || std.f64.is_nan(b) { return false }
@@ -14,26 +15,32 @@ fn nearly(a: f64, b: f64) -> bool {
 }
 
 /// The place of `v` when all numbers are counted from the lowest to the highest.
+@inline
 fn step_of(v: f64) -> u64 {
     let bits: u64 = std.f64.to_bits(v)
     let sign: u64 = 1 << 63
     if bits >= sign { sign - (bits - sign) } else { sign + bits }
 }
 
+@inline
 fn clearly_above(a: f64, b: f64) -> bool { a > b && !nearly(a, b) }
 
+@inline
 fn clearly_below(a: f64, b: f64) -> bool { a < b && !nearly(a, b) }
 
 /// The nearest whole number, halves away from zero.
+@inline
 fn nearest(v: f64) -> i64 { std.f64.round(v).to_i64() }
 
 /// The nearest whole number, halves up.
+@inline
 fn nearest_up(v: f64) -> i64 {
     let below: f64 = std.f64.floor(v)
     if nearly(v, below + 0.5) { std.f64.ceil(v).to_i64() } else { nearest(v) }
 }
 
 /// The nearest whole number, halves down.
+@inline
 fn nearest_down(v: f64) -> i64 {
     let below: f64 = std.f64.floor(v)
     if nearly(v, below + 0.5) { below.to_i64() } else { nearest(v) }

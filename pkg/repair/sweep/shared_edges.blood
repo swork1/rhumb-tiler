@@ -81,10 +81,10 @@ priv fn Loops.unfold(mut o: Loops, a: u64, b: u64) {
     if two != NONE {
         let new: u64 = o.add_loop()
         o.own(new, two)
-        o.remeasure(new)
     }
     o.loops[l].first = one
-    let _ = o.remeasure(l)
+    // Measuring it at each of many changes would take long.
+    o.loops[l].size = .None
 }
 
 /// Makes one loop of two that share edges. The larger one stays.

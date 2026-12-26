@@ -2,6 +2,7 @@
 /// and two close one, or join two, at a high point.
 namespace repair
 
+@inline
 fn Sweep.draws(s: Sweep, climb: u64) -> bool { s.front.climbs[climb].draws != NONE }
 
 /// Starts a loop at `at`, drawn by two climbs that part there.

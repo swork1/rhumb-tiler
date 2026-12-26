@@ -21,13 +21,16 @@ struct Edge {
     lean: f64,
 }
 
+@inline
 fn Edge.new(from: At, to: At) -> Edge {
     let lean: f64 = if from.y == to.y { std.f64.INFINITY } else { (to.x - from.x).to_f64() / (to.y - from.y).to_f64() }
     Edge { from, to, lean }
 }
 
+@inline
 fn Edge.is_flat(e: Edge) -> bool { e.from.y == e.to.y }
 
+@inline
 fn Edge.x_at(e: Edge, y: i64) -> f64 {
     if y == e.to.y { e.to.x.to_f64() } else { e.from.x.to_f64() + e.lean * (y - e.from.y).to_f64() }
 }

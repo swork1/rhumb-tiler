@@ -31,8 +31,10 @@ priv fn stays_clear(side: [At], other: [At], sign: i64) -> bool {
         let at: u64 = next
         while at < other.len && other[at].y >= edge.to.y {
             let corner: At = other[at]
+            // Both sides have the low and the high point.
+            let shared: bool = (at == 0 && i == 1) || (at + 1 == other.len && i + 1 == side.len)
             at += 1
-            if corner == edge.from || corner == edge.to { continue }
+            if shared { continue }
             let (from, to) = edge.span_at(corner.y)
             let nearest: i64 = if sign > 0 { std.num.max(from, std.num.min(edge.from.x, edge.to.x)) } else { std.num.min(to, std.num.max(edge.from.x, edge.to.x)) }
             if (nearest - corner.x) * sign <= 0 { return false }

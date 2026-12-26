@@ -24,7 +24,7 @@ fn swept(move outline: Outline) -> Loops {
     front.restart()
     let s = Sweep { front: move front, cuts, pixels: move pixels, loops: Loops.new(), souths: [] }
     let crossings: Vec<Crossing> = []
-    while s.front.stops.try_pop() is .Some(y) {
+    while s.front.next_stop() is .Some(y) {
         crossings.clear()
         s.front.move_to(y, mut crossings)
         if crossings.len() > 0 { s.cross_all(mut crossings) }
