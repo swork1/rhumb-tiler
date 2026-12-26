@@ -1,0 +1,82 @@
+/// The CSV file whose rows are joined to features.
+namespace rhumb_join
+
+/// The first column says which features a row is for: those that have its value under the name of the column.
+pub struct Table {
+    /// The name of every column. There are none without a CSV file.
+    pub columns: Vec<str>,
+    /// The first row for each value of the first column.
+    places: std.Map<str, u64>,
+    /// Without the first column. A row can be shorter than the header.
+    rows: Vec<Vec<Option<Cell>>>,
+}
+
+/// What a row adds to a feature.
+pub struct Cell {
+    pub value: mvt.Value,
+    /// The value as tiles store it.
+    pub encoded: Vec<u8>,
+    /// The value as the file has it, which is how statistics show it.
+    pub text: str,
+}
+
+pub fn Table.new() -> Table { Table { columns: [], places: std.Map.new(), rows: [] } }
+
+/// Reads a CSV file. Unless empty fields become empty texts, `skip_empty` leaves them out.
+pub fn Table.read(file: std.path.OsPath, skip_empty: bool) -> Table needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    let path: str = file.to_str_lossy()
+    try {
+        let reader = csv.read.Reader.open(file)?
+        defer csv.read.Reader.close(move reader)
+        let table = Table.new()
+        while reader.next()? is .Some(fields) {
+            if table.columns.len() == 0 {
+                for f in fields { table.columns.push(f.text.clone()) }
+                continue
+            }
+            if fields.len() > table.columns.len() {
+                fail command.Stop { status: command.BAD_CSV, message: "$path:${reader.line}: this line has ${fields.len()} fields, but the first line has ${table.columns.len()}" }
+            }
+            table.add_row(fields, skip_empty)
+        }
+        table
+    } catch {
+        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: ${kind.message()}" }
+        csv.Broken { line, problem } => fail command.Stop { status: command.BAD_CSV, message: csv.Broken { line, problem }.message(path) }
+        command.Stop { status, message } => fail command.Stop { status, message }
+    }
+}
+
+fn Table.add_row(mut t: Table, fields: [csv.Field], skip_empty: bool) {
+    if t.places.contains(fields[0].text) { return }
+    t.places.insert(fields[0].text.clone(), t.rows.len())
+    let row: Vec<Option<Cell>> = []
+    for f in fields[1..fields.len()] { row.push(if skip_empty && f.text == "" && !f.quoted { .None } else { .Some(cell_of(f)) }) }
+    t.rows.push(move row)
+}
+
+/// Text that looks like a number is one, unless it is in quotes.
+fn cell_of(f: csv.Field) -> Cell {
+    let value: mvt.Value = if f.quoted { .String(f.text.clone()) } else { number_in(f.text) ?? .String(f.text.clone()) }
+    let encoded = std.bytes.Bytes.new()
+    mvt.push_value(mut encoded, value)
+    Cell { value, encoded: encoded.into_vec(), text: f.text.clone() }
+}
+
+priv fn number_in(text: str) -> Option<mvt.Value> {
+    if geojson.number_in(text) is .None { return .None }
+    let whole: u64 = std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => return .Some(mvt.number_value(mvt.leading_number(text) ?? 0.0)) }
+    .Some(mvt.whole_value(whole))
+}
+
+/// The number of the row for features that have this value, as text.
+pub fn Table.row_for(t: Table, key: str) -> Option<u64> { t.places.get_cloned(key) }
+
+/// How many columns the row has after the first one.
+pub fn Table.width(t: Table, row: u64) -> u64 { t.rows[row].len() }
+
+/// Whether the row adds nothing for a column, counted from the second one.
+pub fn Table.is_empty(t: Table, row: u64, column: u64) -> bool { t.rows[row][column] is .None }
+
+/// What the row has in a column, counted from the second one.
+pub fn Table.cell(t: Table, row: u64, column: u64) -> Option<Cell> { t.rows[row][column].clone() }

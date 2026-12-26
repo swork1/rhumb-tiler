@@ -1,0 +1,58 @@
+namespace rhumb_join
+
+/// A tile with one point that has the attribute "k".
+fn tile_with(layer: str, extent: u32, x: i32, value: str) -> Vec<u8> {
+    let l = mvt.Layer.new(layer, extent)
+    let encoded = std.bytes.Bytes.new()
+    mvt.push_value(mut encoded, .String(value.clone()))
+    l.start_feature(.Some(7), .Point)
+    l.add_property(0, encoded.view_of())
+    l.start_part()
+    l.add_point(geo.TilePoint { x, y: 1 })
+    let out = std.bytes.Bytes.new()
+    mvt.push_layer(mut out, l, ["k"])
+    out.into_vec()
+}
+
+fn joiner_of(args: [str], table: Table) -> Joiner fails { command.Stop } {
+    let words: Vec<str> = ["-o", "out", "in"]
+    for a in args { words.push(a.clone()) }
+    let o = options_of(words)?
+    Joiner.new(o, o.parsed_filter()?, table.clone())
+}
+
+fn stack_of(tiles: [Vec<u8>]) -> Stack { Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.to_vec() } }
+
+test "layers with the same name become one with the finer grid" {
+    let j = joiner_of([], Table.new())?
+    let .Some(tile) = j.join(stack_of([tile_with("a", 10, 3, "x"), std.compress.gzip.compress(tile_with("a", 20, 5, "y")), tile_with("b", 10, 1, "z")]))? else { fail command.unsupported("nothing is") }
+    let layers: Vec<mvt.StoredLayer> = mvt.read_layers(tile.view_of())?
+    assert layers.len() == 2 && layers[0].extent == 20 && layers[0].features.len() == 2
+    let f = mvt.StoredFeature.new()
+    f.read(tile.view_of(), layers[0].features[0])?
+    assert f.id == .Some(7) && f.steps[0].x == 6 && f.steps[0].y == 2
+    assert j.layers.len() == 2 && j.layers[0].about.kinds.total() == 2
+}
+
+test "rows of the table go to the features with their key" {
+    let t = Table.new()
+    t.columns = ["k", "new"]
+    t.add_row([csv.Field { text: "x", quoted: false }, csv.Field { text: "5", quoted: false }], false)
+    let j = joiner_of(["-i", "-x", "k"], t)?
+    assert j.join(stack_of([tile_with("a", 10, 3, "y")]))? is .None
+    assert j.join(stack_of([tile_with("a", 10, 3, "x")]))? is .Some(_)
+    let seen: Vec<str> = [a.name.clone() for a in j.layers[0].about.attributes if a.seen]
+    assert seen == ["new"]
+}
+
+test "a filter sees attributes that are left out" {
+    let j = joiner_of(["-X", "-j", "{\"a\":[\"==\",\"k\",\"x\"]}"], Table.new())?
+    assert j.join(stack_of([tile_with("a", 10, 3, "x")]))? is .Some(_)
+    assert j.join(stack_of([tile_with("a", 10, 3, "y")]))? is .None
+}
+
+test "damaged tiles stop" {
+    let j = joiner_of([], Table.new())?
+    let tile: Vec<u8> = tile_with("a", 10, 3, "x")
+    assert (try j.join(stack_of([tile[0..tile.len() - 2].to_vec()]))) is .Err(_)
+}

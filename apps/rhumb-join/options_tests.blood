@@ -1,0 +1,50 @@
+namespace rhumb_join
+
+fn options_of(args: [str]) -> Options fails { command.Stop } {
+    let words: Vec<std.bytes.Bytes> = []
+    for a in args { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(a))) }
+    provide { std.sys.MemFs } { parse_options(words)? }
+}
+
+fn status_of(args: [str]) -> u8 {
+    try {
+        let _ = options_of(args)?
+        0
+    } catch { command.Stop { status, .. } => status }
+}
+
+test "options have Tippecanoe's names" {
+    let o = options_of(["-qfo", "out.pmtiles", "-Z2", "-z", "40", "-pkC", "--rename-layer=a:b", "-n", "x", "one.mbtiles", "two"])?
+    assert o.output.path == "out.pmtiles" && o.output.replace && !o.output.folder
+    assert o.minzoom == 2 && o.maxzoom == 32 && o.any_size && !o.compress
+    assert (o.name ?? "") == "x" && [i.to_str_lossy() for i in o.inputs] == ["one.mbtiles", "two"]
+}
+
+test "options that make no sense stop, and so do those that are missing here" {
+    for args in [["in"].to_vec(), ["-o", "out"].to_vec(), ["-o", "a", "-e", "b", "in"].to_vec(), ["-o", "a", "-Z3", "-z2", "in"].to_vec(), ["-o", "a", "-R", "x", "in"].to_vec(), ["-o", "a", "-c", "x", "-c", "y", "in"].to_vec()] {
+        assert status_of(args) == command.USAGE
+    }
+    assert status_of(["-o", "a", "--join-sqlite", "x", "in"]) != 0
+    assert status_of(["-o", "a", "--overzoom", "in"]) != 0
+}
+
+test "a list of files has one on each line" {
+    let files: Vec<std.path.OsPath> = []
+    add_listed(mut files, b"one two\n\nthree")
+    assert [f.to_str_lossy() for f in files] == ["one two", "three"]
+}
+
+test "layers are renamed before they are chosen" {
+    let r = LayerRules { kept: ["new"], excluded: [], renamed: [("old", "new"), ("old", "other")] }
+    assert r.new_name("old") == .Some("new") && r.new_name("new") == .Some("new") && r.new_name("else") is .None
+    r.excluded.push("new")
+    assert r.new_name("old") is .None
+}
+
+test "named attributes stay when all others go" {
+    let r = AttributeRules { only_kept: false, kept: [], excluded: ["a"], drop_old: false, skip_empty: false }
+    assert !r.keeps("a") && r.keeps("b")
+    r.kept.push("a")
+    r.only_kept = true
+    assert r.keeps("a") && !r.keeps("b")
+}

@@ -1,0 +1,101 @@
+/// Going through the tiles of several tilesets at once.
+namespace rhumb_join
+
+/// `close` it on every path, or the compiler objects.
+pub linear struct Sources {
+    readers: Vec<tileset.Reader>,
+    /// Where each of the readers is.
+    turns: Vec<Turn>,
+    /// The readers, by their next tile. In the end this is also the order in which their metadata counts.
+    queue: Vec<u64>,
+}
+
+/// How far a reader is.
+priv struct Turn {
+    /// The tiles left to read, last one first, and their places in the reader.
+    left: Vec<(u64, geo.TileId)>,
+    /// The next tile, or the last one if there is none after it.
+    at: geo.TileId,
+    data: Vec<u8>,
+    ended: bool,
+}
+
+/// One tile with its data from every tileset that has it.
+pub struct Stack {
+    pub at: geo.TileId,
+    pub tiles: Vec<Vec<u8>>,
+}
+
+/// Opens tilesets to read their tiles from zoom `minzoom` to `maxzoom`.
+pub fn Sources.open(files: [std.path.OsPath], minzoom: u8, maxzoom: u8) -> Sources needs { std.sys.Fs } fails { command.Stop } {
+    let s = Sources { readers: [], turns: [], queue: [] }
+    errdefer Sources.close(move s)
+    for file in files {
+        let kind: tileset.Kind = tileset.kind_of(file)? ?? fail command.Stop { status: command.BAD_DATABASE, message: "${file.to_str_lossy()}: not a tileset" }
+        s.readers.push(tileset.Reader.open(file, kind)?)
+        let i: u64 = s.turns.len()
+        let left: Vec<(u64, geo.TileId)> = []
+        let places: Vec<geo.TileId> = s.readers[i].tiles()?
+        for k in 0..places.len() {
+            let at: geo.TileId = places[k]
+            // Tippecanoe goes to the very last tile of a database, and that decides whose metadata counts.
+            if (at.z >= minzoom && at.z <= maxzoom) || (kind == .Mbtiles && k + 1 == places.len()) { left.push((k, at)) }
+        }
+        left.reverse()
+        s.turns.push(Turn { left: move left, at: geo.TileId { z: 0, x: 0, y: 0 }, data: [], ended: false })
+        s.advance(i)?
+        s.line_up(i)
+    }
+    s
+}
+
+pub fn Sources.close(move s: Sources) needs { std.sys.Fs } {
+    let Sources { readers, .. } = move s
+    for r in move readers { tileset.Reader.close(move r) }
+}
+
+/// The next tile by zoom, then column, then from south to north. Nothing after the last one.
+pub fn Sources.next(mut s: Sources) -> Option<Stack> needs { std.sys.Fs } fails { command.Stop } {
+    if s.queue.len() == 0 || s.turns[s.queue[0]].ended { return .None }
+    let stack = Stack { at: s.turns[s.queue[0]].at, tiles: [] }
+    loop {
+        let i: u64 = s.queue[0]
+        if s.turns[i].ended || s.turns[i].at != stack.at { return .Some(stack) }
+        stack.tiles.push(s.turns[i].data.clone())
+        s.queue = s.queue[1..s.queue.len()].to_vec()
+        s.advance(i)?
+        s.line_up(i)
+    }
+}
+
+/// Reads the next tile of reader `i`.
+priv fn Sources.advance(mut s: Sources, i: u64) needs { std.sys.Fs } fails { command.Stop } {
+    let .Some((place, at)) = s.turns[i].left.try_pop() else {
+        s.turns[i].ended = true
+        return
+    }
+    s.turns[i].at = at
+    // A tileset can name a tile and have no data for it.
+    s.turns[i].data = s.readers[i].data(place)? ?? []
+}
+
+/// Puts reader `i` in the queue, after those that are at the same tile with the same data.
+priv fn Sources.line_up(mut s: Sources, i: u64) {
+    let place: u64 = 0
+    while place < s.queue.len() && s.turns[i].compare(s.turns[s.queue[place]]) != .Less { place += 1 }
+    s.queue.insert(place, i) catch { std.NotFound { .. } => return }
+}
+
+/// The order to read in. Readers that have ended are last.
+priv fn Turn.compare(a: Turn, b: Turn) -> std.Ordering {
+    if a.ended != b.ended { return if a.ended { .Greater } else { .Less } }
+    let zoom: std.Ordering = if a.ended { .Equal } else { a.at.z.cmp(b.at.z) }
+    zoom.then(a.at.x.cmp(b.at.x)).then(b.at.y.cmp(a.at.y)).then(std.bytes.cmp(a.data.view_of(), b.data.view_of()))
+}
+
+/// The metadata of every tileset with the path to it, in the order in which it counts. Call it after the last tile.
+pub fn Sources.metadata(mut s: Sources) -> Vec<(str, tileset.Metadata)> needs { std.sys.Fs } fails { command.Stop } {
+    let all: Vec<(str, tileset.Metadata)> = []
+    for i in s.queue.clone() { all.push((s.readers[i].path.clone(), s.readers[i].metadata()?)) }
+    all
+}

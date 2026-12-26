@@ -12,6 +12,18 @@ pub struct Layer {
     pub attributes: Vec<Attribute>,
 }
 
+/// A layer that has no features yet.
+pub fn Layer.new(name: str) -> Layer {
+    Layer { name: name.clone(), description: "", minzoom: std.u8.MAX, maxzoom: 0, kinds: KindCounts.new(), attributes: [] }
+}
+
+/// Counts a feature at zoom `z`.
+pub fn Layer.add_feature(mut l: Layer, kind: mvt.GeometryType, z: u8) {
+    l.kinds.add(kind)
+    l.minzoom = std.num.min(l.minzoom, z)
+    l.maxzoom = std.num.max(l.maxzoom, z)
+}
+
 /// How many features have each kind of geometry.
 @derive(Copy)
 pub struct KindCounts {

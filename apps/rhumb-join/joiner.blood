@@ -1,0 +1,133 @@
+/// Putting tiles together: what comes from where, and what the metadata will say about it.
+namespace rhumb_join
+
+pub struct Joiner {
+    layer_rules: LayerRules,
+    rules: AttributeRules,
+    table: Table,
+    if_matched: bool,
+    filter: Option<filter.Filter>,
+    /// How many values of an attribute to remember for the statistics.
+    room: u64,
+    pub layers: Vec<JoinedLayer>,
+    pub reach: Reach,
+    /// Features left out because they are not points, lines or polygons.
+    pub unknown: u64,
+    feature: mvt.StoredFeature,
+}
+
+/// A layer of the new tileset.
+pub struct JoinedLayer {
+    pub about: summary.Layer,
+    /// The names of the attributes in `about`, for its tiles.
+    names: Vec<str>,
+    numbers: std.Map<str, u64>,
+}
+
+/// A tile being put together.
+pub struct JoinedTile {
+    at: geo.TileId,
+    /// Which layers these are, in the order they came.
+    places: Vec<u64>,
+    layers: Vec<mvt.Layer>,
+}
+
+pub fn Joiner.new(o: Options, move chosen: Option<filter.Filter>, move table: Table) -> Joiner {
+    Joiner {
+        layer_rules: o.layers.clone(),
+        rules: o.attributes.clone(),
+        table: move table,
+        if_matched: o.if_matched,
+        filter: move chosen,
+        // Unlike when tiles are made, this can be fewer than are listed.
+        room: o.stats.sampled,
+        layers: [],
+        reach: Reach.new(),
+        unknown: 0,
+        feature: mvt.StoredFeature.new(),
+    }
+}
+
+/// Puts one tile together from all its versions. Nothing if no features are left.
+pub fn Joiner.join(mut j: Joiner, stack: Stack) -> Option<std.bytes.Bytes> fails { command.Stop } {
+    let name: str = "${stack.at.z}/${stack.at.x}/${stack.at.y}"
+    let tile = JoinedTile { at: stack.at, places: [], layers: [] }
+    for data in stack.tiles {
+        if mvt.is_packed(data.view_of()) {
+            let unpacked: Vec<u8> = mvt.unpack(data.view_of()) catch { mvt.Damaged {} => fail command.Stop { status: command.BAD_GZIP, message: "Couldn't unpack tile $name" } }
+            j.add_layers(mut tile, unpacked.view_of())?
+        } else {
+            j.add_layers(mut tile, data.view_of())?
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    for i in 0..tile.layers.len() {
+        if tile.layers[i].len() > 0 { mvt.push_layer(mut out, tile.layers[i], j.layers[tile.places[i]].names) }
+    }
+    if out.is_empty() { .None } else { .Some(out) }
+}
+
+/// Adds everything in an unpacked tile.
+priv fn Joiner.add_layers(mut j: Joiner, mut tile: JoinedTile, data: [u8]) fails { command.Stop } {
+    try {
+        for stored in mvt.read_layers(data)? {
+            let old: str = std.text.from_utf8_lossy(data[stored.name.from..stored.name.to])
+            if j.layer_rules.new_name(old) is .Some(name) { j.add_layer(mut tile, data, stored, name)? }
+        }
+    } catch {
+        mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile ${tile.at.z}/${tile.at.x}/${tile.at.y}" }
+    }
+}
+
+/// Adds a layer to those with the same `name`.
+priv fn Joiner.add_layer(mut j: Joiner, mut tile: JoinedTile, data: [u8], stored: mvt.StoredLayer, name: str) fails { mvt.Damaged } {
+    if stored.extent == 0 { fail mvt.Damaged {} }
+    let place: u64 = j.place_of(name)
+    let i: u64 = 0
+    while i < tile.places.len() && tile.places[i] != place { i += 1 }
+    if i == tile.places.len() {
+        tile.places.push(place)
+        let layer = mvt.Layer.new(name, stored.extent)
+        layer.version = stored.version
+        tile.layers.push(move layer)
+    }
+    // The finer grid wins, because going to a coarser one could make shapes cross themselves.
+    if stored.extent > tile.layers[i].extent { tile.layers[i].scale_to(stored.extent)? }
+    let source = Source.new(data, stored, j.rules, j.table, j.filter, j.room, mut j.layers[place])
+    for message in stored.features {
+        j.feature.read(data, message)?
+        let .Some(kind) = mvt.geometry_kind(j.feature.kind) else {
+            j.unknown += 1
+            continue
+        }
+        if j.filter is .Some(f) {
+            if !source.passes(data, stored, j.feature, f, name, kind, tile.at.z)? { continue }
+        }
+        if !source.pick(data, stored, j.feature, j.rules, j.table)? && j.if_matched { continue }
+        tile.layers[i].start_feature(j.feature.id, kind)
+        source.add_picked(data, stored, j.table, mut tile.layers[i], mut j.layers[place].about)
+        tile.layers[i].add_steps(j.feature.steps, stored.extent)?
+        j.layers[place].about.add_feature(kind, tile.at.z)
+        let feature: u64 = tile.layers[i].len() - 1
+        for part in 0..tile.layers[i].part_count(feature) {
+            for p in tile.layers[i].points_of(feature, part) { j.reach.add(tile.at, tile.layers[i].extent, p) }
+        }
+    }
+}
+
+/// The place of the layer with this name in the new tileset.
+priv fn Joiner.place_of(mut j: Joiner, name: str) -> u64 {
+    for i in 0..j.layers.len() { if j.layers[i].about.name == name { return i } }
+    j.layers.push(JoinedLayer { about: summary.Layer.new(name), names: [], numbers: std.Map.new() })
+    j.layers.len() - 1
+}
+
+/// The number of an attribute in this layer. A new one counts only once a feature has it.
+fn JoinedLayer.number_of(mut l: JoinedLayer, name: str, room: u64) -> u64 {
+    if l.numbers.get_cloned(name) is .Some(n) { return n }
+    let n: u64 = l.names.len()
+    l.numbers.insert(name.clone(), n)
+    l.names.push(name.clone())
+    l.about.attributes.push(summary.Attribute.new(name, room))
+    n
+}

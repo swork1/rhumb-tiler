@@ -16,17 +16,6 @@ priv struct LayerFilter {
 
 const EVERY_LAYER: str = "*"
 
-/// What a feature has for one of the names in a filter.
-pub enum Attribute {
-    Missing,
-    Null,
-    Bool(bool),
-    Int(i64),
-    Uint(u64),
-    Number(f64),
-    Text(str),
-}
-
 /// A value written in a filter. Lists and objects are all alike, because nothing matches them.
 enum Literal {
     Null,

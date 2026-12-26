@@ -1,0 +1,56 @@
+/// The program: go through the tiles of every tileset at once, and write each one as it is put together.
+namespace rhumb_join
+
+/// Without `--no-tile-size-limit`, larger tiles are left out. This is in bytes, as they are stored.
+const LARGEST_TILE: u64 = 500_000
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            run(std.os.args_bytes())?
+            0
+        } catch {
+            stop => command.report(stop)
+        }
+    }
+}
+
+fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    let o: Options = parse_options(args)?
+    let chosen: Option<filter.Filter> = o.parsed_filter()?
+    let table = if o.table is .Some(file) { Table.read(file, o.attributes.skip_empty)? } else { Table.new() }
+    o.output.check()?
+    o.output.spare(o.inputs)?
+    let words: Vec<str> = [command.program_name()]
+    for a in args { words.push(std.text.from_utf8_lossy(a.view_of())) }
+    let sources = Sources.open(o.inputs, o.minzoom, o.maxzoom)?
+    defer Sources.close(move sources)
+    // The old tileset goes only once there is something to replace it with.
+    o.output.clear()?
+    let w = tileset.Writer.create(o.output, o.compress)?
+    errdefer tileset.Writer.give_up(move w)
+    write_tileset(o, Joiner.new(o, move chosen, move table), mut sources, words, mut w)?
+    tileset.Writer.close(move w)
+}
+
+/// Writes every tile, and then the metadata.
+priv fn write_tileset(o: Options, move joiner: Joiner, mut sources: Sources, words: [str], mut w: tileset.Writer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    let j = move joiner
+    while sources.next()? is .Some(stack) {
+        if stack.at.z < o.minzoom || stack.at.z > o.maxzoom { continue }
+        let .Some(tile) = j.join(stack)? else { continue }
+        let data: Vec<u8> = if o.compress { std.compress.gzip.compress(tile.view_of()) } else { tile.into_vec() }
+        if data.len() > LARGEST_TILE && !o.any_size {
+            tell("Tile ${stack.at.z}/${stack.at.x}/${stack.at.y} size is ${data.len()}, >$LARGEST_TILE. Skipping this tile. You can use --no-tile-size-limit to keep it.")
+            continue
+        }
+        w.add_tile(stack.at, move data)?
+    }
+    let said: Said = gather(sources.metadata()?, o.maxzoom)
+    for note in said.notes { tell(note) }
+    if j.unknown > 0 { tell("Left out ${j.unknown} features that are not points, lines or polygons.") }
+    if j.reach.is_empty() { tell("Warning: there are no features in the new tileset.") }
+    w.finish(metadata_rows(o, said, move j, words))?
+}
+
+priv fn tell(text: str) needs { std.sys.Env, std.sys.Stdio } { std.sys.Stdio.eprintln("${command.program_name()}: $text") }

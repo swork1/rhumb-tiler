@@ -1,0 +1,218 @@
+/// The options that this program has, with Tippecanoe's names and letters for them.
+namespace rhumb_join
+
+const CHOICES: [command.Choice; 29] = [
+    command.Choice { short: "o", name: "output", takes_value: true },
+    command.Choice { short: "e", name: "output-to-directory", takes_value: true },
+    command.Choice { short: "f", name: "force", takes_value: false },
+    command.Choice { short: "r", name: "read-from", takes_value: true },
+    command.Choice { short: "b", name: "buffer", takes_value: true },
+    command.Choice { short: "i", name: "if-matched", takes_value: false },
+    command.Choice { short: "A", name: "attribution", takes_value: true },
+    command.Choice { short: "n", name: "name", takes_value: true },
+    command.Choice { short: "N", name: "description", takes_value: true },
+    command.Choice { short: "c", name: "csv", takes_value: true },
+    command.Choice { short: "x", name: "exclude", takes_value: true },
+    command.Choice { short: "X", name: "exclude-all", takes_value: false },
+    command.Choice { short: "y", name: "include", takes_value: true },
+    command.Choice { short: "", name: "exclude-all-tile-attributes", takes_value: false },
+    command.Choice { short: "l", name: "layer", takes_value: true },
+    command.Choice { short: "L", name: "exclude-layer", takes_value: true },
+    command.Choice { short: "R", name: "rename-layer", takes_value: true },
+    command.Choice { short: "q", name: "quiet", takes_value: false },
+    command.Choice { short: "z", name: "maximum-zoom", takes_value: true },
+    command.Choice { short: "Z", name: "minimum-zoom", takes_value: true },
+    command.Choice { short: "j", name: "feature-filter", takes_value: true },
+    command.Choice { short: "J", name: "feature-filter-file", takes_value: true },
+    command.Choice { short: "pk", name: "no-tile-size-limit", takes_value: false },
+    command.Choice { short: "pC", name: "no-tile-compression", takes_value: false },
+    command.Choice { short: "pe", name: "empty-csv-columns-are-null", takes_value: false },
+    command.Choice { short: "pg", name: "no-tile-stats", takes_value: false },
+    command.Choice { short: "", name: "tile-stats-attributes-limit", takes_value: true },
+    command.Choice { short: "", name: "tile-stats-values-limit", takes_value: true },
+    command.Choice { short: "", name: "tile-stats-sample-values-limit", takes_value: true },
+]
+
+pub struct Options {
+    pub inputs: Vec<std.path.OsPath>,
+    pub output: tileset.Output,
+    pub name: Option<str>,
+    pub description: Option<str>,
+    pub attribution: Option<str>,
+    pub minzoom: u8,
+    pub maxzoom: u8,
+    pub layers: LayerRules,
+    pub attributes: AttributeRules,
+    /// The CSV file to join.
+    pub table: Option<std.path.OsPath>,
+    /// Whether features need a row in it.
+    pub if_matched: bool,
+    /// Where the filter is from, and what it says.
+    pub filter: Option<(str, std.bytes.Bytes)>,
+    pub compress: bool,
+    /// Whether tiles can be any size.
+    pub any_size: bool,
+    pub stats: summary.StatLimits,
+}
+
+/// Which layers to keep, by their new names.
+pub struct LayerRules {
+    /// Empty means all of them.
+    pub kept: Vec<str>,
+    pub excluded: Vec<str>,
+    /// Old names and new ones. The first one for a name counts.
+    pub renamed: Vec<(str, str)>,
+}
+
+/// Which attributes to keep. This is also about the columns of the CSV file.
+pub struct AttributeRules {
+    pub only_kept: bool,
+    pub kept: Vec<str>,
+    pub excluded: Vec<str>,
+    /// Whether to keep any that features had before.
+    pub drop_old: bool,
+    /// Whether to leave out empty CSV columns instead of adding empty texts.
+    pub skip_empty: bool,
+}
+
+/// Reads the arguments after the program name, and the files that name others.
+pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fails { command.Stop } {
+    let o = Options {
+        inputs: [],
+        output: tileset.Output { path: "", folder: false, replace: false, add: false },
+        name: .None,
+        description: .None,
+        attribution: .None,
+        minzoom: 0,
+        maxzoom: 32,
+        layers: LayerRules { kept: [], excluded: [], renamed: [] },
+        attributes: AttributeRules { only_kept: false, kept: [], excluded: [], drop_old: false, skip_empty: false },
+        table: .None,
+        if_matched: false,
+        filter: .None,
+        compress: true,
+        any_size: false,
+        stats: summary.StatLimits.usual(),
+    }
+    let files: Vec<std.path.OsPath> = []
+    let listed: bool = false
+    for word in command.read_words(args, CHOICES)? {
+        match word {
+            .File(path) => files.push(path.clone()),
+            .Flag { name, value } => match name {
+                "read-from" => {
+                    listed = true
+                    add_listed(mut o.inputs, read_file(std.path.OsPath.from_bytes(value.view_of()))?)
+                }
+                "csv" => {
+                    if o.table is .Some(_) { fail usage("Only one -c for now") }
+                    o.table = .Some(std.path.OsPath.from_bytes(value.view_of()))
+                }
+                "feature-filter-file" => o.filter = .Some((std.text.from_utf8_lossy(value.view_of()), std.bytes.Bytes.from_vec(read_file(std.path.OsPath.from_bytes(value.view_of()))?))),
+                "output" | "output-to-directory" => {
+                    let path = std.path.OsPath.from_bytes(value.view_of())
+                    if !path.is_valid_utf8() { fail command.unsupported("an output file name that is not valid UTF-8 is") }
+                    if o.output.path != "" && o.output.folder != (name == "output-to-directory") { fail usage("Options -o and -e cannot be used together") }
+                    o.output.path = path.to_str_lossy()
+                    o.output.folder = name == "output-to-directory"
+                }
+                _ => o.set(name, std.text.from_utf8_lossy(value.view_of()))?,
+            },
+        }
+    }
+    // As in Tippecanoe, a list takes the place of the other names.
+    if listed && files.len() > 0 { fail usage("name the tilesets to join either after the options or in the file for --read-from") }
+    for f in files { o.inputs.push(f.clone()) }
+    if o.inputs.len() == 0 { fail usage("name the tilesets to join") }
+    if o.output.path == "" { fail usage("must specify -o out.mbtiles or -e directory") }
+    if o.minzoom > o.maxzoom { fail usage("Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}") }
+    o
+}
+
+/// Adds the files in a list that has one on each line.
+fn add_listed(mut files: Vec<std.path.OsPath>, list: [u8]) {
+    let from: u64 = 0
+    while from < list.len() {
+        let end: u64 = from + (std.bytes.find_byte_opt(list[from..list.len()], '\n') ?? list.len() - from)
+        if end > from { files.push(std.path.OsPath.from_bytes(list[from..end])) }
+        from = end + 1
+    }
+}
+
+priv fn usage(message: str) -> command.Stop { command.Stop { status: command.USAGE, message: message.clone() } }
+
+/// Applies one option, by its long name.
+priv fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
+    match name {
+        "force" => o.output.replace = true,
+        "buffer" => {
+            // Only tiles that are made larger need one, and there are none yet.
+            let _ = whole(value, name)?
+        }
+        "if-matched" => o.if_matched = true,
+        "attribution" => o.attribution = .Some(value.clone()),
+        "name" => o.name = .Some(value.clone()),
+        "description" => o.description = .Some(value.clone()),
+        "exclude" => o.attributes.excluded.push(value.clone()),
+        "exclude-all" => o.attributes.only_kept = true,
+        "include" => {
+            o.attributes.only_kept = true
+            o.attributes.kept.push(value.clone())
+        }
+        "exclude-all-tile-attributes" => o.attributes.drop_old = true,
+        "layer" => o.layers.kept.push(value.clone()),
+        "exclude-layer" => o.layers.excluded.push(value.clone()),
+        "rename-layer" => {
+            let colon: u64 = value.find(":") ?? fail usage("-R requires old:new")
+            if colon == 0 { fail usage("-R requires old:new") }
+            o.layers.renamed.push((value[0..colon].clone(), value[colon + 1..value.len()].clone()))
+        }
+        // There is no progress to keep quiet about.
+        "quiet" => {}
+        "maximum-zoom" => o.maxzoom = std.num.min(whole(value, name)?, 32).to_u8(),
+        "minimum-zoom" => o.minzoom = std.num.min(whole(value, name)?, 33).to_u8(),
+        "feature-filter" => o.filter = .Some(("-j", std.bytes.Bytes.from_vec(std.bytes.of_str(value)))),
+        "no-tile-size-limit" => o.any_size = true,
+        "no-tile-compression" => o.compress = false,
+        "empty-csv-columns-are-null" => o.attributes.skip_empty = true,
+        "no-tile-stats" => o.stats.enabled = false,
+        "tile-stats-attributes-limit" => o.stats.attributes = whole(value, name)?,
+        "tile-stats-values-limit" => o.stats.values = whole(value, name)?,
+        "tile-stats-sample-values-limit" => o.stats.sampled = whole(value, name)?,
+        _ => fail command.unsupported("option --$name is"),
+    }
+}
+
+priv fn whole(value: str, name: str) -> u64 fails { command.Stop } {
+    std.num.parse_u64(value) catch { _ => fail usage("--$name: \"$value\" is not a whole number of 0 or more") }
+}
+
+priv fn read_file(file: std.path.OsPath) -> Vec<u8> needs { std.sys.Fs } fails { command.Stop } {
+    let data = std.bytes.Bytes.new()
+    std.sys.Fs.read_into_os(file, mut data) catch {
+        std.sys.IoError { kind, .. } => fail command.Stop { status: command.CANNOT_OPEN, message: "${file.to_str_lossy()}: ${kind.message()}" }
+    }
+    data.into_vec()
+}
+
+/// The filter, all of it checked, so that a mistake stops the program before it starts.
+pub fn Options.parsed_filter(o: Options) -> Option<filter.Filter> fails { command.Stop } {
+    let .Some((source, text)) = o.filter else { return .None }
+    .Some(filter.parse(text.view_of()) catch {
+        filter.Wrong { not_json, reason } => fail command.Stop { status: if not_json { command.BAD_JSON } else { command.BAD_FILTER }, message: "$source: $reason" }
+    })
+}
+
+/// The new name of the layer, or nothing if it is left out.
+pub fn LayerRules.new_name(r: LayerRules, name: str) -> Option<str> {
+    let new: str = name.clone()
+    for (before, after) in r.renamed {
+        if before == name {
+            new = after.clone()
+            break
+        }
+    }
+    if (r.kept.len() > 0 && !r.kept.contains(new)) || r.excluded.contains(new) { .None } else { .Some(new) }
+}
+
+pub fn AttributeRules.keeps(r: AttributeRules, name: str) -> bool { r.kept.contains(name) || (!r.only_kept && !r.excluded.contains(name)) }

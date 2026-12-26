@@ -1,0 +1,162 @@
+/// Which attributes the features of one stored layer get.
+namespace rhumb_join
+
+/// A layer in a stored tile, with what to do with its attributes.
+pub struct Source {
+    keys: Vec<Key>,
+    /// The columns of the table after the first one.
+    columns: Vec<Key>,
+    /// For each stored value, the attribute that it was last counted for. Most tiles repeat the same values.
+    counted: Vec<u64>,
+    /// The places of names in the filter that the latest feature hides.
+    hidden: Vec<u64>,
+    /// The attributes of the latest feature.
+    picked: Vec<Picked>,
+}
+
+/// An attribute that features here can have.
+@derive(Copy)
+priv struct Key {
+    /// Its number in the new layer.
+    number: u64,
+    shows: Shows,
+    /// Its place among the names in the filter, if it is there.
+    asked: Option<u64>,
+    /// Whether it says which row of the table is for the feature.
+    joins: bool,
+}
+
+@derive(Copy, Eq)
+priv enum Shows {
+    /// Even if the filter hides it.
+    Always,
+    UnlessHidden,
+    Never,
+}
+
+@derive(Copy)
+priv struct Picked {
+    number: u64,
+    from: Origin,
+}
+
+@derive(Copy)
+priv enum Origin {
+    /// The place of the value in the stored layer.
+    Stored(u64),
+    /// Its place in the table.
+    Cell { row: u64, column: u64 },
+}
+
+/// Marks a value that was not counted yet.
+const NEVER: u64 = std.u64.MAX
+
+pub fn Source.new(data: [u8], stored: mvt.StoredLayer, rules: AttributeRules, table: Table, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) -> Source {
+    let s = Source { keys: [], columns: [], counted: Vec.filled(stored.values.len(), NEVER), hidden: [], picked: [] }
+    for k in stored.keys { s.keys.push(key_of(std.text.from_utf8_lossy(data[k.from..k.to]), rules, table, chosen, room, mut layer)) }
+    for i in 1..std.num.max(table.columns.len(), 1) { s.columns.push(key_of(table.columns[i], rules, table, chosen, room, mut layer)) }
+    s
+}
+
+priv fn key_of(name: str, rules: AttributeRules, table: Table, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) -> Key {
+    let asked: Option<u64> = .None
+    if chosen is .Some(f) {
+        for i in 0..f.names.len() { if f.names[i] == name { asked = .Some(i) } }
+    }
+    Key {
+        number: layer.number_of(name, room),
+        shows: if rules.kept.contains(name) { .Always } else if rules.keeps(name) { .UnlessHidden } else { .Never },
+        asked,
+        joins: table.columns.len() > 0 && table.columns[0] == name,
+    }
+}
+
+/// Whether the filter lets the feature through.
+pub fn Source.passes(mut s: Source, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature, f: filter.Filter, layer: str, kind: mvt.GeometryType, z: u8) -> bool fails { mvt.Damaged } {
+    let found: Vec<filter.Attribute> = [filter.stand_in(name, feature.id, kind, z) for name in f.names]
+    let seen: Vec<bool> = Vec.filled(found.len(), false)
+    for t in 0..feature.tags.len() / 2 {
+        let (key, value) = s.tag(stored, feature, t)?
+        // The first one with the name counts.
+        let .Some(place) = s.keys[key].asked else { continue }
+        if seen[place] { continue }
+        seen[place] = true
+        found[place] = filter.stored(data, stored.values[value])
+    }
+    s.hidden.clear()
+    f.keeps(layer, found, mut s.hidden)
+}
+
+/// The places of a key and a value in the stored layer.
+priv fn Source.tag(s: Source, stored: mvt.StoredLayer, feature: mvt.StoredFeature, t: u64) -> (u64, u64) fails { mvt.Damaged } {
+    let key: u64 = feature.tags[2 * t].to_u64()
+    let value: u64 = feature.tags[2 * t + 1].to_u64()
+    if key >= s.keys.len() || value >= stored.values.len() { fail mvt.Damaged {} }
+    (key, value)
+}
+
+/// Chooses the attributes of a feature. Returns whether the table has a row for it.
+pub fn Source.pick(mut s: Source, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature, rules: AttributeRules, table: Table) -> bool fails { mvt.Damaged } {
+    s.picked.clear()
+    let matched: bool = false
+    for t in 0..feature.tags.len() / 2 {
+        let (at, value) = s.tag(stored, feature, t)?
+        if stored.values[value] is .Null { continue }
+        let key: Key = s.keys[at]
+        // The first value counts, but one from the table takes its place.
+        if !rules.drop_old && s.shows(key) && s.place_of(key.number) is .None { s.picked.push(Picked { number: key.number, from: .Stored(value) }) }
+        if !key.joins { continue }
+        let .Some(row) = table.row_for(value_of(data, stored.values[value]).text()) else { continue }
+        matched = true
+        for column in 0..table.width(row) {
+            if table.is_empty(row, column) || !s.shows(s.columns[column]) { continue }
+            let new = Picked { number: s.columns[column].number, from: .Cell { row, column } }
+            if s.place_of(new.number) is .Some(i) { s.picked[i] = new } else { s.picked.push(new) }
+        }
+    }
+    matched
+}
+
+priv fn Source.shows(s: Source, key: Key) -> bool {
+    match key.shows {
+        .Always => true,
+        .UnlessHidden => if key.asked is .Some(place) { !s.hidden.contains(place) } else { true },
+        .Never => false,
+    }
+}
+
+priv fn Source.place_of(s: Source, number: u64) -> Option<u64> {
+    for i in 0..s.picked.len() { if s.picked[i].number == number { return .Some(i) } }
+    .None
+}
+
+/// Gives the attributes from `pick` to the latest feature of `layer`, and counts them.
+pub fn Source.add_picked(mut s: Source, data: [u8], stored: mvt.StoredLayer, table: Table, mut layer: mvt.Layer, mut about: summary.Layer) {
+    for p in s.picked {
+        match p.from {
+            .Stored(value) => {
+                let at: mvt.Span = stored.encoded[value]
+                layer.add_property(p.number, data[at.from..at.to])
+                if s.counted[value] == p.number { continue }
+                s.counted[value] = p.number
+                about.attributes[p.number].add(value_of(data, stored.values[value]))
+            }
+            .Cell { row, column } => if table.cell(row, column) is .Some(cell) {
+                layer.add_property(p.number, cell.encoded.view_of())
+                about.attributes[p.number].add_written(cell.value, cell.text)
+            },
+        }
+    }
+}
+
+/// A stored value on its own. A null does not get here.
+priv fn value_of(data: [u8], value: mvt.StoredValue) -> mvt.Value {
+    match value {
+        .Null => .String(""),
+        .Text(s) => .String(std.text.from_utf8_lossy(data[s.from..s.to])),
+        .Int(i) => .Int(i),
+        .Uint(u) => .Uint(u),
+        .Number(d) => .Double(d),
+        .Bool(b) => .Bool(b),
+    }
+}

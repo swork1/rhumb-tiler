@@ -1,0 +1,18 @@
+namespace rhumb_join
+
+test "points outside of their tile count as its edge" {
+    let r = Reach.new()
+    assert r.is_empty()
+    r.add(geo.TileId { z: 1, x: 1, y: 0 }, 100, geo.TilePoint { x: -5, y: 100 })
+    r.add(geo.TileId { z: 1, x: 1, y: 0 }, 100, geo.TilePoint { x: 50, y: 120 })
+    let b: summary.Bounds = r.bounds()
+    assert !r.is_empty() && b.min_lon == 0.0 && b.max_lon == 90.0 && b.min_lat == 0.0 && b.max_lat == 0.0
+}
+
+test "the adjusted box crosses the antimeridian if that is narrower" {
+    let r = Reach.new()
+    r.add(geo.TileId { z: 1, x: 0, y: 0 }, 4, geo.TilePoint { x: 1, y: 2 })
+    r.add(geo.TileId { z: 1, x: 1, y: 0 }, 4, geo.TilePoint { x: 3, y: 2 })
+    assert r.bounds().min_lon == -135.0 && r.bounds().max_lon == 135.0
+    assert r.adjusted().min_lon == 135.0 && r.adjusted().max_lon == 225.0
+}
