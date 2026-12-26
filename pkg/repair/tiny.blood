@@ -71,58 +71,40 @@ pub fn area(rings: [Ring]) -> f64 {
     sum
 }
 
-/// The signed area of a ring, with the same overflow handling as Tippecanoe's `get_area`.
+/// The signed area of a ring. As in Tippecanoe, its sign comes from smaller numbers if it is too big to be exact.
 fn area_of(points: [geo.WorldPoint]) -> f64 {
-    let n: u64 = points.len()
-    if n < 3 { return 0.0 }
-    let bx: f64 = points[0].x.to_f64()
-    let by: f64 = points[0].y.to_f64()
-    let area: f64 = 0.0
-    let overflow: bool = false
-    for i in 0..n {
-        let a: geo.WorldPoint = points[i]
-        let b: geo.WorldPoint = points[(i + 1) % n]
-        area += (a.x.to_f64() - bx) * (b.y.to_f64() - by)
-        if absf(area) >= MAX_EXACT { overflow = true }
-        area -= (a.y.to_f64() - by) * (b.x.to_f64() - bx)
-        if absf(area) >= MAX_EXACT { overflow = true }
-    }
-    area /= 2.0
-    if overflow {
-        let scaled: f64 = area_scaled(points)
-        if (area < 0.0 && scaled > 0.0) || (area > 0.0 && scaled < 0.0) { area = -area }
+    if points.len < 3 { return 0.0 }
+    let (area, exact) = area_at(points, 1.0)
+    let scale: f64 = 0.5
+    while !exact && scale > 1.0 / (1i64 << 30).to_f64() {
+        let (smaller, fits) = area_at(points, scale)
+        if fits { return if (area < 0.0 && smaller > 0.0) || (area > 0.0 && smaller < 0.0) { -area } else { area } }
+        scale *= 0.5
     }
     area
 }
 
+/// The most that a sum can be without losing digits.
 const MAX_EXACT: f64 = 9007199254740991.0
 
-fn absf(v: f64) -> f64 { if v < 0.0 { -v } else { v } }
-
-/// The area recomputed with the coordinates scaled down until the terms fit in a double.
-fn area_scaled(points: [geo.WorldPoint]) -> f64 {
-    let scale: i64 = 2
-    while scale < (1i64 << 30) {
-        if area_at(points, scale) is .Some(area) { return area }
-        scale *= 2
-    }
-    0.0
-}
-
-/// The area with coordinates divided by `scale`, or nothing if the sum passes what a double holds
-/// exactly.
-fn area_at(points: [geo.WorldPoint], scale: i64) -> Option<f64> {
-    let n: u64 = points.len()
-    let bx: f64 = points[0].x.to_f64()
-    let by: f64 = points[0].y.to_f64()
+/// The area once the ring is `scale` times as big, which is a power of 2, and whether that is exact.
+priv fn area_at(points: [geo.WorldPoint], scale: f64) -> (f64, bool) {
+    let n: u64 = points.len
+    let first: geo.WorldPoint = points[0]
     let area: f64 = 0.0
-    for i in 0..n {
-        let a: geo.WorldPoint = points[i]
-        let b: geo.WorldPoint = points[(i + 1) % n]
-        area += ((a.x.to_f64() - bx) / scale.to_f64()) * ((b.y.to_f64() - by) / scale.to_f64())
-        if absf(area) >= MAX_EXACT { return .None }
-        area -= ((a.y.to_f64() - by) / scale.to_f64()) * ((b.x.to_f64() - bx) / scale.to_f64())
-        if absf(area) >= MAX_EXACT { return .None }
+    let exact: bool = true
+    let ax: f64 = 0.0
+    let ay: f64 = 0.0
+    for i in 1..=n {
+        let b: geo.WorldPoint = points[if i == n { 0 } else { i }]
+        let bx: f64 = (b.x.to_f64() - first.x.to_f64()) * scale
+        let by: f64 = (b.y.to_f64() - first.y.to_f64()) * scale
+        area += ax * by
+        if std.f64.abs(area) >= MAX_EXACT { exact = false }
+        area -= ay * bx
+        if std.f64.abs(area) >= MAX_EXACT { exact = false }
+        ax = bx
+        ay = by
     }
-    .Some(area / 2.0 * scale.to_f64() * scale.to_f64())
+    (area / 2.0, exact)
 }

@@ -330,13 +330,7 @@ priv fn Features.pack_rings(mut fs: Features, rings: Vec<repair.Ring>) {
 /// The place of points in geographic order: that of the box around them.
 priv fn points_key(parts: Vec<Vec<geo.WorldPoint>>, curve: geo.Curve) -> u64 {
     let around: Option<geo.Box> = .None
-    for part in parts {
-        for at in part {
-            let box: geo.Box = around ?? geo.Box { min: at, max: at }
-            box.add(at)
-            around = .Some(box)
-        }
-    }
+    for part in parts { geo.widen(mut around, part.view_of()) }
     if around is .Some(b) { curve.key_between(b.min, b.max) } else { 0 }
 }
 
@@ -394,7 +388,7 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
 fn Features.polygon_cuts(fs: Features, head: Head, z: u8, strays: bool) -> Vec<repair.Cut> {
     let raw: Vec<repair.Ring> = []
     fs.read_polygons(head, mut raw)
-    let cuts: Vec<repair.Cut> = repair.cut_to_zoom(raw.view_of(), z, fs.grid, repair.Extras { crossings: fs.keeps_nodes, strays })
+    let cuts: Vec<repair.Cut> = repair.cut_to_zoom(move raw, z, fs.grid, repair.Extras { crossings: fs.keeps_nodes, strays })
     if !fs.depth.ended.is_empty() { cuts.retain({ c => !fs.depth.ended.is_past(c.tile) }) }
     cuts
 }

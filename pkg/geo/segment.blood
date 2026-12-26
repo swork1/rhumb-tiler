@@ -33,6 +33,14 @@ pub fn Box.around(points: [WorldPoint]) -> Box {
     box
 }
 
+/// Makes the box `around` hold `points` too. It is `None` as long as there is nothing to hold.
+pub fn widen(mut around: Option<Box>, points: [WorldPoint]) {
+    if points.len == 0 { return }
+    let box: Box = around ?? Box { min: points[0], max: points[0] }
+    for p in points { box.add(p) }
+    around = .Some(box)
+}
+
 /// Makes the box hold `at`.
 @inline
 pub fn Box.add(mut b: Box, at: WorldPoint) {

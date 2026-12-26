@@ -74,19 +74,19 @@ fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64()).to_f
 fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<Placement>, mut looks: Looks, rank: u32, layer: u32, look: bool) -> bool {
     let cuts: Vec<repair.Cut> = features.polygon_cuts(head, p.z, looks.strays)
     let reached: bool = false
-    for c in cuts {
+    for c in mut cuts {
         if c.reached { reached = true }
         let tile: u64 = tile_key(c.tile)
         looks.add_cut(c, rank)
         if look || c.stray { continue }
-        let part = Part { tile: c.tile, rank, layer, rings: c.rings.clone(), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
+        let part = Part { tile: c.tile, rank, layer, rings: std.mem.take(mut c.rings), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
         if features.labels.wanted {
             if p.place_labels(part, features, mut out) && features.keeps_nodes && p.border_tolerance is .Some(_) { p.edges.add(c.tile, rank, c.crossings.view_of()) }
             continue
         }
-        if looks.wanted && c.rings.len() > 0 {
-            p.raw.start(tile, rank, c.rings.len())
-            for ring in c.rings { p.raw.add(ring.points.view_of(), ring.outer) }
+        if looks.wanted && part.rings.len() > 0 {
+            p.raw.start(tile, rank, part.rings.len())
+            for ring in part.rings { p.raw.add(ring.points.view_of(), ring.outer) }
         }
         if p.reduces {
             let tiny: Tiny = p.tiny_in(tile)
@@ -183,9 +183,11 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
 fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Placement> {
     if p.whole { return p.drawn_whole(part, features.arrangement.merges) }
     let unit: f64 = unit_at(p.z, p.drawn_detail)
-    let whole: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { part.rings.clone() }
-    let area: f64 = repair.area(whole.view_of()) / (unit * unit)
-    let rings: Vec<repair.Ring> = if part.simplify { p.simplified(part, features) } else { whole }
+    let changed: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { [] }
+    let whole: [repair.Ring] = if p.stairs { changed.view_of() } else { part.rings.view_of() }
+    let area: f64 = repair.area(whole) / (unit * unit)
+    let simpler: Vec<repair.Ring> = if part.simplify { p.simplified(part, features) } else { [] }
+    let rings: [repair.Ring] = if part.simplify { simpler.view_of() } else { whole }
     let rounded: Vec<Vec<geo.TilePoint>> = [[geo.local_point(at, p.z, p.drawn_detail) for at in ring.points] for ring in rings]
     let drawn: Vec<Vec<geo.TilePoint>> = repair.union(rounded.view_of())
     if drawn.len() == 0 {
