@@ -12,6 +12,7 @@ Package {
         Dep { name: "geojson", caps: [] },
         Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
         Dep { name: "mvt", caps: [] },
+        Dep { name: "overzoom", caps: [] },
         Dep { name: "summary", caps: [] },
         Dep { name: "tileset", caps: [.Clock, .Env, .Fs, .Stdio] },
     ]

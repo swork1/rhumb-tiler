@@ -24,8 +24,8 @@ pub struct Said {
 /// Names stay shorter than this, in bytes.
 const LONGEST_NAME: u64 = 255
 
-/// Takes together what the tilesets at these paths say.
-pub fn gather(sources: [(str, tileset.Metadata)], maxzoom: u8) -> Said {
+/// Takes together what the tilesets at these paths say. With `compares`, it notes when they end at different zooms.
+pub fn gather(sources: [(str, tileset.Metadata)], maxzoom: u8, compares: bool) -> Said {
     let s = Said { name: "", description: "", attribution: .None, center: (0.0, 0.0), layers: [], attributes: [], commands: [], left_out: [], notes: [] }
     let highest: Option<u64> = .None
     for (path, metadata) in sources {
@@ -35,7 +35,7 @@ pub fn gather(sources: [(str, tileset.Metadata)], maxzoom: u8) -> Said {
                 "maxzoom" => {
                     let own: u64 = std.num.min(std.num.parse_u64(row.value) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }, maxzoom.to_u64())
                     if highest is .Some(h) {
-                        if h != own { s.notes.push("$path: Warning: this tileset ends at zoom $own, and another one at zoom $h") }
+                        if compares && h != own { s.notes.push("$path: Warning: this tileset ends at zoom $own, and another one at zoom $h") }
                         own = std.num.max(own, h)
                     }
                     highest = .Some(own)
