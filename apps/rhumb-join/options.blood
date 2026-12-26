@@ -1,11 +1,12 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_join
 
-const CHOICES: [command.Choice; 29] = [
+const CHOICES: [command.Choice; 30] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "e", name: "output-to-directory", takes_value: true },
     command.Choice { short: "f", name: "force", takes_value: false },
     command.Choice { short: "r", name: "read-from", takes_value: true },
+    command.Choice { short: "O", name: "overzoom", takes_value: false },
     command.Choice { short: "b", name: "buffer", takes_value: true },
     command.Choice { short: "i", name: "if-matched", takes_value: false },
     command.Choice { short: "A", name: "attribution", takes_value: true },
@@ -41,6 +42,10 @@ pub struct Options {
     pub attribution: Option<str>,
     pub minzoom: u8,
     pub maxzoom: u8,
+    /// Whether to make tiles for tilesets that end at a lower zoom than others.
+    pub overzooms: bool,
+    /// How far features go past the sides of those tiles, in parts of 256 to a tile.
+    pub buffer: u32,
     pub layers: LayerRules,
     pub attributes: AttributeRules,
     /// The CSV file to join.
@@ -85,6 +90,8 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
         attribution: .None,
         minzoom: 0,
         maxzoom: 32,
+        overzooms: false,
+        buffer: 5,
         layers: LayerRules { kept: [], excluded: [], renamed: [] },
         attributes: AttributeRules { only_kept: false, kept: [], excluded: [], drop_old: false, skip_empty: false },
         table: .None,
@@ -145,9 +152,11 @@ priv fn usage(message: str) -> command.Stop { command.Stop { status: command.USA
 priv fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
     match name {
         "force" => o.output.replace = true,
+        "overzoom" => o.overzooms = true,
         "buffer" => {
-            // Only tiles that are made larger need one, and there are none yet.
-            let _ = whole(value, name)?
+            let buffer: u64 = whole(value, name)?
+            if buffer > std.u16.MAX.to_u64() { fail usage("--buffer can be at most ${std.u16.MAX}") }
+            o.buffer = buffer.to_u32()
         }
         "if-matched" => o.if_matched = true,
         "attribution" => o.attribution = .Some(value.clone()),

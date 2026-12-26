@@ -23,7 +23,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     o.output.spare(o.inputs)?
     let words: Vec<str> = [command.program_name()]
     for a in args { words.push(std.text.from_utf8_lossy(a.view_of())) }
-    let sources = Sources.open(o.inputs, o.minzoom, o.maxzoom)?
+    let sources = Sources.open(o.inputs, o.minzoom, o.maxzoom, if o.overzooms { .Some(o.buffer) } else { .None })?
     defer Sources.close(move sources)
     // The old tileset goes only once there is something to replace it with.
     o.output.clear()?
@@ -46,7 +46,7 @@ priv fn write_tileset(o: Options, move joiner: Joiner, mut sources: Sources, wor
         }
         w.add_tile(stack.at, move data)?
     }
-    let said: Said = gather(sources.metadata()?, o.maxzoom)
+    let said: Said = gather(sources.metadata()?, o.maxzoom, !o.overzooms)
     for note in said.notes { tell(note) }
     if j.unknown > 0 { tell("Left out ${j.unknown} features that are not points, lines or polygons.") }
     if j.reach.is_empty() { tell("Warning: there are no features in the new tileset.") }

@@ -25,7 +25,6 @@ test "options that make no sense stop, and so do those that are missing here" {
         assert status_of(args) == command.USAGE
     }
     assert status_of(["-o", "a", "--join-sqlite", "x", "in"]) != 0
-    assert status_of(["-o", "a", "--overzoom", "in"]) != 0
 }
 
 test "a list of files has one on each line" {
@@ -47,4 +46,11 @@ test "named attributes stay when all others go" {
     r.kept.push("a")
     r.only_kept = true
     assert r.keeps("a") && !r.keeps("b")
+}
+
+test "tilesets can go on past their highest zoom" {
+    let o = options_of(["-o", "a", "-O", "-b", "20", "in"])?
+    assert o.overzooms && o.buffer == 20
+    assert !options_of(["-o", "a", "in"])?.overzooms
+    assert status_of(["-o", "a", "-O", "-b70000", "in"]) == command.USAGE
 }

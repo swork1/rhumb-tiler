@@ -1,0 +1,91 @@
+/// Tiles below the highest zoom of a tileset, made from the ones there.
+namespace rhumb_join
+
+/// Goes on where one tileset ends.
+pub struct Deeper {
+    /// The tiles to make at one zoom, last one first.
+    due: Vec<Due>,
+    /// The tiles one zoom further that would have something in them.
+    after: Vec<Due>,
+    /// How far features go past the sides of tiles, in parts of 256 to a tile.
+    buffer: u32,
+    /// The latest unpacked tiles, with their places in the tileset. The oldest one makes way first.
+    unpacked: Vec<(u64, Vec<u8>)>,
+    oldest: u64,
+}
+
+/// A tile to make.
+@derive(Copy)
+priv struct Due {
+    at: geo.TileId,
+    /// The tile to make it from, and its place in the tileset.
+    source: geo.TileId,
+    place: u64,
+}
+
+/// How many unpacked tiles to keep. Tiles from the same one are close to each other, but not in a row.
+const MOST_UNPACKED: u64 = 32
+
+/// Tiles cannot be smaller than those at this zoom.
+const DEEPEST: u8 = 31
+
+/// Goes on from `tiles`, which are all of the ones at the highest zoom, with their places in the tileset.
+pub fn Deeper.new(tiles: [(u64, geo.TileId)], buffer: u32) -> Deeper {
+    let d = Deeper { due: [], after: [], buffer, unpacked: [], oldest: 0 }
+    // Any of the tiles below them can have something in it.
+    for (place, source) in tiles { for at in below(source) { d.after.push(Due { at, source, place }) } }
+    d
+}
+
+/// The four tiles that `t` covers one zoom further, or none if they would be too small.
+priv fn below(t: geo.TileId) -> Vec<geo.TileId> {
+    if t.z >= DEEPEST { return [] }
+    [geo.TileId { z: t.z + 1, x: 2 * t.x + i % 2, y: 2 * t.y + i / 2 } for i in 0u32..4]
+}
+
+/// The next tile by zoom, then column, then from south to north, not compressed. It can be empty. Nothing if there is
+/// nothing more to see at any zoom.
+pub fn Deeper.next(mut d: Deeper, mut reader: tileset.Reader) -> Option<(geo.TileId, Vec<u8>)> needs { std.sys.Fs } fails { command.Stop } {
+    if d.due.len() == 0 {
+        d.due = std.mem.take(mut d.after)
+        d.due.sort_by { (a: Due, b: Due) -> std.Ordering => b.at.x.cmp(a.at.x).then(a.at.y.cmp(b.at.y)) }
+    }
+    let .Some(due) = d.due.try_pop() else { return .None }
+    try {
+        let i: u64 = d.unpack(mut reader, due.place)?
+        let .Some(made) = zoomed(due.at, d.buffer, false, due.source, d.unpacked[i].1.view_of())? else { return .Some((due.at, [])) }
+        for at in below(due.at) {
+            if zoomed(at, d.buffer, true, due.at, made.view_of())? is .Some(_) { d.after.push(Due { at, source: due.source, place: due.place }) }
+        }
+        .Some((due.at, made.into_vec()))
+    } catch {
+        mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile ${due.source.z}/${due.source.x}/${due.source.y}" }
+        command.Stop { status, message } => fail command.Stop { status, message: message.clone() }
+    }
+}
+
+/// The tile `at` from another one, or nothing if it is empty. If it is only `to_see` whether it is, it has one feature.
+priv fn zoomed(at: geo.TileId, buffer: u32, to_see: bool, source: geo.TileId, data: [u8]) -> Option<std.bytes.Bytes> fails { mvt.Damaged } {
+    let settings = overzoom.Settings.usual(at)
+    settings.detail = .None
+    settings.buffer = buffer
+    settings.first_only = to_see
+    let o = overzoom.Overzoom.new(move settings)
+    o.add(source, data)?
+    o.finish()
+}
+
+/// Unpacks the tile at `place` in the tileset, unless it still is. Returns where it is in `unpacked`.
+priv fn Deeper.unpack(mut d: Deeper, mut reader: tileset.Reader, place: u64) -> u64 needs { std.sys.Fs } fails { command.Stop, mvt.Damaged } {
+    for i in 0..d.unpacked.len() { if d.unpacked[i].0 == place { return i } }
+    let data: Vec<u8> = reader.data(place)? ?? []
+    if mvt.is_packed(data) { data = mvt.unpack(data)? }
+    if d.unpacked.len() < MOST_UNPACKED {
+        d.unpacked.push((place, move data))
+        return d.unpacked.len() - 1
+    }
+    let i: u64 = d.oldest
+    d.unpacked[i] = (place, move data)
+    d.oldest = (i + 1) % MOST_UNPACKED
+    i
+}

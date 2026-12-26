@@ -62,6 +62,7 @@ pub fn Overzoom.add(mut o: Overzoom, tile: geo.TileId, data: [u8]) fails { mvt.D
             old.marks.push(if key == FIRST { .First } else if key == SEQUENCE { .Sequence } else { .None })
         }
         o.add_features(mut old, data, place)?
+        if o.settings.first_only && o.layers[place].layer.len() > 0 { return }
     }
 }
 
@@ -106,6 +107,7 @@ priv fn Overzoom.add_features(mut o: Overzoom, mut old: Old, data: [u8], place: 
             continue
         }
         if waiting is .None { waiting = .Some(Drawn { id: o.feature.id, kind, parts: drawn, tags: o.feature.tags.clone(), order }) }
+        if o.settings.first_only { break }
     }
     if waiting is .Some(d) { o.put(place, d, data, old) }
 }

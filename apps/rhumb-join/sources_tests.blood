@@ -1,0 +1,46 @@
+namespace rhumb_join
+
+/// A folder of tiles. Each of them has a point in its middle.
+fn write_tiles(folder: str, places: [(u8, u32, u32)]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for (z, x, y) in places {
+        std.sys.Fs.make_dir_all("$folder/$z/$x")?
+        std.sys.Fs.write("$folder/$z/$x/$y.pbf", tile_with("a", 4096, 2047, "x"))?
+    }
+}
+
+/// The places of all tiles, each with how many tilesets have something there.
+fn stacks(files: [str], minzoom: u8, maxzoom: u8, overzoom: Option<u32>) -> Vec<(str, u64)> needs { std.sys.Fs } fails { command.Stop } {
+    let paths: Vec<std.path.OsPath> = [std.path.OsPath.from_bytes(std.bytes.of_str(f)) for f in files]
+    let sources = Sources.open(paths, minzoom, maxzoom, overzoom)?
+    defer Sources.close(move sources)
+    let out: Vec<(str, u64)> = []
+    while sources.next()? is .Some(stack) {
+        let full: u64 = 0
+        for t in stack.tiles { if t.len() > 0 { full += 1 } }
+        if full > 0 { out.push(("${stack.at.z}/${stack.at.x}/${stack.at.y}", full)) }
+    }
+    out
+}
+
+test "a tileset that ends early goes on as far as the others, where it has something" {
+    provide { std.sys.MemFs } {
+        // The point is on row 1, at the right end of the top left quarter.
+        write_tiles("/low", [(0, 0, 0)])?
+        write_tiles("/high", [(0, 0, 0), (2, 3, 3)])?
+        assert stacks(["/low", "/high"], 0, 32, .None)? == [("0/0/0", 2), ("2/3/3", 1)]
+        assert stacks(["/low", "/high"], 0, 32, .Some(0))? == [("0/0/0", 2), ("1/0/0", 1), ("2/1/0", 1), ("2/3/3", 1)]
+        // Its buffer reaches the tile next to it.
+        assert stacks(["/low", "/high"], 0, 32, .Some(5))? == [("0/0/0", 2), ("1/0/0", 1), ("1/1/0", 1), ("2/1/0", 1), ("2/2/0", 1), ("2/3/3", 1)]
+    }
+}
+
+test "there is nothing to go on to for one tileset, or past the highest zoom asked for" {
+    provide { std.sys.MemFs } {
+        write_tiles("/low", [(0, 0, 0)])?
+        write_tiles("/high", [(1, 0, 0), (2, 3, 3)])?
+        std.sys.Fs.make_dir_all("/empty")?
+        assert stacks(["/low"], 0, 32, .Some(0))? == [("0/0/0", 1)]
+        assert stacks(["/empty", "/low"], 0, 32, .Some(0))? == [("0/0/0", 1)]
+        assert stacks(["/low", "/high"], 0, 1, .Some(0))? == [("0/0/0", 1), ("1/0/0", 2)]
+    }
+}

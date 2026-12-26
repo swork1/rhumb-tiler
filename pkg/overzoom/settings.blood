@@ -21,6 +21,8 @@ pub struct Settings {
     pub tiny_size: f64,
     /// Whether only the first feature of a layer with an id counts.
     pub unique_ids: bool,
+    /// Whether to stop once there is a feature, to see only whether there is one.
+    pub first_only: bool,
 }
 
 /// How far features go past the sides, in world units.
@@ -57,5 +59,6 @@ pub fn Settings.usual(tile: geo.TileId) -> Settings {
         simplification: 0.0,
         tiny_size: 0.0,
         unique_ids: false,
+        first_only: false,
     }
 }
