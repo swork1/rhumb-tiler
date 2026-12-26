@@ -73,7 +73,7 @@ priv fn middle(rings: [Vec<At>]) -> Option<u64> {
     .None
 }
 
-priv fn goes_around_outside(ring: [At]) -> bool {
+fn goes_around_outside(ring: [At]) -> bool {
     let doubled: f64 = 0.0
     for i in 0..ring.len() {
         let a: At = ring[i]

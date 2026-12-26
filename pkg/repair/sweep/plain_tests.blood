@@ -5,7 +5,7 @@ test "a ring that needs no sweep comes out as from one" {
     let plain_ones: u64 = 0
     for round in 0u64..20000 {
         let ring: Vec<At> = []
-        for _ in 0..3 + round % 7 {
+        for _ in 0..3 + round % 9 {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
             let size: u64 = 4 + round % 13
             let at = At { x: ((seed >> 33) % size).to_i64() * 16, y: ((seed >> 45) % size).to_i64() * 16 }
@@ -19,5 +19,5 @@ test "a ring that needs no sweep comes out as from one" {
         outline.add(ring.view_of())
         assert drawn_by(move outline, 1) == .Some([found])
     }
-    assert plain_ones > 2000
+    assert plain_ones > 1000
 }

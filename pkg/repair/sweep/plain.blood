@@ -1,47 +1,79 @@
-/// Polygons that need no sweep: one ring with one high and one low point, whose two sides stay clear of
-/// each other. Most buildings are like that, and most of what is left of small polygons at low zooms.
+/// Polygons that need no sweep: a single ring whose edges stay clear of each other. Most are like that, and few
+/// have many points.
 namespace repair
 
-/// What a sweep would make of `ring`: its corners, from the high point where it starts to come down. `None` if
-/// that takes a sweep to find out.
+/// Checking every edge against every other is only worth it up to about this many.
+const FEW: u64 = 200
+
+/// What a sweep would make of `ring`: its corners, from the last high point it comes to. `None` if that takes a
+/// sweep to find out.
 fn plain(ring: [At]) -> Option<Vec<At>> {
     let corners: Vec<At> = corners_of(ring)
     let n: u64 = corners.len()
-    if n == 0 { return .None }
-    let start: u64 = after_high_point(corners.view_of())
-    let low: u64 = 0
-    while way(corners.view_of(), start + low) != .Up { low += 1 }
-    for i in low..n { if way(corners.view_of(), start + i) == .Down { return .None } }
-    let round: Vec<At> = [corners[(start + i) % n] for i in 0..n]
-    // Both sides from the low point up. An outside comes down in the east.
-    let east: Vec<At> = [round[low - i] for i in 0..=low]
-    let west: Vec<At> = [round[i % n] for i in low..=n]
-    if stays_clear(east.view_of(), west.view_of(), 1) && stays_clear(west.view_of(), east.view_of(), -1) { .Some(round) } else { .None }
-}
-
-/// Whether no edge of `side` passes through a corner, as `Sweep.draw_pixels` tells, and all corners of the `other`
-/// side are west of it, or east if `sign` is -1.
-priv fn stays_clear(side: [At], other: [At], sign: i64) -> bool {
-    let next: u64 = 0
-    for i in 1..side.len {
-        let edge: Edge = Edge.new(side[i - 1], side[i])
-        // Next to a flat edge, one that doubles back can pass through its other end.
-        if i > 1 && doubles_back(side[i - 2], side[i - 1], side[i]) && (edge.is_flat() || side[i - 2].y == side[i - 1].y) { return false }
-        while next < other.len && other[next].y > edge.from.y { next += 1 }
-        let at: u64 = next
-        while at < other.len && other[at].y >= edge.to.y {
-            let corner: At = other[at]
-            // Both sides have the low and the high point.
-            let shared: bool = (at == 0 && i == 1) || (at + 1 == other.len && i + 1 == side.len)
-            at += 1
-            if shared { continue }
-            let (from, to) = edge.span_at(corner.y)
-            let nearest: i64 = if sign > 0 { std.num.max(from, std.num.min(edge.from.x, edge.to.x)) } else { std.num.min(to, std.num.max(edge.from.x, edge.to.x)) }
-            if (nearest - corner.x) * sign <= 0 { return false }
+    if n == 0 || n > FEW || !goes_around_outside(corners.view_of()) { return .None }
+    let edges: Vec<Edge> = [edge_between(corners[i], corners[if i + 1 == n { 0 } else { i + 1 }]) for i in 0..n]
+    for i in 0..n {
+        for j in i + 1..n {
+            let shared: Option<At> = if j == i + 1 { .Some(corners[j]) } else if i == 0 && j == n - 1 { .Some(corners[0]) } else { .None }
+            if !stay_apart(edges[i], edges[j], shared) { return .None }
         }
     }
-    true
+    let start: u64 = last_high_point(corners.view_of())
+    .Some([corners[(start + i) % n] for i in 0..n])
 }
 
-/// Whether the way from `a` over `b` to `c` turns from east to west there, or from west to east.
-priv fn doubles_back(a: At, b: At, c: At) -> bool { if a.x < b.x { c.x < b.x } else { a.x > b.x && c.x > b.x } }
+priv fn edge_between(a: At, b: At) -> Edge { if a.y >= b.y { Edge.new(a, b) } else { Edge.new(b, a) } }
+
+/// The northernmost corner, and the easternmost of those. Flat edges come last.
+priv fn last_high_point(corners: [At]) -> u64 {
+    let n: u64 = corners.len
+    let best: u64 = 0
+    let best_flat: bool = false
+    for i in 0..n {
+        let at: At = corners[i]
+        let flat: bool = corners[(i + 1) % n].y == at.y || corners[(i + n - 1) % n].y == at.y
+        let later: bool = if flat == best_flat { at.x > corners[best].x } else { flat }
+        if at.y < corners[best].y || (at.y == corners[best].y && later) || i == 0 {
+            best = i
+            best_flat = flat
+        }
+    }
+    best
+}
+
+/// Whether two edges do not cross, and neither passes through an end of the other, as `Sweep.draw_pixels` tells.
+/// Those next to each other have one end that is `shared`.
+priv fn stay_apart(a: Edge, b: Edge, shared: Option<At>) -> bool {
+    if a.from.y < b.to.y || b.from.y < a.to.y || a.east() < b.west() || b.east() < a.west() { return true }
+    let a_west: bool = false
+    let b_west: bool = false
+    for end in [b.from, b.to] {
+        if a.misses(end) || shared == .Some(end) { continue }
+        let (west, east) = a.clear_of(end)
+        if !west && !east { return false }
+        if west { b_west = true } else { a_west = true }
+    }
+    for end in [a.from, a.to] {
+        if b.misses(end) || shared == .Some(end) { continue }
+        let (west, east) = b.clear_of(end)
+        if !west && !east { return false }
+        if west { a_west = true } else { b_west = true }
+    }
+    shared is .Some(_) || a_west != b_west
+}
+
+@inline
+priv fn Edge.west(e: Edge) -> i64 { std.num.min(e.from.x, e.to.x) }
+
+@inline
+priv fn Edge.east(e: Edge) -> i64 { std.num.max(e.from.x, e.to.x) }
+
+/// Whether the edge does not come to the height of `at`.
+@inline
+priv fn Edge.misses(e: Edge, at: At) -> bool { at.y > e.from.y || at.y < e.to.y }
+
+/// Whether `at` is west of where the edge passes its row, and whether it is east of that.
+priv fn Edge.clear_of(e: Edge, at: At) -> (bool, bool) {
+    let (west, east) = e.span_at(at.y)
+    (at.x < std.num.max(west, e.west()), at.x > std.num.min(east, e.east()))
+}
