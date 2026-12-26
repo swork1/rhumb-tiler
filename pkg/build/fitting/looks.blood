@@ -91,6 +91,8 @@ fn Looks.count_in(l: Looks, tile: u64) -> u64 {
 fn ZoomTiles.candidates(t: ZoomTiles, tile: u64, placements: [Placement], features: Features) -> Vec<Candidate> {
     let drawn: Vec<u32> = [p.rank for p in placements]
     drawn.sort()
+    // Those before this one are of features before the latest.
+    let past: u64 = 0
     let out: Vec<Candidate> = []
     // The place in geographic order of the latest point.
     let point_before: u64 = 0
@@ -98,6 +100,7 @@ fn ZoomTiles.candidates(t: ZoomTiles, tile: u64, placements: [Placement], featur
     for rank in t.looks.ranks_in(tile) {
         let item: Item = features.items[rank.to_u64()]
         let head: Head = features.head(item.at)
+        while past < drawn.len() && drawn[past] < rank { past += 1 }
         let kind: mvt.GeometryType = features.drawn_kind(head)
         let score: u64 = features.score(rank)
         let over: bool = t.passes_over(rank, head)
@@ -108,7 +111,7 @@ fn ZoomTiles.candidates(t: ZoomTiles, tile: u64, placements: [Placement], featur
         if score == 0 { score = features.gaps.find(t.z, tile, rank) ?? 0 }
         if over { continue }
         let hollow: bool = kind == .LineString && t.lines.is_hollow(tile, rank)
-        let is_drawn: bool = hollow || has_rank(drawn, rank)
+        let is_drawn: bool = hollow || (past < drawn.len() && drawn[past] == rank)
         let number: u64 = head.layer.to_u64()
         let standing: Standing = features.standing_given(rank) ?? standings.next(number, item.key, features.lowest_of(rank))
         // A polygon without a label in the tile is not there at all.
