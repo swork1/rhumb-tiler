@@ -19,6 +19,8 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     let o: Options = parse_options(args)?
     let chosen: Option<filter.Filter> = o.parsed_filter()?
     let table = if o.table is .Some(file) { Table.read(file, o.attributes.skip_empty)? } else { Table.new() }
+    let database: Database = if o.lookup is .Some(lookup) { Database.open(lookup)? } else { Database.none() }
+    defer Database.close(move database)
     o.output.check()?
     o.output.spare(o.inputs)?
     let words: Vec<str> = [command.program_name()]
@@ -29,16 +31,16 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     o.output.clear()?
     let w = tileset.Writer.create(o.output, o.compress)?
     errdefer tileset.Writer.give_up(move w)
-    write_tileset(o, Joiner.new(o, move chosen, move table), mut sources, words, mut w)?
+    write_tileset(o, Joiner.new(o, move chosen, move table), mut sources, mut database, words, mut w)?
     tileset.Writer.close(move w)
 }
 
 /// Writes every tile, and then the metadata.
-priv fn write_tileset(o: Options, move joiner: Joiner, mut sources: Sources, words: [str], mut w: tileset.Writer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+priv fn write_tileset(o: Options, move joiner: Joiner, mut sources: Sources, mut database: Database, words: [str], mut w: tileset.Writer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
     let j = move joiner
     while sources.next()? is .Some(stack) {
         if stack.at.z < o.minzoom || stack.at.z > o.maxzoom { continue }
-        let .Some(tile) = j.join(stack)? else { continue }
+        let .Some(tile) = j.join(stack, mut database)? else { continue }
         let data: Vec<u8> = if o.compress { std.compress.gzip.compress(tile.view_of()) } else { tile.into_vec() }
         if data.len() > LARGEST_TILE && !o.any_size {
             tell("Tile ${stack.at.z}/${stack.at.x}/${stack.at.y} size is ${data.len()}, >$LARGEST_TILE. Skipping this tile. You can use --no-tile-size-limit to keep it.")

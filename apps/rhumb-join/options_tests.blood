@@ -24,7 +24,7 @@ test "options that make no sense stop, and so do those that are missing here" {
     for args in [["in"].to_vec(), ["-o", "out"].to_vec(), ["-o", "a", "-e", "b", "in"].to_vec(), ["-o", "a", "-Z3", "-z2", "in"].to_vec(), ["-o", "a", "-R", "x", "in"].to_vec(), ["-o", "a", "-c", "x", "-c", "y", "in"].to_vec()] {
         assert status_of(args) == command.USAGE
     }
-    assert status_of(["-o", "a", "--join-sqlite", "x", "in"]) != 0
+    assert status_of(["-o", "a", "--unidecode-data", "x", "in"]) == command.UNSUPPORTED
 }
 
 test "a list of files has one on each line" {
@@ -53,4 +53,12 @@ test "tilesets can go on past their highest zoom" {
     assert o.overzooms && o.buffer == 20
     assert !options_of(["-o", "a", "in"])?.overzooms
     assert status_of(["-o", "a", "-O", "-b70000", "in"]) == command.USAGE
+}
+
+test "a database needs a table and what to look for in it" {
+    let o = options_of(["-o", "a", "--join-sqlite", "x.db", "--join-table", "t", "--join-table-expression", "lower(b)", "--join-tile-attribute=c", "--join-count-limit", "3", "in"])?
+    let .Some(lookup) = o.lookup else { fail command.unsupported("nothing is") }
+    assert lookup.table == "t" && lookup.expression == "lower(b)" && lookup.attribute == "c" && lookup.limit == 3
+    assert status_of(["-o", "a", "--join-sqlite", "x.db", "--join-table", "t", "in"]) == command.USAGE
+    assert status_of(["-o", "a", "--join-table", "t", "in"]) == command.USAGE
 }

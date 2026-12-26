@@ -4,7 +4,7 @@
 
 A command-line program that turns map data into vector tiles: a map cut into small squares, so that a viewer only loads what it shows. It reads GeoJSON and CSV, and writes MBTiles, PMTiles, or a folder of tiles.
 
-> **Pre-alpha.** Points, lines and polygons work, with most of Tippecanoe's options. `rhumb-join` does not have joins with SQLite yet, and `rhumb-enumerate` reads only MBTiles. The programs stop with a message at an option they do not support.
+> **Pre-alpha.** Points, lines and polygons work, with most of Tippecanoe's options. `rhumb-enumerate` reads only MBTiles. The programs stop with a message at an option they do not support.
 
 <table>
   <tr>
@@ -48,7 +48,7 @@ For MBTiles, end the name of the map file in `.mbtiles` instead. For a folder of
 | [apps/rhumb-tiler/](apps/rhumb-tiler/) | Turns GeoJSON and CSV into vector tiles. Stands in for `tippecanoe` |
 | [apps/rhumb-decode/](apps/rhumb-decode/) | Turns vector tiles back into GeoJSON. Stands in for `tippecanoe-decode` |
 | [apps/rhumb-enumerate/](apps/rhumb-enumerate/) | Lists the tiles in MBTiles files. Stands in for `tippecanoe-enumerate` |
-| [apps/rhumb-join/](apps/rhumb-join/) | Puts tilesets together, and adds attributes from a CSV file. Stands in for `tile-join` |
+| [apps/rhumb-join/](apps/rhumb-join/) | Puts tilesets together, and adds attributes from a CSV file or an SQLite database. Stands in for `tile-join` |
 | [apps/rhumb-json/](apps/rhumb-json/) | Joins CSV columns to GeoJSON features, and gets features ready for sorting. Stands in for `tippecanoe-json-tool` |
 | [apps/rhumb-overzoom/](apps/rhumb-overzoom/) | Makes one tile out of others, usually from lower zooms. Stands in for `tippecanoe-overzoom` |
 | [pkg/](pkg/) | The parts that the programs are made of, such as reading GeoJSON, cutting shapes to tiles, and writing map files |

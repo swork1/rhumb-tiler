@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_join
 
-const CHOICES: [command.Choice; 30] = [
+const CHOICES: [command.Choice; 36] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "e", name: "output-to-directory", takes_value: true },
     command.Choice { short: "f", name: "force", takes_value: false },
@@ -13,6 +13,12 @@ const CHOICES: [command.Choice; 30] = [
     command.Choice { short: "n", name: "name", takes_value: true },
     command.Choice { short: "N", name: "description", takes_value: true },
     command.Choice { short: "c", name: "csv", takes_value: true },
+    command.Choice { short: "", name: "join-sqlite", takes_value: true },
+    command.Choice { short: "", name: "join-table", takes_value: true },
+    command.Choice { short: "", name: "join-table-expression", takes_value: true },
+    command.Choice { short: "", name: "join-tile-attribute", takes_value: true },
+    command.Choice { short: "", name: "join-count-limit", takes_value: true },
+    command.Choice { short: "", name: "use-attribute-for-id", takes_value: true },
     command.Choice { short: "x", name: "exclude", takes_value: true },
     command.Choice { short: "X", name: "exclude-all", takes_value: false },
     command.Choice { short: "y", name: "include", takes_value: true },
@@ -50,7 +56,9 @@ pub struct Options {
     pub attributes: AttributeRules,
     /// The CSV file to join.
     pub table: Option<std.path.OsPath>,
-    /// Whether features need a row in it.
+    /// The SQLite table to join, once `parse_options` is done. Its rows go before those of the CSV file.
+    pub lookup: Option<Lookup>,
+    /// Whether features need a row in one of them.
     pub if_matched: bool,
     /// Where the filter is from, and what it says.
     pub filter: Option<(str, std.bytes.Bytes)>,
@@ -95,6 +103,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
         layers: LayerRules { kept: [], excluded: [], renamed: [] },
         attributes: AttributeRules { only_kept: false, kept: [], excluded: [], drop_old: false, skip_empty: false },
         table: .None,
+        lookup: .None,
         if_matched: false,
         filter: .None,
         compress: true,
@@ -103,6 +112,8 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
     }
     let files: Vec<std.path.OsPath> = []
     let listed: bool = false
+    let lookup = Lookup { file: std.path.OsPath.from_bytes([]), table: "", expression: "", attribute: "", limit: 1, id: .None }
+    let has_database: bool = false
     for word in command.read_words(args, CHOICES)? {
         match word {
             .File(path) => files.push(path.clone()),
@@ -115,6 +126,15 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
                     if o.table is .Some(_) { fail usage("Only one -c for now") }
                     o.table = .Some(std.path.OsPath.from_bytes(value.view_of()))
                 }
+                "join-sqlite" => {
+                    has_database = true
+                    lookup.file = std.path.OsPath.from_bytes(value.view_of())
+                }
+                "join-table" => lookup.table = std.text.from_utf8_lossy(value.view_of()),
+                "join-table-expression" => lookup.expression = std.text.from_utf8_lossy(value.view_of()),
+                "join-tile-attribute" => lookup.attribute = std.text.from_utf8_lossy(value.view_of()),
+                "join-count-limit" => lookup.limit = whole(std.text.from_utf8_lossy(value.view_of()), name)?,
+                "use-attribute-for-id" => lookup.id = .Some(std.text.from_utf8_lossy(value.view_of())),
                 "feature-filter-file" => o.filter = .Some((std.text.from_utf8_lossy(value.view_of()), std.bytes.Bytes.from_vec(read_file(std.path.OsPath.from_bytes(value.view_of()))?))),
                 "output" | "output-to-directory" => {
                     let path = std.path.OsPath.from_bytes(value.view_of())
@@ -133,6 +153,12 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
     if o.inputs.len() == 0 { fail usage("name the tilesets to join") }
     if o.output.path == "" { fail usage("must specify -o out.mbtiles or -e directory") }
     if o.minzoom > o.maxzoom { fail usage("Minimum zoom -Z${o.minzoom} cannot be greater than maxzoom -z${o.maxzoom}") }
+    if has_database {
+        if lookup.table == "" || lookup.expression == "" || lookup.attribute == "" { fail usage("--join-sqlite needs --join-table, --join-table-expression and --join-tile-attribute") }
+        o.lookup = .Some(move lookup)
+    } else if lookup.table != "" || lookup.expression != "" || lookup.attribute != "" {
+        fail usage("--join-table, --join-table-expression and --join-tile-attribute need --join-sqlite")
+    }
     o
 }
 
