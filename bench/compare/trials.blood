@@ -82,6 +82,9 @@ pub fn SpeedTest.count(t: SpeedTest, size: Size) -> u64 {
     }
 }
 
+/// Whether tiles over the size limit are cut down.
+pub fn SpeedTest.limits_size(t: SpeedTest) -> bool { !t.options.split(" ").contains("-pk") }
+
 /// Tests about tile limits say how to meet them. The others turn the limits off with -pk -pf.
 pub fn speed_tests() -> Vec<SpeedTest> {
     [

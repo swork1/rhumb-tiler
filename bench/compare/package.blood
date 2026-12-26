@@ -3,5 +3,5 @@ Package {
     name: "bench-compare"
     entry: "bench_compare.main"
     caps: [.Clock, .Env, .Fs, .Process, .Stdio]
-    deps: [Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] }, Dep { name: "mvt" }]
+    deps: [Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] }]
 }

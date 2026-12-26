@@ -1,29 +1,13 @@
 /// Whether two programs made the same tiles.
 namespace bench_compare
 
-/// How the output of ours at `a` compares with Tippecanoe's at `b`.
-@derive(Copy, Eq)
-pub enum Sameness {
-    Same,
-    /// The same, but for this many tiles where Tippecanoe simplified lines twice. See `only_adds_to_lines`.
-    MorePoints(u64),
-    Different,
-}
-
-/// Compares two outputs. Compressed bytes may differ, so it compares what is inside.
+/// True if both files hold the same tiles. Compressed bytes may differ, so it compares what is inside.
 ///
 /// Never loads a whole output: Linux adds this program's own peak memory to that of the programs it starts.
-pub fn same_output(a: str, b: str) -> Sameness needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, bsqlite.Error, mbtiles.Impossible, Stop } {
-    let same: bool = if a.ends_with(".json") {
-        same_bytes(a, b)?
-    } else {
-        if a.ends_with(".mbtiles") {
-            let tiles: Sameness = same_tiles(a, b)?
-            if tiles != .Different { return tiles }
-        }
-        contents(a)? == contents(b)?
-    }
-    if same { .Same } else { .Different }
+pub fn same_output(a: str, b: str) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, bsqlite.Error, mbtiles.Impossible, Stop } {
+    if a.ends_with(".json") { return same_bytes(a, b)? }
+    if a.ends_with(".mbtiles") { return same_tiles(a, b)? }
+    contents(a)? == contents(b)?
 }
 
 const CHUNK: u64 = 1_048_576
@@ -44,32 +28,26 @@ fn same_bytes(a: str, b: str) -> bool needs { std.sys.Fs } fails { std.sys.IoErr
     true
 }
 
-fn same_tiles(a: str, b: str) -> Sameness needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.Impossible } {
+fn same_tiles(a: str, b: str) -> bool needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.Impossible } {
     let one = mbtiles.Reader.open(a)?
     defer mbtiles.Reader.close(move one)
     let two = mbtiles.Reader.open(b)?
     defer mbtiles.Reader.close(move two)
     let places = one.places()?
-    if places != two.places()? { return .Different }
-    let more: u64 = 0
+    if places != two.places()? { return false }
     for place in places {
-        let x = one.tile(place)? ?? return .Different
-        let y = two.tile(place)? ?? return .Different
-        if x == y { continue }
-        match compare_unpacked(x, y) {
-            .Same => {}
-            .MorePoints(tiles) => more += tiles,
-            .Different => return .Different,
-        }
+        let x = one.tile(place)? ?? return false
+        let y = two.tile(place)? ?? return false
+        if x != y && !same_unpacked(x, y) { return false }
     }
-    if more > 0 { .MorePoints(more) } else { .Same }
+    true
 }
 
 /// Two tiles that do not unpack are not the same. Tippecanoe's decoder then says what is wrong.
-fn compare_unpacked(a: [u8], b: [u8]) -> Sameness {
-    let .Some(x) = (try std.compress.gzip.decompress(a, std.u64.MAX)).ok() else { return .Different }
-    let .Some(y) = (try std.compress.gzip.decompress(b, std.u64.MAX)).ok() else { return .Different }
-    if x == y { .Same } else if only_adds_to_lines(x, y) { .MorePoints(1) } else { .Different }
+fn same_unpacked(a: [u8], b: [u8]) -> bool {
+    let .Some(x) = (try std.compress.gzip.decompress(a, std.u64.MAX)).ok() else { return false }
+    let .Some(y) = (try std.compress.gzip.decompress(b, std.u64.MAX)).ok() else { return false }
+    x == y
 }
 
 /// A digest of everything in a tileset, except what the program says about itself.

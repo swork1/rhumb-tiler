@@ -1,0 +1,38 @@
+/// Whether our output is right, also where it may differ from Tippecanoe's.
+///
+/// There are two reasons for a difference that we chose:
+/// - Once a tile has more than 655,360 points, Tippecanoe simplifies the features that it has so far, to save memory,
+///   and simplifies them again at the end. We simplify only once.
+/// - We compress with Blood's gzip. Where the size of tiles is limited, slightly other features then fit.
+///
+/// If an output differs, both programs run once more, without these: a Tippecanoe that `bench/compare.sh` built
+/// without the early step, and tiles that are not compressed if their size is limited. Then the tiles have to be the same.
+namespace bench_compare
+
+@derive(Copy, Eq)
+pub enum Verdict {
+    Same,
+    /// The same without the two reasons above.
+    SameOtherwise,
+    Different,
+}
+
+const THEIRS_AT: str = "$WORK/out/tippecanoe"
+const OURS_AT: str = "$WORK/out/ours"
+
+/// Judges the outputs of the latest runs. May replace them.
+fn judge(trial: SpeedTest, files: [str], our_program: str) -> Verdict needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.os.Errno, bsqlite.Error, mbtiles.Impossible, Stop } {
+    if same_output("$THEIRS_AT/${trial.out}", "$OURS_AT/${trial.out}")? { return .Same }
+    let .Some(again) = checking(trial) else { return .Different }
+    let _ = timed("$CACHE/tippecanoe-simplifying-once/tippecanoe", again, files, THEIRS_AT)?
+    if again.options != trial.options { let _ = timed(our_program, again, files, OURS_AT)? }
+    if same_output("$THEIRS_AT/${trial.out}", "$OURS_AT/${trial.out}")? { .SameOtherwise } else { .Different }
+}
+
+/// The test to run without the two reasons, if they can matter to it.
+fn checking(trial: SpeedTest) -> Option<SpeedTest> {
+    if trial.program != .Tiler { return .None }
+    let again = trial.clone()
+    if trial.limits_size() { again.options.push(" -pC") }
+    .Some(again)
+}

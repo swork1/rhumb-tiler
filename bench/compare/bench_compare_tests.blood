@@ -79,35 +79,10 @@ test "tiles are compared by what is packed in them" {
         write_tiles("/b.mbtiles", [hard.clone(), std.compress.gzip.compress_level(text, 1)])?
         write_tiles("/c.mbtiles", [hard.clone(), std.compress.gzip.compress(std.bytes.of_str("another"))])?
         write_tiles("/d.mbtiles", [hard.clone()])?
-        assert same_tiles("/a.mbtiles", "/b.mbtiles")? == .Same
-        assert same_tiles("/a.mbtiles", "/c.mbtiles")? == .Different
-        assert same_tiles("/a.mbtiles", "/d.mbtiles")? == .Different
+        assert same_tiles("/a.mbtiles", "/b.mbtiles")?
+        assert !same_tiles("/a.mbtiles", "/c.mbtiles")?
+        assert !same_tiles("/a.mbtiles", "/d.mbtiles")?
     }
-}
-
-/// A packed tile with one feature that goes through these places on the x axis, and an attribute.
-fn drawn(kind: mvt.GeometryType, places: [i64], value: str) -> Vec<u8> fails { mvt.Damaged } {
-    let layer = mvt.Layer.new("a", 4096)
-    layer.start_feature(.None, kind)
-    let encoded = std.bytes.Bytes.new()
-    mvt.push_value(mut encoded, .String(value.clone()))
-    layer.add_property(0, encoded.view_of())
-    let steps: Vec<mvt.Step> = []
-    for x in places { steps.push(mvt.Step { action: if steps.len() == 0 { .Move } else { .Line }, x, y: 0 }) }
-    layer.add_steps(steps, 4096)?
-    let tile = std.bytes.Bytes.new()
-    mvt.push_layer(mut tile, layer, ["name"])
-    std.compress.gzip.compress(tile.view_of())
-}
-
-test "only lines may have more points than Tippecanoe's" {
-    let all = drawn(.LineString, [1, 2, 3, 9], "x")?
-    let fewer = drawn(.LineString, [1, 3, 9], "x")?
-    assert compare_unpacked(all, fewer) == .MorePoints(1)
-    assert compare_unpacked(fewer, all) == .Different
-    assert compare_unpacked(all, drawn(.LineString, [1, 4, 9], "x")?) == .Different
-    assert compare_unpacked(all, drawn(.LineString, [1, 3, 9], "y")?) == .Different
-    assert compare_unpacked(drawn(.Polygon, [1, 2, 3, 9], "x")?, drawn(.Polygon, [1, 3, 9], "x")?) == .Different
 }
 
 const THEIRS: Taken = Taken { seconds: 10.0, cpu: 40.0, memory: 2_345.6, size: 12.0 }
@@ -121,10 +96,18 @@ test "results are lined up in the terminal" {
 test "results become a Markdown table" {
     let all = speed_tests()
     let at = Setting { size: .Large, runs: 3, date: "2026-01-02", ours: "abc", theirs: "v2", machine: "CPU, 4 threads" }
-    let lines = markdown([Compared { trial: all[3].clone(), theirs: THEIRS, ours: OURS, more_points: 2 }], at).lines()
+    let lines = markdown([Compared { trial: all[3].clone(), theirs: THEIRS, ours: OURS, verdict: .Same }, Compared { trial: all[9].clone(), theirs: THEIRS, ours: OURS, verdict: .SameOtherwise }], at).lines()
     assert lines[2] == "| csv | 10.0 s | 2.5 s | 4.00 | 2,346 MB | 1,000 MB | 2.35 |"
-    assert lines[6] == "- **Date:** 2026-01-02"
-    assert lines[10] == "- **csv:** 7,500,000 points, `-z8 -pk -pf`. In 2 tiles, lines keep a few points that Tippecanoe drops by simplifying them twice"
+    assert lines[3].starts_with("| shared-borders \\* | 10.0 s |")
+    assert lines[7] == "- **Date:** 2026-01-02"
+    assert lines[12] == "- **csv:** 7,500,000 points, `-z8 -pk -pf`"
+}
+
+test "a check without compression is only for tests that limit the size of tiles" {
+    let all = speed_tests()
+    assert checking(all[3]).map({ move t => t.options.clone() }) == .Some("-z8 -pk -pf")
+    assert checking(all[9]).map({ move t => t.options.ends_with("-as-needed -pC") }) == .Some(true)
+    assert checking(all[15]) is .None
 }
 
 test "numbers get commas" {

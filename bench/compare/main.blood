@@ -1,7 +1,7 @@
 /// Times our programs against Tippecanoe on large made-up data.
 ///
 /// Each test runs both programs in turn, on the same input with the same options. A time counts only if both
-/// made the same tiles. Until a program of ours exists, only Tippecanoe's numbers are shown.
+/// made the same tiles, or if they differ only as `judge` allows. Until a program of ours exists, only Tippecanoe's numbers are shown.
 namespace bench_compare
 
 pub fn main() -> u8 {
@@ -44,26 +44,26 @@ priv fn compare(request: Request) -> Vec<str> needs { std.sys.Clock, std.sys.Fs,
         let their_runs: Vec<Taken> = []
         let our_runs: Vec<Taken> = []
         for _ in 0..request.runs {
-            their_runs.push(timed(their_program, trial, files, "$WORK/out/tippecanoe")?)
-            if ready { our_runs.push(timed(our_program, trial, files, "$WORK/out/ours")?) }
+            their_runs.push(timed(their_program, trial, files, THEIRS_AT)?)
+            if ready { our_runs.push(timed(our_program, trial, files, OURS_AT)?) }
         }
         let theirs = fastest(their_runs)
         std.sys.Stdio.write_out("${row(trial.name, "tippecanoe", theirs, "")}\n")?
         if !ready { continue }
         let ours = fastest(our_runs)
-        let same: Sameness = same_output("$WORK/out/tippecanoe/${trial.out}", "$WORK/out/ours/${trial.out}")?
+        let verdict: Verdict = judge(trial, files, our_program)?
         let speed: str = "${decimals(theirs.seconds / ours.seconds, 2)}x as fast"
-        let note: str = match same {
+        let note: str = match verdict {
             .Same => speed,
-            .MorePoints(tiles) => "$speed, $tiles tiles with more points",
+            .SameOtherwise => "$speed, differs only as chosen",
             .Different => "WRONG OUTPUT",
         }
         std.sys.Stdio.write_out("${row(trial.name, "ours", ours, note)}\n")?
-        if same == .Different {
+        if verdict == .Different {
             problems.push("${trial.name}: the output differs from Tippecanoe's")
             continue
         }
-        compared.push(Compared { trial: trial.clone(), theirs, ours, more_points: if same is .MorePoints(tiles) { tiles } else { 0 } })
+        compared.push(Compared { trial: trial.clone(), theirs, ours, verdict })
         let now = Kept { trial: trial.name.clone(), size: request.size.name(), time: ours.seconds / theirs.seconds, memory: ours.memory }
         if request.save {
             baseline.replace(move now)

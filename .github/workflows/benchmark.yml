@@ -36,8 +36,10 @@ jobs:
             tests: dense-points one-zoom-points clusters deep-zoom
           - about: Lines and polygons
             tests: long-lines huge-polygons shared-borders tiny-polygons
-          - about: Tile limits and finished tiles
-            tests: oversized-tiles many-attributes join decode
+          - about: Tile limits
+            tests: oversized-tiles many-attributes
+          - about: Finished tiles
+            tests: join decode
     steps:
       - name: Check out the repository
         run: git clone -q "$REPO_URL" . && git checkout -q --detach "$SHA"
