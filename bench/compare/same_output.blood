@@ -6,7 +6,7 @@ namespace bench_compare
 /// Never loads a whole output: Linux adds this program's own peak memory to that of the programs it starts.
 pub fn same_output(a: str, b: str) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, bsqlite.Error, mbtiles.Impossible, Stop } {
     if a.ends_with(".json") { return same_bytes(a, b)? }
-    if a.ends_with(".mbtiles") && same_tiles(a, b)? { return true }
+    if a.ends_with(".mbtiles") { return same_tiles(a, b)? }
     contents(a)? == contents(b)?
 }
 

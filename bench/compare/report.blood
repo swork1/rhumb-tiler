@@ -6,6 +6,7 @@ pub struct Compared {
     pub trial: SpeedTest,
     pub theirs: Taken,
     pub ours: Taken,
+    pub verdict: Verdict,
 }
 
 pub fn decimals(x: f64, places: u64) -> str { std.text.fmt_f64_fixed_ties_even(x, places) }
@@ -59,7 +60,7 @@ pub fn markdown(results: [Compared], at: Setting) -> str {
     for r in results {
         let time: str = "${decimals(r.theirs.seconds, 1)} s | ${decimals(r.ours.seconds, 1)} s | ${decimals(r.theirs.seconds / r.ours.seconds, 2)}"
         let memory: str = "${megabytes(r.theirs)} | ${megabytes(r.ours)} | ${decimals(r.theirs.memory / r.ours.memory, 2)}"
-        lines.push("| ${r.trial.name} | $time | $memory |")
+        lines.push("| ${r.trial.name}${if r.verdict == .SameOtherwise { " \\*" } else { "" }} | $time | $memory |")
     }
     lines.append_move([
         "",
@@ -69,6 +70,7 @@ pub fn markdown(results: [Compared], at: Setting) -> str {
         "- **Versions:** Rhumb Tiler ${at.ours}, Tippecanoe ${at.theirs}",
         "- **Machine:** ${at.machine}",
         "- **Method:** both programs ran in turn on the same made-up data with the same options, ${at.runs} times each. The fastest run counts, and only if both made the same tiles.",
+        "- **Tests marked \\*:** some tiles differ, for a reason that we chose. Tippecanoe simplifies very large tiles twice, and we do it once. Our compression also gives slightly other sizes, so slightly other features fit in a tile with a size limit. Without these two, every tile was the same.",
     ])
     for r in results {
         lines.push("- **${r.trial.name}:** ${with_commas(r.trial.count(at.size))} ${r.trial.kind}, `${r.trial.options}`")

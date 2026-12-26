@@ -96,10 +96,18 @@ test "results are lined up in the terminal" {
 test "results become a Markdown table" {
     let all = speed_tests()
     let at = Setting { size: .Large, runs: 3, date: "2026-01-02", ours: "abc", theirs: "v2", machine: "CPU, 4 threads" }
-    let lines = markdown([Compared { trial: all[3].clone(), theirs: THEIRS, ours: OURS }], at).lines()
+    let lines = markdown([Compared { trial: all[3].clone(), theirs: THEIRS, ours: OURS, verdict: .Same }, Compared { trial: all[9].clone(), theirs: THEIRS, ours: OURS, verdict: .SameOtherwise }], at).lines()
     assert lines[2] == "| csv | 10.0 s | 2.5 s | 4.00 | 2,346 MB | 1,000 MB | 2.35 |"
-    assert lines[6] == "- **Date:** 2026-01-02"
-    assert lines[10] == "- **csv:** 7,500,000 points, `-z8 -pk -pf`"
+    assert lines[3].starts_with("| shared-borders \\* | 10.0 s |")
+    assert lines[7] == "- **Date:** 2026-01-02"
+    assert lines[12] == "- **csv:** 7,500,000 points, `-z8 -pk -pf`"
+}
+
+test "a check without compression is only for tests that limit the size of tiles" {
+    let all = speed_tests()
+    assert checking(all[3]).map({ move t => t.options.clone() }) == .Some("-z8 -pk -pf")
+    assert checking(all[9]).map({ move t => t.options.ends_with("-as-needed -pC") }) == .Some(true)
+    assert checking(all[15]) is .None
 }
 
 test "numbers get commas" {
