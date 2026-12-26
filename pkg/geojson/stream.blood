@@ -10,7 +10,7 @@ namespace geojson
 
 /// What an object is, going by its first `type`.
 @derive(Copy, Eq)
-priv enum Role {
+enum Role {
     Unknown,
     Feature,
     Geometry,
@@ -19,7 +19,7 @@ priv enum Role {
 
 /// What a member's key says about its value.
 @derive(Copy, Eq)
-priv enum Key {
+enum Key {
     Type,
     /// The geometry of a feature.
     Geometry,
@@ -30,7 +30,7 @@ priv enum Key {
 
 /// What may come next in an object or a list.
 @derive(Copy, Eq)
-priv enum Expect {
+enum Expect {
     /// An item, or the end.
     First,
     /// An item, after a comma.
@@ -43,7 +43,7 @@ priv enum Expect {
 
 /// An object or list that is still open.
 @derive(Copy)
-priv struct Open {
+struct Open {
     list: bool,
     expect: Expect,
     role: Role,
@@ -60,8 +60,11 @@ priv struct Open {
 
 /// A value being passed over by counting brackets.
 @derive(Copy)
-priv struct Skipped {
+struct Skipped {
     start: u64,
+    line: u64,
+    /// Whether it is a feature.
+    feature: bool,
     depth: u64,
     quoted: bool,
     escaped: bool,
@@ -72,7 +75,7 @@ pub struct Stream {
     at: u64 = 0,
     line: u64 = 1,
     open: Vec<Open> = [],
-    skipped: Skipped = Skipped { start: 0, depth: 0, quoted: false, escaped: false },
+    skipped: Skipped = Skipped { start: 0, line: 1, feature: false, depth: 0, quoted: false, escaped: false },
     /// Whether there has been a feature.
     any_feature: bool = false,
     /// What was left out so far.
@@ -93,6 +96,11 @@ pub fn Stream.feed<S: Sink>(mut s: Stream, piece: [u8], mut out: S) fails { Brok
 /// Call this after the last piece. It fails if the text ends too early.
 pub fn Stream.finish<S: Sink>(mut s: Stream, mut out: S) fails { Broken } {
     s.advance(true, mut out)?
+    if s.skipped.depth > 0 && s.skipped.feature {
+        // Something may be wrong before the end.
+        s.go_into(s.skipped)
+        s.advance(true, mut out)?
+    }
     if s.skipped.depth > 0 || s.open.len() > 0 { fail s.broken(.CutOff) }
 }
 
@@ -105,7 +113,7 @@ priv fn Stream.advance<S: Sink>(mut s: Stream, last: bool, mut out: S) fails { B
     loop {
         if s.skipped.depth > 0 {
             if !s.skip_on() { return }
-            s.end_content()?
+            if s.skipped.feature { s.end_feature(mut out)? } else { s.end_content()? }
             continue
         }
         if !s.skip_space(last)? { return }
@@ -177,20 +185,11 @@ priv fn Stream.skip_space(mut s: Stream, last: bool) -> bool fails { Broken } {
 priv fn Stream.begin_value(mut s: Stream, c: u8, last: bool) -> bool fails { Broken } {
     let n: u64 = s.open.len()
     if c == '{' || c == '[' {
-        if n > 0 && (s.open[n - 1].key == .Content || s.open[n - 1].key == .Geometry) {
-            s.skipped = Skipped { start: s.at, depth: 1, quoted: false, escaped: false }
+        let content: bool = n > 0 && (s.open[n - 1].key == .Content || s.open[n - 1].key == .Geometry)
+        if content || s.starts_feature() {
+            s.skipped = Skipped { start: s.at, line: s.line, feature: !content, depth: 1, quoted: false, escaped: false }
         } else {
-            s.open.push(Open {
-                list: c == '[',
-                expect: .First,
-                role: .Unknown,
-                key: .Other,
-                start: s.at,
-                line: s.line,
-                used: false,
-                has_geometry: false,
-                after_feature: false,
-            })
+            s.open_here(c == '[')
         }
         s.at += 1
         return true
@@ -203,6 +202,11 @@ priv fn Stream.begin_value(mut s: Stream, c: u8, last: bool) -> bool fails { Bro
     s.at = end
     s.value_done(false)
     true
+}
+
+/// Notes that an object or list starts here.
+fn Stream.open_here(mut s: Stream, list: bool) {
+    s.open.push(Open { list, expect: .First, role: .Unknown, key: .Other, start: s.at, line: s.line, used: false, has_geometry: false, after_feature: false })
 }
 
 /// Where the string, number, or word starting here ends, or nothing when more text is needed.
@@ -249,7 +253,7 @@ priv fn Stream.check(s: Stream, from: u64, to: u64) fails { Broken } {
     let _ = parse_json(s.text.view_range(from, to), s.line)?
 }
 
-priv fn parse_json(value: [u8], line: u64) -> std.json.Doc from { value } fails { Broken } {
+fn parse_json(value: [u8], line: u64) -> std.json.Doc from { value } fails { Broken } {
     if !std.bytes.is_valid_utf8(value) { fail Broken { line, problem: .Json } }
     std.json.Doc.parse_bytes(value) catch { std.json.Bad { .. } => fail Broken { line, problem: .Json } }
 }
@@ -296,7 +300,7 @@ priv fn Stream.end_content(mut s: Stream) fails { Broken } {
     s.value_done(false)
 }
 
-priv fn Stream.value_done(mut s: Stream, feature: bool) {
+fn Stream.value_done(mut s: Stream, feature: bool) {
     let n: u64 = s.open.len()
     if n == 0 { return }
     s.open[n - 1].expect = .Next
@@ -320,8 +324,7 @@ priv fn Stream.close<S: Sink>(mut s: Stream, c: u8, mut out: S) fails { Broken }
         if o.role == .Feature {
             if inside { fail Broken { line: o.line, problem: .Nested } }
             out.take_feature(doc.root(), o.line, mut s.notes)?
-            s.any_feature = true
-            for outer in mut s.open { outer.used = true }
+            s.note_feature()
         } else if !inside && s.any_feature {
             add_note(mut s.notes, o.line, "geometry outside a feature, after the first feature")
         } else if !inside {
@@ -329,6 +332,12 @@ priv fn Stream.close<S: Sink>(mut s: Stream, c: u8, mut out: S) fails { Broken }
         }
     }
     s.value_done(wanted)
+}
+
+/// Notes that there has been a feature, inside of all that is open.
+fn Stream.note_feature(mut s: Stream) {
+    s.any_feature = true
+    for outer in mut s.open { outer.used = true }
 }
 
 /// Drops the text that is no longer needed: everything before the first object that could still turn

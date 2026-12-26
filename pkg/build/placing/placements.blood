@@ -1,0 +1,145 @@
+/// What the tiles of one zoom draw, by tile. That can fill most of the memory, so it is packed small and stays
+/// where it is. Features next to each other are mostly in the same tile, so only whole runs of them are sorted.
+/// What they draw in other tiles, mostly in the buffer, waits apart so that it does not cut those runs short.
+namespace build
+
+/// One point in one tile, or all that one tile draws of a line. `rank` is the feature's place in
+/// geographic order.
+@derive(Copy)
+struct Placement {
+    tile: u64,
+    rank: u32,
+    /// The place of its layer in the tileset.
+    layer: u32,
+    /// The position of a point, packed, or where the line starts in `Lines`.
+    at: u64,
+}
+
+struct Placements {
+    list: Vec<Stored> = [],
+    /// Sorted by tile, then by layer, then in geographic order, once `sort` has been called.
+    runs: Vec<Run> = [],
+    /// Those in other tiles than the features around them, until then.
+    apart: Vec<Placement> = [],
+}
+
+/// A placement without what its run has. `high` and `low` are the halves of `at`.
+@derive(Copy)
+struct Stored {
+    rank: u32,
+    high: u32,
+    low: u32,
+}
+
+/// Placements next to each other in one layer of one tile.
+@derive(Copy)
+struct Run {
+    tile: u64,
+    layer: u32,
+    count: u32,
+    from: u64,
+}
+
+@inline
+fn Run.group(r: Run) -> Group { Group { tile: r.tile, layer: r.layer } }
+
+/// With room for this many features, some of them in more than one tile. Growing would hold the list twice for a
+/// moment. Room that nothing uses takes no memory.
+fn Placements.for_features(count: u64) -> Placements { Placements { list: Vec.with_capacity(count + count / 4), apart: Vec.with_capacity(count / 4) } }
+
+/// Adds all that one feature draws. Features have to come in geographic order.
+fn Placements.add(mut p: Placements, feature: Vec<Placement>) {
+    if feature.len() == 0 { return }
+    let near: Group = feature[0].group()
+    if p.runs.len() > 0 {
+        let latest: Group = p.runs[p.runs.len() - 1].group()
+        for f in feature { if f.group() == latest { near = latest } }
+    }
+    for f in feature { if f.group() == near { p.push(f) } else { p.apart.push(f) } }
+}
+
+/// Adds one to the latest run, or starts a run with it.
+@inline
+priv fn Placements.push(mut p: Placements, new: Placement) {
+    let last: u64 = p.runs.len()
+    if last > 0 && p.runs[last - 1].tile == new.tile && p.runs[last - 1].layer == new.layer && p.runs[last - 1].count < std.u32.MAX {
+        p.runs[last - 1].count += 1
+        p.list.push(new.stored())
+    } else {
+        p.start_run(new)
+    }
+}
+
+priv fn Placements.start_run(mut p: Placements, new: Placement) {
+    p.runs.push(Run { tile: new.tile, layer: new.layer, count: 1, from: p.list.len() })
+    p.list.push(new.stored())
+}
+
+@inline
+priv fn Placement.stored(p: Placement) -> Stored { Stored { rank: p.rank, high: (p.at >> 32).to_u32(), low: (p.at & 0xffffffff).to_u32() } }
+
+fn Placements.sort(mut p: Placements) {
+    let apart: Vec<Placement> = std.mem.take(mut p.apart)
+    apart.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.group().compare(b.group()).then(a.rank.cmp(b.rank)) }
+    p.list.reserve(apart.len())
+    // The first one never goes on with the run before it, which has other places in the order.
+    for i in 0..apart.len() { if i == 0 { p.start_run(apart[i]) } else { p.push(apart[i]) } }
+    p.runs.sort_unstable_by { (a: Run, b: Run) -> std.Ordering => a.group().compare(b.group()).then(a.from.cmp(b.from)) }
+    let mixed: Vec<Stored> = []
+    let first: u64 = 0
+    while first < p.runs.len() {
+        let end: u64 = first + 1
+        while end < p.runs.len() && p.runs[end].group() == p.runs[first].group() { end += 1 }
+        if end > first + 1 { p.put_in_order(first, end, mut mixed) }
+        first = end
+    }
+}
+
+/// Puts what the runs from `first` to `end` hold in geographic order. `mixed` is scratch space.
+priv fn Placements.put_in_order(mut p: Placements, first: u64, end: u64, mut mixed: Vec<Stored>) {
+    mixed.clear()
+    for r in p.runs.view_of()[first..end] { for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] { mixed.push(s) } }
+    mixed.sort_by_key(|s| s.rank)
+    let next: u64 = 0
+    for i in first..end {
+        let r: Run = p.runs[i]
+        for at in r.from..r.from + r.count.to_u64() {
+            p.list[at] = mixed[next]
+            next += 1
+        }
+    }
+}
+
+/// How many runs there are, which is where the last tile ends.
+fn Placements.end(p: Placements) -> u64 { p.runs.len() }
+
+/// The tile of a run.
+fn Placements.tile(p: Placements, run: u64) -> u64 { p.runs[run].tile }
+
+/// The first run of this tile, or of the one after it if this one draws nothing.
+fn Placements.find(p: Placements, tile: u64) -> u64 { p.runs.view_of().partition_point(|r: Run| -> bool { r.tile < tile }) }
+
+/// Everything in the tile whose first run is `next`, by layer and in the order it is drawn. Goes past it.
+fn Placements.take_tile(p: Placements, mut next: u64, features: Features) -> Vec<Placement> {
+    let first: u64 = next
+    p.pass_tile(mut next)
+    let out: Vec<Placement> = []
+    for run in first..next {
+        let r: Run = p.runs[run]
+        for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] {
+            out.push(Placement { tile: r.tile, layer: r.layer, rank: s.rank, at: (s.high.to_u64() << 32) | s.low.to_u64() })
+        }
+    }
+    if features.order == .Input {
+        out.sort_by { (a: Placement, b: Placement) -> std.Ordering =>
+            a.layer.cmp(b.layer).then(features.came_at(a.rank).cmp(features.came_at(b.rank)))
+        }
+    }
+    out
+}
+
+/// Goes past the tile whose first run is `next`.
+fn Placements.pass_tile(p: Placements, mut next: u64) {
+    let tile: u64 = p.tile(next)
+    while next < p.runs.len() && p.tile(next) == tile { next += 1 }
+}

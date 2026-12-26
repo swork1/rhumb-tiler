@@ -60,6 +60,15 @@ pub fn Pieces.add_point(mut p: Pieces, at: geo.WorldPoint, stays: bool) {
     p.lines[p.lines.len() - 1].to = p.points.len()
 }
 
+/// Adds a line with these points, none of which has to stay.
+pub fn Pieces.add_line(mut p: Pieces, points: Vec<geo.WorldPoint>) {
+    let at: u64 = p.points.len()
+    p.points.append_copy(points)
+    p.lines.push(Line { from: at, to: p.points.len() })
+    p.kept.reserve(points.len())
+    for _ in 0..points.len() { p.kept.push(false) }
+}
+
 /// Puts the lines from `from` on in a tile. `passed` is the box around what its parent holds, if it has one.
 fn Pieces.finish_tile(mut p: Pieces, x: u32, y: u32, from: u64, passed: Option<geo.Box>) {
     let none = geo.WorldPoint { x: 0, y: 0 }
@@ -90,10 +99,15 @@ pub fn Pieces.cut_to_box(mut p: Pieces, mut spare: Pieces, box: geo.Box) {
 
 /// Adds every line that `tile` has in `whole`.
 fn Pieces.take_all(mut p: Pieces, whole: Pieces, tile: InTile) {
-    for l in tile.from..tile.to {
-        p.start_line()
-        for i in whole.lines[l].from..whole.lines[l].to { p.add_point(whole.points[i], whole.kept[i]) }
-    }
+    if tile.from == tile.to { return }
+    let from: u64 = whole.lines[tile.from].from
+    let moved: u64 = p.points.len()
+    for l in tile.from..tile.to { p.lines.push(Line { from: whole.lines[l].from - from + moved, to: whole.lines[l].to - from + moved }) }
+    let to: u64 = whole.lines[tile.to - 1].to
+    p.points.reserve(to - from)
+    p.kept.reserve(to - from)
+    for at in whole.points.view_of()[from..to] { p.points.push(at) }
+    for stays in whole.kept.view_of()[from..to] { p.kept.push(stays) }
 }
 
 /// Adds what is inside `box` of every line that `tile` has in `whole`. A line that leaves the box and

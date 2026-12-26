@@ -29,7 +29,7 @@ fn ZoomFit.next_or_last(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feat
         let grids: Grids = tiles.grids.after_try(tried)
         if f.fit_next(id, grids, mut tiles, mut features)? is .Some(packed) { return .Some(packed) }
     }
-    tiles.done = tiles.placements.len()
+    tiles.done = tiles.placements.end()
     .None
 }
 

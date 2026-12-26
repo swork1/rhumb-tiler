@@ -40,14 +40,9 @@ fn Pixels.first_row(p: Pixels, y: i64) -> u64 {
     first_where(0, rows.len()) { i => rows[i].y <= y }
 }
 
-/// The pixels of a row that an edge may pass through, give or take a unit, as the first and the end.
-@inline
-fn Pixels.near(p: Pixels, edge: Edge, row: Row) -> (u64, u64) {
-    if edge.is_flat() { return (row.first, row.end) }
-    let x: f64 = edge.x_at(row.y)
-    let reach: f64 = std.f64.abs(edge.lean) * 0.5 + 1.0
-    // Most rows have few pixels, and none of them near.
-    if row.east < x - reach || row.west > x + reach { return (row.first, row.first) }
+/// The pixels of a row that an edge may pass through when it comes there at about `x`, give or take `reach`, as the
+/// first and the end.
+fn Pixels.near(p: Pixels, row: Row, x: f64, reach: f64) -> (u64, u64) {
     let places: [At] = p.places.view_of()
     let first: u64 = first_where(row.first, row.end) { i => places[i].x.to_f64() >= x - reach }
     let end: u64 = first
@@ -81,6 +76,8 @@ fn find_pixels(mut f: Front) -> Pixels {
         while f.low_at(y) is .Some(low) {
             pixels.push(f.edge(low.left).from)
             f.meet(low)
+            // It moves others over.
+            f.turns.mixed = true
         }
         f.turn_corners(y, mut pixels)
     }
@@ -89,8 +86,9 @@ fn find_pixels(mut f: Front) -> Pixels {
 
 /// Takes each climb with a corner at `y` past it, and along any flat edge there.
 priv fn Front.turn_corners(mut f: Front, y: i64, mut pixels: Vec<At>) {
-    let i: u64 = 0
-    while i < f.active.len() {
+    let turning: std.Range = f.turning()
+    let i: u64 = turning.cur
+    while i < turning.end {
         let climb: u64 = f.active[i]
         let at: u64 = i
         let more: bool = climb != NONE

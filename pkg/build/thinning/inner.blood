@@ -1,0 +1,53 @@
+/// Leaving out points without looking at them. Low zooms leave out nearly all points, and the key of a point says
+/// enough about it if it is not near the edge of its tile: the first bits are the tile, and the next ones are how far
+/// into it the point is.
+namespace build
+
+@derive(Copy)
+struct Inner {
+    /// Whether that is enough for this zoom.
+    works: bool = false,
+    /// Where the bits of the tile start in a key, and those after them.
+    tile: u64 = 0,
+    rest: u64 = 0,
+    /// The bits after those of the tile that say how far a point is from its west and north edges.
+    across: u64 = 0,
+    down: u64 = 0,
+    /// The latest tile that has its first point, as in the keys of those inside.
+    begun: Option<u64> = .None,
+}
+
+/// How to do that at zoom `z`, which thins out features.
+fn Inner.new(fs: Features, z: u8, looks: Looks) -> Inner {
+    let g: geo.Grid = fs.grid
+    let plain: bool = g.share == .Part && g.curve == .Quarters && g.only is .None && g.root is .None
+    if !fs.only_points || !plain || fs.layers.len() != 1 || fs.has_zooms || looks.wanted || fs.filter is .Some(_) { return Inner {} }
+    // Up to zoom 1, the buffer of the zoom above matters too. Rounding to the grid can also move a point.
+    let edge: i64 = g.reach(if z == 1 { 0 } else { z }) + g.unit() + 2
+    let bits: u64 = 8
+    while bits > 1 && (geo.TILE_SPAN >> (z.to_u64() + bits).to_i64()) < edge { bits -= 1 }
+    if bits == 1 { return Inner {} }
+    let used: u64 = 64 - 2 * z.to_u64()
+    let rest: u64 = used - 2 * bits
+    let all: u64 = (1 << (2 * bits)) - 1
+    Inner { works: true, tile: used, rest, across: 0xaaaaaaaaaaaaaaaa & all, down: 0x5555555555555555 & all }
+}
+
+/// Whether a point with this key is not near any edge of its tile.
+@inline
+priv fn Inner.holds(i: Inner, key: u64) -> bool {
+    let x: u64 = (key >> i.rest) & i.across
+    let y: u64 = (key >> i.rest) & i.down
+    x != 0 && x != i.across && y != 0 && y != i.down
+}
+
+@inline
+priv fn Inner.tile_of(i: Inner, key: u64) -> u64 { if i.tile == 64 { 0 } else { key >> i.tile } }
+
+/// Whether a thinned out point with this key is in one tile only, which has its first point already.
+@inline
+fn Inner.leaves_out(i: Inner, key: u64) -> bool { i.begun == .Some(i.tile_of(key)) && i.holds(key) }
+
+/// Notes that all tiles of a point have their first one now.
+@inline
+fn Inner.note(mut i: Inner, key: u64) { if i.works && i.holds(key) { i.begun = .Some(i.tile_of(key)) } }

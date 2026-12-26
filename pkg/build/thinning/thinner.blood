@@ -1,5 +1,5 @@
 /// Takes thinned out features out of the tiles of one zoom, except the first in each layer of a tile.
-/// Which one is first is only certain once placements are sorted, so doubtful ones wait until then.
+/// Which one is first is only certain once all are placed, so doubtful ones wait until then.
 namespace build
 
 struct Thinner {
@@ -62,19 +62,19 @@ fn Group.compare(a: Group, b: Group) -> std.Ordering {
 
 fn Placement.group(p: Placement) -> Group { Group { tile: p.tile, layer: p.layer } }
 
-/// Notes the tiles of a feature that is kept and can be the first: the placements from `start` on.
-fn Thinner.keep(mut t: Thinner, placements: Vec<Placement>, start: u64) {
-    for i in start..placements.len() {
-        let g: Group = placements[i].group()
+/// Notes the tiles of a feature that is kept and can be the first.
+fn Thinner.keep(mut t: Thinner, placements: Vec<Placement>) {
+    for p in placements {
+        let g: Group = p.group()
         t.begun[g.slot()] = g
     }
 }
 
-/// Removes the placements of a thinned out feature, from `start` on, where it cannot be the first.
-fn Thinner.skip(mut t: Thinner, mut placements: Vec<Placement>, start: u64) {
-    t.list_tiles(placements, start)
-    let kept: u64 = start
-    for i in start..placements.len() {
+/// Removes the placements of a thinned out feature where it cannot be the first.
+fn Thinner.skip(mut t: Thinner, mut placements: Vec<Placement>) {
+    t.list_tiles(placements)
+    let kept: u64 = 0
+    for i in 0..placements.len() {
         let p: Placement = placements[i]
         if t.begun[p.group().slot()] != p.group() {
             placements[kept] = p
@@ -83,15 +83,13 @@ fn Thinner.skip(mut t: Thinner, mut placements: Vec<Placement>, start: u64) {
     }
     placements.truncate(kept)
     t.thinned_out += t.tiles.len()
-    t.keep(placements, start)
+    t.keep(placements)
 }
 
-/// Lists the tiles of the latest feature: those of the placements from `start` on.
-fn Thinner.list_tiles(mut t: Thinner, placements: Vec<Placement>, start: u64) {
+/// Lists the tiles of the latest feature, which has these placements.
+fn Thinner.list_tiles(mut t: Thinner, placements: Vec<Placement>) {
     t.tiles.clear()
-    for i in start..placements.len() {
-        if !t.tiles.contains(placements[i].tile) { t.tiles.push(placements[i].tile) }
-    }
+    for p in placements { if !t.tiles.contains(p.tile) { t.tiles.push(p.tile) } }
 }
 
 /// Notes the tiles that look at a feature made of points. Call it after `list_tiles`.
@@ -222,40 +220,42 @@ fn Progress.new() -> Progress { Progress { drawn: false, let_through: false } }
 fn Progress.drops(p: Progress) -> bool { p.drawn && p.let_through }
 
 /// Removes the thinned out features that turned out not to be the first in their layer of a tile, and
-/// settles the looks that were not certain. Placements are sorted by tile, then by layer, then in
-/// geographic order.
-fn Thinner.finish(mut t: Thinner, mut placements: Vec<Placement>, mut features: Features, z: u8) {
-    if placements.len() == 0 { return }
+/// settles the looks that were not certain.
+fn Thinner.finish(mut t: Thinner, mut placements: Placements, mut features: Features, z: u8) {
+    if placements.end() == 0 { return }
     t.unsure.sort_by { (a: Look, b: Look) -> std.Ordering => a.group.compare(b.group).then(a.rank.cmp(b.rank)) }
-    let kept: u64 = 0
     let looked: u64 = 0
-    let group: Group = placements[0].group()
+    let group: Group = placements.runs[0].group()
     let progress = Progress.new()
     // The latest feature that is drawn although it is thinned out.
     let first: Option<u32> = .None
-    for i in 0..placements.len() {
-        let p: Placement = placements[i]
-        if p.group() != group {
+    for run in mut placements.runs {
+        if run.group() != group {
             t.settle(mut looked, mut progress, group, std.u32.MAX)
-            group = p.group()
+            group = run.group()
             progress = Progress.new()
             first = .None
         }
-        t.settle(mut looked, mut progress, group, p.rank)
-        let thinned: bool = features.is_thinned(p.rank, z)
-        if thinned && first != .Some(p.rank) {
-            if progress.drops() { continue }
-            first = .Some(p.rank)
-            features.mark_shown(p.rank)
-            t.thinned_out -= 1
+        let kept: u64 = run.from
+        for i in run.from..run.from + run.count.to_u64() {
+            let p: Stored = placements.list[i]
+            t.settle(mut looked, mut progress, group, p.rank)
+            let thinned: bool = features.is_thinned(p.rank, z)
+            if thinned && first != .Some(p.rank) {
+                if progress.drops() { continue }
+                first = .Some(p.rank)
+                features.mark_shown(p.rank)
+                t.thinned_out -= 1
+            }
+            if !features.is_line(p.rank) { progress.drawn = true }
+            if !features.starts_itself(p.rank) { progress.let_through = true }
+            placements.list[kept] = p
+            kept += 1
         }
-        if !features.is_line(p.rank) { progress.drawn = true }
-        if !features.starts_itself(p.rank) { progress.let_through = true }
-        placements[kept] = p
-        kept += 1
+        run.count = (kept - run.from).to_u32()
     }
     t.settle(mut looked, mut progress, group, std.u32.MAX)
-    placements.truncate(kept)
+    placements.runs.retain({ run => run.count > 0 })
 }
 
 /// Goes through the looks at `group` by features before `rank`, from the one at `looked` on, and

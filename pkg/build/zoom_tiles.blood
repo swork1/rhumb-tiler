@@ -3,28 +3,17 @@
 /// for, so finished tiles never pile up.
 namespace build
 
-/// One point in one tile, or all that one tile draws of a line. `rank` is the feature's place in
-/// geographic order.
-@derive(Copy)
-struct Placement {
-    tile: u64,
-    rank: u32,
-    /// The place of its layer in the tileset.
-    layer: u32,
-    /// The position of a point, packed, or where the line starts in `Lines`.
-    at: u64,
-}
-
-/// What one zoom draws, sorted by tile, then by layer. `next` hands out the tiles.
+/// What one zoom draws. `next` hands out the tiles.
 pub struct ZoomTiles {
     z: u8,
     grids: Grids,
-    placements: Vec<Placement>,
+    placements: Placements,
     lines: Lines,
     polygons: Polygons,
     looks: Looks,
     filtered: Filtered,
     cuts: TileCuts,
+    /// The first run of the tile that comes next.
     done: u64,
     /// Of the tiles handed out, the one that takes the most steps to draw, counting those in the buffer.
     /// Ties go to the smallest column, then row.
@@ -41,14 +30,16 @@ pub struct ZoomTiles {
 /// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
     let grids: Grids = features.grids_at(z, range.max)
+    features.forget_input_order()
     if features.commands.before is .Some(_) { cut_features(features, z, grids) } else { place_on(mut features, range, z, grids) }
 }
 
+/// From about here on, features take most of the memory.
+const MANY_FEATURES: u64 = 1_000_000
+
 /// The same on these grids.
 fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> ZoomTiles {
-    let placements: Vec<Placement> = []
-    let points: Vec<geo.WorldPoint> = []
-    let spots: Vec<geo.Spot> = []
+    let placements = Placements.for_features(features.items.len())
     let stairs: bool = features.style.stairs && z < range.max
     let tolerance: Option<f64> = features.tolerance.at(z, range)
     let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.style.arrangement.merges || features.depth.most is .Some(_))
@@ -61,73 +52,62 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     let reduces: bool = !features.style.stairs && (features.style.tiny_mode == .Always || (features.style.tiny_mode == .NotAtMax && z != range.max))
     let polygons = Polygons.new(z, grids, tolerance, reduces)
     polygons.stairs = stairs
-    let thinner = Thinner.new(features)
     let filtered: Filtered = features.filter_at(z)
     // If more points stay than the drop rate allows, each tile chooses them later.
     let thins: bool = !features.thins_in_tiles() && features.thins_at(z)
-    // Polygons come first, because lines need to know where those cross the edges of tiles.
-    let goes_on: bool = place_polygons(mut polygons, features, mut placements, mut looks, filtered)
-    let in_polygons: u64 = placements.len()
-    if thins { for l in polygons.undrawn { if !features.starts_itself(l.rank) { thinner.look(l) } } }
-    for rank in 0..features.items.len() {
-        let start: u64 = placements.len()
-        let head: Head = features.head(features.items[rank].at)
+    // Polygons are drawn first, because lines need to know where those cross the edges of tiles.
+    let from_polygons: Vec<Placement> = []
+    let goes_on: bool = place_polygons(mut polygons, features, mut from_polygons, mut looks, filtered)
+    let next_polygon: u64 = 0
+    let p = PointPlacer { z, detail: grids.drawn, thins, inner: if thins { Inner.new(features, z, looks) } else { Inner {} }, thinner: Thinner.new(features) }
+    if thins { for l in polygons.undrawn { if !features.starts_itself(l.rank) { p.thinner.look(l) } } }
+    for i in 0..features.items.len() {
+        let rank: u32 = i.to_u32()
+        if p.inner.leaves_out(features.items[i].key) && features.is_thinned(rank, z) {
+            p.thinner.thinned_out += 1
+            continue
+        }
+        let head: Head = features.head(features.items[i].at)
+        p.latest.clear()
+        if head.kind() == .Polygon {
+            while next_polygon < from_polygons.len() && from_polygons[next_polygon].rank == rank {
+                p.latest.push(from_polygons[next_polygon])
+                next_polygon += 1
+            }
+            placements.add(p.latest)
+            continue
+        }
         let layer: u32 = features.places[head.layer.to_u64()]
-        let over: bool = z < head.zooms.min || filtered.leaves_out(rank)
+        let over: bool = z < head.zooms.min || filtered.leaves_out(i)
         if head.kind() == .LineString {
             // Lines are never thinned out.
             if z > head.zooms.max { continue }
             // A tile can look at a line that no tile holds a part of.
             if lines.cut(features, head) && z < head.zooms.max { goes_on = true }
-            lines.note(mut looks, rank.to_u32())
-            if !over {
-                lines.place(mut placements, rank.to_u32(), layer, polygons.edges, features)
-                if features.style.shrink.merges() { lines.save(rank.to_u32()) }
-                if thins && !features.starts_itself(rank.to_u32()) { lines.look(mut thinner, rank.to_u32(), layer) }
-            }
+            lines.note(mut looks, rank)
+            if over { continue }
+            lines.place(mut p.latest, rank, layer, polygons.edges, features)
+            placements.add(p.latest)
+            if features.style.shrink.merges() { lines.save(rank) }
+            if thins && !features.starts_itself(rank) { lines.look(mut p.thinner, rank, layer) }
             continue
         }
-        if head.kind() == .Polygon { continue }
-        features.read_points(head, mut points)
-        features.spots(points.view_of(), z, mut spots)
-        place_all(mut placements, spots, rank.to_u32(), layer, grids.drawn)
-        // What this zoom could draw, the next one can too, even if the feature starts at a higher zoom.
-        if placements.len() > start && z < head.zooms.max { goes_on = true }
-        if z > head.zooms.max {
-            placements.truncate(start)
-            continue
-        }
-        if looks.wanted {
-            thinner.list_tiles(placements, start)
-            thinner.note(mut looks, points, rank.to_u32(), z)
-        }
-        if over {
-            placements.truncate(start)
-            continue
-        }
-        if !thins { continue }
-        if features.is_thinned(rank.to_u32(), z) {
-            thinner.skip(mut placements, start)
-            thinner.count_nearby(points, rank.to_u32(), layer, true, z)
-        } else if !features.starts_itself(rank.to_u32()) {
-            if features.has_zooms {
-                thinner.list_tiles(placements, start)
-                thinner.count_nearby(points, rank.to_u32(), layer, false, z)
-            }
-            thinner.keep(placements, start)
-        }
+        if p.place(features, head, rank, layer, over, mut looks) { goes_on = true }
+        placements.add(p.latest)
     }
-    // Sorting by tile leaves the features of each in this order.
-    if in_polygons > 0 { placements.sort_by_key(|p| p.rank) }
-    arrange(mut placements, mut features, mut thinner, thins, z)
+    placements.sort()
+    // Lists that grew left holes behind, which would stay with the program. With few features they are small.
+    if features.items.len() > MANY_FEATURES { let _ = std.mem.trim_heap() }
+    if thins { p.thinner.finish(mut placements, mut features, z) }
     looks.sort()
     features.find_gaps(looks, z)
     lines.finish()
     let tiny_count: u64 = polygons.tiny_polygons
-    ZoomTiles { z, grids, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, cuts: TileCuts.none(), done: 0, fullest: .None, most: 0, thinned_out: thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
+    ZoomTiles { z, grids, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, cuts: TileCuts.none(), done: 0, fullest: .None, most: 0, thinned_out: p.thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
 }
 
-/// Places the polygons, which are never thinned out. Returns whether the next zoom can have any to draw.
+/// Places the polygons, which are never thinned out, in geographic order. Returns whether the next zoom can have any
+/// to draw.
 priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<Placement>, mut looks: Looks, filtered: Filtered) -> bool {
     let z: u8 = polygons.z
     let goes_on: bool = false
@@ -139,32 +119,9 @@ priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<
         if polygons.place(features, head, mut out, mut looks, rank.to_u32(), layer, over) && z < head.zooms.max { goes_on = true }
     }
     polygons.finish(features, mut out)
+    // Some had to wait for others.
+    out.sort_by_key(|p| p.rank)
     goes_on
-}
-
-/// Sorts what one zoom draws, and leaves out what is thinned out after all if the zoom `thins`.
-priv fn arrange(mut placements: Vec<Placement>, mut features: Features, mut thinner: Thinner, thins: bool, z: u8) {
-    gather(mut placements)
-    if thins { thinner.finish(mut placements, mut features, z) }
-    if features.order == .Input {
-        placements.sort_by { (a: Placement, b: Placement) -> std.Ordering =>
-            a.group().compare(b.group()).then(features.came_at(a.rank).cmp(features.came_at(b.rank)))
-        }
-    }
-}
-
-/// Sorts placements by tile, then by layer. Features next to each other are mostly in the same tile, so this moves
-/// whole runs of them.
-priv fn gather(mut placements: Vec<Placement>) {
-    let starts: Vec<u64> = []
-    for i in 0..placements.len() {
-        if i == 0 || placements[i].tile != placements[i - 1].tile || placements[i].layer != placements[i - 1].layer { starts.push(i) }
-    }
-    let runs: Vec<(u64, u64)> = [(starts[r], if r + 1 < starts.len() { starts[r + 1] } else { placements.len() }) for r in 0..starts.len()]
-    runs.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => placements[a.0].group().compare(placements[b.0].group()) }
-    let sorted: Vec<Placement> = Vec.with_capacity(placements.len())
-    for (from, to) in runs { for i in from..to { sorted.push(placements[i]) } }
-    placements = move sorted
 }
 
 /// Where the feature at `rank` is packed.
@@ -191,7 +148,7 @@ fn tile_id(z: u8, tile: u64) -> geo.TileId {
 /// The next tile, by column and then row, or nothing when the zoom is finished. Pass the same
 /// `features` as to `place_features`.
 pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
-    if t.done == t.placements.len() { return .None }
+    if t.done == t.placements.end() { return .None }
     let tile: Tile = t.draw(features, NO_SQUEEZE, ANY_ROOM, false)
     t.note_steps(tile)
     .Some(tile)
@@ -199,9 +156,8 @@ pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
 
 /// Draws the tile that comes next, and goes past it. There has to be one.
 fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile {
-    let placements: Vec<Placement> = t.placements_from(t.done).to_vec()
+    let placements: Vec<Placement> = t.placements.take_tile(mut t.done, features)
     let tile: u64 = placements[0].tile
-    t.done += placements.len()
     t.draw_from(tile, placements, features, squeeze, room, choose)
 }
 
@@ -240,18 +196,10 @@ fn ZoomTiles.draw_from(mut t: ZoomTiles, number: u64, placements: Vec<Placement>
     tile
 }
 
-/// All placements of the tile whose first one is at `start`.
-fn ZoomTiles.placements_from(t: ZoomTiles, start: u64) -> [Placement] {
-    let end: u64 = start
-    while end < t.placements.len() && t.placements[end].tile == t.placements[start].tile { end += 1 }
-    t.placements.view_of()[start..end]
-}
-
 /// Goes to a tile, so that it comes next. Returns false if nothing is drawn there.
 fn ZoomTiles.go_to(mut t: ZoomTiles, id: geo.TileId) -> bool {
-    let tile: u64 = tile_key(id)
-    t.done = t.placements.view_of().partition_point(|p: Placement| -> bool { p.tile < tile })
-    t.done < t.placements.len() && t.placements[t.done].tile == tile
+    t.done = t.placements.find(tile_key(id))
+    t.done < t.placements.end() && t.placements.tile(t.done) == tile_key(id)
 }
 
 /// Draws a tile, even one that draws nothing.
@@ -321,4 +269,4 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
 }
 
 /// How much of the zoom is done, from 0 to 1.
-pub fn ZoomTiles.share_done(t: ZoomTiles) -> f64 { if t.placements.is_empty() { 0.0 } else { t.done.to_f64() / t.placements.len().to_f64() } }
+pub fn ZoomTiles.share_done(t: ZoomTiles) -> f64 { if t.placements.end() == 0 { 0.0 } else { t.done.to_f64() / t.placements.end().to_f64() } }

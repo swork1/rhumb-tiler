@@ -11,6 +11,10 @@ pub struct Features {
     packed: std.bytes.Bytes = std.bytes.Bytes.new(),
     /// The features in geographic order, once sorted.
     items: Vec<Item> = [],
+    /// Features before those in `items`, until all are sorted, and how many. A batch ends at `batch` bytes.
+    batches: Vec<Batch> = [],
+    batched: u64 = 0,
+    batch: u64 = BATCH,
     /// Where each item comes in the input, once sorted.
     came: Vec<u32> = [],
     order: DrawOrder = .Geographic,
@@ -47,6 +51,8 @@ pub struct Features {
     /// Whether any feature sets its own lowest or highest zoom.
     has_zooms: bool = false,
     labels: Labels = Labels.new(),
+    /// Whether every feature is one point on the map.
+    only_points: bool = true,
     /// How many points the lines have together.
     line_points: u64 = 0,
     /// How many points the polygons have together.
@@ -107,7 +113,9 @@ pub fn Features.go_along(mut fs: Features, curve: geo.Curve) { fs.grid.curve = c
 /// positions, or outside the boxes that the input is cut to, is ignored.
 pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     let placed: Placed = fs.place(f.geometry)
-    if !placed.is_empty() { fs.add_placed(f, layer, placed) }
+    if placed.is_empty() { return }
+    fs.add_placed(f, layer, placed)
+    fs.end_full_batch()
 }
 
 /// The same for a feature that is `placed` already, with something left of it.
@@ -126,9 +134,10 @@ fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, pl
     let id: Option<u64> = if fs.style.shows_index { fs.pack_properties(with_index(f.properties, key), number.to_u64()) } else { fs.pack_properties(f.properties, number.to_u64()) }
     if id is .None { id = f.id }
     if id is .None && fs.rules.text_ids { id = f.text_id }
-    if id is .None && fs.rules.numbered { id = .Some(fs.items.len() + 1) }
+    if id is .None && fs.rules.numbered { id = .Some(fs.len() + 1) }
     if f.settings.minzoom is .Some(_) || f.settings.maxzoom is .Some(_) { fs.has_zooms = true }
     let one: bool = placed.parts.len() == 1 && placed.parts[0].len() == 1
+    if !one || f.geometry.kind != .Point || !geo.is_on_map(placed.parts[0][0]) { fs.only_points = false }
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
     if f.geometry.kind == .Polygon {
@@ -279,6 +288,18 @@ fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
     let unit: i64 = fs.grid.unit()
     let marks: bool = fs.nodes is .Some(_)
     let last: geo.WorldPoint = ORIGIN
+    if !one && !marks {
+        let points: Vec<geo.WorldPoint> = []
+        for _ in 0..mvt.read_varint(packed, mut next) {
+            points.clear()
+            read_positions(packed, mut next, unit, mut last, mut points)
+            // A line of one position goes nowhere, like one whose positions are all the same.
+            if points.len() == 1 { points.push(points[0]) }
+            if points.len() > 0 { out.add_line(points) }
+        }
+        if fs.style.keeps_nodes && fs.grid.only is .None { out.tidy() }
+        return
+    }
     for _ in 0..if one { 1 } else { mvt.read_varint(packed, mut next) } {
         let points: u64 = if one { 1 } else { mvt.read_varint(packed, mut next) }
         if points > 0 { out.start_line() }
@@ -365,9 +386,9 @@ pub enum TinyMode {
 }
 
 /// Whether there are no features.
-pub fn Features.is_empty(fs: Features) -> bool { fs.items.len() == 0 }
+pub fn Features.is_empty(fs: Features) -> bool { fs.len() == 0 }
 
-pub fn Features.len(fs: Features) -> u64 { fs.items.len() }
+pub fn Features.len(fs: Features) -> u64 { fs.batched + fs.items.len() }
 
 priv fn kind_code(kind: mvt.GeometryType) -> u8 {
     match kind {

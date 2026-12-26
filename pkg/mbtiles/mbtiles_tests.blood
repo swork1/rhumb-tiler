@@ -46,6 +46,26 @@ test "tiles can be taken out and stored again" {
     }
 }
 
+/// Stores more tiles than go into the file at once, takes the last ones out while some still wait, and adds others.
+fn write_many() needs { std.sys.Fs } fails { bsqlite.Error, AlreadyThere } {
+    let w = Writer.create("/t.mbtiles")?
+    defer Writer.close(move w)
+    for x in 0u32..80 { w.add_tile(TileRow { z: 7, x, y: 0, data: [1] })? }
+    w.keep_first(70)?
+    for x in 70u32..75 { w.add_tile(TileRow { z: 7, x, y: 0, data: [2] })? }
+    w.finish([])?
+}
+
+test "tiles that go into the file together are all there, and can be taken out" {
+    provide { std.sys.MemFs } {
+        write_many()?
+        let db = bsqlite.Database.open("/t.mbtiles")?
+        defer bsqlite.Database.close(move db)
+        assert rows_of(mut db, "SELECT count(*), min(tile_column), max(tile_column) FROM tiles WHERE hex(tile_data) = '01'")? == ["70|0|69"]
+        assert rows_of(mut db, "SELECT count(*), min(tile_column), max(tile_column) FROM tiles WHERE hex(tile_data) = '02'")? == ["5|70|74"]
+    }
+}
+
 test "a tile stored twice fails when the indexes are built" {
     provide { std.sys.MemFs } {
         let w = Writer.create("/t.mbtiles")?

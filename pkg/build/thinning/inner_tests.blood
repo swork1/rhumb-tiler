@@ -1,0 +1,28 @@
+namespace build
+
+/// The tiles of zoom `z`, encoded, and how many points were thinned out. `quick` lets it pass over points by their keys.
+fn thinned_points(z: u8, quick: bool) -> (Vec<Vec<u8>>, u64) {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 5)
+    let seed: u64 = 3
+    for i in 0..2000u64 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        // Half of them are near the edges of tiles.
+        let near: f64 = if i % 2 == 0 { 5.625 } else { 0.0001 }
+        let lon: f64 = -180.0 + ((seed >> 40) % 63).to_f64() * 5.625 + ((seed >> 20) % 1000).to_f64() / 1000.0 * near
+        let f: geojson.InputFeature = pt(lon, ((seed >> 50) % 160).to_f64() - 80.0)
+        f.id = .Some(i)
+        fs.add(f, "t")
+    }
+    if !quick { fs.only_points = false }
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 5, rate: 2.5 }, zooms(0, 5))
+    assert Inner.new(fs, z, Looks.new(false)).works == quick
+    let placed = place_features(mut fs, zooms(0, 5), z)
+    let tiles: Vec<Vec<u8>> = []
+    while placed.next(fs) is .Some(tile) { tiles.push(tile.encode(fs).view_of().to_vec()) }
+    (tiles, placed.thinned_out)
+}
+
+test "passing over points by their keys leaves out the same ones" {
+    for z in 0u8..5 { assert thinned_points(z, true) == thinned_points(z, false) }
+}

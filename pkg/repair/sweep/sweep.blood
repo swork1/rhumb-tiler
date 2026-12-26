@@ -28,12 +28,13 @@ fn swept(move outline: Outline) -> Loops {
         crossings.clear()
         s.front.move_to(y, mut crossings)
         if crossings.len() > 0 { s.cross_all(mut crossings) }
-        s.end_climbs(y)
+        if s.front.turns.mixed { s.end_climbs(y) }
         while s.front.low_at(y) is .Some(low) {
             if !low.flat { break }
             s.meet(low)
+            s.front.turns.mixed = true
         }
-        s.follow_flat_edges(y)
+        if s.front.turns.mixed { s.follow_flat_edges(y) }
         s.turn_corners(y)
         while s.front.low_at(y) is .Some(low) { s.meet(low) }
     }
@@ -253,7 +254,7 @@ priv fn Sweep.follow_flat_edge(mut s: Sweep, at: u64, y: i64) -> bool {
 
 /// Takes the climbs with a corner at `y` on to their next edge.
 priv fn Sweep.turn_corners(mut s: Sweep, y: i64) {
-    for i in 0..s.front.active.len() {
+    for i in s.front.turning() {
         let climb: u64 = s.front.active[i]
         if !s.front.turns_at(climb, y) { continue }
         s.draw_to(climb, s.front.edge(climb).to)

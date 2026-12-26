@@ -1,0 +1,89 @@
+/// The table of values of a layer. Most values come up again and again, so it finds the different ones first, which
+/// leaves little to sort.
+namespace mvt
+
+/// A value that comes up for the first time, in the tag `tag`.
+@derive(Copy)
+priv struct Distinct {
+    /// Its first bytes, as `first_bytes` has them. Together with the size they are all of a short value.
+    start: u64,
+    size: u32,
+    tag: u32,
+}
+
+/// Marks a slot that is free.
+priv const FREE: u32 = 0xffffffff
+
+/// Writes each different value once, sorted by encoded bytes. Returns the number each tag's value got.
+fn push_values(mut out: std.bytes.Bytes, bytes: [u8], tags: [Tag]) -> Vec<u32> {
+    let (first, which) = different_values(bytes, tags)
+    let numbers: Vec<u32> = Vec.filled(first.len(), 0)
+    let next: u32 = 0
+    for i in in_order(bytes, tags, first) {
+        push_bytes_field(mut out, 4, value_of(bytes, tags[first[i].tag]))
+        numbers[i] = next
+        next += 1
+    }
+    [numbers[w] for w in which]
+}
+
+priv fn value_of(bytes: [u8], t: Tag) -> [u8] { bytes[t.from..t.to] }
+
+/// The different values, and for every tag, which of those it has.
+priv fn different_values(bytes: [u8], tags: [Tag]) -> (Vec<Distinct>, Vec<u32>) {
+    let first: Vec<Distinct> = []
+    let which: Vec<u32> = Vec.with_capacity(tags.len())
+    let bits: u64 = 4
+    while (1u64 << bits) < tags.len() * 2 { bits += 1 }
+    // Places in `first`, each at a slot worked out from the value, or in the next one that is free.
+    let slots: Vec<u32> = Vec.filled(1u64 << bits, FREE)
+    let last: u64 = slots.len() - 1
+    for i in 0..tags.len() {
+        let value: [u8] = value_of(bytes, tags[i])
+        let new = Distinct { start: first_bytes(value), size: value.len().to_u32(), tag: i.to_u32() }
+        let slot: u64 = new.mixed(value) >> (64 - bits)
+        while slots[slot] != FREE {
+            let old: Distinct = first[slots[slot]]
+            if old.start == new.start && old.size == new.size && (new.size <= 8 || value.eq(value_of(bytes, tags[old.tag]))) { break }
+            slot = (slot + 1) & last
+        }
+        if slots[slot] == FREE {
+            slots[slot] = first.len().to_u32()
+            first.push(new)
+        }
+        which.push(slots[slot])
+    }
+    (first, which)
+}
+
+/// A number whose highest bits are different for most values.
+@inline
+priv fn Distinct.mixed(d: Distinct, value: [u8]) -> u64 {
+    let end: u64 = if value.len() > 8 { std.bytes.load_u64_be(value, value.len() - 8) } else { value.len() }
+    let mixed: u64 = (d.start ^ (d.start >> 29)).wrapping_mul(0x9e3779b97f4a7c15) ^ end
+    (mixed ^ (mixed >> 32)).wrapping_mul(0xd6e8feb86659fd93)
+}
+
+/// The places in `first` in order of the values' bytes. This sorts plain numbers, each made of the start of a value
+/// and its place. Only values that start the same still have to be compared.
+priv fn in_order(bytes: [u8], tags: [Tag], first: Vec<Distinct>) -> Vec<u32> {
+    let bits: u64 = 1
+    while (1u64 << bits) < first.len() { bits += 1 }
+    let mask: u64 = (1u64 << bits) - 1
+    let keys: Vec<u64> = []
+    for i in 0..first.len() { keys.push((first[i].start & ~mask) | i) }
+    std.slice.sort_u64(mut keys)
+    let order: Vec<u32> = [(key & mask).to_u32() for key in keys]
+    let from: u64 = 0
+    while from < keys.len() {
+        let to: u64 = from + 1
+        while to < keys.len() && keys[to] & ~mask == keys[from] & ~mask { to += 1 }
+        if to - from > 1 {
+            let same: Vec<u32> = order.view_of()[from..to].to_vec()
+            same.sort_unstable_by { (a: u32, b: u32) -> std.Ordering => std.bytes.cmp(value_of(bytes, tags[first[a].tag]), value_of(bytes, tags[first[b].tag])) }
+            for i in 0..same.len() { order[from + i] = same[i] }
+        }
+        from = to
+    }
+    order
+}

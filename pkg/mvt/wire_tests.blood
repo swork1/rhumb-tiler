@@ -10,3 +10,16 @@ test "varints and zigzag numbers read back" {
     let lowest: i64 = -9223372036854775807 - 1
     for n in [0i64, -1, 1, -64, 4294967296, 9223372036854775807, lowest] { assert unzigzag(zigzag(n)) == n }
 }
+
+test "a field can be written before its size is known" {
+    for size in [0u64, 1, 127, 128, 16_383, 16_384, 3_000_000] {
+        let bytes: Vec<u8> = Vec.from_fn(size) { i => (i % 7).to_u8() }
+        let known = std.bytes.Bytes.new()
+        push_bytes_field(mut known, 4, bytes.view_of())
+        let late = std.bytes.Bytes.new()
+        let from: u64 = start_field(mut late, 4)
+        late.push_bytes(bytes.view_of())
+        end_field(mut late, from)
+        assert late.view_of().eq(known.view_of())
+    }
+}

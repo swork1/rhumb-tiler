@@ -40,7 +40,7 @@ fn Features.received_at(fs: Features, z: u8, holds: bool) -> Received {
                 placements.clear()
                 fs.spots(points.view_of(), z, mut spots)
                 place_all(mut placements, spots, rank, 0, 0)
-                thinner.list_tiles(placements, 0)
+                thinner.list_tiles(placements)
                 thinner.note(mut looks, points, rank, z)
                 if holds { for tile in thinner.tiles { held.add_points([s.at for s in spots if tile_key(s.tile) == tile], tile, rank) } }
             }

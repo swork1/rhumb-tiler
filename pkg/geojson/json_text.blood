@@ -47,9 +47,17 @@ pub fn plain_text(node: std.json.DocNode) -> str { node.as_str() ?? json_text(no
 pub fn number_in(text: str) -> Option<str> {
     // This rules out spaces, which can go around a value.
     if text == "" || text.byte(0) > '9' || text.byte(0) < '-' || text.byte(text.len() - 1) > '9' || text.byte(text.len() - 1) < '0' { return .None }
+    if is_plain(text) { return .Some(text.clone()) }
     let doc = std.json.Doc.parse_bytes(std.bytes.of_str(text)) catch { std.json.Bad { .. } => return .None }
     if !doc.root().is_number() || !double_of(doc.root()).is_finite() { return .None }
     .Some(number_text(doc.root()))
+}
+
+/// Whether a number is written as it is stored: a whole one, short enough to fit.
+priv fn is_plain(text: str) -> bool {
+    if text.len() > 18 || (text.byte(0) == '0' && text.len() > 1) { return false }
+    for i in 0..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return false } }
+    true
 }
 
 /// Plain digits stay exact.

@@ -19,7 +19,7 @@ fn Labels.new() -> Labels { Labels { spots: [] } }
 
 /// Finds the place for the label of the polygon that is added next.
 fn Features.note_label(mut fs: Features, rings: Vec<repair.Ring>) {
-    if fs.style.labels { fs.labels.spots.push(LabelSpot { came: fs.items.len().to_u32(), key: label_key(rings, fs.grid) }) }
+    if fs.style.labels { fs.labels.spots.push(LabelSpot { came: fs.len().to_u32(), key: label_key(rings, fs.grid) }) }
 }
 
 /// That place. What a command gave back has none. As in Tippecanoe, its labels go around the corner of the world.

@@ -8,6 +8,9 @@ pub struct WorldPoint {
     pub y: i64,
 }
 
+/// Whether `p` is in the world, and not a turn around it or past a pole.
+pub fn is_on_map(p: WorldPoint) -> bool { p.x >= 0 && p.x < TILE_SPAN && p.y >= 0 && p.y < TILE_SPAN }
+
 /// A position inside a tile, in tile units. Buffer copies fall outside `0 .. extent`.
 @derive(Copy, Eq)
 pub struct TilePoint {

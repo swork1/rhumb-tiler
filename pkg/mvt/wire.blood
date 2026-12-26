@@ -54,6 +54,32 @@ pub fn push_bytes_field(mut out: std.bytes.Bytes, field: u64, bytes: [u8]) {
     out.push_bytes(bytes)
 }
 
+/// Starts a length-delimited field whose size is not known yet. Returns where its bytes start, for `end_field`.
+@inline
+fn start_field(mut out: std.bytes.Bytes, field: u64) -> u64 {
+    push_varint(mut out, (field << 3) | 2)
+    // Most sizes take one byte.
+    out.push_byte(0)
+    out.len()
+}
+
+/// Fills in the size of the field whose bytes start at `from`.
+@inline
+fn end_field(mut out: std.bytes.Bytes, from: u64) {
+    let size: u64 = out.len() - from
+    if size < 0x80 { out.set(from - 1, size.to_u8()) } else { make_room(mut out, from, size) }
+}
+
+/// Moves the bytes from `from` on to make room for a size that takes more than one byte.
+priv fn make_room(mut out: std.bytes.Bytes, from: u64, size: u64) {
+    let more: u64 = 0
+    while size >> (7 * (more + 1)) > 0 { more += 1 }
+    out.resize(out.len() + more, 0)
+    out.copy_within(from + more, from, size)
+    for i in 0..more { out.set(from - 1 + i, ((size >> (7 * i)) & 0x7f).to_u8() | 0x80) }
+    out.set(from - 1 + more, (size >> (7 * more)).to_u8())
+}
+
 /// Appends a length-delimited string field.
 pub fn push_str_field(mut out: std.bytes.Bytes, field: u64, s: str) {
     push_tag(mut out, field, 2)

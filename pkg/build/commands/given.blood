@@ -59,7 +59,7 @@ fn cut_features(features: Features, z: u8, grids: Grids) -> ZoomTiles {
                 features.spots(points.view_of(), z, mut spots)
                 reached = spots.len() > 0
                 place_all(mut placements, spots, rank, 0, 0)
-                thinner.list_tiles(placements, 0)
+                thinner.list_tiles(placements)
                 thinner.note(mut looks, points, rank, z)
                 if !over { for tile in thinner.tiles { raw.add_points([s.at for s in spots if tile_key(s.tile) == tile], tile, rank) } }
             }
@@ -70,7 +70,7 @@ fn cut_features(features: Features, z: u8, grids: Grids) -> ZoomTiles {
     raw.append(lines.raw)
     raw.sort()
     let cuts = TileCuts { raw: move raw, done: 0 }
-    ZoomTiles { z, grids, placements: [], lines: move lines, polygons: Polygons.new(z, grids, .None, false), looks: move looks, filtered: move filtered, cuts: move cuts, done: 0, fullest: .None, most: 0, thinned_out: 0, tiny_polygons: 0, goes_on }
+    ZoomTiles { z, grids, placements: Placements {}, lines: move lines, polygons: Polygons.new(z, grids, .None, false), looks: move looks, filtered: move filtered, cuts: move cuts, done: 0, fullest: .None, most: 0, thinned_out: 0, tiny_polygons: 0, goes_on }
 }
 
 /// The features of `tile` as GeoJSON, one to a line.

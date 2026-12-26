@@ -25,20 +25,22 @@ pub struct ZoomFit {
     /// How many times the latest tile was drawn.
     tries: u64,
     pub reduced: Reduced,
+    packer: mvt.Packer,
 }
 
 /// For zoom `z`, one of those in `range`.
 pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
-    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none() }
+    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none(), packer: mvt.Packer.new() }
 }
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
 /// is the zoom, made from `features`.
 pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
     if features.depth.most is .Some(_) && features.commands.before is .None { return f.next_or_last(mut tiles, mut features)? }
-    while tiles.done < tiles.placements.len() {
-        let next: u64 = tiles.done + tiles.placements_from(tiles.done).len()
-        let packed: Option<Packed> = f.fit_next(tile_id(f.z, tiles.placements[tiles.done].tile), tiles.grids, mut tiles, mut features)?
+    while tiles.done < tiles.placements.end() {
+        let next: u64 = tiles.done
+        tiles.placements.pass_tile(mut next)
+        let packed: Option<Packed> = f.fit_next(tile_id(f.z, tiles.placements.tile(tiles.done)), tiles.grids, mut tiles, mut features)?
         tiles.done = next
         if packed is .Some(p) { return .Some(p) }
     }
@@ -180,7 +182,7 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
 }
 
 /// The bytes of a tile, compressed if the limits say so.
-fn ZoomFit.packed(f: ZoomFit, encoded: std.bytes.Bytes) -> Vec<u8> { if f.limits.compress { std.compress.gzip.compress(encoded.view_of()) } else { encoded.view_of().to_vec() } }
+fn ZoomFit.packed(mut f: ZoomFit, encoded: std.bytes.Bytes) -> Vec<u8> { if f.limits.compress { f.packer.pack(encoded.view_of()) } else { encoded.view_of().to_vec() } }
 
 /// Counts what a finished tile did with its features, even if it draws none.
 fn ZoomFit.count(mut f: ZoomFit, tile: Tile, tiles: ZoomTiles, mut features: Features) {
@@ -203,7 +205,7 @@ priv fn ZoomFit.count_undrawn(mut f: ZoomFit, mut tiles: ZoomTiles, mut features
         if tiles.go_to(tile_id(f.z, tile)) { continue }
         f.count(tiles.draw_from(tile, [], features, f.after, f.room(), false), tiles, mut features)
     }
-    tiles.done = tiles.placements.len()
+    tiles.done = tiles.placements.end()
 }
 
 fn ZoomFit.note_too_big(mut f: ZoomFit, big: TooBig) {

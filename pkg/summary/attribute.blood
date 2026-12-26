@@ -58,6 +58,14 @@ enum Kind {
     Flag,
 }
 
+priv fn Kind.number(k: Kind) -> u64 {
+    match k {
+        .Text => 0,
+        .Number => 1,
+        .Flag => 2,
+    }
+}
+
 /// One distinct value, as text.
 struct Entry {
     /// The start of its text, which is mostly enough to compare.
@@ -78,10 +86,33 @@ pub struct Attribute {
     min: f64,
     max: f64,
     entries: Vec<Entry>,
+    /// Values added not long ago, each at a place worked out from it. Empty until there have been many, because an
+    /// attribute with few is not worth the memory.
+    recent: Vec<Recent>,
+    /// How many came before that.
+    early: u64,
 }
 
+/// A value added not long ago: its bits, or its text if that is short, and what those stand for. Adding one again
+/// changes nothing, even if it dropped out.
+@derive(Copy, Eq)
+struct Recent {
+    bits: u64,
+    form: u64,
+}
+
+/// How many of those to remember: 2 to the power of `RECENT_BITS`.
+const RECENT_BITS: u64 = 11
+const RECENT: u64 = 1 << RECENT_BITS
+
+/// Forms of `Recent`. Those of text also have its length and kind.
+const NOTHING: u64 = 0
+const WHOLE: u64 = 1
+const FRACTION: u64 = 2
+const WRITTEN: u64 = 16
+
 pub fn Attribute.new(name: str, room: u64) -> Attribute {
-    Attribute { name: name.clone(), seen: false, room, has_min: false, min: 0.0, max: 0.0, entries: [] }
+    Attribute { name: name.clone(), seen: false, room, has_min: false, min: 0.0, max: 0.0, entries: [], recent: [], early: 0 }
 }
 
 pub fn Attribute.add(mut a: Attribute, value: mvt.Value) {
@@ -89,6 +120,12 @@ pub fn Attribute.add(mut a: Attribute, value: mvt.Value) {
         a.seen = true
         a.keep(s, .Text)
     } else {
+        let r: Option<Recent> = match value {
+            .Int(n) => .Some(Recent { bits: n.to_u64(), form: WHOLE }),
+            .Double(d) => .Some(Recent { bits: std.f64.to_bits(d), form: FRACTION }),
+            _ => .None,
+        }
+        if r is .Some(new) && a.was_recent(new) { return }
         a.add_written(value, value.text())
     }
 }
@@ -116,9 +153,23 @@ pub fn Attribute.absorb(mut a: Attribute, other: Attribute) {
     for e in other.entries { a.keep(e.text, e.kind) }
 }
 
+/// Whether the value was added not long ago. If not, it is from now on.
+priv fn Attribute.was_recent(mut a: Attribute, new: Recent) -> bool {
+    if a.recent.len() == 0 {
+        a.early += 1
+        if a.early < RECENT { return false }
+        a.recent = Vec.filled(RECENT, Recent { bits: 0, form: NOTHING })
+    }
+    let slot: u64 = (new.bits ^ new.form).wrapping_mul(0x9e3779b97f4a7c15) >> (64 - RECENT_BITS)
+    if a.recent[slot] == new { return true }
+    a.recent[slot] = new
+    false
+}
+
 /// Puts a value in its place unless it is already there or sorts after the last one there is room for.
 fn Attribute.keep(mut a: Attribute, text: str, kind: Kind) {
     let first: u64 = mvt.first_bytes(std.bytes.of_str(text))
+    if text.len() <= 8 && a.was_recent(Recent { bits: first, form: WRITTEN * (text.len() + 1) + kind.number() }) { return }
     let low: u64 = 0
     let high: u64 = a.entries.len()
     if high >= a.room && (high == 0 || a.entries[high - 1].compare(first, text, kind) == .Less) { return }
