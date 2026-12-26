@@ -1,0 +1,33 @@
+/// Reading a file or standard input a piece at a time, for formats whose reader takes pieces.
+namespace rhumb_tiler
+
+const PIECE: u64 = 1_048_576
+
+/// What is being read: a file, or standard input if there is none. `close` it on every path, or the compiler objects.
+linear struct Pieces {
+    file: Option<std.os.Fd>,
+    piece: std.bytes.Bytes,
+}
+
+fn Pieces.open(input: Input) -> Pieces needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file: Option<std.os.Fd> = if input.is_standard() { .None } else { .Some(std.sys.Fs.open_os(input.file, .Read)?) }
+    Pieces { file: move file, piece: std.bytes.Bytes.new() }
+}
+
+/// Reads the next piece into `piece`. Returns false at the end.
+fn Pieces.next(mut p: Pieces) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    p.piece.clear()
+    while p.piece.len() < PIECE {
+        let read: u64 = match p.file {
+            .Some(fd) => std.sys.Fs.read_some(fd, mut p.piece)?,
+            .None => std.sys.Stdio.read_in(mut p.piece)?,
+        }
+        if read == 0 { break }
+    }
+    p.piece.len() > 0
+}
+
+fn Pieces.close(move p: Pieces) needs { std.sys.Fs } {
+    let Pieces { file, .. } = move p
+    if move file is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
+}

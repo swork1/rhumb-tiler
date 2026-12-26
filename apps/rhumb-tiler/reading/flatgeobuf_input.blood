@@ -1,0 +1,16 @@
+/// FlatGeobuf input.
+namespace rhumb_tiler
+
+/// Adds the features of a FlatGeobuf file, called `path` in messages.
+fn read_flatgeobuf(input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, flatgeobuf.Broken } {
+    let pieces = Pieces.open(input)?
+    defer Pieces.close(move pieces)
+    let stream = flatgeobuf.Stream.new()
+    while pieces.next()? {
+        let found: Vec<geojson.InputFeature> = []
+        stream.feed(pieces.piece.view_of(), mut found)?
+        for f in found { features.add(f, input.layer) }
+    }
+    stream.finish()?
+    if stream.without_geometry > 0 { std.sys.Stdio.eprintln("$path: left out ${stream.without_geometry} features without a geometry.") }
+}

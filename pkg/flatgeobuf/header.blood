@@ -1,0 +1,47 @@
+/// The start of a file: what its features have in common.
+namespace flatgeobuf
+
+struct Header {
+    /// The kind of geometry of all features, or 0 if each says it.
+    kind: u8,
+    columns: Vec<Column>,
+    /// How many bytes the index takes after the header. Its features then get IDs, counting from 0.
+    index: u64,
+}
+
+struct Column {
+    name: str,
+    kind: u8,
+}
+
+/// How many bytes each box in the index takes.
+priv const BOX: u64 = 40
+
+fn read_header(message: [u8]) -> Header fails { Problem } {
+    let t: Table = main_table(message)?
+    let features: u64 = t.number(message, 8, 8)? ?? 0
+    let node: u64 = t.number(message, 9, 2)? ?? 16
+    Header { kind: (t.number(message, 2, 1)? ?? 0).to_u8(), columns: read_columns(message, t, 7)?, index: index_size(features, node)? }
+}
+
+fn read_columns(message: [u8], t: Table, field: u64) -> Vec<Column> fails { Problem } {
+    let columns: Vec<Column> = []
+    for c in t.tables(message, field)? {
+        let name: Items = c.items(message, 0, 1)? ?? fail Problem.Damaged
+        columns.push(Column { name: text(message, name)?, kind: (c.number(message, 1, 1)? ?? 0).to_u8() })
+    }
+    columns
+}
+
+/// The size of an index in which each box holds up to `node` others: a tree with every feature at the bottom.
+fn index_size(features: u64, node: u64) -> u64 fails { Problem } {
+    if node == 0 || features == 0 { return 0 }
+    if node == 1 || features > 1 << 56 { fail Problem.Damaged }
+    let level: u64 = features
+    let boxes: u64 = features
+    loop {
+        level = (level + node - 1) / node
+        boxes += level
+        if level == 1 { return boxes * BOX }
+    }
+}

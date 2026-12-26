@@ -1,0 +1,37 @@
+/// What can be wrong with FlatGeobuf input.
+namespace flatgeobuf
+
+@derive(Copy, Eq)
+pub enum Problem {
+    /// It does not start like FlatGeobuf, version 3.
+    Format,
+    /// The input ends before its last feature does.
+    CutOff,
+    /// Something is not where the file says it is.
+    Damaged,
+    Text,
+    /// A kind of geometry that tiles cannot have, by its number.
+    Geometry(u8),
+    /// The same for a type of column.
+    Column(u8),
+}
+
+/// Why reading stopped. `feature` counts from 1, and is 0 before the first one.
+@derive(Copy)
+pub struct Broken {
+    pub feature: u64,
+    pub problem: Problem,
+}
+
+/// What to tell the user about the file `path`.
+pub fn Broken.message(b: Broken, path: str) -> str {
+    let place: str = if b.feature == 0 { path.clone() } else { "$path: feature ${b.feature}" }
+    match b.problem {
+        .Format => "$place: not a FlatGeobuf file of version 3",
+        .CutOff => "$place: the file ends too early",
+        .Damaged => "$place: damaged",
+        .Text => "$place: text that is not valid UTF-8",
+        .Geometry(kind) => "$place: tiles cannot have geometry of type $kind",
+        .Column(kind) => "$place: tiles cannot have attributes of type $kind",
+    }
+}

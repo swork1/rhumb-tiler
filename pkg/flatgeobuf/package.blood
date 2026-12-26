@@ -1,0 +1,9 @@
+/// `flatgeobuf`: reads FlatGeobuf input into features.
+Package {
+    name: "flatgeobuf"
+    caps: []
+    deps: [
+        Dep { name: "geojson" },
+        Dep { name: "mvt" },
+    ]
+}

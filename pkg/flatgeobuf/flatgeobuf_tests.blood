@@ -1,0 +1,104 @@
+namespace flatgeobuf
+
+// Two files that the format's own JavaScript library made, in base64.
+
+/// Two points and an index. The first has a value for each type of column that has one in tiles, and the second only an "Int".
+const TYPES: str = "ZmdiA2ZnYgDUAQAAHAAAAAAAFgAcABgAAAAXAAAAAAAAAAAABAAIABYAAAAYAAAAAgAAAAAAAAAAAAAAAAAAAZgBAAAOAAAAfAEAAFwBAAA4AQAAHAEAAAABAADoAAAAzAAAALAAAACUAAAAeAAAAFwAAABAAAAAJAAAAAQAAADg/v//AAAADQQAAAAIAAAARGF0ZVRpbWUAAAAA/P7//wAAAAwEAAAABAAAAEpzb24AAAAAFP///wAAAAsEAAAABgAAAFN0cmluZwAALP///wAAAAoEAAAABgAAAERvdWJsZQAARP///wAAAAkEAAAABQAAAEZsb2F0AAAAXP///wAAAAgEAAAABQAAAFVMb25nAAAAdP///wAAAAcEAAAABAAAAExvbmcAAAAAjP///wAAAAYEAAAABAAAAFVJbnQAAAAApP///wAAAAUEAAAAAwAAAEludAC4////AAAABAQAAAAGAAAAVVNob3J0AADQ////AAAAAwQAAAAFAAAAU2hvcnQAAADo////AAAAAgQAAAAEAAAAQm9vbAAAAAAIAAwACAAHAAgAAAAAAAABBAAAAAUAAABVQnl0ZQAGAAgABAAGAAAABAAAAAQAAABCeXRlAAAAAAIAAABMMQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAvAAAAAwAAAAIAA4ACAAEAAgAAABAAAAAGAAAAAAAEgAMAAAACAAAAAAAAAAAAAcAEgAAAAAAAAEEAAAAAgAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAZwAAAAAA+wEAyAIAAQMA1P4EAECcBQBwEQEABgAAKGvuBwD////////f/wgA//////////8JAAAAwD8KAJqZmZmZmbk/CwADAAAAaMOpDAAHAAAAeyJhIjoxfQ0ACgAAADIwMjYtMDEtMDIAXAAAAAwAAAAIAA4ACAAEAAgAAABAAAAAGAAAAAAAEgAMAAAACAAAAAAAAAAAAAcAEgAAAAAAAAEEAAAAAgAAAAAAAAAAAAhAAAAAAAAAEEAAAAAABgAAAAUABwAAAAAA"
+
+/// A MultiPoint with heights, a LineString, a MultiLineString, a Polygon with a hole, and a MultiPolygon.
+const SHAPES: str = "ZmdiA2ZnYgA8AAAAHAAAABgAGAAUAAAAAAAAAAAAAAAAAAAACAAGABgAAAAAAAAABQAAAAAAAAAAAAAABAAAAAIAAABMMQAAdAAAAAwAAAAAAAYACgAEAAYAAAAYAAAAAAASABAAAAAMAAgAAAAAAAAABwASAAAAAAAABAgAAAAcAAAAAgAAAAAAAAAAACJAAAAAAAAAIkAAAAAABAAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAAAAAAAABBAXAAAABAAAAAAAAAAAAAGAAoABAAGAAAAGAAAAAAAEgAMAAAACAAAAAAAAAAAAAcAEgAAAAAAAAIEAAAABAAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAAAAAAAABBAjAAAABAAAAAAAAAAAAAGAAoABAAGAAAAGAAAAAAAEgAQAAwACAAAAAAAAAAAAAcAEgAAAAAAAAUUAAAABAAAAAIAAAACAAAABAAAAAgAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEAAAAAAAAAQQAAAAAAAABRAAAAAAAAAGEAAAAAAAAAcQAAAAAAAACBAzAAAABAAAAAAAAAAAAAGAAoABAAGAAAAGAAAAAAAEgAQAAwACAAAAAAAAAAAAAcAEgAAAAAAAAMUAAAABAAAAAIAAAAEAAAACAAAABAAAAAAAAAAAAAiwAAAAAAAACLAAAAAAAAAIkAAAAAAAAAiwAAAAAAAACJAAAAAAAAAIkAAAAAAAAAiwAAAAAAAACLAAAAAAAAA8L8AAAAAAADwvwAAAAAAAPA/AAAAAAAA8L8AAAAAAADwPwAAAAAAAPA/AAAAAAAA8L8AAAAAAADwv1wBAAAMAAAAAAAGAAgABAAGAAAAGAAAABQADAAAAAAAAAAAAAAAAAAHAAgAFAAAAAAAAAYEAAAAAgAAAIQAAAAYAAAAAAASAAwAAAAIAAAAAAAAAAAABwASAAAAAAAAAwQAAAAIAAAAAAAAAAAASEAAAAAAAAAAwAAAAAAAAEpAAAAAAAAAAMAAAAAAAABKQAAAAAAAAABAAAAAAAAASEAAAAAAAAAAwAAAAAAAABIAEAAMAAgAAAAAAAAAAAAHABIAAAAAAAADFAAAAAQAAAACAAAABAAAAAgAAAAQAAAAAAAAAAAAIsAAAAAAAAAiwAAAAAAAACJAAAAAAAAAIsAAAAAAAAAiQAAAAAAAACJAAAAAAAAAIsAAAAAAAAAiwAAAAAAAAPC/AAAAAAAA8L8AAAAAAADwPwAAAAAAAPC/AAAAAAAA8D8AAAAAAADwPwAAAAAAAPC/AAAAAAAA8L8="
+
+fn bytes_of(file: str) -> Vec<u8> { std.enc.base64_decode_vec(std.bytes.of_str(file), .Standard) catch { std.Malformed { .. } => [] } }
+
+/// The features of a file that comes in pieces of `size` bytes.
+fn read_all(file: [u8], size: u64) -> Vec<geojson.InputFeature> fails { Broken } {
+    let s = Stream.new()
+    let out: Vec<geojson.InputFeature> = []
+    let at: u64 = 0
+    while at < file.len() {
+        let to: u64 = std.num.min(at + size, file.len())
+        s.feed(file[at..to], mut out)?
+        at = to
+    }
+    s.finish()?
+    out
+}
+
+fn why(file: [u8]) -> str {
+    try {
+        let _ = read_all(file, 1000)?
+        "nothing"
+    } catch { Broken { feature, problem } => Broken { feature, problem }.message("a.fgb") }
+}
+
+/// Each part as its positions, after "+" for the outside of a polygon.
+fn drawn(g: geojson.Geometry) -> str {
+    let parts: Vec<str> = []
+    for i in 0..g.parts.len() {
+        let places: Vec<str> = ["${p.lon.to_i64()},${p.lat.to_i64()}" for p in g.parts[i]]
+        parts.push("${if i < g.outers.len() && g.outers[i] { "+" } else { "" }}${std.text.join(places, " ")}")
+    }
+    std.text.join(parts, " | ")
+}
+
+test "every type of column keeps its value, and numbers stay numbers" {
+    let features = read_all(bytes_of(TYPES), 1000)?
+    let shown: Vec<str> = []
+    for p in features[0].properties {
+        let .Some(value) = p.value else { continue }
+        let quote: str = if value is .String(_) { "'" } else { "" }
+        shown.push("${p.key}=$quote${value.text()}$quote")
+    }
+    assert std.text.join(shown, " ") == "Byte=-5 UByte=200 Bool=true Short=-300 UShort=40000 Int=70000 UInt=4000000000 Long=-9007199254740993 ULong=18446744073709551615 Float=1.5 Double=0.1 String='hé' Json='{\"a\":1}' DateTime='2026-01-02'"
+    assert features[1].properties.len() == 1 && features[1].properties[0].key == "Int"
+}
+
+test "features of a file with an index are numbered from 0" {
+    assert [f.id for f in read_all(bytes_of(TYPES), 1000)?] == [.Some(0), .Some(1)]
+    assert read_all(bytes_of(SHAPES), 1000)?[0].id is .None
+}
+
+test "every kind of geometry is read, and rings are opened" {
+    let features = read_all(bytes_of(SHAPES), 1000)?
+    assert [drawn(f.geometry) for f in features] == [
+        "1,2 3,4",
+        "1,2 3,4",
+        "1,2 3,4 | 5,6 7,8",
+        "+-9,-9 9,-9 9,9 | -1,-1 1,-1 1,1",
+        "+-9,-9 9,-9 9,9 | -1,-1 1,-1 1,1 | +48,-2 52,-2 52,2",
+    ]
+    assert features[0].geometry.kind == .Point && features[2].geometry.kind == .LineString && features[4].geometry.kind == .Polygon
+}
+
+test "pieces can end anywhere" {
+    for size in [1u64, 7, 100] {
+        assert read_all(bytes_of(TYPES), size)?.len() == 2
+        assert read_all(bytes_of(SHAPES), size)?.len() == 5
+    }
+}
+
+test "broken files stop with the reason" {
+    let file: Vec<u8> = bytes_of(SHAPES)
+    assert why([]) == "a.fgb: not a FlatGeobuf file of version 3"
+    assert why(std.bytes.of_str("{\"type\":\"Feature\"}")) == "a.fgb: not a FlatGeobuf file of version 3"
+    assert why(file[0..40]) == "a.fgb: the file ends too early"
+    assert why(file[0..file.len() - 1]) == "a.fgb: feature 5: the file ends too early"
+}
+
+test "damage anywhere leads to an answer, not a crash" {
+    for original in [bytes_of(TYPES), bytes_of(SHAPES)] {
+        for i in 8..original.len() {
+            for value in [0u8, 0x7f, 0xff] {
+                let file: Vec<u8> = original.clone()
+                file[i] = value
+                assert why(file).len() > 0
+            }
+        }
+    }
+}
+
+test "the size of an index" {
+    assert index_size(0, 16)? == 0 && index_size(5, 0)? == 0
+    assert index_size(1, 16)? == 80
+    assert index_size(17, 16)? == (17 + 2 + 1) * 40
+}
