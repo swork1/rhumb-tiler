@@ -41,6 +41,7 @@ enum Side { Front, Back }
 
 struct Climb {
     /// The edge the sweep is at, where that ends, and the edge after the last.
+    now: Edge,
     edge: u64,
     top: i64,
     end: u64,
@@ -143,8 +144,8 @@ fn Outline.add_up(mut o: Outline, corners: [At], low: u64, top: u64) {
 }
 
 fn Outline.add_climb(mut o: Outline, first: u64, turn: i32) {
-    let at: At = o.edges[first].from
-    o.climbs.push(Climb { edge: first, top: at.y, end: o.edges.len(), first, mate: NONE, turn, winding: 0, cuts: o.cuts, others: 0, x: 0.0, place: 0, draws: NONE, side: .Front, last: at })
+    let now: Edge = o.edges[first]
+    o.climbs.push(Climb { now, edge: first, top: now.from.y, end: o.edges.len(), first, mate: NONE, turn, winding: 0, cuts: o.cuts, others: 0, x: 0.0, place: 0, draws: NONE, side: .Front, last: now.from })
 }
 
 fn Outline.pair(mut o: Outline, a: u64, b: u64) {

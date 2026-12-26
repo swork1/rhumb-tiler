@@ -13,6 +13,8 @@ struct Front {
     stops_left: u64,
     /// The climbs that the line meets. One that has ended is `NONE` until the next clean-up.
     active: Vec<u64>,
+    /// Whether any has ended since the last clean-up.
+    ended: bool,
 }
 
 /// Where two climbs cross, `a` coming from the west.
@@ -29,7 +31,7 @@ fn Front.new(move outline: Outline) -> Front {
     lows.sort_by { (a: Low, b: Low) -> std.Ordering => b.y.cmp(a.y).then(if a.flat == b.flat { .Equal } else if a.flat { .Less } else { .Greater }) }
     let stops: Vec<i64> = stops_of(edges, lows)
     let left: u64 = stops.len()
-    Front { edges, climbs, lows, next_low: 0, stops, stops_left: left, active: [] }
+    Front { edges, climbs, lows, next_low: 0, stops, stops_left: left, active: [], ended: false }
 }
 
 /// The height of every corner, from north to south. That of a low point comes once for each one there.
@@ -67,7 +69,7 @@ fn Front.restart(mut f: Front) {
 
 /// The edge that a climb is at.
 @inline
-fn Front.edge(f: Front, climb: u64) -> Edge { f.edges[f.climbs[climb].edge] }
+fn Front.edge(f: Front, climb: u64) -> Edge { f.climbs[climb].now }
 
 /// Whether the climb ends at `y`.
 @inline
@@ -92,7 +94,8 @@ fn Front.advance(mut f: Front, climb: u64) -> bool {
 /// Puts a climb at the start of its edge.
 @inline
 priv fn Front.enter_edge(mut f: Front, climb: u64) {
-    let edge: Edge = f.edge(climb)
+    let edge: Edge = f.edges[f.climbs[climb].edge]
+    f.climbs[climb].now = edge
     f.climbs[climb].x = edge.from.x.to_f64()
     f.climbs[climb].top = edge.to.y
 }
@@ -109,8 +112,12 @@ fn Front.meet(mut f: Front, low: Low) -> u64 {
     f.enter_edge(low.left + 1)
     let at: u64 = 0
     while at < f.active.len() && !f.goes_before(low.left, f.active[at]) { at += 1 }
-    f.active.insert(at, low.left + 1) ?? return at
-    f.active.insert(at, low.left) ?? return at
+    let after: u64 = f.active.len() - at
+    f.active.push(NONE)
+    f.active.push(NONE)
+    f.active.copy_within(at + 2, at, after)
+    f.active[at] = low.left
+    f.active[at + 1] = low.left + 1
     at
 }
 
@@ -128,12 +135,16 @@ priv fn Front.goes_before(f: Front, new: u64, old: u64) -> bool {
 /// Moves the line up to `y`, and the climbs that cross on the way to their new places. Adds each
 /// crossing to `crossings`.
 fn Front.move_to(mut f: Front, y: i64, mut crossings: Vec<Crossing>) {
+    let moved: bool = false
+    let west: f64 = -std.f64.INFINITY
     for i in 0..f.active.len() {
         let climb: u64 = f.active[i]
-        f.climbs[climb].x = f.edge(climb).x_at(y)
+        let x: f64 = f.edge(climb).x_at(y)
+        f.climbs[climb].x = x
         f.climbs[climb].place = i
+        if x < west { moved = true }
+        west = x
     }
-    let moved: bool = f.active.len() > 1
     while moved {
         moved = false
         for i in 1..f.active.len() {
@@ -169,8 +180,17 @@ priv fn Front.crossing(f: Front, a: u64, b: u64) -> Crossing {
     Crossing { a, b, x: px + along * pdx, y: py + along * pdy }
 }
 
+/// Ends the climb at a place on the line.
+fn Front.end(mut f: Front, place: u64) {
+    f.active[place] = NONE
+    f.ended = true
+}
+
 /// Forgets the climbs that have ended.
-fn Front.drop_ended(mut f: Front) { f.active.retain { climb => climb != NONE } }
+fn Front.drop_ended(mut f: Front) {
+    if f.ended { f.active.retain { climb => climb != NONE } }
+    f.ended = false
+}
 
 @overflow(wrap)
 @inline

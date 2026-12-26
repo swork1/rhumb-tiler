@@ -9,12 +9,14 @@ struct Pixels {
     rows: Vec<Row>,
 }
 
-/// Pixels at the same height: those in `places` from `first` up to `end`.
+/// Pixels at the same height: those in `places` from `first` up to `end`, which reach from `west` to `east`.
 @derive(Copy)
 struct Row {
     y: i64,
     first: u64,
     end: u64,
+    west: f64,
+    east: f64,
 }
 
 fn Pixels.new(move places: Vec<At>) -> Pixels {
@@ -22,9 +24,12 @@ fn Pixels.new(move places: Vec<At>) -> Pixels {
     places.dedup()
     let rows: Vec<Row> = []
     for i in 0..places.len() {
-        let y: i64 = places[i].y
-        if rows.len() == 0 || rows[rows.len() - 1].y != y { rows.push(Row { y, first: i, end: i }) }
-        rows[rows.len() - 1].end = i + 1
+        let at: At = places[i]
+        let x: f64 = at.x.to_f64()
+        if rows.len() == 0 || rows[rows.len() - 1].y != at.y { rows.push(Row { y: at.y, first: i, end: i, west: x, east: x }) }
+        let last: u64 = rows.len() - 1
+        rows[last].end = i + 1
+        rows[last].east = x
     }
     Pixels { places, rows }
 }
@@ -41,6 +46,8 @@ fn Pixels.near(p: Pixels, edge: Edge, row: Row) -> (u64, u64) {
     if edge.is_flat() { return (row.first, row.end) }
     let x: f64 = edge.x_at(row.y)
     let reach: f64 = std.f64.abs(edge.lean) * 0.5 + 1.0
+    // Most rows have few pixels, and none of them near.
+    if row.east < x - reach || row.west > x + reach { return (row.first, row.first) }
     let places: [At] = p.places.view_of()
     let first: u64 = first_where(row.first, row.end) { i => places[i].x.to_f64() >= x - reach }
     let end: u64 = first
@@ -92,7 +99,7 @@ priv fn Front.turn_corners(mut f: Front, y: i64, mut pixels: Vec<At>) {
             if f.edge(climb).is_flat() { at = f.slide(at, y, mut pixels) }
             more = f.advance(climb)
         }
-        if !more { f.active[at] = NONE }
+        if !more { f.end(at) }
         // A climb that slid east left another one in its place to look at.
         if at <= i { i += 1 }
     }
