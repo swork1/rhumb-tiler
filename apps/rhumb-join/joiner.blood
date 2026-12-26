@@ -49,15 +49,15 @@ pub fn Joiner.new(o: Options, move chosen: Option<filter.Filter>, move table: Ta
 }
 
 /// Puts one tile together from all its versions. Nothing if no features are left.
-pub fn Joiner.join(mut j: Joiner, stack: Stack) -> Option<std.bytes.Bytes> fails { command.Stop } {
+pub fn Joiner.join(mut j: Joiner, stack: Stack, mut database: Database) -> Option<std.bytes.Bytes> needs { std.sys.Fs } fails { command.Stop } {
     let name: str = "${stack.at.z}/${stack.at.x}/${stack.at.y}"
     let tile = JoinedTile { at: stack.at, places: [], layers: [] }
     for data in stack.tiles {
         if mvt.is_packed(data.view_of()) {
             let unpacked: Vec<u8> = mvt.unpack(data.view_of()) catch { mvt.Damaged {} => fail command.Stop { status: command.BAD_GZIP, message: "Couldn't unpack tile $name" } }
-            j.add_layers(mut tile, unpacked.view_of())?
+            j.add_layers(mut tile, unpacked.view_of(), mut database)?
         } else {
-            j.add_layers(mut tile, data.view_of())?
+            j.add_layers(mut tile, data.view_of(), mut database)?
         }
     }
     let out = std.bytes.Bytes.new()
@@ -68,19 +68,20 @@ pub fn Joiner.join(mut j: Joiner, stack: Stack) -> Option<std.bytes.Bytes> fails
 }
 
 /// Adds everything in an unpacked tile.
-priv fn Joiner.add_layers(mut j: Joiner, mut tile: JoinedTile, data: [u8]) fails { command.Stop } {
+priv fn Joiner.add_layers(mut j: Joiner, mut tile: JoinedTile, data: [u8], mut database: Database) needs { std.sys.Fs } fails { command.Stop } {
     try {
         for stored in mvt.read_layers(data)? {
             let old: str = std.text.from_utf8_lossy(data[stored.name.from..stored.name.to])
-            if j.layer_rules.new_name(old) is .Some(name) { j.add_layer(mut tile, data, stored, name)? }
+            if j.layer_rules.new_name(old) is .Some(name) { j.add_layer(mut tile, data, stored, name, mut database)? }
         }
     } catch {
+        command.Stop { status, message } => fail command.Stop { status, message }
         mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile ${tile.at.z}/${tile.at.x}/${tile.at.y}" }
     }
 }
 
 /// Adds a layer to those with the same `name`.
-priv fn Joiner.add_layer(mut j: Joiner, mut tile: JoinedTile, data: [u8], stored: mvt.StoredLayer, name: str) fails { mvt.Damaged } {
+priv fn Joiner.add_layer(mut j: Joiner, mut tile: JoinedTile, data: [u8], stored: mvt.StoredLayer, name: str, mut database: Database) needs { std.sys.Fs } fails { command.Stop, mvt.Damaged } {
     if stored.extent == 0 { fail mvt.Damaged {} }
     let place: u64 = j.place_of(name)
     let i: u64 = 0
@@ -93,7 +94,8 @@ priv fn Joiner.add_layer(mut j: Joiner, mut tile: JoinedTile, data: [u8], stored
     }
     // The finer grid wins, because going to a coarser one could make shapes cross themselves.
     if stored.extent > tile.layers[i].extent { tile.layers[i].scale_to(stored.extent)? }
-    let source = Source.new(data, stored, j.rules, j.table, j.filter, j.room, mut j.layers[place])
+    database.prepare_for(data, stored)?
+    let source = Source.new(data, stored, j.rules, j.table, database, j.filter, j.room, mut j.layers[place])
     for message in stored.features {
         j.feature.read(data, message)?
         let .Some(kind) = mvt.geometry_kind(j.feature.kind) else {
@@ -103,15 +105,26 @@ priv fn Joiner.add_layer(mut j: Joiner, mut tile: JoinedTile, data: [u8], stored
         if j.filter is .Some(f) {
             if !source.passes(data, stored, j.feature, f, name, kind, tile.at.z)? { continue }
         }
-        if !source.pick(data, stored, j.feature, j.rules, j.table)? && j.if_matched { continue }
-        tile.layers[i].start_feature(j.feature.id, kind)
-        source.add_picked(data, stored, j.table, mut tile.layers[i], mut j.layers[place].about)
-        tile.layers[i].add_steps(j.feature.steps, stored.extent)?
-        j.layers[place].about.add_feature(kind, tile.at.z)
-        let feature: u64 = tile.layers[i].len() - 1
-        for part in 0..tile.layers[i].part_count(feature) {
-            for p in tile.layers[i].points_of(feature, part) { j.reach.add(tile.at, tile.layers[i].extent, p) }
+        let rows: Vec<u64> = database.rows_for(data, stored, j.feature)?
+        for row in rows {
+            let id: Option<u64> = source.pick_row(data, stored, j.feature, j.rules, database, row)?
+            j.draw(mut tile, i, data, stored, mut source, database, id, kind)?
         }
+        if rows.len() > 0 || (!source.pick(data, stored, j.feature, j.rules, j.table)? && j.if_matched) { continue }
+        j.draw(mut tile, i, data, stored, mut source, database, j.feature.id, kind)?
+    }
+}
+
+/// Adds the latest feature to layer `i` of the tile, with the attributes that `source` picked.
+priv fn Joiner.draw(mut j: Joiner, mut tile: JoinedTile, i: u64, data: [u8], stored: mvt.StoredLayer, mut source: Source, database: Database, id: Option<u64>, kind: mvt.GeometryType) fails { mvt.Damaged } {
+    let place: u64 = tile.places[i]
+    tile.layers[i].start_feature(id, kind)
+    source.add_picked(data, stored, j.table, database, mut tile.layers[i], mut j.layers[place].about)
+    tile.layers[i].add_steps(j.feature.steps, stored.extent)?
+    j.layers[place].about.add_feature(kind, tile.at.z)
+    let feature: u64 = tile.layers[i].len() - 1
+    for part in 0..tile.layers[i].part_count(feature) {
+        for p in tile.layers[i].points_of(feature, part) { j.reach.add(tile.at, tile.layers[i].extent, p) }
     }
 }
 

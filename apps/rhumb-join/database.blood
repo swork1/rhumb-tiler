@@ -1,0 +1,215 @@
+/// The SQLite table whose rows are joined to features.
+namespace rhumb_join
+
+/// Which rows are for which features.
+pub struct Lookup {
+    pub file: std.path.OsPath,
+    pub table: str,
+    /// In SQL, what a row has to have.
+    pub expression: str,
+    /// The attribute of features that says the same.
+    pub attribute: str,
+    /// The most rows for one feature. It is drawn once for each.
+    pub limit: u64,
+    /// The column that says which id a feature gets.
+    pub id: Option<str>,
+}
+
+/// `close` it on every path, or the compiler objects.
+pub linear struct Database {
+    /// Empty if there is none to join.
+    open: Vec<bsqlite.Database>,
+    lookup: Option<Lookup>,
+    /// The names of the columns, sorted, and where each is in the table.
+    columns: Vec<(str, u64)>,
+    /// For each row of the table, sorted: a number made from what it has, and which row it is. This finds rows quickly
+    /// without an index, and takes little memory. Nothing if the rows have no numbers, like those of a view.
+    finder: Option<Vec<(u64, i64)>>,
+    answers: Answers,
+}
+
+/// What the table said so far. Most tiles ask for the same as others.
+priv struct Answers {
+    /// The places in `rows` for everything that was asked for.
+    places: std.Map<str, Vec<u64>>,
+    rows: Vec<Vec<Option<Cell>>>,
+}
+
+/// With this many answers, start over instead of using ever more memory.
+const MOST_ANSWERS: u64 = 200_000
+
+priv fn Answers.new() -> Answers { Answers { places: std.Map.new(), rows: [] } }
+
+pub fn Database.none() -> Database { Database { open: [], lookup: .None, columns: [], finder: .None, answers: Answers.new() } }
+
+pub fn Database.open(lookup: Lookup) -> Database needs { std.sys.Fs } fails { command.Stop } {
+    let d = Database.none()
+    errdefer Database.close(move d)
+    d.lookup = .Some(lookup.clone())
+    if !lookup.file.is_valid_utf8() { fail command.unsupported("a database name that is not valid UTF-8 is") }
+    d.open.push(bsqlite.Database.open(lookup.file.to_str_lossy()) catch { problem => fail stop_for(lookup, problem) })
+    d.look(lookup) catch { problem => fail stop_for(lookup, problem) }
+    d
+}
+
+pub fn Database.close(move d: Database) needs { std.sys.Fs } {
+    let Database { open, .. } = move d
+    for one in move open { bsqlite.Database.close(move one) }
+}
+
+/// The part of a query that says the table.
+priv fn Lookup.source(l: Lookup) -> str { "FROM \"${std.text.replace(l.table, "\"", "\"\"")}\"" }
+
+/// Finds the columns, and which row has what.
+priv fn Database.look(mut d: Database, lookup: Lookup) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let nothing: bsqlite.RowSet = d.open[0].query("SELECT * ${lookup.source()} WHERE 0 AND (${lookup.expression}) = 0")?
+    for i in 0..nothing.columns.len() { d.columns.push((nothing.columns[i].name.clone(), i)) }
+    d.columns.sort_by { (a: (str, u64), b: (str, u64)) -> std.Ordering => std.bytes.cmp(std.bytes.of_str(a.0), std.bytes.of_str(b.0)) }
+    let all = d.open[0].prepare("SELECT ${lookup.expression}, _rowid_ ${lookup.source()}") catch {
+        bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Unsupported => return
+        problem => fail problem
+    }
+    defer end(move all, mut d.open[0])
+    let finder: Vec<(u64, i64)> = []
+    while all.step(mut d.open[0])? == .Row {
+        let .Int(row) = all.column(1)? else { return }
+        for name in names_of(all.column(0)?) { finder.push((number_for(name), row)) }
+    }
+    finder.sort_unstable()
+    d.finder = .Some(move finder)
+}
+
+/// Different texts seldom get the same number.
+priv fn number_for(text: str) -> u64 { std.crypto.siphash13(0, 0, std.bytes.of_str(text)) }
+
+priv fn stop_for(lookup: Lookup, problem: bsqlite.Error) -> command.Stop {
+    command.Stop { status: command.BAD_DATABASE, message: "${lookup.file.to_str_lossy()}: cannot find \"${lookup.expression}\" in table \"${lookup.table}\": ${bsqlite.error_text(problem)}" }
+}
+
+/// The names of the columns, in the order that their values are added in.
+pub fn Database.columns(d: Database) -> Vec<str> { [name.clone() for (name, _) in d.columns] }
+
+/// Which column says the id of features.
+pub fn Database.id_column(d: Database) -> Option<u64> {
+    let .Some(lookup) = d.lookup else { return .None }
+    for i in 0..d.columns.len() { if lookup.id == .Some(d.columns[i].0.clone()) { return .Some(i) } }
+    .None
+}
+
+pub fn Database.cell(d: Database, row: u64, column: u64) -> Option<Cell> { d.answers.rows[row][column].clone() }
+
+/// Finds the rows for all features of a stored layer. After that, `rows_for` knows them.
+pub fn Database.prepare_for(mut d: Database, data: [u8], stored: mvt.StoredLayer) needs { std.sys.Fs } fails { command.Stop, mvt.Damaged } {
+    if d.open.len() == 0 { return }
+    if d.answers.places.len() + d.answers.rows.len() > MOST_ANSWERS { d.answers = Answers.new() }
+    let feature = mvt.StoredFeature.new()
+    for message in stored.features {
+        feature.read(data, message)?
+        let .Some((text, value)) = d.asked_by(data, stored, feature)? else { continue }
+        if d.answers.places.contains(text) { continue }
+        let .Some(lookup) = d.lookup.clone() else { return }
+        d.ask(lookup, text, value) catch { problem => fail stop_for(lookup, problem) }
+    }
+}
+
+/// What a feature says that its rows should have, also as text. Nothing if it does not say.
+priv fn Database.asked_by(d: Database, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature) -> Option<(str, bsqlite.OwnedVal)> fails { mvt.Damaged } {
+    let .Some(lookup) = d.lookup else { return .None }
+    let name: [u8] = std.bytes.of_str(lookup.attribute)
+    for t in 0..feature.tags.len() / 2 {
+        let (key, value) = (feature.tags[2 * t].to_u64(), feature.tags[2 * t + 1].to_u64())
+        if key >= stored.keys.len() || value >= stored.values.len() { fail mvt.Damaged {} }
+        if std.bytes.cmp(data[stored.keys[key].from..stored.keys[key].to], name) != .Equal { continue }
+        return match stored.values[value] {
+            .Text(s) => .Some((std.text.from_utf8_lossy(data[s.from..s.to]), bsqlite.OwnedVal.Text(data[s.from..s.to].to_vec()))),
+            .Int(i) => .Some(("$i", .Int(i))),
+            .Uint(u) => .Some(("$u", bsqlite.OwnedVal.text("$u"))),
+            .Number(n) => if whole_in(n) is .Some(i) { .Some(("$i", .Int(i))) } else { .Some((mvt.Value.Double(n).text(), .Real(n))) },
+            .Null | .Bool(_) => .None,
+        }
+    }
+    .None
+}
+
+/// The whole number that `n` is, if it is one.
+priv fn whole_in(n: f64) -> Option<i64> {
+    if n == std.f64.floor(n) && std.f64.abs(n) < 9.0e18 { .Some(n.to_i64()) } else { .None }
+}
+
+/// The rows for a feature of a layer that was prepared.
+pub fn Database.rows_for(d: Database, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature) -> Vec<u64> fails { mvt.Damaged } {
+    if d.open.len() == 0 { return [] }
+    let .Some((text, _)) = d.asked_by(data, stored, feature)? else { return [] }
+    d.answers.places.get_cloned(text) ?? []
+}
+
+/// The first place that has `number` or more.
+priv fn first_of(finder: [(u64, i64)], number: u64) -> u64 {
+    let (from, to) = (0u64, finder.len())
+    while from < to {
+        let middle: u64 = (from + to) / 2
+        if finder[middle].0 < number { from = middle + 1 } else { to = middle }
+    }
+    from
+}
+
+/// Gets the rows that have `value`, which is `text` as text.
+priv fn Database.ask(mut d: Database, lookup: Lookup, text: str, value: bsqlite.OwnedVal) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let query: str = "SELECT *, ${lookup.expression} ${lookup.source()} WHERE (${lookup.expression}) = ?"
+    let found: Vec<u64> = []
+    if d.finder is .Some(finder) {
+        let number: u64 = number_for(text)
+        let i: u64 = first_of(finder, number)
+        while i < finder.len() && finder[i].0 == number && found.len() < lookup.limit {
+            let rows = d.open[0].query_params("$query AND _rowid_ = ?", [value.clone(), .Int(finder[i].1)])?
+            d.answers.keep(rows, d.columns, text, lookup.limit, mut found)
+            i += 1
+        }
+    } else {
+        let rows = d.open[0].query_params(query, [value.clone()])?
+        d.answers.keep(rows, d.columns, text, lookup.limit, mut found)
+    }
+    d.answers.places.insert(text.clone(), move found)
+}
+
+/// Keeps the rows that have `text` in their last column. SQL can be less strict, such as about upper case.
+priv fn Answers.keep(mut a: Answers, given: bsqlite.RowSet, columns: [(str, u64)], text: str, limit: u64, mut found: Vec<u64>) {
+    for row in given.rows {
+        if found.len() >= limit { return }
+        if !names_of(row.vals[columns.len()]).contains(text) { continue }
+        found.push(a.rows.len())
+        a.rows.push([cell_in(row.vals[column]) for (_, column) in columns])
+    }
+}
+
+/// Ends a statement of `db`. It has only read, so nothing is lost if that fails.
+priv fn end(move statement: bsqlite.Statement, mut db: bsqlite.Database) needs { std.sys.Fs } {
+    match bsqlite.Statement.finish(move statement, mut db) {
+        .Closed | .Failed(_) => {}
+        // Only the statement of another database comes back, and there is just one.
+        .WrongOwner(same) => end(move same, mut db),
+    }
+}
+
+/// The texts that mean this value.
+priv fn names_of(value: bsqlite.OwnedVal) -> Vec<str> {
+    match value {
+        .Null => [],
+        .Int(i) => ["$i"],
+        .Real(n) => if whole_in(n) is .Some(i) { ["$i", "$i.0"] } else { [mvt.Value.Double(n).text()] },
+        .Text(bytes) | .Blob(bytes) => [std.text.from_utf8_lossy(bytes)],
+    }
+}
+
+/// The attribute for a value. As in Tippecanoe, data that is not text ends at its first zero byte.
+priv fn cell_in(value: bsqlite.OwnedVal) -> Option<Cell> {
+    let made: mvt.Value = match value {
+        .Null => return .None,
+        .Int(i) => if i < 0 { .Sint(i) } else { .Int(i) },
+        .Real(n) => mvt.number_value(n),
+        .Text(bytes) | .Blob(bytes) => .String(std.text.from_utf8_lossy(bytes[0..std.bytes.find_byte_opt(bytes, 0) ?? bytes.len()])),
+    }
+    let encoded = std.bytes.Bytes.new()
+    mvt.push_value(mut encoded, made)
+    .Some(Cell { value: made.clone(), encoded: encoded.into_vec(), text: made.text() })
+}

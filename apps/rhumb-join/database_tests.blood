@@ -1,0 +1,87 @@
+namespace rhumb_join
+
+/// A tile with a point for each value of the attribute "k".
+fn tile_of(values: [mvt.Value]) -> Vec<u8> {
+    let l = mvt.Layer.new("a", 10)
+    for v in values {
+        let encoded = std.bytes.Bytes.new()
+        mvt.push_value(mut encoded, v)
+        l.start_feature(.Some(7), .Point)
+        l.add_property(0, encoded.view_of())
+        l.start_part()
+        l.add_point(geo.TilePoint { x: 1, y: 1 })
+    }
+    let out = std.bytes.Bytes.new()
+    mvt.push_layer(mut out, l, ["k"])
+    out.into_vec()
+}
+
+/// What features get from a table "t" made with `sql`: the id and the attributes of each.
+fn answers(sql: [str], more: [str], values: [mvt.Value]) -> Vec<str> fails { bsqlite.Error, command.Stop, mvt.Damaged } {
+    let words: Vec<str> = ["-o", "out", "--join-sqlite", "x.db", "--join-table", "t", "--join-table-expression", "key", "--join-tile-attribute", "k", "in"]
+    for m in more { words.push(m.clone()) }
+    let o = options_of(words)?
+    let .Some(lookup) = o.lookup else { return [] }
+    let made: Vec<str> = []
+    provide { std.sys.MemFs } {
+        let db = bsqlite.Database.open_rw("x.db")?
+        defer bsqlite.Database.close(move db)
+        for s in sql { let _ = db.exec(s)? }
+        let table: Database = Database.open(lookup)?
+        defer Database.close(move table)
+        let j = Joiner.new(o, .None, Table.new())
+        let .Some(tile) = j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [tile_of(values)] }, mut table)? else { return [] }
+        let data: [u8] = tile.view_of()
+        let f = mvt.StoredFeature.new()
+        for layer in mvt.read_layers(data)? {
+            for message in layer.features {
+                f.read(data, message)?
+                let text: str = "${f.id ?? 0}"
+                for t in 0..f.tags.len() / 2 {
+                    let key: mvt.Span = layer.keys[f.tags[2 * t].to_u64()]
+                    text = "$text ${std.text.from_utf8_lossy(data[key.from..key.to])}=${value_of(data, layer.values[f.tags[2 * t + 1].to_u64()]).text()}"
+                }
+                made.push(move text)
+            }
+        }
+    }
+    made
+}
+
+test "a feature is drawn once for each of its rows, up to the limit" {
+    let sql: [str] = ["CREATE TABLE t (z, key TEXT, k TEXT, b)", "INSERT INTO t VALUES (1, 'x', 'no', 2.5), (NULL, 'x', 'no', x'475000'), (3, 'x', NULL, 'c')"]
+    assert answers(sql, ["-x", "key"], [.String("x"), .String("y")])? == ["7 k=x b=2.5 z=1", "7 k=y"]
+    assert answers(sql, ["-x", "key", "-i", "--join-count-limit=2"], [.String("x"), .String("y")])? == ["7 k=x b=2.5 z=1", "7 k=x b=GP"]
+    assert answers(sql, ["-X", "-y", "z", "--join-count-limit=9"], [.String("x")])? == ["7 z=1", "7", "7 z=3"]
+}
+
+test "numbers find numbers, whatever they are stored as" {
+    let sql: [str] = ["CREATE TABLE t (key REAL, v)", "INSERT INTO t VALUES (3, 'three'), (0.5, 'half'), (-1, 'less')"]
+    assert answers(sql, ["-x", "key"], [.Int(3), .Double(3.0), .Float(0.5), .Sint(-1), .Bool(true)])? == ["7 k=3 v=three", "7 k=3 v=three", "7 k=0.5 v=half", "7 k=-1 v=less", "7 k=true"]
+}
+
+test "a column can say the id, if it can be one" {
+    let sql: [str] = ["CREATE TABLE t (key, n)", "INSERT INTO t VALUES ('a', 12), ('b', '13'), ('c', -1), ('d', NULL)"]
+    assert answers(sql, ["-x", "key", "--use-attribute-for-id=n"], [.String("a"), .String("b"), .String("c"), .String("d")])? == ["12 k=a", "13 k=b", "7 k=c n=-1", "7 k=d"]
+}
+
+test "views and tables whose rows have no numbers work too" {
+    assert answers(["CREATE TABLE t (key PRIMARY KEY, v) WITHOUT ROWID", "INSERT INTO t VALUES (1, 'a'), (2, 'b')"], ["-X", "-y", "v"], [.Int(2)])? == ["7 v=b"]
+    assert answers(["CREATE TABLE u (key, v)", "INSERT INTO u VALUES (1, 'a'), (2, 'b')", "CREATE VIEW t AS SELECT * FROM u"], ["-X", "-y", "v"], [.Int(2)])? == ["7 v=b"]
+}
+
+test "what the table finds alike but is written differently does not count" {
+    let sql: [str] = ["CREATE TABLE t (key TEXT COLLATE NOCASE, v)", "INSERT INTO t VALUES ('A', 1), ('a', 2)"]
+    assert answers(sql, ["-X", "-y", "v", "--join-count-limit=9"], [.String("a")])? == ["7 v=2"]
+}
+
+test "a table or column that is not there stops" {
+    for sql in ["CREATE TABLE u (key)", "CREATE TABLE t (other)"] {
+        let status: u8 = 0
+        try { let _ = answers([sql.clone()], [], [.Int(1)])? } catch {
+            command.Stop { status: found, .. } => status = found
+            problem => fail problem
+        }
+        assert status == command.BAD_DATABASE
+    }
+}

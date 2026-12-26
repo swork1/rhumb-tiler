@@ -1,9 +1,10 @@
-/// `rhumb-join`: puts tilesets together, and adds attributes from a CSV file. It stands in for `tile-join`.
+/// `rhumb-join`: puts tilesets together, and adds attributes from a CSV file or an SQLite database. It stands in for `tile-join`.
 Package {
     name: "rhumb-join"
     entry: "rhumb_join.main"
     caps: [.Clock, .Env, .Fs, .Stdio]
     deps: [
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
         Dep { name: "command", caps: [.Env, .Stdio] },
         Dep { name: "csv", caps: [] },
         Dep { name: "csv.read", caps: [.Fs, .Stdio] },

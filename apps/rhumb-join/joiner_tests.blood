@@ -21,11 +21,18 @@ fn joiner_of(args: [str], table: Table) -> Joiner fails { command.Stop } {
     Joiner.new(o, o.parsed_filter()?, table.clone())
 }
 
-fn stack_of(tiles: [Vec<u8>]) -> Stack { Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.to_vec() } }
+/// One tile from these, without a database.
+fn joined(mut j: Joiner, tiles: [Vec<u8>]) -> Option<std.bytes.Bytes> fails { command.Stop } {
+    provide { std.sys.MemFs } {
+        let none: Database = Database.none()
+        defer Database.close(move none)
+        j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.to_vec() }, mut none)?
+    }
+}
 
 test "layers with the same name become one with the finer grid" {
     let j = joiner_of([], Table.new())?
-    let .Some(tile) = j.join(stack_of([tile_with("a", 10, 3, "x"), std.compress.gzip.compress(tile_with("a", 20, 5, "y")), tile_with("b", 10, 1, "z")]))? else { fail command.unsupported("nothing is") }
+    let .Some(tile) = joined(mut j, [tile_with("a", 10, 3, "x"), std.compress.gzip.compress(tile_with("a", 20, 5, "y")), tile_with("b", 10, 1, "z")])? else { fail command.unsupported("nothing is") }
     let layers: Vec<mvt.StoredLayer> = mvt.read_layers(tile.view_of())?
     assert layers.len() == 2 && layers[0].extent == 20 && layers[0].features.len() == 2
     let f = mvt.StoredFeature.new()
@@ -39,20 +46,20 @@ test "rows of the table go to the features with their key" {
     t.columns = ["k", "new"]
     t.add_row([csv.Field { text: "x", quoted: false }, csv.Field { text: "5", quoted: false }], false)
     let j = joiner_of(["-i", "-x", "k"], t)?
-    assert j.join(stack_of([tile_with("a", 10, 3, "y")]))? is .None
-    assert j.join(stack_of([tile_with("a", 10, 3, "x")]))? is .Some(_)
+    assert joined(mut j, [tile_with("a", 10, 3, "y")])? is .None
+    assert joined(mut j, [tile_with("a", 10, 3, "x")])? is .Some(_)
     let seen: Vec<str> = [a.name.clone() for a in j.layers[0].about.attributes if a.seen]
     assert seen == ["new"]
 }
 
 test "a filter sees attributes that are left out" {
     let j = joiner_of(["-X", "-j", "{\"a\":[\"==\",\"k\",\"x\"]}"], Table.new())?
-    assert j.join(stack_of([tile_with("a", 10, 3, "x")]))? is .Some(_)
-    assert j.join(stack_of([tile_with("a", 10, 3, "y")]))? is .None
+    assert joined(mut j, [tile_with("a", 10, 3, "x")])? is .Some(_)
+    assert joined(mut j, [tile_with("a", 10, 3, "y")])? is .None
 }
 
 test "damaged tiles stop" {
     let j = joiner_of([], Table.new())?
     let tile: Vec<u8> = tile_with("a", 10, 3, "x")
-    assert (try j.join(stack_of([tile[0..tile.len() - 2].to_vec()]))) is .Err(_)
+    assert (try joined(mut j, [tile[0..tile.len() - 2].to_vec()])) is .Err(_)
 }

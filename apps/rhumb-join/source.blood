@@ -8,6 +8,8 @@ pub struct Source {
     asked: Vec<Option<u64>>,
     /// The columns of the table after the first one.
     columns: Vec<Key>,
+    /// The columns of the database.
+    found: Vec<Key>,
     /// For each stored value, the attribute that it was last counted for. Most tiles repeat the same values.
     counted: Vec<u64>,
     /// The places of names in the filter that the latest feature hides.
@@ -48,16 +50,19 @@ priv enum Origin {
     Stored(u64),
     /// Its place in the table.
     Cell { row: u64, column: u64 },
+    /// Its place in the answers of the database.
+    Found { row: u64, column: u64 },
 }
 
 /// Marks a value that was not counted yet.
 const NEVER: u64 = std.u64.MAX
 
-pub fn Source.new(data: [u8], stored: mvt.StoredLayer, rules: AttributeRules, table: Table, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) -> Source {
-    let s = Source { keys: [], asked: [], columns: [], counted: Vec.filled(stored.values.len(), NEVER), hidden: [], picked: [] }
+pub fn Source.new(data: [u8], stored: mvt.StoredLayer, rules: AttributeRules, table: Table, database: Database, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) -> Source {
+    let s = Source { keys: [], asked: [], columns: [], found: [], counted: Vec.filled(stored.values.len(), NEVER), hidden: [], picked: [] }
     for k in stored.keys { s.keys.push(key_of(std.text.from_utf8_lossy(data[k.from..k.to]), rules, table, chosen, room, mut layer)) }
     for k in s.keys { s.asked.push(k.asked) }
     for i in 1..std.num.max(table.columns.len(), 1) { s.columns.push(key_of(table.columns[i], rules, table, chosen, room, mut layer)) }
+    for name in database.columns() { s.found.push(key_of(name, rules, table, chosen, room, mut layer)) }
     s
 }
 
@@ -105,6 +110,35 @@ pub fn Source.pick(mut s: Source, data: [u8], stored: mvt.StoredLayer, feature: 
     matched
 }
 
+/// Chooses the attributes of a feature that has this row of the database. Returns the id that it gets.
+pub fn Source.pick_row(mut s: Source, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature, rules: AttributeRules, database: Database, row: u64) -> Option<u64> fails { mvt.Damaged } {
+    s.picked.clear()
+    let id: Option<u64> = feature.id
+    for t in 0..feature.tags.len() / 2 {
+        let (at, value) = s.tag(stored, feature, t)?
+        let key: Key = s.keys[at]
+        if stored.values[value] is .Null || rules.drop_old || !s.shows(key) || s.place_of(key.number) is .Some(_) { continue }
+        s.picked.push(Picked { number: key.number, from: .Stored(value) })
+    }
+    for column in 0..s.found.len() {
+        let .Some(cell) = database.cell(row, column) else { continue }
+        if database.id_column() == .Some(column) && id_in(cell.value) is .Some(new) {
+            id = .Some(new)
+            continue
+        }
+        let key: Key = s.found[column]
+        // Unlike with a CSV file, what the feature had before counts.
+        if s.shows(key) && s.place_of(key.number) is .None { s.picked.push(Picked { number: key.number, from: .Found { row, column } }) }
+    }
+    id
+}
+
+/// The id that a value spells, if it does.
+priv fn id_in(value: mvt.Value) -> Option<u64> {
+    let id: u64 = std.num.parse_u64(value.text()) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    .Some(id)
+}
+
 priv fn Source.shows(s: Source, key: Key) -> bool {
     match key.shows {
         .Always => true,
@@ -119,7 +153,7 @@ priv fn Source.place_of(s: Source, number: u64) -> Option<u64> {
 }
 
 /// Gives the attributes from `pick` to the latest feature of `layer`, and counts them.
-pub fn Source.add_picked(mut s: Source, data: [u8], stored: mvt.StoredLayer, table: Table, mut layer: mvt.Layer, mut about: summary.Layer) {
+pub fn Source.add_picked(mut s: Source, data: [u8], stored: mvt.StoredLayer, table: Table, database: Database, mut layer: mvt.Layer, mut about: summary.Layer) {
     for p in s.picked {
         match p.from {
             .Stored(value) => {
@@ -129,12 +163,15 @@ pub fn Source.add_picked(mut s: Source, data: [u8], stored: mvt.StoredLayer, tab
                 s.counted[value] = p.number
                 about.attributes[p.number].add(value_of(data, stored.values[value]))
             }
-            .Cell { row, column } => if table.cell(row, column) is .Some(cell) {
-                layer.add_property(p.number, cell.encoded.view_of())
-                about.attributes[p.number].add_written(cell.value, cell.text)
-            },
+            .Cell { row, column } => if table.cell(row, column) is .Some(cell) { add_cell(p.number, cell, mut layer, mut about) },
+            .Found { row, column } => if database.cell(row, column) is .Some(cell) { add_cell(p.number, cell, mut layer, mut about) },
         }
     }
+}
+
+priv fn add_cell(number: u64, cell: Cell, mut layer: mvt.Layer, mut about: summary.Layer) {
+    layer.add_property(number, cell.encoded.view_of())
+    about.attributes[number].add_written(cell.value, cell.text)
 }
 
 /// A stored value on its own. A null does not get here.
