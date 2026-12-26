@@ -1,0 +1,70 @@
+/// Tiles where Tippecanoe's lines have fewer points than ours.
+///
+/// Once a tile has more than 655,360 points, Tippecanoe simplifies the features that it has so far, to save memory. It
+/// simplifies them again at the end, so they can lose a few more points. We simplify only once. Everything else in such
+/// a tile has to be the same.
+namespace bench_compare
+
+/// Whether our tile has all that Tippecanoe's has, and at most more points in lines, or lines that Tippecanoe's lost.
+fn only_adds_to_lines(ours: [u8], theirs: [u8]) -> bool {
+    try { adds_to_lines(ours, theirs)? } catch { mvt.Damaged {} => false }
+}
+
+priv fn adds_to_lines(ours: [u8], theirs: [u8]) -> bool fails { mvt.Damaged } {
+    let layers: Vec<mvt.StoredLayer> = mvt.read_layers(ours)?
+    let their_layers: Vec<mvt.StoredLayer> = mvt.read_layers(theirs)?
+    if layers.len() != their_layers.len() { return false }
+    for i in 0..layers.len() {
+        if !layer_adds_to_lines(ours, layers[i], theirs, their_layers[i])? { return false }
+    }
+    true
+}
+
+/// Goes through both layers in order, because a line that is gone leaves the others where they are.
+priv fn layer_adds_to_lines(ours: [u8], layer: mvt.StoredLayer, theirs: [u8], other: mvt.StoredLayer) -> bool fails { mvt.Damaged } {
+    if ours[layer.name.from..layer.name.to] != theirs[other.name.from..other.name.to] || layer.extent != other.extent || layer.version != other.version { return false }
+    let mine = mvt.StoredFeature.new()
+    let their = mvt.StoredFeature.new()
+    let next: u64 = 0
+    for span in layer.features {
+        mine.read(ours, span)?
+        if next < other.features.len() {
+            their.read(theirs, other.features[next])?
+            if mine.id == their.id && mine.kind == their.kind && same_attributes(ours, layer, mine, theirs, other, their)? && (mine.steps == their.steps || (mine.kind == LINES && has_all(mine.steps, their.steps))) {
+                next += 1
+                continue
+            }
+        }
+        if mine.kind != LINES { return false }
+    }
+    next == other.features.len()
+}
+
+const LINES: u64 = 2
+
+/// Whether `steps` has all of `fewer`, in the same order.
+priv fn has_all(steps: [mvt.Step], fewer: [mvt.Step]) -> bool {
+    let next: u64 = 0
+    for s in steps { if next < fewer.len() && s == fewer[next] { next += 1 } }
+    next == fewer.len()
+}
+
+/// Two layers can number the same names and values in different ways.
+priv fn same_attributes(a: [u8], layer: mvt.StoredLayer, mine: mvt.StoredFeature, b: [u8], other: mvt.StoredLayer, their: mvt.StoredFeature) -> bool fails { mvt.Damaged } {
+    if mine.tags.len() != their.tags.len() { return false }
+    for i in 0..mine.tags.len() {
+        let same: bool = if i % 2 == 0 {
+            text_at(a, layer.keys, mine.tags[i])? == text_at(b, other.keys, their.tags[i])?
+        } else {
+            text_at(a, layer.encoded, mine.tags[i])? == text_at(b, other.encoded, their.tags[i])?
+        }
+        if !same { return false }
+    }
+    true
+}
+
+priv fn text_at(tile: [u8], spans: [mvt.Span], i: u32) -> [u8] fails { mvt.Damaged } {
+    let at: u64 = i.to_u64()
+    if at >= spans.len() { fail mvt.Damaged {} }
+    tile[spans[at].from..spans[at].to]
+}

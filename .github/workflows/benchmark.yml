@@ -1,6 +1,7 @@
 name: Benchmark
 
-# Times our programs against Tippecanoe on one machine, and puts a table in the run's summary.
+# Times our programs against Tippecanoe, and puts tables in the run's summary. Every test runs both programs in turn on
+# one machine, but the groups have a machine each, so compare the ratios of two groups, not their times.
 # Runs only by hand, never on a pull request: these machines are shared, so times vary too much
 # to judge a change by. For that, run bench/compare.sh on your own machine.
 
@@ -19,13 +20,25 @@ env:
   REPO_URL: https://github.com/${{ github.repository }}.git
   SHA: ${{ github.sha }}
   SIZE: ${{ inputs.size }}
-  # The tests that our programs can run so far.
-  TESTS: one-zoom-points dense-points
+  TESTS: ${{ matrix.tests }}
 
 jobs:
   benchmark:
+    name: ${{ matrix.about }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - about: Reading input
+            tests: many-files one-file parallel-lines csv
+          - about: Points and deep zooms
+            tests: dense-points one-zoom-points clusters deep-zoom
+          - about: Lines and polygons
+            tests: long-lines huge-polygons shared-borders tiny-polygons
+          - about: Tile limits and finished tiles
+            tests: oversized-tiles many-attributes join decode
     steps:
       - name: Check out the repository
         run: git clone -q "$REPO_URL" . && git checkout -q --detach "$SHA"

@@ -6,6 +6,8 @@ pub struct Compared {
     pub trial: SpeedTest,
     pub theirs: Taken,
     pub ours: Taken,
+    /// In how many tiles our lines have more points. See `only_adds_to_lines`.
+    pub more_points: u64,
 }
 
 pub fn decimals(x: f64, places: u64) -> str { std.text.fmt_f64_fixed_ties_even(x, places) }
@@ -71,7 +73,8 @@ pub fn markdown(results: [Compared], at: Setting) -> str {
         "- **Method:** both programs ran in turn on the same made-up data with the same options, ${at.runs} times each. The fastest run counts, and only if both made the same tiles.",
     ])
     for r in results {
-        lines.push("- **${r.trial.name}:** ${with_commas(r.trial.count(at.size))} ${r.trial.kind}, `${r.trial.options}`")
+        let more: str = if r.more_points > 0 { ". In ${with_commas(r.more_points)} tiles, lines keep a few points that Tippecanoe drops by simplifying them twice" } else { "" }
+        lines.push("- **${r.trial.name}:** ${with_commas(r.trial.count(at.size))} ${r.trial.kind}, `${r.trial.options}`$more")
     }
     lines.push("")
     std.text.join(lines, "\n")

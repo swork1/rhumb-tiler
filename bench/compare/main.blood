@@ -51,14 +51,19 @@ priv fn compare(request: Request) -> Vec<str> needs { std.sys.Clock, std.sys.Fs,
         std.sys.Stdio.write_out("${row(trial.name, "tippecanoe", theirs, "")}\n")?
         if !ready { continue }
         let ours = fastest(our_runs)
-        let same: bool = same_output("$WORK/out/tippecanoe/${trial.out}", "$WORK/out/ours/${trial.out}")?
-        let note: str = if same { "${decimals(theirs.seconds / ours.seconds, 2)}x as fast" } else { "WRONG OUTPUT" }
+        let same: Sameness = same_output("$WORK/out/tippecanoe/${trial.out}", "$WORK/out/ours/${trial.out}")?
+        let speed: str = "${decimals(theirs.seconds / ours.seconds, 2)}x as fast"
+        let note: str = match same {
+            .Same => speed,
+            .MorePoints(tiles) => "$speed, $tiles tiles with more points",
+            .Different => "WRONG OUTPUT",
+        }
         std.sys.Stdio.write_out("${row(trial.name, "ours", ours, note)}\n")?
-        if !same {
+        if same == .Different {
             problems.push("${trial.name}: the output differs from Tippecanoe's")
             continue
         }
-        compared.push(Compared { trial: trial.clone(), theirs, ours })
+        compared.push(Compared { trial: trial.clone(), theirs, ours, more_points: if same is .MorePoints(tiles) { tiles } else { 0 } })
         let now = Kept { trial: trial.name.clone(), size: request.size.name(), time: ours.seconds / theirs.seconds, memory: ours.memory }
         if request.save {
             baseline.replace(move now)
