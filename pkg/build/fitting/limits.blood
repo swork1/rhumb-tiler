@@ -54,7 +54,7 @@ fn Shrink.margin(s: Shrink, bytes: bool) -> f64 {
 }
 
 /// How far a tile goes to leave features out.
-@derive(Copy)
+@derive(Copy, Eq)
 struct Squeeze {
     /// The score that features go up to. If it is 0, all stay.
     after: u64,

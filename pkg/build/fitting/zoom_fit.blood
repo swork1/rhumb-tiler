@@ -26,11 +26,21 @@ pub struct ZoomFit {
     tries: u64,
     pub reduced: Reduced,
     packer: mvt.Packer,
+    /// The tile that had to go furthest, which is the same when the zoom is done again.
+    done_before: Option<DoneTile>,
+}
+
+/// A finished tile, and where it began to drop features.
+priv struct DoneTile {
+    tile: Tile,
+    data: Vec<u8>,
+    at: Squeeze,
+    grids: Grids,
 }
 
 /// For zoom `z`, one of those in `range`.
 pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
-    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none(), packer: mvt.Packer.new() }
+    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none(), packer: mvt.Packer.new(), done_before: .None }
 }
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
@@ -95,6 +105,7 @@ pub fn ZoomFit.add_zoom(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feat
     features.end_at(detail, f.range.max)
     if !f.is_spoiled() { return }
     f.others = []
+    f.done_before = .None
     tiles = place_features(mut features, f.range, f.z)
 }
 
@@ -125,6 +136,11 @@ pub fn ZoomFit.again(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feature
 
 /// Tries a tile until it fits, first on `grids`. Returns nothing if there is nothing in it.
 fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
+    if f.take_done(id, grids) is .Some(d) {
+        tiles.note_steps(d.tile)
+        f.count(d.tile, tiles, mut features)
+        return .Some(Packed { id, data: move d.data })
+    }
     let shrink: Shrink = features.shrink_at(f.z)
     let squeeze: Squeeze = f.after
     // The part of its features that a tile keeps, and how much coarser its grid is.
@@ -152,8 +168,10 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
         if !nothing && (too_many || tally.is_too_large(size)) {
             let raised: Option<f64> = if features.style.raises_gamma { raised_gamma(std.num.max(features.style.gamma, squeeze.gamma)) } else { .None }
             if raised is .None && shrink != .Coarser && tile.samples is .None {
-                choose = true
-                continue
+                if !f.sample(mut tile, grids.coarser(lower), mut tiles, features) {
+                    choose = true
+                    continue
+                }
             }
             let too_big: TooBig = if too_many {
                 TooBig { id: tile.id, size: count, limit: f.limits.features ?? 0, bytes: false }
@@ -178,7 +196,10 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
         }
         tiles.note_steps(tile)
         f.count(tile, tiles, mut features)
-        return if nothing { .None } else { .Some(Packed { id: tile.id, data }) }
+        if squeeze.after > f.after.after && squeeze == f.furthest && lower == 0 && features.depth.most is .None && !nothing && !features.runs_commands() {
+            f.done_before = .Some(DoneTile { tile: move tile, data: data.clone(), at: squeeze, grids })
+        }
+        return if nothing { .None } else { .Some(Packed { id, data }) }
     }
 }
 
@@ -245,4 +266,43 @@ fn ZoomFit.draw(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: ZoomTil
     while i < f.others.len() && f.others[i].grids != grids { i += 1 }
     if i == f.others.len() { f.others.push(place_on(mut features, f.range, f.z, grids)) }
     f.others[i].draw_at(id, features, squeeze, room, choose)
+}
+
+/// Notes what a tile that keeps all of its features could drop, without drawing it again. Returns false if only a
+/// choice can tell.
+priv fn ZoomFit.sample(mut f: ZoomFit, mut tile: Tile, grids: Grids, mut tiles: ZoomTiles, features: Features) -> bool {
+    if features.rules.combines() { return false }
+    if grids == tiles.grids { return tiles.sample(mut tile, features) }
+    for other in mut f.others { if other.grids == grids { return other.sample(mut tile, features) } }
+    false
+}
+
+/// The same for a tile of this zoom.
+priv fn ZoomTiles.sample(mut t: ZoomTiles, mut tile: Tile, features: Features) -> bool {
+    let number: u64 = tile_key(tile.id)
+    let done: u64 = t.done
+    let placements: Vec<Placement> = if t.go_to(tile.id) { t.placements.take_tile(mut t.done, features) } else { [] }
+    t.done = done
+    let samples = Samples.new()
+    let seen: Vec<bool> = Vec.filled(features.layers.len(), false)
+    let hollow: u64 = 0
+    let i: u64 = 0
+    for c in t.candidates(number, placements.view_of(), features) {
+        if c.standing != .Kept { return false }
+        seen[c.layer.to_u64()] = true
+        if c.hollow { hollow += 1 }
+        samples.add(c.score, i)
+        i += 1
+    }
+    tile.samples = .Some(samples)
+    tile.seen_layers = count_true(seen)
+    tile.hollow = hollow
+    true
+}
+
+/// The tile, if the last round finished it just as this one would.
+priv fn ZoomFit.take_done(mut f: ZoomFit, id: geo.TileId, grids: Grids) -> Option<DoneTile> {
+    let .Some(d) = f.done_before else { return .None }
+    if d.tile.id != id || d.at != f.after || d.grids != grids { return .None }
+    std.mem.take(mut f.done_before)
 }

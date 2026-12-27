@@ -202,6 +202,90 @@ test "a point that comes once the tile is full cannot stand for others" {
     assert tile.len() == 1 && tile.tally.skipped == 3 && tile.gone == 2
 }
 
+/// Runs zoom 1 with `limits`, optionally clearing the kept tile before each retry. Returns the tiles of the
+/// final round, what the zoom left out, the summary JSON, and the number of tile draws in each round.
+fn zoom_one_run(mut fs: Features, move limits: Limits, keep: bool) -> (Vec<Packed>, Reduced, str, Vec<u64>) fails { TooBig, BadCommand } {
+    let range = ZoomRange { min: 1, max: 1 }
+    fs.style.shrink = .DropInZoom
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, range, 1)
+    let fit = ZoomFit.new(move limits, range, 1)
+    let tries_per_round: Vec<u64> = []
+    loop {
+        fit.tries = 0
+        let round: Vec<Packed> = []
+        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { round.push(tile) }
+        tries_per_round.push(fit.tries)
+        if !keep { fit.done_before = .None }
+        if !fit.again(mut tiles, mut fs) {
+            return (round, fit.reduced, summary.json(summarize(fs, .None, range)), tries_per_round)
+        }
+    }
+}
+
+/// Whether two `Reduced` values have identical fields.
+fn same_reduced(a: Reduced, b: Reduced) -> bool {
+    a.dropped == b.dropped && a.merged == b.merged && a.clustered == b.clustered && a.spaced_out == b.spaced_out && a.gamma == b.gamma && a.thinned_out == b.thinned_out && a.tiny == b.tiny && a.capped == b.capped && a.coarser == b.coarser && a.ended == b.ended && a.bytes == b.bytes && a.features == b.features
+}
+
+/// Whether two rounds produced the same tiles, byte for byte.
+fn same_tiles(a: Vec<Packed>, b: Vec<Packed>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].id != b[i].id || a[i].data != b[i].data { return false }
+    }
+    true
+}
+
+/// Points in two tiles of zoom 1: a few in the west and many in the east, each with an integer "a" attribute.
+fn two_tiles_zoom_one(move rules: AttributeRules) -> Features {
+    let fs = Features.new(move rules, .Degrees, 14)
+    for i in 0..4u64 {
+        let f = pt(-90.0 + i.to_f64(), 20.0)
+        f.properties.push(geojson.Property { key: "a", value: .Some(.Int((i + 1).to_i64())), written: .None })
+        fs.add(f, "t")
+    }
+    for i in 0..80u64 {
+        let f = pt(10.0 + i.to_f64(), 20.0)
+        f.properties.push(geojson.Property { key: "a", value: .Some(.Int((i + 1).to_i64())), written: .None })
+        fs.add(f, "t")
+    }
+    fs
+}
+
+test "keeping the finished tile on a retried zoom gives the same tiles and statistics" {
+    let (plain, _, _, _) = zoom_one_run(mut two_tiles_zoom_one(AttributeRules.new()), FREE.clone(), true)?
+    let limit: u64 = (plain[0].data.len() + plain[1].data.len()) / 2
+    let limits = Limits { bytes: .Some(limit), ..FREE }
+    let (kept_tiles, kept_reduced, kept_stats, kept_tries) = zoom_one_run(mut two_tiles_zoom_one(AttributeRules.new()), limits.clone(), true)?
+    let (fresh_tiles, fresh_reduced, fresh_stats, fresh_tries) = zoom_one_run(mut two_tiles_zoom_one(AttributeRules.new()), limits, false)?
+    assert kept_tries.len() == 2 && fresh_tries.len() == 2
+    assert kept_tries[1] == 1 && fresh_tries[1] == 2
+    assert same_tiles(kept_tiles, fresh_tiles)
+    assert same_reduced(kept_reduced, fresh_reduced)
+    assert kept_stats == fresh_stats
+}
+
+test "retried zoom with combined features leaves out the shortcut and keeps the same tiles and statistics" {
+    let (plain, _, _, _) = zoom_one_run(mut two_tiles_zoom_one(AttributeRules.new()), FREE.clone(), true)?
+    let limit: u64 = (plain[0].data.len() + plain[1].data.len()) / 2
+    let limits = Limits { bytes: .Some(limit), ..FREE }
+    let (_, _, _, plain_tries) = zoom_one_run(mut two_tiles_zoom_one(AttributeRules.new()), limits.clone(), true)?
+    let rules_a = AttributeRules.new()
+    rules_a.methods = [combine.Rule { name: "a", method: .Sum }]
+    let rules_b = AttributeRules.new()
+    rules_b.methods = [combine.Rule { name: "a", method: .Sum }]
+    let (kept_tiles, kept_reduced, kept_stats, kept_tries) = zoom_one_run(mut two_tiles_zoom_one(move rules_a), limits.clone(), true)?
+    let (fresh_tiles, fresh_reduced, fresh_stats, fresh_tries) = zoom_one_run(mut two_tiles_zoom_one(move rules_b), limits, false)?
+    assert kept_tries.len() == 2 && fresh_tries.len() == 2
+    // Without the sample shortcut, round 1 takes an extra draw for the overflowing tile.
+    assert kept_tries[0] == plain_tries[0] + 1
+    assert kept_tries[1] == 1 && fresh_tries[1] == 2
+    assert same_tiles(kept_tiles, fresh_tiles)
+    assert same_reduced(kept_reduced, fresh_reduced)
+    assert kept_stats == fresh_stats
+}
+
 /// Leaves tiles as they are.
 layer Unchanged: Shell {
     fn run(_command: str, _tile: geo.TileId, text: std.bytes.Bytes) -> std.bytes.Bytes fails { BadCommand } { text.clone() }
