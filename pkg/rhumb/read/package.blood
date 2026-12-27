@@ -5,7 +5,7 @@ Package {
     deps: [
         Dep { name: "geo", caps: [] },
         Dep { name: "rhumb", caps: [] },
-        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "5ed6c6f96c946a465bb8714af0d0591b04891775", path: "reader" }, caps: [] },
+        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "19b3e1a2d7871f83bb81eb9213921ff66f70721c", path: "reader" }, caps: [] },
     ]
     test_deps: [Dep { name: "mvt", caps: [] }, Dep { name: "rhumb.write", caps: [.Fs] }]
 }
