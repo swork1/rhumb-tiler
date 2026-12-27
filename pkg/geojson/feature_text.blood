@@ -82,7 +82,7 @@ pub fn InWorld.of(projection: geo.Projection, tile: geo.TileId, extent: u32) -> 
         projection,
         left: (tile.x.to_i64() * span).to_f64(),
         top: (tile.y.to_i64() * span).to_f64(),
-        unit: (span / extent.to_i64()).to_f64(),
+        unit: span.to_f64() / extent.to_f64(),
     }
 }
 
