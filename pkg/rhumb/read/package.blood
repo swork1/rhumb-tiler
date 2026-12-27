@@ -1,0 +1,11 @@
+/// `rhumb.read`: reads Rhumb Tile maps.
+Package {
+    name: "rhumb.read"
+    caps: [.Fs]
+    deps: [
+        Dep { name: "geo", caps: [] },
+        Dep { name: "rhumb", caps: [] },
+        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "5ed6c6f96c946a465bb8714af0d0591b04891775", path: "reader" }, caps: [] },
+    ]
+    test_deps: [Dep { name: "mvt", caps: [] }, Dep { name: "rhumb.write", caps: [.Fs] }]
+}

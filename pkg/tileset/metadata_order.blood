@@ -22,14 +22,24 @@ fn view_of(rows: [mbtiles.Entry]) -> pmtiles.View {
 }
 
 /// What a Rhumb Tile map keeps of the metadata `rows`. The format has no place for the rest.
-fn map_about(rows: [mbtiles.Entry]) -> rhumb.write.About {
+fn map_about(rows: [mbtiles.Entry]) -> rhumb.About {
     let view: pmtiles.View = view_of(rows)
-    let about = rhumb.write.About { min_zoom: view.min_zoom, max_zoom: view.max_zoom, name: .None, credit: .None }
+    let about = rhumb.About { min_zoom: view.min_zoom, max_zoom: view.max_zoom, name: .None, credit: .None }
     for r in rows {
         if r.name == "name" { about.name = .Some(r.value.clone()) }
         if r.name == "attribution" { about.credit = .Some(r.value.clone()) }
     }
     about
+}
+
+/// The same the other way: what a Rhumb Tile map says about itself, as rows by name.
+fn map_rows(about: rhumb.About) -> Vec<mbtiles.Entry> {
+    let rows: Vec<mbtiles.Entry> = []
+    if about.credit is .Some(credit) { rows.push(mbtiles.Entry { name: "attribution", value: credit.clone() }) }
+    rows.push(mbtiles.Entry { name: "maxzoom", value: "${about.max_zoom}" })
+    rows.push(mbtiles.Entry { name: "minzoom", value: "${about.min_zoom}" })
+    if about.name is .Some(name) { rows.push(mbtiles.Entry { name: "name", value: name.clone() }) }
+    rows
 }
 
 /// The numbers in the row with this name, which have commas between them.
