@@ -1,0 +1,18 @@
+namespace spool
+
+test "parts come back in any order, also after going back" {
+    provide { std.sys.MemFs } {
+        let s = Spool.create("/s")?
+        defer Spool.close(move s)
+        let first: Part = s.push([1, 2, 3])?
+        let gone: Part = s.push([4, 5])?
+        s.cut(gone.at)?
+        let last: Part = s.push([6])?
+        s.save()?
+        let out = std.bytes.Bytes.new()
+        s.read(last, mut out)?
+        s.read(first, mut out)?
+        assert out.view_of() == [6, 1, 2, 3]
+        assert (try s.read(Part { at: 9, len: 1 }, mut out)) is .Err(_)
+    }
+}

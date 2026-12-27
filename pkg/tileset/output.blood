@@ -8,6 +8,9 @@ const DATABASE_FILES: [str; 4] = ["", "-journal", "-wal", "-shm"]
 /// The same for the files that are there while PMTiles are written.
 const PMTILES_FILES: [str; 3] = ["", pmtiles.write.WAITING, pmtiles.write.UNFINISHED]
 
+/// And for Rhumb Tile maps.
+const RHUMB_FILES: [str; 4] = ["", rhumb.write.WAITING, rhumb.write.PIECES, rhumb.write.UNFINISHED]
+
 pub struct Output {
     /// A file or a folder. The name of a file says which format it has.
     pub path: str,
@@ -18,8 +21,13 @@ pub struct Output {
     pub add: bool,
 }
 
-/// Whether the file is to be PMTiles instead of MBTiles.
-fn Output.is_pmtiles(o: Output) -> bool { !o.folder && o.path.ends_with(".pmtiles") }
+/// What the tileset is to be.
+@derive(Copy, Eq)
+enum Format { Mbtiles, Pmtiles, Rhumb, Folder }
+
+fn Output.format(o: Output) -> Format {
+    if o.folder { .Folder } else if o.path.ends_with(".pmtiles") { .Pmtiles } else if o.path.ends_with(".rhumb") { .Rhumb } else { .Mbtiles }
+}
 
 /// The files that are there. SQLite would take any of its own as part of a new tileset. In a folder, the metadata
 /// is first, because without it a folder does not look whole.
@@ -31,7 +39,11 @@ fn Output.files(o: Output) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoEr
         for f in folder.tiles_in(o.path)? { found.push(f.path.clone()) }
         return found
     }
-    let endings: [str] = if o.is_pmtiles() { PMTILES_FILES[0..3] } else { DATABASE_FILES[0..4] }
+    let endings: [str] = match o.format() {
+        .Pmtiles => PMTILES_FILES[0..3],
+        .Rhumb => RHUMB_FILES[0..4],
+        .Mbtiles | .Folder => DATABASE_FILES[0..4],
+    }
     for ending in endings {
         let file: str = "${o.path}$ending"
         if std.sys.Fs.exists(file)? { found.push(file) }
@@ -50,18 +62,18 @@ priv fn Output.old_files(o: Output) -> Vec<str> needs { std.sys.Fs } fails { com
 
 /// Whether tiles are added to an MBTiles file that is there.
 fn Output.adds_to_file(o: Output) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
-    o.add && !o.replace && !o.folder && !o.is_pmtiles() && std.sys.Fs.exists(o.path)?
+    o.add && !o.replace && o.format() == .Mbtiles && std.sys.Fs.exists(o.path)?
 }
 
 /// Stops if there is anything where the tileset goes, unless it may be replaced or added to.
 pub fn Output.check(o: Output) needs { std.sys.Fs } fails { command.Stop } {
     let found: Vec<str> = o.old_files()?
     if o.replace || found.len() == 0 || (o.add && o.folder) { return }
-    if o.add && found[0] == o.path && !o.is_pmtiles() { return }
+    if o.add && found[0] == o.path && o.format() == .Mbtiles { return }
     fail command.Stop {
         status: command.OUTPUT_EXISTS,
-        message: if o.add && o.is_pmtiles() {
-            "Tileset \"${o.path}\" already exists, and --allow-existing is not supported for PMTiles. You can use --force if you want to delete the old tileset."
+        message: if o.add && o.format() != .Mbtiles {
+            "Tileset \"${o.path}\" already exists, and --allow-existing is not supported for ${if o.format() == .Rhumb { "Rhumb Tile maps" } else { "PMTiles" }}. You can use --force if you want to delete the old tileset."
         } else if found[0] == o.path || o.folder {
             "Tileset \"${o.path}\" already exists. You can use --force if you want to delete the old tileset."
         } else {

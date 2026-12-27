@@ -1,0 +1,13 @@
+/// `rhumb.write`: writes Rhumb Tile maps.
+Package {
+    name: "rhumb.write"
+    caps: [.Fs]
+    deps: [
+        Dep { name: "geo", caps: [] },
+        Dep { name: "rhumb", caps: [] },
+        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "1b3f709055b1b50c75095d561746b92d599f3728", path: "reader" }, caps: [] },
+        Dep { name: "rhumb_tile_writer", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "1b3f709055b1b50c75095d561746b92d599f3728", path: "writer" }, caps: [] },
+        Dep { name: "spool", caps: [.Fs] },
+    ]
+    test_deps: [Dep { name: "mvt", caps: [] }]
+}

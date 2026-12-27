@@ -1,5 +1,10 @@
 # Third-party notices
 
+## Rhumb Tile
+
+The programs are built with the packages of [rhumb-tile](https://github.com/swork1/rhumb-tile), which are fetched, not
+copied. Its [notices](https://github.com/swork1/rhumb-tile/blob/main/THIRD-PARTY-NOTICES.md) credit the code that they follow.
+
 ## Grisu2 double formatting
 
 `pkg/mvt/number_text.blood` implements Grisu2 digit generation following Florian Loitsch's

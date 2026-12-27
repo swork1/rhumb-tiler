@@ -1,0 +1,147 @@
+/// Turning a vector tile into a tile of a Rhumb Tile map.
+namespace rhumb
+
+/// The map holds something that the format has no place for.
+pub struct Unfit {
+    /// The tile that it is in, if known.
+    pub at: Option<geo.TileId>,
+    pub why: str,
+}
+
+/// What is used if a layer does not say it.
+const USUAL_EXTENT: u32 = 4096
+const USUAL_VERSION: u32 = 1
+
+/// Whole numbers up to this one all fit in an `f64`.
+const EXACT: u64 = 1 << 53
+
+pub fn place_of(at: geo.TileId) -> rhumb_tile.Place { rhumb_tile.Place { z: at.z.to_u64(), x: at.x.to_u64(), y: at.y.to_u64() } }
+
+/// The vector tile `data`, packed or not, with its names and texts as numbers in `words`.
+pub fn read_tile(data: [u8], at: geo.TileId, mut words: rhumb_tile.Words) -> rhumb_tile.Tile fails { Unfit } {
+    try {
+        let unpacked: Vec<u8> = if mvt.is_packed(data) { mvt.unpack(data)? } else { [] }
+        let tile: [u8] = if mvt.is_packed(data) { unpacked.view_of() } else { data }
+        let layers: Vec<rhumb_tile.Layer> = []
+        for stored in mvt.read_layers(tile)? { layers.push(read_layer(tile, stored, mut words)?) }
+        rhumb_tile.Tile { place: place_of(at), layers }
+    } catch {
+        mvt.Damaged {} => fail Unfit { at: .Some(at), why: "it is damaged" }
+        Unfit { why, .. } => fail Unfit { at: .Some(at), why }
+    }
+}
+
+priv fn unfit(why: str) -> Unfit { Unfit { at: .None, why: why.clone() } }
+
+priv fn read_layer(tile: [u8], stored: mvt.StoredLayer, mut words: rhumb_tile.Words) -> rhumb_tile.Layer fails { Unfit, mvt.Damaged } {
+    let shapes = rhumb_tile.Shapes.new()
+    let ids: Vec<u64> = []
+    let table = Table { names: [], cells: [], column_of: [], columns: [] }
+    for key in stored.keys { table.names.push(words.number(text_at(tile, key)?)) }
+    for value in stored.values { table.cells.push(cell_of(tile, value, mut words)?) }
+    table.column_of = Vec.filled(stored.keys.len(), .None)
+    let feature = mvt.StoredFeature.new()
+    for i in 0..stored.features.len() {
+        feature.read(tile, stored.features[i])?
+        ids.push(feature.id ?? 0)
+        add_shape(mut shapes, feature)?
+        table.add_row(i, stored.features.len(), feature.tags, words)?
+    }
+    rhumb_tile.Layer {
+        name: words.number(text_at(tile, stored.name)?),
+        extent: (if stored.extent == 0 { USUAL_EXTENT } else { stored.extent }).to_i64(),
+        version: (if stored.version == 0 { USUAL_VERSION } else { stored.version }).to_u64(),
+        grows: false,
+        shapes,
+        ids,
+        columns: [rhumb_tile.Columns { source: .Drawing, list: table.columns }],
+    }
+}
+
+priv fn text_at(tile: [u8], text: mvt.Span) -> str fails { Unfit } {
+    (try std.bytes.to_str(tile[text.from..text.to])).ok() ?? fail unfit("it has text that is not UTF-8")
+}
+
+/// The properties of a layer while they are turned from rows into columns.
+priv struct Table {
+    /// The names and the values that the tile lists. A value without anything in it is as good as none.
+    names: Vec<u64>,
+    cells: Vec<rhumb_tile.Cell>,
+    /// Where each of the names has its column, once it has one.
+    column_of: Vec<Option<u64>>,
+    columns: Vec<rhumb_tile.Column>,
+}
+
+/// Adds the properties of feature `row` of `rows`.
+priv fn Table.add_row(mut t: Table, row: u64, rows: u64, tags: Vec<u32>, words: rhumb_tile.Words) fails { Unfit, mvt.Damaged } {
+    if tags.len() % 2 != 0 { fail mvt.Damaged {} }
+    for i in 0..tags.len() / 2 {
+        let key: u64 = tags[2 * i].to_u64()
+        let value: u64 = tags[2 * i + 1].to_u64()
+        if key >= t.names.len() || value >= t.cells.len() { fail mvt.Damaged {} }
+        if t.cells[value] is .Nothing { continue }
+        let name: u64 = t.names[key]
+        // A tile can list a name twice.
+        let at: u64 = t.column_of[key] ?? t.columns.find_index({ c => c.name == name }) ?? t.columns.len()
+        if at == t.columns.len() { t.columns.push(rhumb_tile.Column { name, cells: Vec.filled(rows, .Nothing) }) }
+        t.column_of[key] = .Some(at)
+        if !(t.columns[at].cells[row] is .Nothing) { fail unfit("a feature has the attribute \"${words.text(name)}\" twice") }
+        t.columns[at].cells[row] = t.cells[value]
+    }
+}
+
+priv fn cell_of(tile: [u8], value: mvt.StoredValue, mut words: rhumb_tile.Words) -> rhumb_tile.Cell fails { Unfit } {
+    match value {
+        .Null => .Nothing,
+        .Text(text) => .Text(words.number(text_at(tile, text)?)),
+        .Bool(b) => .Flag(b),
+        .Number(n) => {
+            if !n.is_finite() { fail unfit("it has an attribute that is not a finite number") }
+            .Number(n)
+        }
+        .Uint(n) => {
+            check_exact(n, "$n")?
+            .Number(n.to_f64())
+        }
+        .Int(n) => {
+            check_exact(if n < 0 { (-(n + 1)).to_u64() + 1 } else { n.to_u64() }, "$n")?
+            .Number(n.to_f64())
+        }
+    }
+}
+
+/// Stops if a whole number would change as an `f64`.
+priv fn check_exact(size: u64, text: str) fails { Unfit } {
+    let left: u64 = size
+    while left > EXACT {
+        if left % 2 == 1 { fail unfit("the number $text has too many digits for this format. Store it as text instead") }
+        left /= 2
+    }
+}
+
+/// Adds what a feature looks like. Every place it moves to starts a part.
+priv fn add_shape(mut shapes: rhumb_tile.Shapes, feature: mvt.StoredFeature) fails { mvt.Damaged } {
+    let first: u64 = shapes.parts.len()
+    for step in feature.steps {
+        let end: u64 = shapes.points.len()
+        if step.action == .Move {
+            shapes.parts.push(rhumb_tile.Part { points: rhumb_tile.Run { start: end, end }, closed: false, role: .Outline })
+        }
+        if shapes.parts.len() == first { fail mvt.Damaged {} }
+        let part: u64 = shapes.parts.len() - 1
+        if step.action == .Close {
+            shapes.parts[part].closed = true
+            continue
+        }
+        // Nothing can go on from a ring that is closed.
+        if shapes.parts[part].closed { fail mvt.Damaged {} }
+        shapes.points.push(rhumb_tile.Point { x: step.x, y: step.y })
+        shapes.parts[part].points.end = end + 1
+    }
+    shapes.features.push(rhumb_tile.Feature {
+        kind: if feature.kind <= rhumb_tile.AREA { feature.kind } else { 0 },
+        parts: rhumb_tile.Run { start: first, end: shapes.parts.len() },
+        triangles: rhumb_tile.Run { start: 0, end: 0 },
+        parent: .None,
+    })
+}

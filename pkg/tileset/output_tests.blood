@@ -39,6 +39,16 @@ test "PMTiles have other files next to them" {
     }
 }
 
+test "Rhumb Tile maps have their own files next to them, and take no more tiles" {
+    provide { std.sys.MemFs } {
+        for ending in ["", "-wal", ".tmp", ".pieces", ".unfinished"] { std.sys.Fs.write("/o.rhumb$ending", [])? }
+        assert at("/o.rhumb", "").files()? == ["/o.rhumb", "/o.rhumb.tmp", "/o.rhumb.pieces", "/o.rhumb.unfinished"]
+        assert (try at("/o.rhumb", "add").check()) is .Err(_)
+        at("/o.rhumb", "replace").clear()?
+        assert std.sys.Fs.exists("/o.rhumb-wal")? && !std.sys.Fs.exists("/o.rhumb")?
+    }
+}
+
 test "a folder is replaced or added to, and other files in it stay" {
     provide { std.sys.MemFs } {
         let w = folder.Writer.create("/o")?

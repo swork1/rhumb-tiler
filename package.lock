@@ -10,5 +10,22 @@ Lock {
       path: "pkg/bsqlite"
       caps: [.Clock, .Fs, .Stdio]
     }
+    LockedDep {
+      name: "rhumb_tile"
+      url: "https://github.com/swork1/rhumb-tile"
+      version: "0.1.0"
+      commit: "1b3f709055b1b50c75095d561746b92d599f3728"
+      hash: "blake3:78aaac5b3e5f6c6ce5f29c9f66b8d4322aeb7873d7a1943ffaf7147fafc3393b"
+      path: "reader"
+    }
+    LockedDep {
+      name: "rhumb_tile_writer"
+      url: "https://github.com/swork1/rhumb-tile"
+      version: "0.1.0"
+      commit: "1b3f709055b1b50c75095d561746b92d599f3728"
+      hash: "blake3:ab83e42fecec3e3f7910fec1f85130f7c881e4bd3113f3a0ca10d87af53700a0"
+      path: "writer"
+      deps: ["rhumb_tile"]
+    }
   ]
 }

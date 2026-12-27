@@ -1,0 +1,71 @@
+/// Writing a large file in big steps, and reading parts of it again. Data waits in one until it is wanted in another
+/// order.
+namespace spool
+
+/// How much to write at a time.
+const PIECE: u64 = 1_048_576
+
+/// Some of the data in a file.
+@derive(Copy, Eq)
+pub struct Part {
+    pub at: u64,
+    pub len: u64,
+}
+
+/// A file being written. `close` it on every path, or the compiler objects.
+pub linear struct Spool {
+    file: std.os.Fd,
+    /// Data that is not in the file yet, and where it goes.
+    pending: std.bytes.Bytes,
+    at: u64,
+}
+
+/// Starts a file. It may not be there yet.
+pub fn Spool.create(path: str) -> Spool needs { std.sys.Fs } fails { std.sys.IoError } {
+    Spool { file: std.sys.Fs.open(path, .ReadWriteCreateNew)?, pending: std.bytes.Bytes.new(), at: 0 }
+}
+
+/// Adds data at the end, and says where it is.
+pub fn Spool.push(mut s: Spool, data: [u8]) -> Part needs { std.sys.Fs } fails { std.sys.IoError } {
+    let part = Part { at: s.at + s.pending.len(), len: data.len() }
+    s.pending.push_bytes(data)
+    if s.pending.len() >= PIECE { s.flush()? }
+    part
+}
+
+/// Puts everything in the file, which has to be done before reading.
+pub fn Spool.flush(mut s: Spool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let done: u64 = 0
+    while done < s.pending.len() { done += std.sys.Fs.write_at(s.file, s.at + done, s.pending.view_range(done, s.pending.len()))? }
+    s.at += done
+    s.pending.clear()
+}
+
+/// Goes back, so that the next data takes the place of what is from `at` on.
+pub fn Spool.cut(mut s: Spool, at: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    s.flush()?
+    s.at = at
+}
+
+/// Adds a part of the file to `out`.
+pub fn Spool.read(s: Spool, part: Part, mut out: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let done: u64 = 0
+    while done < part.len {
+        let more: u64 = std.sys.Fs.read_at(s.file, part.at + done, part.len - done, mut out)?
+        // Someone else made the file shorter.
+        if more == 0 { fail std.sys.IoError { kind: .UnexpectedEof, path: "" } }
+        done += more
+    }
+}
+
+/// Puts everything in the file and on the disk. Without this, a power cut after a new name could leave the name on a
+/// file without its data.
+pub fn Spool.save(mut s: Spool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    s.flush()?
+    std.sys.Fs.sync(s.file, .Ordered)?
+}
+
+pub fn Spool.close(move s: Spool) needs { std.sys.Fs } {
+    let Spool { file, .. } = move s
+    std.sys.Fs.close_quiet(move file)
+}
