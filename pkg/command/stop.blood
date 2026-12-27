@@ -37,5 +37,12 @@ pub fn report(stop: Stop) -> u8 needs { std.sys.Env, std.sys.Stdio } {
 /// The name this program was started with.
 pub fn program_name() -> str needs { std.sys.Env } {
     let .Some(name) = std.os.argv0_bytes() else { return "rhumb" }
-    std.text.from_utf8_lossy(name.view_of())
+    shown_name(std.path.host_flavor(), std.text.from_utf8_lossy(name.view_of()))
+}
+
+/// Windows shells give the whole path of the program, often with the name of the user in it, and maps keep the
+/// command line. So only the name of the file is left there.
+priv fn shown_name(flavor: std.path.PathFlavor, started_as: str) -> str {
+    if flavor is .Windows && std.path.file_name_view_in(flavor, started_as) is .Some(file) { return file.to_owned() }
+    started_as.clone()
 }

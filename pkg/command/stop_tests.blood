@@ -1,0 +1,12 @@
+namespace command
+
+test "on Windows, a program is known by its file and not its folder" {
+    assert shown_name(.Windows, "C:\\tools\\bin\\rhumb-tiler.exe") == "rhumb-tiler.exe"
+    assert shown_name(.Windows, "C:/tools/rhumb-tiler.exe") == "rhumb-tiler.exe"
+    assert shown_name(.Windows, "rhumb-tiler") == "rhumb-tiler"
+}
+
+test "elsewhere, a program keeps the name it was started with" {
+    assert shown_name(.Posix, "./tippecanoe") == "./tippecanoe"
+    assert shown_name(.Posix, "a\\b") == "a\\b"
+}

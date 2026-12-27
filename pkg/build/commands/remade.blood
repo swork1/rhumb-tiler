@@ -15,7 +15,7 @@ fn Features.remade(mut fs: Features, tiles: ZoomTiles, tile: u64) -> Features ne
         let f: geojson.InputFeature = returned.features[i]
         let placed: Placed = placed_again(f.geometry, fs.projection, fs.grid)
         if placed.is_empty() { continue }
-        made.add_placed(geojson.InputFeature { settings: geojson.Settings { layer: f.settings.layer, ..geojson.Settings.none() }, ..f.clone() }, NO_LAYER, placed)
+        made.add_placed(geojson.InputFeature { settings: geojson.Settings { layer: f.settings.layer.clone(), ..geojson.Settings.none() }, ..f.clone() }, NO_LAYER, placed)
         kept.push((i, kept.len().to_u32(), Item { key: returned.marks[i].index, at: made.items[made.items.len() - 1].at }))
     }
     kept.sort_by_key(|k| k.0)
