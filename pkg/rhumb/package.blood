@@ -5,6 +5,6 @@ Package {
     deps: [
         Dep { name: "geo", caps: [] },
         Dep { name: "mvt", caps: [] },
-        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "34214c3421f956ea3088c849bd90a9140d2afdd8", path: "reader" }, caps: [] },
+        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "135c53868194ae2dcb6502f7f2d5d87ae1c8d26f", path: "reader" }, caps: [] },
     ]
 }
