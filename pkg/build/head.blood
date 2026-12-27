@@ -24,6 +24,8 @@ const HAS_LAYER: u8 = 16
 /// The feature sets its own lowest or highest zoom.
 const HAS_MIN: u8 = 32
 const HAS_MAX: u8 = 64
+/// The filter leaves the feature out at every zoom, so its properties are gone.
+const LEFT_OUT: u8 = 128
 
 /// The kind of geometry that follows.
 fn Head.kind(h: Head) -> mvt.GeometryType {

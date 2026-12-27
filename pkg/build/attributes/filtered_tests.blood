@@ -59,3 +59,72 @@ test "a feature passes on neither what it hides nor anything if it is left out" 
     let tile = tiles.next(fs) ?? fail NotFound {}
     assert tile.len() == 1 && tile.layers[0].combined[0].written.text == "1001"
 }
+
+/// Points with both `a` and a longer string property, filtered by `expression`.
+priv fn filtered_with_text(values: [i64], expression: str, range: ZoomRange, drop: bool) -> Features fails { filter.Wrong } {
+    let fs = Features.new(AttributeRules.new(), .Degrees, range.max)
+    fs.filter_by(filter.parse(std.bytes.of_str("{\"t\":$expression}"))?)
+    if drop { fs.drop_left_out() }
+    for i in 0..values.len() {
+        let f = pt(10.0 + i.to_f64(), 20.0)
+        f.id = .Some(i)
+        f.properties.push(geojson.Property { key: "a", value: .Some(.Int(values[i])), written: .None })
+        f.properties.push(geojson.Property { key: "note", value: .Some(.String("property-value-$i")), written: .None })
+        fs.add(f, "t")
+    }
+    fs.sort(.Geographic)
+    fs
+}
+
+/// Encoded tiles of `fs` at zoom `z`.
+priv fn encoded_tiles(mut fs: Features, range: ZoomRange, z: u8) -> (Vec<Vec<u8>>, Option<geo.TileId>) {
+    let tiles = place_features(mut fs, range, z)
+    let out: Vec<Vec<u8>> = []
+    while tiles.next(fs) is .Some(tile) { out.push(tile.encode(fs).into_vec()) }
+    (move out, tiles.fullest)
+}
+
+test "dropping left-out properties keeps the same tiles and statistics" {
+    let range = ZoomRange { min: 0, max: 1 }
+    let values: [i64; 5] = [0, 1, 0, 2, 0]
+    let kept = filtered_with_text(values, "[\">\",\"a\",0]", range, false)?
+    let dropped = filtered_with_text(values, "[\">\",\"a\",0]", range, true)?
+    assert dropped.packed.len() < kept.packed.len()
+    let left_out: u64 = 0
+    for item in dropped.items {
+        let head: Head = dropped.head(item.at)
+        if head.flags & LEFT_OUT != 0 {
+            assert head.properties == head.geometry
+            left_out += 1
+        } else {
+            assert head.properties < head.geometry
+        }
+    }
+    assert left_out == 3
+    kept.thin(Thinning { base: 1, rate: 2.0 }, range)
+    dropped.thin(Thinning { base: 1, rate: 2.0 }, range)
+    let (kept_z0, _) = encoded_tiles(mut kept, range, 0)
+    let (dropped_z0, _) = encoded_tiles(mut dropped, range, 0)
+    assert dropped_z0 == kept_z0
+    let (kept_z1, kept_fullest) = encoded_tiles(mut kept, range, 1)
+    let (dropped_z1, dropped_fullest) = encoded_tiles(mut dropped, range, 1)
+    assert dropped_z1 == kept_z1
+    let kept_missing: Missing = kept.missing(range)
+    let dropped_missing: Missing = dropped.missing(range)
+    assert dropped_missing.thinned_out == kept_missing.thinned_out
+    assert dropped_missing.out_of_range == kept_missing.out_of_range
+    assert summary.json(summarize(dropped, dropped_fullest, range)) == summary.json(summarize(kept, kept_fullest, range))
+}
+
+test "a filter with $$zoom does not drop properties early" {
+    let range = ZoomRange { min: 0, max: 1 }
+    let fs = filtered_with_text([1, 2], "[\"==\",\"$$zoom\",1]", range, true)?
+    for item in fs.items {
+        let head: Head = fs.head(item.at)
+        assert head.flags & LEFT_OUT == 0 && head.properties < head.geometry
+    }
+    assert count_at(mut fs, range, 0) == 0
+    let tiles = place_features(mut fs, range, 1)
+    let tile = tiles.next(fs) ?? fail NotFound {}
+    assert tile.len() == 2 && has(tile.encode(fs), "note")
+}

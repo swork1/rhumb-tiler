@@ -20,6 +20,10 @@ struct Hidden {
 /// Sets which features tiles draw. Call this before adding features.
 pub fn Features.filter_by(mut fs: Features, move f: filter.Filter) { fs.filter = .Some(move f) }
 
+/// Forgets the properties of features that the filter leaves out at every zoom. Call this before adding features, and only
+/// if no command gets to see them.
+pub fn Features.drop_left_out(mut fs: Features) { fs.drops_left_out = true }
+
 /// Applies the filter to every feature now if it does the same at every zoom. Call this once they are in order.
 fn Features.filter_once(mut fs: Features) {
     if fs.filter is .Some(f) { if !f.names.contains("$$zoom") { fs.steady = .Some(fs.filter_at(0)) } }
@@ -35,7 +39,7 @@ fn Features.filter_at(fs: Features, z: u8) -> Filtered {
     for rank in 0..fs.items.len() {
         let head: Head = fs.head(fs.items[rank].at)
         let place: u64 = fs.places[head.layer.to_u64()].to_u64()
-        out.left_out.push(!fs.passes(head, z, names[place], mut hidden))
+        out.left_out.push(!fs.passes(head, z, names[place], fs.layers[place].name, mut hidden))
         for name in hidden { if names[place][name] is .Some(number) { out.hidden.push(Hidden { rank: rank.to_u32(), number }) } }
         hidden.clear()
     }
@@ -50,9 +54,10 @@ fn Features.filter_names(fs: Features) -> Vec<Vec<Option<u64>>> {
 
 /// Whether the filter lets zoom `z` draw the feature that `head` starts. `names` are those of its layer.
 /// Replaces `hidden` with the places of the names it hides.
-fn Features.passes(fs: Features, head: Head, z: u8, names: Vec<Option<u64>>, mut hidden: Vec<u64>) -> bool {
+fn Features.passes(fs: Features, head: Head, z: u8, names: Vec<Option<u64>>, layer: str, mut hidden: Vec<u64>) -> bool {
     hidden.clear()
     let .Some(f) = fs.filter else { return true }
+    if head.flags & LEFT_OUT != 0 { return false }
     let found: Vec<filter.Attribute> = [filter.stand_in(name, head.id, head.kind(), z) for name in f.names]
     let seen: Vec<bool> = Vec.filled(names.len(), false)
     let next: u64 = head.properties
@@ -66,8 +71,7 @@ fn Features.passes(fs: Features, head: Head, z: u8, names: Vec<Option<u64>>, mut
             }
         }
     }
-    let place: u64 = fs.places[head.layer.to_u64()].to_u64()
-    f.keeps(fs.layers[place].name, found, mut hidden)
+    f.keeps(layer, found, mut hidden)
 }
 
 fn Filtered.leaves_out(f: Filtered, rank: u64) -> bool { f.left_out.len() > 0 && f.left_out[rank] }
@@ -86,4 +90,17 @@ fn PackedProperty.shows(p: PackedProperty, hidden: [Hidden]) -> bool {
     if p.value.from == p.value.to { return false }
     for h in hidden { if h.number == p.number { return false } }
     true
+}
+
+/// Whether the filter does the same at every zoom, and nothing else asks for the features that it leaves out.
+fn Features.filters_once(fs: Features) -> bool {
+    let .Some(f) = fs.filter else { return false }
+    fs.drops_left_out && fs.depth.most is .None && !f.names.contains("$$zoom")
+}
+
+/// Whether the filter keeps the feature packed at `at` in the layer `number`, before there are any after it.
+fn Features.passes_now(fs: Features, at: u64, number: u32) -> bool {
+    let .Some(f) = fs.filter else { return true }
+    let hidden: Vec<u64> = []
+    fs.passes(fs.head(at), 0, [fs.layers[number.to_u64()].numbers.get_cloned(name) for name in f.names], fs.layers[number.to_u64()].name, mut hidden)
 }
