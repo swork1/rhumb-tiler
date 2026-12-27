@@ -11,3 +11,16 @@ test "a place is inside of a ring that bends around it, but not of its dent" {
         assert is_around(ring, WorldPoint { x: 0, y: 3 }) && !is_around(ring, WorldPoint { x: 4, y: 5 })
     }
 }
+
+test "a world-scale diagonal edge does not overflow point-in-polygon checks" {
+    let ring: Vec<WorldPoint> = [
+        project(-170.0, -82.0),
+        project(170.0, -82.0),
+        project(-170.0, 82.0),
+        project(-170.0, -82.0),
+    ]
+    assert is_around(ring, project(-150.0, -70.0))
+    assert is_around(ring, project(-100.0, 0.0))
+    assert !is_around(ring, project(51.328125, 73.652545))
+    assert !is_around(ring, project(159.345703, 49.553726))
+}
