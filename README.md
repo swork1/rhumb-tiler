@@ -62,6 +62,31 @@ For MBTiles, end the name of the map file in `.mbtiles` instead. For a folder of
 scripts/check.sh
 ```
 
+## Speed
+
+Time and memory for each speed test, next to Tippecanoe 2.79.0. The data is made up. Both programs ran on the same GitHub machine for each test. Rhumb Tiler works on one processor core, while Tippecanoe usually uses about three.
+
+| Test | Our time | Tippecanoe's time | Times as fast | Our memory | Tippecanoe's memory |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 7.5 million points from a CSV file | 18 s | 143 s | 7.8× | 565 MB | 568 MB |
+| 4 million points, one zoom level | 14 s | 94 s | 7.0× | 300 MB | 878 MB |
+| 4 million points | 17 s | 115 s | 6.6× | 305 MB | 884 MB |
+| 750,000 roads in one GeoJSON file | 28 s | 108 s | 3.9× | 287 MB | 546 MB |
+| 40,000 roads, down to zoom 17 | 29 s | 102 s | 3.6× | 153 MB | 142 MB |
+| 1.25 million roads, one on each line of the file | 46 s | 157 s | 3.4× | 449 MB | 2,855 MB |
+| 1.25 million features with many attributes | 44 s | 140 s | 3.2× | 1,241 MB | 2,818 MB |
+| 3 million points, joined into clusters | 35 s | 108 s | 3.1× | 489 MB | 657 MB |
+| Turning tiles of 600,000 roads back into GeoJSON | 11 s | 31 s | 2.9× | 28 MB | 23 MB |
+| 4 million buildings, each tile kept under 100 KB | 55 s | 155 s | 2.9× | 1,239 MB | 1,257 MB |
+| 600,000 buildings, down to zoom 14 | 15 s | 38 s | 2.6× | 305 MB | 233 MB |
+| 200,000 roads in 500 files | 27 s | 62 s | 2.3× | 217 MB | 231 MB |
+| 9,000 long tracks | 35 s | 81 s | 2.3× | 231 MB | 1,031 MB |
+| Copying tiles of 3 million roads from MBTiles to PMTiles | 12 s | 19 s | 1.6× | 35 MB | 202 MB |
+| 300,000 land parcels that share borders | 74 s | 110 s | 1.5× | 532 MB | 828 MB |
+| 900 very large coastlines | 117 s | 137 s | 1.2× | 197 MB | 502 MB |
+
+Measured on 2026-12-26 at commit 51cc2c8, in [this run](https://github.com/swork1/rhumb-tiler/actions/runs/52023341995), which also lists the options and checks the tiles from both programs against each other. Where it says "differs only as chosen", the tiles differ in ways we chose. To repeat a test, use [bench/compare.sh](bench/compare.sh).
+
 ## Contributing
 
 Bug reports and ideas are welcome in [issues](https://github.com/swork1/rhumb-tiler/issues). Pull requests are limited to the maintainer.
