@@ -120,10 +120,12 @@ test "metadata has to be the same, except for what depends on sizes" {
 
 test "tiles have to be within the limit" {
     provide { std.sys.MemFs } {
-        let w = mbtiles.Writer.create("/t.mbtiles")?
-        defer mbtiles.Writer.close(move w)
-        w.add_tile(mbtiles.TileRow { z: 0, x: 0, y: 0, data: [1, 2, 3, 4] })?
-        w.finish([])?
+        {
+            let w = mbtiles.Writer.create("/t.mbtiles")?
+            defer mbtiles.Writer.close(move w)
+            w.add_tile(mbtiles.TileRow { z: 0, x: 0, y: 0, data: [1, 2, 3, 4] })?
+            w.finish([])?
+        }
         let plain = output(layer(4096, [dot(1, "")])?)?
         assert limit_problems("/t.mbtiles", 4, plain, tiles_of(plain)?)?.len() == 0
         assert limit_problems("/t.mbtiles", 3, plain, tiles_of(plain)?)? == ["tile 0/0/0 takes 4 bytes, over the limit of 3"]

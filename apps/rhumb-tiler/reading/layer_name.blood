@@ -10,7 +10,7 @@ pub fn layer_name(file: std.path.OsPath, place: u64) -> str {
     let path: [u8] = file.view_of()
     let start: u64 = 0
     for i in 0..path.len() {
-        if path[i] == '/' { start = i + 1 }
+        if std.path.is_sep_in(std.path.host_flavor(), path[i]) { start = i + 1 }
     }
     let end: u64 = stem_end(path, start)
     let out = std.bytes.Bytes.new()

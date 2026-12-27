@@ -24,9 +24,11 @@ fn answers(sql: [str], more: [str], values: [mvt.Value]) -> Vec<str> fails { bsq
     let .Some(lookup) = o.lookup else { return [] }
     let made: Vec<str> = []
     provide { std.sys.MemFs } {
-        let db = bsqlite.Database.open_rw("x.db")?
-        defer bsqlite.Database.close(move db)
-        for s in sql { let _ = db.exec(s)? }
+        {
+            let db = bsqlite.Database.open_rw("x.db")?
+            defer bsqlite.Database.close(move db)
+            for s in sql { let _ = db.exec(s)? }
+        }
         let table: Database = Database.open(lookup)?
         defer Database.close(move table)
         let j = Joiner.new(o, .None, Table.new())

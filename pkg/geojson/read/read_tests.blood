@@ -59,6 +59,8 @@ test "a damaged gzip file stops the reader" {
 }
 
 test "a file name does not have to be UTF-8" {
+    // Windows names files in UTF-16.
+    if std.os.target() is .Windows { return }
     let odd = std.path.OsPath.from_bytes(['/', 'a', 0xff])
     let features: Vec<geojson.InputFeature> = []
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {

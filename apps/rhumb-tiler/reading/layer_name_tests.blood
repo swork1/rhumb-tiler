@@ -7,6 +7,7 @@ test "the folder and known endings go" {
     assert name_of("x.geojson.gz") == "x"
     assert name_of("x.csv.json") == "x"
     assert name_of("noext") == "noext"
+    if std.os.target() is .Windows { assert name_of("C:\\maps\\x.json") == "x" }
 }
 
 test "other endings and punctuation lose only their punctuation" {
