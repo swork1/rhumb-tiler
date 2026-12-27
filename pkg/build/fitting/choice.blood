@@ -355,7 +355,7 @@ priv fn ZoomTiles.reaches(t: ZoomTiles, candidate: Candidate, tile: u64, feature
     spots.any({ s => tile_key(s.tile) == tile })
 }
 
-priv fn count_true(flags: Vec<bool>) -> u64 {
+fn count_true(flags: Vec<bool>) -> u64 {
     let count: u64 = 0
     for f in flags { if f { count += 1 } }
     count
