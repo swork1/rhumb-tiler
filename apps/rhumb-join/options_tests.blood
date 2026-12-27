@@ -62,3 +62,10 @@ test "a database needs a table and what to look for in it" {
     assert status_of(["-o", "a", "--join-sqlite", "x.db", "--join-table", "t", "in"]) == command.USAGE
     assert status_of(["-o", "a", "--join-table", "t", "in"]) == command.USAGE
 }
+
+test "Rhumb Tile options put attributes and languages in their lists" {
+    let first = options_of(["--rhumb-first=a", "--rhumb-first", "b", "--rhumb-languages=de,fr", "-o", "o.rhumb", "in"])?
+    assert first.output.details.first == ["a", "b"] && first.output.details.later == [] && first.output.details.languages == ["de", "fr"]
+    let later = options_of(["--rhumb-later=c", "--rhumb-languages", "en", "-o", "o.rhumb", "in"])?
+    assert later.output.details.first == [] && later.output.details.later == ["c"] && later.output.details.languages == ["en"]
+}

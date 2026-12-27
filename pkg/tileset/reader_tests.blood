@@ -1,0 +1,72 @@
+namespace tileset
+
+/// A valid vector tile with one point at `x`, so every format can store and return it.
+fn sample_tile(x: i32) -> Vec<u8> {
+    let layer = mvt.Layer.new("dots", 512)
+    layer.start_feature(.Some(7), .Point)
+    layer.start_part()
+    layer.add_point(geo.TilePoint { x, y: 5 })
+    let out = std.bytes.Bytes.new()
+    mvt.push_layer(mut out, layer, [])
+    out.into_vec()
+}
+
+/// Metadata rows accepted by every tileset format.
+fn sample_rows() -> Vec<mbtiles.Entry> {
+    rows_of([
+        ("name", "Dots"),
+        ("minzoom", "0"),
+        ("maxzoom", "1"),
+        ("center", "1.000000,2.000000,0"),
+        ("bounds", "-1.000000,-2.000000,3.000000,4.000000"),
+        ("attribution", "Me"),
+    ])
+}
+
+/// Writes `tiles` and `sample_rows()` to `output`, then closes the writer.
+fn write_tileset(output: Output, tiles: [(geo.TileId, Vec<u8>)]) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    let w = Writer.create(output, false)?
+    errdefer Writer.give_up(move w)
+    for (id, data) in tiles { w.add_tile(id, data.clone())? }
+    w.finish(sample_rows())?
+    // Close the writer before opening a reader, because Windows locks open databases.
+    Writer.close(move w)
+}
+
+/// The value of the metadata row with this name, if any.
+fn row_value(rows: [mbtiles.Entry], name: str) -> Option<str> {
+    for r in rows { if r.name == name { return .Some(r.value.clone()) } }
+    .None
+}
+
+test "every format writes tiles, is recognized by kind_of, and reads back" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let a = geo.TileId { z: 0, x: 0, y: 0 }
+        let b = geo.TileId { z: 1, x: 0, y: 1 }
+        let missing = geo.TileId { z: 1, x: 1, y: 0 }
+        let cases: [(Output, Kind)] = [
+            (at("/o.mbtiles", ""), .Mbtiles),
+            (at("/o.pmtiles", ""), .Pmtiles),
+            (at("/o.rhumb", ""), .Rhumb),
+            (at("/dir", "folder"), .Folder),
+        ]
+        for (output, kind) in cases {
+            write_tileset(output, [(a, sample_tile(1)), (b, sample_tile(2))])?
+
+            let file = std.path.OsPath.from_str(output.path)
+            assert kind_of(file)? == .Some(kind)
+
+            let r = Reader.open(file, kind)?
+            defer Reader.close(move r)
+            assert r.tiles()? == [a, b]
+            assert r.data(0)? == .Some(sample_tile(1))
+            assert r.data(1)? == .Some(sample_tile(2))
+            assert r.tile(a)? == .Some(sample_tile(1))
+            assert r.tile(b)? == .Some(sample_tile(2))
+            assert r.tile(missing)? is .None
+            let meta: Metadata = r.metadata()?
+            assert row_value(meta.rows.view_of(), "name") == .Some("Dots")
+            assert row_value(meta.rows.view_of(), "attribution") == .Some("Me")
+        }
+    }
+}

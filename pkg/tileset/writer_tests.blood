@@ -1,0 +1,36 @@
+namespace tileset
+
+/// Starts a writer, adds one tile, and gives up.
+fn start_and_give_up(output: Output, id: geo.TileId, move data: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+    let w = Writer.create(output, false)?
+    defer Writer.give_up(move w)
+    w.add_tile(id, move data)?
+}
+
+test "give_up removes new files and new folders" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let a = geo.TileId { z: 0, x: 0, y: 0 }
+        for output in [at("/new.mbtiles", ""), at("/new.pmtiles", ""), at("/new.rhumb", ""), at("/new_dir", "folder")] {
+            start_and_give_up(output, a, sample_tile(1))?
+            assert output.files()? == []
+            if !output.folder { assert !std.sys.Fs.exists(output.path)? }
+        }
+    }
+}
+
+test "give_up leaves an MBTiles file that was being added to as it was" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let first = geo.TileId { z: 0, x: 0, y: 0 }
+        let added = geo.TileId { z: 1, x: 0, y: 0 }
+        write_tileset(at("/keep.mbtiles", ""), [(first, sample_tile(1))])?
+
+        start_and_give_up(at("/keep.mbtiles", "add"), added, sample_tile(2))?
+
+        assert std.sys.Fs.exists("/keep.mbtiles")?
+        let r = Reader.open(std.path.OsPath.from_str("/keep.mbtiles"), .Mbtiles)?
+        defer Reader.close(move r)
+        assert r.tiles()? == [first]
+        assert r.tile(first)? == .Some(sample_tile(1))
+        assert r.tile(added)? is .None
+    }
+}

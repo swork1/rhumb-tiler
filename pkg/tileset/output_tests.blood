@@ -103,3 +103,19 @@ test "options for later details fit together, and are only for Rhumb Tile maps" 
         assert complaint("/o.pmtiles", [("rhumb-first", "a")]).contains("only for an output that ends in .rhumb")
     }
 }
+
+fn many_languages(count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..count {
+        if i > 0 { out.push_byte(',') }
+        out.push_str("l$i")
+    }
+    out.into_str() ?? ""
+}
+
+test "a Rhumb Tile map takes up to rhumb.LANGUAGES_MOST languages, and no more" {
+    provide { std.sys.MemFs } {
+        assert complaint("/o.rhumb", [("rhumb-languages", many_languages(rhumb.LANGUAGES_MOST))]) == "fine"
+        assert complaint("/o.rhumb", [("rhumb-languages", many_languages(rhumb.LANGUAGES_MOST + 1))]).contains("at most")
+    }
+}
