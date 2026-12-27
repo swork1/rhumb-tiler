@@ -14,16 +14,16 @@ Lock {
       name: "rhumb_tile"
       url: "https://github.com/swork1/rhumb-tile"
       version: "0.1.0"
-      commit: "1b3f709055b1b50c75095d561746b92d599f3728"
-      hash: "blake3:78aaac5b3e5f6c6ce5f29c9f66b8d4322aeb7873d7a1943ffaf7147fafc3393b"
+      commit: "5ed6c6f96c946a465bb8714af0d0591b04891775"
+      hash: "blake3:52035226f23bbce54f8bd23f82111d71c2382fd90787ed4e6d12684cfa1b65bf"
       path: "reader"
     }
     LockedDep {
       name: "rhumb_tile_writer"
       url: "https://github.com/swork1/rhumb-tile"
       version: "0.1.0"
-      commit: "1b3f709055b1b50c75095d561746b92d599f3728"
-      hash: "blake3:ab83e42fecec3e3f7910fec1f85130f7c881e4bd3113f3a0ca10d87af53700a0"
+      commit: "5ed6c6f96c946a465bb8714af0d0591b04891775"
+      hash: "blake3:0d790ec750c4b7ceafc4d6c8b888824085271671db3744efb719a8a6c3c0c29c"
       path: "writer"
       deps: ["rhumb_tile"]
     }

@@ -1,10 +1,10 @@
-/// `rhumb`: turns vector tiles into the tiles of Rhumb Tile maps.
+/// `rhumb`: turns vector tiles into the tiles of Rhumb Tile maps, and back.
 Package {
     name: "rhumb"
     caps: []
     deps: [
         Dep { name: "geo", caps: [] },
         Dep { name: "mvt", caps: [] },
-        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "1b3f709055b1b50c75095d561746b92d599f3728", path: "reader" }, caps: [] },
+        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "5ed6c6f96c946a465bb8714af0d0591b04891775", path: "reader" }, caps: [] },
     ]
 }

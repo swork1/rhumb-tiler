@@ -14,8 +14,9 @@ test "the header gets the zooms and places from the rows" {
     assert [v.west, v.south, v.east, v.north] == [-1.0, -2.0, 3.0, 4.0]
 }
 
-test "a Rhumb Tile map keeps the zooms, the name and the credit" {
+test "a Rhumb Tile map keeps the zooms, the name and the credit, and gives them back" {
     let rows: Vec<mbtiles.Entry> = rows_of([("name", "Trails"), ("minzoom", "2"), ("maxzoom", "5"), ("center", "0,0,4"), ("bounds", "-1,-2,3,4"), ("attribution", "Me")])
-    let a: rhumb.write.About = map_about(rows.view_of())
+    let a: rhumb.About = map_about(rows.view_of())
     assert a.min_zoom == 2 && a.max_zoom == 5 && a.name == .Some("Trails") && a.credit == .Some("Me")
+    assert ["${r.name} ${r.value}" for r in map_rows(a)] == ["attribution Me", "maxzoom 5", "minzoom 2", "name Trails"]
 }

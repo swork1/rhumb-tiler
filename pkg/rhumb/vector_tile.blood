@@ -1,0 +1,127 @@
+/// Turning a layer of a Rhumb Tile map back into one of a vector tile.
+namespace rhumb
+
+/// The commands that draw a feature.
+const MOVE_TO: u64 = 1
+const LINE_TO: u64 = 2
+const CLOSE_PATH: u64 = 7
+
+/// Adds a layer to an encoded vector tile. `words` are those of the map.
+pub fn push_layer(mut tile: std.bytes.Bytes, layer: rhumb_tile.Layer, words: rhumb_tile.Words) {
+    let out = std.bytes.Bytes.new()
+    mvt.push_uint_field(mut out, 15, layer.version)
+    mvt.push_str_field(mut out, 1, words.text(layer.name))
+    mvt.push_uint_field(mut out, 5, layer.extent.to_u64())
+    let tags: Vec<Vec<u64>> = push_tables(mut out, layer, words)
+    for i in 0..layer.shapes.features.len() {
+        let feature = std.bytes.Bytes.new()
+        push_feature(mut feature, layer, i, tags[i].view_of())
+        mvt.push_bytes_field(mut out, 2, feature.view_of())
+    }
+    mvt.push_bytes_field(mut tile, 3, out.view_of())
+}
+
+/// Lists the names and the values of a layer, each value once. Returns the numbers of those that each feature has: a
+/// name, then its value.
+priv fn push_tables(mut out: std.bytes.Bytes, layer: rhumb_tile.Layer, words: rhumb_tile.Words) -> Vec<Vec<u64>> {
+    let tags: Vec<Vec<u64>> = Vec.filled(layer.shapes.features.len(), [])
+    let known: std.BTreeMap<(u64, u64), u64> = std.BTreeMap.new()
+    let name: u64 = 0
+    for columns in layer.columns {
+        for column in columns.list {
+            mvt.push_str_field(mut out, 3, words.text(column.name))
+            for row in 0..column.cells.len() {
+                let .Some((value, key)) = value_of(column.cells[row], words) else { continue }
+                let number: u64 = known.get_cloned(key) ?? known.len()
+                if number == known.len() {
+                    known.insert(key, number)
+                    let message = std.bytes.Bytes.new()
+                    mvt.push_value(mut message, value)
+                    mvt.push_bytes_field(mut out, 4, message.view_of())
+                }
+                tags[row].push(name)
+                tags[row].push(number)
+            }
+            name += 1
+        }
+    }
+    tags
+}
+
+/// The value in a cell, with a key that no other value has.
+priv fn value_of(cell: rhumb_tile.Cell, words: rhumb_tile.Words) -> Option<(mvt.Value, (u64, u64))> {
+    match cell {
+        .Nothing => .None,
+        .Text(word) => .Some((.String(words.text(word).to_owned()), (0, word))),
+        .Number(n) => .Some((exact_number(n), (1, std.f64.to_bits(n)))),
+        .Flag(b) => .Some((.Bool(b), (2, if b { 1 } else { 0 }))),
+    }
+}
+
+const NEGATIVE_ZERO: u64 = 1 << 63
+
+/// Every whole number from here on is too large for 64 bits, and those below the other one are too small.
+const TOO_LARGE: f64 = 18446744073709551616.0
+const SMALLEST: f64 = -9223372036854775808.0
+
+/// The value of a number, down to its last digit.
+priv fn exact_number(n: f64) -> mvt.Value {
+    if std.f64.to_bits(n) == NEGATIVE_ZERO { return .Double(n) }
+    if n == std.f64.floor(n) {
+        if n >= 0.0 && n < TOO_LARGE { return mvt.whole_value(n.to_u64()) }
+        if n < 0.0 && n >= SMALLEST { return .Sint(n.to_i64()) }
+        return .Double(n)
+    }
+    mvt.number_value(n)
+}
+
+priv fn push_feature(mut out: std.bytes.Bytes, layer: rhumb_tile.Layer, i: u64, tags: [u64]) {
+    let feature: rhumb_tile.Feature = layer.shapes.features[i]
+    mvt.push_uint_field(mut out, 3, feature.kind)
+    if tags.len() > 0 {
+        let numbers = std.bytes.Bytes.new()
+        for t in tags { mvt.push_varint(mut numbers, t) }
+        mvt.push_bytes_field(mut out, 2, numbers.view_of())
+    }
+    if i < layer.ids.len() && layer.ids[i] != 0 { mvt.push_uint_field(mut out, 1, layer.ids[i]) }
+    let steps = std.bytes.Bytes.new()
+    push_shape(mut steps, layer.shapes, feature)
+    if !steps.is_empty() { mvt.push_bytes_field(mut out, 4, steps.view_of()) }
+}
+
+/// Every part starts with a move. Points that follow each other share one.
+priv fn push_shape(mut out: std.bytes.Bytes, shapes: rhumb_tile.Shapes, feature: rhumb_tile.Feature) {
+    let cursor = rhumb_tile.Point { x: 0, y: 0 }
+    let at: u64 = feature.parts.start
+    while at < feature.parts.end {
+        let part: rhumb_tile.Part = shapes.parts[at]
+        let points: [rhumb_tile.Point] = shapes.points_of(part)
+        let next: u64 = at + 1
+        if feature.kind == rhumb_tile.POINT && is_dot(part) {
+            while next < feature.parts.end && is_dot(shapes.parts[next]) { next += 1 }
+        }
+        if points.len() > 0 {
+            push_command(mut out, MOVE_TO, next - at)
+            for i in at..next { push_points(mut out, shapes.points_of(shapes.parts[i])[0..1], mut cursor) }
+            if points.len() > 1 {
+                push_command(mut out, LINE_TO, points.len() - 1)
+                push_points(mut out, points[1..points.len()], mut cursor)
+            }
+            if part.closed { push_command(mut out, CLOSE_PATH, 1) }
+        }
+        at = next
+    }
+}
+
+priv fn is_dot(part: rhumb_tile.Part) -> bool { part.points.len() == 1 && !part.closed }
+
+priv fn push_command(mut out: std.bytes.Bytes, id: u64, count: u64) { mvt.push_varint(mut out, id | count << 3) }
+
+/// Adds each point as the distances from the one before.
+priv fn push_points(mut out: std.bytes.Bytes, points: [rhumb_tile.Point], mut cursor: rhumb_tile.Point) {
+    for p in points {
+        mvt.push_varint(mut out, mvt.zigzag(p.x - cursor.x))
+        mvt.push_varint(mut out, mvt.zigzag(p.y - cursor.y))
+        cursor = p
+    }
+}

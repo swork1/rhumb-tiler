@@ -1,0 +1,36 @@
+namespace rhumb
+
+/// The layer as a vector tile, read into a layer again.
+fn there_and_back(layer: rhumb_tile.Layer, mut words: rhumb_tile.Words) -> rhumb_tile.Layer fails { Unfit } {
+    let out = std.bytes.Bytes.new()
+    push_layer(mut out, layer, words)
+    read_tile(out.view_of(), AT, mut words)?.layers[0].clone()
+}
+
+test "shapes and numbers that are rare come back too" {
+    let words = rhumb_tile.Words.new()
+    let shapes = rhumb_tile.Shapes.new()
+    shapes.points = [rhumb_tile.Point { x: i * i, y: -i } for i in 0i64..12]
+    // Two dots, a ring that is open and one that is closed, then something of an unknown kind.
+    for (start, end, closed) in [(0u64, 1u64, false), (1, 2, false), (2, 5, false), (5, 8, true), (8, 12, false)] {
+        shapes.parts.push(rhumb_tile.Part { points: rhumb_tile.Run { start, end }, closed, role: .Outline })
+    }
+    let none = rhumb_tile.Run { start: 0, end: 0 }
+    for (kind, start, end) in [(rhumb_tile.POINT, 0u64, 2u64), (rhumb_tile.AREA, 2, 4), (0, 4, 5), (2, 5, 5)] {
+        shapes.features.push(rhumb_tile.Feature { kind, parts: rhumb_tile.Run { start, end }, triangles: none, parent: .None })
+    }
+    let cells: Vec<rhumb_tile.Cell> = [.Number(3458764513820540928.0), .Number(-9223372036854775808.0), .Number(0.1), .Number(1e300)]
+    let others: Vec<rhumb_tile.Cell> = [.Text(words.number("x")), .Nothing, .Flag(false), .Text(words.number("x"))]
+    let layer = rhumb_tile.Layer {
+        name: words.number("l"), extent: 512, version: 1, grows: false, shapes, ids: [std.u64.MAX, 0, 1, 0],
+        columns: [
+            rhumb_tile.Columns { source: .Drawing, list: [rhumb_tile.Column { name: words.number("n"), cells: cells.clone() }] },
+            rhumb_tile.Columns { source: .Other, list: [rhumb_tile.Column { name: words.number("o"), cells: others.clone() }] },
+        ],
+    }
+    let back: rhumb_tile.Layer = there_and_back(layer, mut words)?
+    assert back.name == layer.name && back.extent == 512 && back.version == 1 && back.ids == layer.ids
+    assert back.shapes.points == layer.shapes.points && back.shapes.parts == layer.shapes.parts && back.shapes.features == layer.shapes.features
+    let list: Vec<rhumb_tile.Column> = back.columns[0].list.clone()
+    assert list.len() == 2 && list[0].name == words.number("n") && list[0].cells == cells && list[1].cells == others
+}

@@ -1,0 +1,10 @@
+/// What a map says about itself.
+namespace rhumb
+
+pub struct About {
+    pub min_zoom: u8,
+    pub max_zoom: u8,
+    pub name: Option<str>,
+    /// What a viewer must show.
+    pub credit: Option<str>,
+}
