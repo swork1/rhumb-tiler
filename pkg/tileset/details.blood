@@ -1,0 +1,26 @@
+/// The options for what a viewer of a Rhumb Tile map can load later.
+namespace tileset
+
+/// What the names of these options start with. Tippecanoe has none of them.
+const RHUMB: str = "--rhumb-"
+
+/// Applies one of these options, by its long name.
+pub fn Output.set_details(mut o: Output, name: str, value: str) fails { command.Stop } {
+    match name {
+        "rhumb-first" => o.details.first.push(value.clone()),
+        "rhumb-later" => o.details.later.push(value.clone()),
+        _ => for code in value.split(",") {
+            if !rhumb.is_language(code) { fail command.usage("--$name needs language codes with commas between them, such as de,fr") }
+            if !o.details.languages.contains(code) { o.details.languages.push(code.clone()) }
+        },
+    }
+    if o.details.languages.len() > rhumb.LANGUAGES_MOST { fail command.usage("a Rhumb Tile map can have at most ${rhumb.LANGUAGES_MOST} languages") }
+    if o.details.first.len() > 0 && o.details.later.len() > 0 { fail command.usage("Options ${RHUMB}first and ${RHUMB}later cannot be used together") }
+}
+
+/// Stops if there are such options for a tileset that has no use for them.
+fn Output.check_details(o: Output) fails { command.Stop } {
+    let d: rhumb.Details = o.details.clone()
+    if o.format() == .Rhumb || d.first.len() + d.later.len() + d.languages.len() == 0 { return }
+    fail command.usage("Options that start with $RHUMB are only for an output that ends in .rhumb")
+}

@@ -1,0 +1,11 @@
+namespace rhumb
+
+test "attributes go to their language first, then with the shapes or later" {
+    let usual = Details {}
+    assert usual.source_of("name:de") == .Drawing
+    let some = Details { first: ["name", "name:es"], languages: ["de", "no"], ..Details {} }
+    let names: [str; 8] = ["name", "name:es", "name:de", "official_name_no", "description:no", "road_no", "name:de-AT", "class"]
+    assert [some.source_of(n) for n in names] == [.Drawing, .Drawing, .Language(0), .Language(1), .Language(1), .Other, .Other, .Other]
+    let most = Details { later: ["notes"], ..Details {} }
+    assert most.source_of("notes") == .Other && most.source_of("name") == .Drawing
+}

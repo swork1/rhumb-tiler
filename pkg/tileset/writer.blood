@@ -64,7 +64,7 @@ priv fn Writer.start(mut w: Writer, compressed: bool) needs { std.sys.Fs } fails
     match w.output.format() {
         .Folder => w.folders.push(folder.Writer.create(w.output.path)?),
         .Pmtiles => w.archives.push(pmtiles.write.Writer.create(w.output.path, compressed)?),
-        .Rhumb => w.maps.push(rhumb.write.Writer.create(w.output.path)?),
+        .Rhumb => w.maps.push(rhumb.write.Writer.create(w.output.path, w.output.details)?),
         .Mbtiles => w.databases.push(if w.adds { mbtiles.Writer.extend(w.output.path)? } else { mbtiles.Writer.create(w.output.path)? }),
     }
 }

@@ -15,7 +15,7 @@ const ABOUT: rhumb.About = rhumb.About { min_zoom: 0, max_zoom: 1, name: .None, 
 
 /// Writes some tiles, and finishes the map or not.
 fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError, rhumb.Unfit } {
-    let w = Writer.create("/m.rhumb")?
+    let w = Writer.create("/m.rhumb", rhumb.Details {})?
     defer Writer.close(move w)
     w.add_tile(geo.TileId { z: 1, x: 1, y: 1 }, tile_at(3).view_of())?
     w.add_tile(geo.TileId { z: 1, x: 0, y: 0 }, [9])?
@@ -51,7 +51,7 @@ test "there is no map until it is finished" {
 
 test "a tile that does not fit is named" {
     provide { std.sys.MemFs } {
-        let w = Writer.create("/m.rhumb")?
+        let w = Writer.create("/m.rhumb", rhumb.Details {})?
         defer Writer.close(move w)
         w.add_tile(geo.TileId { z: 1, x: 0, y: 1 }, [9])?
         let said: str = try {

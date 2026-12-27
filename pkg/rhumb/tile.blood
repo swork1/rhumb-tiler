@@ -17,13 +17,14 @@ const EXACT: u64 = 1 << 53
 
 pub fn place_of(at: geo.TileId) -> rhumb_tile.Place { rhumb_tile.Place { z: at.z.to_u64(), x: at.x.to_u64(), y: at.y.to_u64() } }
 
-/// The vector tile `data`, packed or not, with its names and texts as numbers in `words`.
-pub fn read_tile(data: [u8], at: geo.TileId, mut words: rhumb_tile.Words) -> rhumb_tile.Tile fails { Unfit } {
+/// The vector tile `data`, packed or not, with its names and texts as numbers in `words`. Its attributes go
+/// where `details` says.
+pub fn read_tile(data: [u8], at: geo.TileId, details: Details, mut words: rhumb_tile.Words) -> rhumb_tile.Tile fails { Unfit } {
     try {
         let unpacked: Vec<u8> = if mvt.is_packed(data) { mvt.unpack(data)? } else { [] }
         let tile: [u8] = if mvt.is_packed(data) { unpacked.view_of() } else { data }
         let layers: Vec<rhumb_tile.Layer> = []
-        for stored in mvt.read_layers(tile)? { layers.push(read_layer(tile, stored, mut words)?) }
+        for stored in mvt.read_layers(tile)? { layers.push(read_layer(tile, stored, details, mut words)?) }
         rhumb_tile.Tile { place: place_of(at), layers }
     } catch {
         mvt.Damaged {} => fail Unfit { at: .Some(at), why: "it is damaged" }
@@ -33,7 +34,7 @@ pub fn read_tile(data: [u8], at: geo.TileId, mut words: rhumb_tile.Words) -> rhu
 
 priv fn unfit(why: str) -> Unfit { Unfit { at: .None, why: why.clone() } }
 
-priv fn read_layer(tile: [u8], stored: mvt.StoredLayer, mut words: rhumb_tile.Words) -> rhumb_tile.Layer fails { Unfit, mvt.Damaged } {
+priv fn read_layer(tile: [u8], stored: mvt.StoredLayer, details: Details, mut words: rhumb_tile.Words) -> rhumb_tile.Layer fails { Unfit, mvt.Damaged } {
     let shapes = rhumb_tile.Shapes.new()
     let ids: Vec<u64> = []
     let table = Table { names: [], cells: [], column_of: [], columns: [] }
@@ -54,8 +55,20 @@ priv fn read_layer(tile: [u8], stored: mvt.StoredLayer, mut words: rhumb_tile.Wo
         grows: false,
         shapes,
         ids,
-        columns: [rhumb_tile.Columns { source: .Drawing, list: table.columns }],
+        columns: in_parts(move table.columns, details, words),
     }
+}
+
+/// The columns by the part of the map that they go to.
+priv fn in_parts(move columns: Vec<rhumb_tile.Column>, details: Details, words: rhumb_tile.Words) -> Vec<rhumb_tile.Columns> {
+    let parts: Vec<rhumb_tile.Columns> = []
+    for column in move columns {
+        let source: rhumb_tile.Source = details.source_of(words.text(column.name))
+        let at: u64 = parts.find_index({ p => p.source == source }) ?? parts.len()
+        if at == parts.len() { parts.push(rhumb_tile.Columns { source, list: [] }) }
+        parts[at].list.push(move column)
+    }
+    parts
 }
 
 priv fn text_at(tile: [u8], text: mvt.Span) -> str fails { Unfit } {
