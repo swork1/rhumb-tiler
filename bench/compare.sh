@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Times our programs against Tippecanoe on large made-up data, with bench/compare/. See its options with --help.
-# Usage: bench/compare.sh [--size small|medium|large] [--runs N] [--save] [--summary FILE] [TEST...]
+# Usage: bench/compare.sh [--size small|medium|large] [--runs N] [--save] [--summary FILE] [--rhumb] [TEST...]
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 quietly() { local said; said=$("$@" 2>&1) || { printf '%s\n' "$said" | tail -20 >&2; exit 1; }; }

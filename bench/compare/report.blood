@@ -72,11 +72,12 @@ pub fn markdown(results: [Compared], at: Setting) -> str {
         "- **Method:** both programs ran in turn on the same made-up data with the same options, ${at.runs} times each. The fastest run counts, and only if both made the same tiles.",
         "- **Tests marked \\*:** some tiles differ, for a reason that we chose. Tippecanoe simplifies very large tiles twice, and we do it once. Our compression also gives slightly other sizes, so slightly other features fit in a tile with a size limit. Without these two, every tile was the same.",
     ])
-    for r in results {
-        lines.push("- **${r.trial.name}:** ${with_commas(r.trial.count(at.size))} ${r.trial.kind}, `${r.trial.options}`")
-    }
+    for r in results { lines.push(about_test(r.trial, at.size)) }
     lines.push("")
     std.text.join(lines, "\n")
 }
 
-priv fn megabytes(t: Taken) -> str { "${with_commas(t.memory.round().to_u64())} MB" }
+/// What a test reads, and its options.
+fn about_test(t: SpeedTest, size: Size) -> str { "- **${t.name}:** ${with_commas(t.count(size))} ${t.kind}, `${t.options}`" }
+
+fn megabytes(t: Taken) -> str { "${with_commas(t.memory.round().to_u64())} MB" }

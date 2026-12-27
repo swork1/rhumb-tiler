@@ -40,6 +40,8 @@ jobs:
             tests: oversized-tiles many-attributes
           - about: Finished tiles
             tests: join decode
+          - about: Rhumb Tile maps
+            tests: --rhumb one-file dense-points long-lines tiny-polygons many-attributes join
     steps:
       - name: Check out the repository
         run: git clone -q "$REPO_URL" . && git checkout -q --detach "$SHA"
