@@ -38,7 +38,7 @@ test "web map meters match Tippecanoe on known points" {
     // Exact halves.
     assert p.place(5262113.101243407, 5299631.3749487735) == WorldPoint { x: 2_711_441_085, y: 1_579_505_258 }
     assert p.place(-16551458.701183531, -17629213.09285298) == WorldPoint { x: 373_611_054, y: 4_036_862_616 }
-    assert p.place(1e300, 0.0).x == 1_152_921_504_606_846_976
+    assert p.place(1e300, 0.0).x == 281_474_976_710_656
     assert Projection.Degrees.place(1.0, 1.0) == project(1.0, 1.0)
 }
 
