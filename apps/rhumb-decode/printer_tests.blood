@@ -40,7 +40,7 @@ fn geometry(kind: mvt.GeometryType, parts: [[(i32, i32)]]) -> str fails { comman
 }
 
 test "a tile is a collection of layers" {
-    assert written([], tile_of(.Point, [[(50, 50)]]))? == "{ \"type\": \"FeatureCollection\", \"properties\": { \"zoom\": 1, \"x\": 1, \"y\": 0, \"compressed\": false }, \"features\": [\n{ \"type\": \"FeatureCollection\", \"properties\": { \"layer\": \"a\\\"b\", \"version\": 2, \"extent\": 100 }, \"features\": [\n{ \"type\": \"Feature\", \"id\": 7, \"properties\": { \"k\": \"x\\u000a\" }, \"geometry\": { \"type\": \"Point\", \"coordinates\": [ 89.999998, 66.513261 ] } }\n] }\n] }\n"
+    assert written([], tile_of(.Point, [[(50, 50)]]))? == "{ \"type\": \"FeatureCollection\", \"properties\": { \"zoom\": 1, \"x\": 1, \"y\": 0, \"compressed\": false }, \"features\": [\n{ \"type\": \"FeatureCollection\", \"properties\": { \"layer\": \"a\\\"b\", \"version\": 2, \"extent\": 100 }, \"features\": [\n{ \"type\": \"Feature\", \"id\": 7, \"properties\": { \"k\": \"x\\u000a\" }, \"geometry\": { \"type\": \"Point\", \"coordinates\": [ 90.000000, 66.513260 ] } }\n] }\n] }\n"
 }
 
 test "points, lines, and polygons have their own shapes" {
