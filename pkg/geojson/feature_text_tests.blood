@@ -46,3 +46,17 @@ test "InWorld preserves fractional units for non-power-of-two extent" {
     expected.push_str(" ]")
     assert std.text.from_utf8_lossy(out.view_of()) == std.text.from_utf8_lossy(expected.view_of())
 }
+
+test "non-finite number attributes are written as JSON null" {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    let first: bool = true
+    push_attribute(mut out, b"a", .Number(std.f64.INFINITY), b"", mut first)
+    push_attribute(mut out, b"b", .Number(-std.f64.INFINITY), b"", mut first)
+    push_attribute(mut out, b"c", .Number(std.f64.NAN), b"", mut first)
+    push_attribute(mut out, b"d", .Number(1.5), b"", mut first)
+    out.push_str(" }")
+    assert std.text.from_utf8_lossy(out.view_of()) == "{ \"a\": null, \"b\": null, \"c\": null, \"d\": 1.5 }"
+    let parsed = try std.json.Doc.parse_bytes(out.view_of())
+    assert parsed.is_ok()
+}

@@ -44,5 +44,5 @@ fn counts_of(z: LeftOut) -> [u64; 9] {
 
 /// How low zooms were thinned out.
 fn decisions(t: build.Thinning, multiplier: u64) -> str {
-    "{\"basezoom\":${t.base},\"droprate\":${mvt.float_text(t.rate)},\"retain_points_multiplier\":$multiplier}"
+    "{\"basezoom\":${t.base},\"droprate\":${mvt.json_float_text(t.rate)},\"retain_points_multiplier\":$multiplier}"
 }

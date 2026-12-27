@@ -94,3 +94,40 @@ test "layers and attributes with the same name once cut share their statistics" 
     let a = stats[0].attributes[0].clone()
     assert a.name == long && a.count == 2 && a.min == 0.0 && a.max == 1.0
 }
+
+test "non-finite numbers do not poison min and max stats and serialize as null" {
+    let a = Attribute.new("x", StatLimits.usual().remembered())
+    a.add(.Double(std.f64.NAN))
+    a.add(.Double(std.f64.INFINITY))
+    a.add(.Double(-std.f64.INFINITY))
+    assert !a.finish(100).has_min
+
+    a.add(.Double(2.0))
+    a.add(.Double(10.0))
+    let s = a.finish(100)
+    assert s.has_min && s.min == 2.0 && s.max == 10.0
+    for v in s.values {
+        match v {
+            .Number(text) => assert text != "nan" && text != "inf" && text != "-inf",
+            _ => assert false,
+        }
+    }
+
+    let b = Attribute.new("x", StatLimits.usual().remembered())
+    b.add(.Double(std.f64.NAN))
+    let c = Attribute.new("x", StatLimits.usual().remembered())
+    c.add(.Double(5.0))
+    b.absorb(c)
+    let absorbed = b.finish(100)
+    assert absorbed.has_min && absorbed.min == 5.0 && absorbed.max == 5.0
+
+    let kinds = KindCounts.new()
+    kinds.add(.Point)
+    let layer = Layer { name: "pts", description: "", minzoom: 0, maxzoom: 0, kinds, attributes: [a] }
+    let bounds = Bounds { min_lon: 0.0, min_lat: 0.0, max_lon: 0.0, max_lat: 0.0 }
+    let summary_text: str = json(describe([layer], Rules { descriptions: [], limits: StatLimits.usual() }, bounds, bounds, Center { lon: 0.0, lat: 0.0, zoom: 0 }, 0))
+    assert summary_text.contains("\"values\":[10,2,null]")
+    assert summary_text.contains("\"min\":2,\"max\":10")
+    let parsed = try std.json.Doc.parse_bytes(std.bytes.of_str(summary_text))
+    assert parsed.is_ok()
+}

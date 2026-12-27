@@ -38,5 +38,5 @@ priv fn push_json(mut out: std.bytes.Bytes, value: std.json.Value) {
 priv fn number_text(text: str) -> str {
     if (try std.num.parse_i64(text)).ok() is .Some(n) && n != 0 { return text.clone() }
     if (try std.num.parse_u64(text)).ok() is .Some(n) && n != 0 { return text.clone() }
-    mvt.float_text((try std.num.parse_f64(text)).ok() ?? 0.0)
+    mvt.json_float_text((try std.num.parse_f64(text)).ok() ?? 0.0)
 }

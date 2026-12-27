@@ -68,6 +68,12 @@ struct Generated {
     k: i32,
 }
 
+/// Formats a double for JSON, writing non-finite values as `null`.
+pub fn json_float_text(x: f64) -> str {
+    if !x.is_finite() { return "null" }
+    float_text(x)
+}
+
 pub fn float_text(x: f64) -> str {
     if x == 0.0 { return "0" }
     if x != x { return "nan" }

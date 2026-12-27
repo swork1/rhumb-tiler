@@ -134,10 +134,14 @@ pub fn Attribute.add(mut a: Attribute, value: mvt.Value) {
 pub fn Attribute.add_written(mut a: Attribute, value: mvt.Value, text: str) {
     a.seen = true
     if value.number() is .Some(d) {
-        if !a.has_min || d < a.min { a.min = d }
-        if !a.has_min || d > a.max { a.max = d }
-        a.has_min = true
-        a.keep(text, .Number)
+        if d.is_finite() {
+            if !a.has_min || d < a.min { a.min = d }
+            if !a.has_min || d > a.max { a.max = d }
+            a.has_min = true
+            a.keep(text, .Number)
+        } else {
+            a.keep("null", .Number)
+        }
         return
     }
     a.keep(text, if value is .Bool(_) { .Flag } else { .Text })
@@ -145,7 +149,7 @@ pub fn Attribute.add_written(mut a: Attribute, value: mvt.Value, text: str) {
 
 /// Adds what another attribute has seen.
 pub fn Attribute.absorb(mut a: Attribute, other: Attribute) {
-    if other.has_min {
+    if other.has_min && other.min.is_finite() && other.max.is_finite() {
         if !a.has_min || other.min < a.min { a.min = other.min }
         if !a.has_min || other.max > a.max { a.max = other.max }
         a.has_min = true
@@ -211,7 +215,9 @@ fn Attribute.finish(a: Attribute, listed: u64) -> AttributeStats {
     let values: Vec<StatValue> = []
     // As in Tippecanoe, there is a range only if one of the values kept is a number.
     let has_min: bool = false
-    for e in a.entries { if e.kind == .Number { has_min = true } }
+    if a.has_min {
+        for e in a.entries { if e.kind == .Number { has_min = true } }
+    }
     for e in a.entries {
         if values.len() == listed { break }
         if utf16_len(e.text) > LONGEST { continue }
