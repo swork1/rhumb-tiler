@@ -38,12 +38,14 @@ fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Clock, std.sys.Env,
     o.output.check()?
     o.output.clear()?
     range = write_tileset(o, mut features, range, words)?
-    let missing: build.Missing = features.missing(range)
-    if missing.thinned_out > 0 {
-        std.sys.Stdio.eprintln("Thinned out ${missing.thinned_out} of ${features.len()} features at every zoom they could be at. A base zoom (-B) within their zooms keeps them.")
-    }
-    if missing.out_of_range > 0 {
-        std.sys.Stdio.eprintln("Left out ${missing.out_of_range} of ${features.len()} features, because their own \"minzoom\" and \"maxzoom\" leave no zoom from -Z${range.min} to -z${range.max}.")
+    if !o.quiet {
+        let missing: build.Missing = features.missing(range)
+        if missing.thinned_out > 0 {
+            std.sys.Stdio.eprintln("Thinned out ${missing.thinned_out} of ${features.len()} features at every zoom they could be at. A base zoom (-B) within their zooms keeps them.")
+        }
+        if missing.out_of_range > 0 {
+            std.sys.Stdio.eprintln("Left out ${missing.out_of_range} of ${features.len()} features, because their own \"minzoom\" and \"maxzoom\" leave no zoom from -Z${range.min} to -z${range.max}.")
+        }
     }
 }
 
@@ -185,7 +187,7 @@ priv fn write_zooms(o: Options, mut features: build.Features, range: build.ZoomR
     while zooms.len() <= all.max.to_u64() { zooms.push(.None) }
     progress.end()
     w.finish(metadata_rows(o, build.summarize(features, fullest, shown), zooms, words))?
-    tell_reduced(zooms)
+    if !o.quiet { tell_reduced(zooms) }
     if shown.max > range.max && !o.quiet {
         std.sys.Stdio.eprintln("Added zooms up to ${shown.max}, because tiles at zoom ${range.max} left out or merged features.")
     }
