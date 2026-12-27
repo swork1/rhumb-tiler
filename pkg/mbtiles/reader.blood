@@ -4,6 +4,9 @@ namespace mbtiles
 /// Highest zoom whose tile numbers fit in 32 bits.
 const HIGHEST_ZOOM: i64 = 31
 
+/// The view in files from Planetiler, with single spaces.
+const PLANETILER_VIEW: str = "CREATE VIEW tiles AS select tiles_shallow.zoom_level as zoom_level, tiles_shallow.tile_column as tile_column, tiles_shallow.tile_row as tile_row, tiles_data.tile_data as tile_data from tiles_shallow join tiles_data on tiles_shallow.tile_data_id = tiles_data.tile_data_id"
+
 /// The place of one tile. `y` counts from the north.
 @derive(Copy, Eq)
 pub struct Place {
@@ -17,25 +20,42 @@ pub struct Impossible {
     pub row: str,
 }
 
+/// Where a file has its tiles. When `tiles` is a view that joins two tables, those are read instead, because bsqlite
+/// takes time for the view which grows with the square of the number of tiles, even to find one.
+@derive(Copy, Eq)
+priv enum Layout {
+    /// In `tiles`.
+    Single,
+    /// In `map` and `images`, as from Tippecanoe and this program.
+    Images,
+    /// In `tiles_shallow` and `tiles_data`, as from Planetiler.
+    Shallow,
+}
+
 /// An MBTiles file being read. `close` it on every path, or the compiler objects.
 pub linear struct Reader {
     db: bsqlite.Database,
-    /// Whether `tiles` is the usual view that joins `map` to `images`. bsqlite takes time for that which
-    /// grows with the square of the number of tiles, even to find one, so those tables are read instead.
-    joined: bool,
+    layout: Layout,
 }
 
 pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { bsqlite.Error } {
-    let r = Reader { db: bsqlite.Database.open(path)?, joined: false }
+    let r = Reader { db: bsqlite.Database.open(path)?, layout: .Single }
     errdefer Reader.close(move r)
-    let view: Option<bsqlite.OwnedVal> = r.first("SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'tiles' AND sql = ?", [bsqlite.OwnedVal.text(CREATE_TILES_VIEW)])?
-    r.joined = view is .Some(_)
+    let view: Option<bsqlite.OwnedVal> = r.first("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'tiles'", [])?
+    if view is .Some(.Text(sql)) { r.layout = layout_of(std.text.from_utf8_lossy(sql.view_of())) }
     r
 }
 
+/// Which tables a view joins. How it is spaced does not matter.
+priv fn layout_of(view: str) -> Layout {
+    if view == CREATE_TILES_VIEW { .Images } else if words_of(view) == words_of(PLANETILER_VIEW) { .Shallow } else { .Single }
+}
+
+priv fn words_of(text: str) -> Vec<str> { [w.clone() for w in text.split_whitespace()] }
+
 /// Every tile by zoom, then column, then from south to north, which is the order of the rows.
 pub fn Reader.places(mut r: Reader) -> Vec<Place> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
-    let source: str = if r.joined { "map" } else { "tiles" }
+    let source: str = match r.layout { .Single => "tiles", .Images => "map", .Shallow => "tiles_shallow" }
     // Sorted here, because bsqlite stops with an error when it has to sort a few hundred thousand rows.
     let places: Vec<Place> = []
     let rows = r.db.prepare("SELECT zoom_level, tile_column, tile_row FROM $source")?
@@ -51,12 +71,17 @@ pub fn Reader.places(mut r: Reader) -> Vec<Place> needs { std.sys.Fs } fails { b
 pub fn Reader.tile(mut r: Reader, at: Place) -> Option<Vec<u8>> needs { std.sys.Fs } fails { bsqlite.Error } {
     let zoom = bsqlite.OwnedVal.Int(at.z.to_i64())
     let place: Vec<bsqlite.OwnedVal> = [zoom.clone(), bsqlite.OwnedVal.Int(at.x.to_i64()), bsqlite.OwnedVal.Int(tms_row(at.z, at.y).to_i64())]
-    let data: Option<bsqlite.OwnedVal> = if r.joined {
-        // One query with another inside it takes bsqlite a hundred times as long.
-        let id = r.first("SELECT tile_id FROM map WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)? ?? return .None
-        r.first("SELECT tile_data FROM images WHERE zoom_level = ? AND tile_id = ?", [move zoom, move id])?
-    } else {
-        r.first("SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)?
+    // One query with another inside it takes bsqlite a hundred times as long.
+    let data: Option<bsqlite.OwnedVal> = match r.layout {
+        .Single => r.first("SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)?,
+        .Images => {
+            let id = r.first("SELECT tile_id FROM map WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)? ?? return .None
+            r.first("SELECT tile_data FROM images WHERE zoom_level = ? AND tile_id = ?", [move zoom, move id])?
+        }
+        .Shallow => {
+            let id = r.first("SELECT tile_data_id FROM tiles_shallow WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)? ?? return .None
+            r.first("SELECT tile_data FROM tiles_data WHERE tile_data_id = ?", [move id])?
+        }
     }
     match move data {
         .Some(.Blob(bytes)) | .Some(.Text(bytes)) => .Some(move bytes),

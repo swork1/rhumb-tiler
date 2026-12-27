@@ -35,6 +35,26 @@ test "a plain table of tiles is read too" {
     }
 }
 
+test "the two tables of Planetiler are read, however their view is spaced" {
+    provide { std.sys.MemFs } {
+        let db = bsqlite.Database.open_writer("/t.mbtiles", "")?
+        defer bsqlite.Database.close(move db)
+        for sql in [
+            "CREATE TABLE tiles_shallow (zoom_level integer, tile_column integer, tile_row integer, tile_data_id integer, primary key(zoom_level,tile_column,tile_row)) without rowid",
+            "CREATE TABLE tiles_data (tile_data_id integer primary key, tile_data blob)",
+            PLANETILER_VIEW.replace(" from ", "\nfrom "),
+            "INSERT INTO tiles_data VALUES (7, x'0102'), (8, x'03')",
+            "INSERT INTO tiles_shallow VALUES (0, 0, 0, 8), (1, 1, 0, 7), (1, 1, 1, 7)",
+        ] { let _ = db.exec(sql)? }
+        assert places("/t.mbtiles")? == ["0/0/0", "1/1/1", "1/1/0"]
+        let r = Reader.open("/t.mbtiles")?
+        defer Reader.close(move r)
+        assert r.layout == .Shallow
+        assert r.tile(Place { z: 1, x: 1, y: 0 })? is .Some(data) && data == [1, 2]
+        assert r.tile(Place { z: 1, x: 0, y: 0 })? is .None
+    }
+}
+
 test "tiles are found by their place" {
     provide { std.sys.MemFs } {
         write_two(true)?
