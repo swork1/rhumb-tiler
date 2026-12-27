@@ -146,3 +146,19 @@ test "lines and polygons are thinned out only if asked, and one of each kind sta
     assert thinned_shapes(Thinned { lines: false, polygons: true })? == (5, 4)
     assert thinned_shapes(Thinned { lines: true, polygons: true })? == (3, 6)
 }
+
+test "points and polygons with a drop rate still count undrawn polygons, and clear them" {
+    let early = pt(10.0, 60.0)
+    early.settings.minzoom = .Some(0)
+    let dot = square_at(9.0, 50.0, 0.000001)
+    let fs = packed([early, dot, pt(100.0, -60.0), pt(105.0, -60.0)])
+    fs.style.tiny_mode = .Always
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 2, rate: 2.5 }, zooms(0, 2))
+    let z0 = place_features(mut fs, zooms(0, 2), 0)
+    assert z0.thinned_out == 2 && z0.polygons.undrawn.len() == 0
+    let tile = z0.next(fs) ?? fail NotFound {}
+    assert tile.layers[0].drawn.len() == 1
+    let z2 = place_features(mut fs, zooms(0, 2), 2)
+    assert z2.thinned_out == 0 && z2.polygons.undrawn.len() == 0
+}

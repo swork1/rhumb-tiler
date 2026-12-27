@@ -55,12 +55,14 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     let filtered: Filtered = features.filter_at(z)
     // If more points stay than the drop rate allows, each tile chooses them later.
     let thins: bool = !features.thins_in_tiles() && features.thins_at(z)
+    polygons.notes_undrawn = thins
     // Polygons are drawn first, because lines need to know where those cross the edges of tiles.
     let from_polygons: Vec<Placement> = []
     let goes_on: bool = place_polygons(mut polygons, features, mut from_polygons, mut looks, filtered)
     let next_polygon: u64 = 0
     let p = PointPlacer { z, detail: grids.drawn, thins, inner: if thins { Inner.new(features, z, looks) } else { Inner {} }, thinner: Thinner.new(features) }
     if thins { for l in polygons.undrawn { if !features.starts_itself(l.rank) { p.thinner.look(l) } } }
+    polygons.undrawn = []
     for i in 0..features.items.len() {
         let rank: u32 = i.to_u32()
         if p.inner.leaves_out(features.items[i].key) && features.is_thinned(rank, z) {
