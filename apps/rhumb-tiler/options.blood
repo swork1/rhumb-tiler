@@ -162,6 +162,7 @@ fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
         "postfilter" => o.postfilter = .Some(value.clone()),
         "projection" => o.projection = parse_projection(value)?,
         "force" => o.output.replace = true,
+        "rhumb-first" | "rhumb-later" | "rhumb-languages" => o.output.set_details(name, value)?,
         "allow-existing" => o.output.add = true,
         "quiet" => o.quiet = true,
         "no-progress-indicator" => if o.progress.shape == .Line { o.progress.shape = .Hidden },

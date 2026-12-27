@@ -1,7 +1,7 @@
 /// The options that this program has, with Tippecanoe's names and letters for them.
 namespace rhumb_join
 
-const CHOICES: [command.Choice; 38] = [
+const CHOICES: [command.Choice; 41] = [
     command.Choice { short: "o", name: "output", takes_value: true },
     command.Choice { short: "e", name: "output-to-directory", takes_value: true },
     command.Choice { short: "f", name: "force", takes_value: false },
@@ -40,6 +40,9 @@ const CHOICES: [command.Choice; 38] = [
     command.Choice { short: "", name: "tile-stats-attributes-limit", takes_value: true },
     command.Choice { short: "", name: "tile-stats-values-limit", takes_value: true },
     command.Choice { short: "", name: "tile-stats-sample-values-limit", takes_value: true },
+    command.Choice { short: "", name: "rhumb-first", takes_value: true },
+    command.Choice { short: "", name: "rhumb-later", takes_value: true },
+    command.Choice { short: "", name: "rhumb-languages", takes_value: true },
 ]
 
 pub struct Options {
@@ -162,6 +165,7 @@ fn add_listed(mut files: Vec<std.path.OsPath>, list: [u8]) {
 priv fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop } {
     match name {
         "force" => o.output.replace = true,
+        "rhumb-first" | "rhumb-later" | "rhumb-languages" => o.output.set_details(name, value)?,
         "overzoom" => o.overzooms = true,
         "buffer" => {
             let buffer: u64 = command.parse_whole(value, name)?

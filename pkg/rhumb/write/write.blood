@@ -26,13 +26,14 @@ priv struct Piece {
 /// A map being written. `close` it on every path, or the compiler objects.
 pub linear struct Writer {
     path: str,
+    details: rhumb.Details,
     waiting: spool.Spool,
     tiles: Vec<Waiting>,
 }
 
-/// Starts a map that will be at `path`. None of the files that it takes may be there yet.
-pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { std.sys.IoError } {
-    Writer { path: path.clone(), waiting: spool.Spool.create("$path$WAITING")?, tiles: [] }
+/// Starts a map that will be at `path`, with its attributes where `details` says. None of the files that it takes may be there yet.
+pub fn Writer.create(path: str, details: rhumb.Details) -> Writer needs { std.sys.Fs } fails { std.sys.IoError } {
+    Writer { path: path.clone(), details: details.clone(), waiting: spool.Spool.create("$path$WAITING")?, tiles: [] }
 }
 
 /// Stores one vector tile. Tiles can come in any order, but each only once.
@@ -54,6 +55,7 @@ pub fn Writer.finish(mut w: Writer, about: rhumb.About) needs { std.sys.Fs } fai
     let settings = rhumb_tile_writer.Settings.whole(about.min_zoom.to_u64(), about.max_zoom.to_u64())
     settings.name = about.name.clone()
     settings.credit = about.credit.clone()
+    settings.languages = w.details.languages.clone()
     let places: Vec<rhumb_tile.Place> = [rhumb.place_of(t.at) for t in w.tiles]
     let keys: Vec<u64> = [p.key() for p in places]
     let maker = start_map(settings, places)?
@@ -92,7 +94,7 @@ priv fn Writer.take(w: Writer, mut maker: rhumb_tile_writer.MapMaker, number: u6
         at = .Some(w.tiles[i].at)
         let data = std.bytes.Bytes.new()
         w.waiting.read(w.tiles[i].part, mut data)?
-        tiles.push(rhumb.read_tile(data.view_of(), w.tiles[i].at, mut words)?)
+        tiles.push(rhumb.read_tile(data.view_of(), w.tiles[i].at, w.details, mut words)?)
     }
     try {
         let sorted = rhumb_tile_writer.Tiles.sort(settings, words, move tiles)?

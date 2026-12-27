@@ -19,6 +19,8 @@ pub struct Output {
     pub replace: bool,
     /// Whether tiles may be added to those that are there, with `--allow-existing`.
     pub add: bool,
+    /// What a viewer of a Rhumb Tile map can load later.
+    pub details: rhumb.Details = rhumb.Details {},
 }
 
 /// What the tileset is to be.
@@ -65,8 +67,10 @@ fn Output.adds_to_file(o: Output) -> bool needs { std.sys.Fs } fails { std.sys.I
     o.add && !o.replace && o.format() == .Mbtiles && std.sys.Fs.exists(o.path)?
 }
 
-/// Stops if there is anything where the tileset goes, unless it may be replaced or added to.
+/// Stops if there is anything where the tileset goes, unless it may be replaced or added to, or if its options don't
+/// fit its format.
 pub fn Output.check(o: Output) needs { std.sys.Fs } fails { command.Stop } {
+    o.check_details()?
     let found: Vec<str> = o.old_files()?
     if o.replace || found.len() == 0 || (o.add && o.folder) { return }
     if o.add && found[0] == o.path && o.format() == .Mbtiles { return }

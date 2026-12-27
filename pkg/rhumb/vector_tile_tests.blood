@@ -4,7 +4,7 @@ namespace rhumb
 fn there_and_back(layer: rhumb_tile.Layer, mut words: rhumb_tile.Words) -> rhumb_tile.Layer fails { Unfit } {
     let out = std.bytes.Bytes.new()
     push_layer(mut out, layer, words)
-    read_tile(out.view_of(), AT, mut words)?.layers[0].clone()
+    read_tile(out.view_of(), AT, Details {}, mut words)?.layers[0].clone()
 }
 
 test "shapes and numbers that are rare come back too" {

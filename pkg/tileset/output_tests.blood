@@ -82,3 +82,24 @@ test "tiles are added to MBTiles but not to PMTiles" {
         assert (try at("/o.pmtiles", "add").check()) is .Err(_)
     }
 }
+
+/// What is wrong with these options for an output at `path`.
+fn complaint(path: str, options: [(str, str)]) -> str needs { std.sys.Fs } {
+    let o: Output = at(path, "")
+    try {
+        for (name, value) in options { o.set_details(name, value)? }
+        o.check()?
+        "fine"
+    } catch {
+        command.Stop { message, .. } => message.clone()
+    }
+}
+
+test "options for later details fit together, and are only for Rhumb Tile maps" {
+    provide { std.sys.MemFs } {
+        assert complaint("/o.rhumb", [("rhumb-later", "a"), ("rhumb-later", "b"), ("rhumb-languages", "de,pt-BR,de")]) == "fine"
+        assert complaint("/o.rhumb", [("rhumb-later", "a"), ("rhumb-first", "b")]).contains("cannot be used together")
+        assert complaint("/o.rhumb", [("rhumb-languages", "de, fr")]).contains("needs language codes")
+        assert complaint("/o.pmtiles", [("rhumb-first", "a")]).contains("only for an output that ends in .rhumb")
+    }
+}

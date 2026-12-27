@@ -1,0 +1,34 @@
+/// Which attributes a map has with its shapes, and which a viewer can load later.
+namespace rhumb
+
+pub const LANGUAGES_MOST: u64 = 256
+
+/// At first, every attribute is there with the shapes.
+pub struct Details {
+    /// If there are any, all other attributes come later.
+    pub first: Vec<str> = [],
+    pub later: Vec<str> = [],
+    /// The codes of the languages that are stored on their own, such as `de`.
+    pub languages: Vec<str> = [],
+}
+
+/// The part of the map that an attribute goes to.
+fn Details.source_of(d: Details, name: str) -> rhumb_tile.Source {
+    for i in 0..d.languages.len() { if is_in(name, d.languages[i]) { return .Language(i) } }
+    if d.later.contains(name) || (d.first.len() > 0 && !d.first.contains(name)) { .Other } else { .Drawing }
+}
+
+/// Whether an attribute is for this language, such as `name:de`, `description:de` or `name_de`. Without a colon it has
+/// to be a name, because `road_no` is not in Norwegian.
+priv fn is_in(attribute: str, language: str) -> bool {
+    attribute.ends_with(":$language") || attribute.ends_with("name_$language")
+}
+
+/// Whether a map can have a language with this code.
+pub fn is_language(code: str) -> bool {
+    if code.len() == 0 || code.len() > 35 { return false }
+    for c in std.bytes.of_str(code) {
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') { return false }
+    }
+    true
+}
