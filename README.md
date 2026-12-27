@@ -2,7 +2,7 @@
 
 # Rhumb Tiler
 
-A command-line program that turns map data into vector tiles: a map cut into small squares, so that a viewer only loads what it shows. It reads GeoJSON, FlatGeobuf, Geobuf, and CSV, and writes MBTiles, PMTiles, or a folder of tiles.
+A command-line program that turns map data into vector tiles: a map cut into small squares, so that a viewer only loads what it shows. It reads GeoJSON, FlatGeobuf, Geobuf, and CSV, and writes MBTiles, PMTiles, [Rhumb Tile](https://github.com/swork1/rhumb-tile) maps, or a folder of tiles.
 
 > **Pre-alpha.** Points, lines and polygons work, with Tippecanoe's options.
 
@@ -34,6 +34,20 @@ echo '{"type":"Feature","properties":{"name":"Café"},"geometry":{"type":"Point"
 ```
 
 For MBTiles, end the name of the map file in `.mbtiles` instead. For a folder of tiles, use `-e places`.
+
+### Rhumb Tile maps
+
+End the name in `.rhumb` for a [Rhumb Tile](https://github.com/swork1/rhumb-tile) map. `rhumb-join` also turns a map that you already have into one, such as an OpenStreetMap map in PMTiles from [Planetiler](https://github.com/onthegomap/planetiler):
+
+```sh
+.cache/bin/blood build rhumb_join.main -o .cache/bin/rhumb-join
+.cache/bin/rhumb-join --no-tile-size-limit -o places.rhumb places.pmtiles
+```
+
+- **The format is a draft.** Files made now may stop working when it changes.
+- The map has the same tiles as the other formats. If a tile has something that the format can't hold, the program says what and stops.
+- Of the metadata, only the zooms, the name and the attribution are kept.
+- These programs can't read the maps yet.
 
 ## Goals
 

@@ -1,0 +1,74 @@
+namespace rhumb
+
+const AT: geo.TileId = geo.TileId { z: 3, x: 1, y: 2 }
+
+/// A packed tile with one layer named `l`, which `draw` fills. Its attributes are named `a` and `b`.
+fn tile_of(layer: mvt.Layer) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    mvt.push_layer(mut out, layer, ["a", "b"])
+    let packer = mvt.Packer.new()
+    packer.pack(out.view_of())
+}
+
+fn encoded(value: mvt.Value) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    mvt.push_value(mut out, value)
+    out.into_vec()
+}
+
+fn at(x: i32, y: i32) -> geo.TilePoint { geo.TilePoint { x, y } }
+
+test "rows become columns, and shapes keep their parts" {
+    let layer = mvt.Layer.new("l", 512)
+    layer.start_feature(.Some(7), .Polygon)
+    layer.add_property(1, encoded(.String("x")).view_of())
+    layer.start_part()
+    for p in [at(0, 0), at(9, 0), at(9, 9)] { layer.add_point(p) }
+    layer.start_feature(.None, .Point)
+    layer.add_property(0, encoded(.Sint(-5)).view_of())
+    layer.add_property(1, encoded(.Bool(true)).view_of())
+    layer.start_part()
+    for p in [at(1, 2), at(3, 4)] { layer.add_point(p) }
+    let words = rhumb_tile.Words.new()
+    let tile: rhumb_tile.Tile = read_tile(tile_of(layer).view_of(), AT, mut words)?
+    assert tile.place == rhumb_tile.Place { z: 3, x: 1, y: 2 } && tile.layers.len() == 1
+    let l: rhumb_tile.Layer = tile.layers[0].clone()
+    assert words.text(l.name) == "l" && l.extent == 512 && l.version == 2 && l.ids == [7, 0]
+    let columns: Vec<rhumb_tile.Column> = l.columns[0].list.clone()
+    assert [words.text(c.name).to_owned() for c in columns] == ["b", "a"]
+    assert columns[0].cells[0] == .Text(words.number("x")) && columns[0].cells[1] == .Flag(true)
+    assert columns[1].cells[0] is .Nothing
+    assert columns[1].cells[1] == .Number(-5.0)
+    assert [p.closed for p in l.shapes.parts] == [true, false, false]
+    assert [p.points.len() for p in l.shapes.parts] == [3, 1, 1]
+    assert [f.parts.len() for f in l.shapes.features] == [1, 2]
+}
+
+/// Why a tile with a point that has these attributes does not fit.
+fn refusal(values: Vec<mvt.Value>) -> str {
+    let layer = mvt.Layer.new("l", 4096)
+    layer.start_feature(.None, .Point)
+    for v in values { layer.add_property(0, encoded(v).view_of()) }
+    layer.start_part()
+    layer.add_point(at(1, 1))
+    let words = rhumb_tile.Words.new()
+    try {
+        let _ = read_tile(tile_of(layer).view_of(), AT, mut words)?
+        "fine"
+    } catch {
+        Unfit { at: place, why } => if place == .Some(AT) { why } else { "no place" }
+    }
+}
+
+test "what would change in the map is refused" {
+    assert refusal([.Uint(1 << 53)]) == "fine" && refusal([.Uint(3 << 60)]) == "fine" && refusal([.Int(std.i64.MIN)]) == "fine"
+    assert refusal([.Uint((1 << 53) + 1)]).starts_with("the number 9007199254740993 has too many digits")
+    assert refusal([.Int(-9007199254740993)]).starts_with("the number -9007199254740993 has too many digits")
+    assert refusal([.Double(std.f64.INFINITY)]) == "it has an attribute that is not a finite number"
+    assert refusal([.Int(1), .Int(2)]) == "a feature has the attribute \"a\" twice"
+}
+
+test "a tile that breaks off is refused" {
+    let words = rhumb_tile.Words.new()
+    assert (try read_tile([26, 9, 1], AT, mut words)) is .Err(_)
+}

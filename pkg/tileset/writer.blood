@@ -9,6 +9,7 @@ pub linear struct Writer {
     // Only one of these has anything in it.
     databases: Vec<mbtiles.Writer>,
     archives: Vec<pmtiles.write.Writer>,
+    maps: Vec<rhumb.write.Writer>,
     folders: Vec<folder.Writer>,
 }
 
@@ -23,7 +24,7 @@ priv enum Step {
 /// Starts writing where `output` says, with tiles that are `compressed` with gzip or not. Call its `check` and
 /// `clear` first.
 pub fn Writer.create(output: Output, compressed: bool) -> Writer needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
-    let w = Writer { output: output.clone(), adds: false, databases: [], archives: [], folders: [] }
+    let w = Writer { output: output.clone(), adds: false, databases: [], archives: [], maps: [], folders: [] }
     errdefer Writer.give_up(move w)
     w.take(.Start, compressed)?
     w
@@ -45,11 +46,14 @@ priv fn Writer.take(mut w: Writer, move step: Step, compressed: bool) needs { st
         if step is .Start { w.start(compressed)? }
         else if w.databases.len() > 0 { to_database(mut w.databases[0], move step)? }
         else if w.archives.len() > 0 { to_archive(mut w.archives[0], move step)? }
+        else if w.maps.len() > 0 { to_map(mut w.maps[0], move step)? }
         else if w.folders.len() > 0 { to_folder(mut w.folders[0], move step)? }
     } catch {
         mbtiles.AlreadyThere { at } => fail command.Stop { status: command.BAD_DATABASE, message: "$path: tile ${at.z}/${at.x}/${at.y} is there already. Nothing was added." }
         mbtiles.NotOurs {} => fail command.Stop { status: command.BAD_DATABASE, message: "$path: --allow-existing can add only to a tileset that this program made. Nothing was added." }
         folder.AlreadyThere { path: file } => fail command.Stop { status: command.OUTPUT_EXISTS, message: "Can't write tile to already existing $file" }
+        rhumb.Unfit { at: .Some(at), why } => fail command.Stop { status: command.IMPOSSIBLE, message: "$path: can't store tile ${at.z}/${at.x}/${at.y}: $why" }
+        rhumb.Unfit { why, .. } => fail command.Stop { status: command.IMPOSSIBLE, message: "$path: can't store the map: $why" }
         std.sys.IoError { kind, path: file } => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: could not write the tileset: $file: ${kind.message()}" }
         _ => fail command.Stop { status: command.CANNOT_OPEN, message: "$path: could not write the tileset" }
     }
@@ -57,12 +61,11 @@ priv fn Writer.take(mut w: Writer, move step: Step, compressed: bool) needs { st
 
 priv fn Writer.start(mut w: Writer, compressed: bool) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.NotOurs, std.sys.IoError } {
     w.adds = w.output.adds_to_file()?
-    if w.output.folder {
-        w.folders.push(folder.Writer.create(w.output.path)?)
-    } else if w.output.is_pmtiles() {
-        w.archives.push(pmtiles.write.Writer.create(w.output.path, compressed)?)
-    } else {
-        w.databases.push(if w.adds { mbtiles.Writer.extend(w.output.path)? } else { mbtiles.Writer.create(w.output.path)? })
+    match w.output.format() {
+        .Folder => w.folders.push(folder.Writer.create(w.output.path)?),
+        .Pmtiles => w.archives.push(pmtiles.write.Writer.create(w.output.path, compressed)?),
+        .Rhumb => w.maps.push(rhumb.write.Writer.create(w.output.path)?),
+        .Mbtiles => w.databases.push(if w.adds { mbtiles.Writer.extend(w.output.path)? } else { mbtiles.Writer.create(w.output.path)? }),
     }
 }
 
@@ -84,6 +87,15 @@ priv fn to_archive(mut a: pmtiles.write.Writer, move step: Step) needs { std.sys
     }
 }
 
+priv fn to_map(mut m: rhumb.write.Writer, move step: Step) needs { std.sys.Fs } fails { std.sys.IoError, rhumb.Unfit } {
+    match move step {
+        .Start => {}
+        .Add(id, data) => m.add_tile(id, data.view_of())?,
+        .KeepFirst(count) => m.keep_first(count)?,
+        .Finish(rows) => m.finish(map_about(rows.view_of()))?,
+    }
+}
+
 priv fn to_folder(mut f: folder.Writer, move step: Step) needs { std.sys.Fs } fails { std.sys.IoError, folder.AlreadyThere } {
     match move step {
         .Start => {}
@@ -95,9 +107,10 @@ priv fn to_folder(mut f: folder.Writer, move step: Step) needs { std.sys.Fs } fa
 
 /// Ends the writing after `finish`.
 pub fn Writer.close(move w: Writer) needs { std.sys.Fs } {
-    let Writer { databases, archives, .. } = move w
+    let Writer { databases, archives, maps, .. } = move w
     for d in move databases { mbtiles.Writer.close(move d) }
     for a in move archives { pmtiles.write.Writer.close(move a) }
+    for m in move maps { rhumb.write.Writer.close(move m) }
 }
 
 /// Ends the writing, and takes out everything it wrote.

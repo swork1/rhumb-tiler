@@ -21,6 +21,17 @@ fn view_of(rows: [mbtiles.Entry]) -> pmtiles.View {
     }
 }
 
+/// What a Rhumb Tile map keeps of the metadata `rows`. The format has no place for the rest.
+fn map_about(rows: [mbtiles.Entry]) -> rhumb.write.About {
+    let view: pmtiles.View = view_of(rows)
+    let about = rhumb.write.About { min_zoom: view.min_zoom, max_zoom: view.max_zoom, name: .None, credit: .None }
+    for r in rows {
+        if r.name == "name" { about.name = .Some(r.value.clone()) }
+        if r.name == "attribution" { about.credit = .Some(r.value.clone()) }
+    }
+    about
+}
+
 /// The numbers in the row with this name, which have commas between them.
 priv fn numbers_in(rows: [mbtiles.Entry], name: str) -> Vec<f64> {
     let out: Vec<f64> = []

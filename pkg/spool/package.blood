@@ -1,0 +1,6 @@
+/// `spool`: a file that is written from front to back, and can be read back in any order.
+Package {
+    name: "spool"
+    caps: [.Fs]
+    deps: []
+}

@@ -1,4 +1,4 @@
-/// `tileset`: reads and writes tilesets of every kind: MBTiles, PMTiles, and folders.
+/// `tileset`: reads and writes tilesets of every kind: MBTiles, PMTiles, folders, and Rhumb Tile maps, which it only writes.
 Package {
     name: "tileset"
     caps: [.Clock, .Env, .Fs, .Stdio]
@@ -11,6 +11,8 @@ Package {
         Dep { name: "pmtiles", caps: [] },
         Dep { name: "pmtiles.read", caps: [.Fs] },
         Dep { name: "pmtiles.write", caps: [.Fs] },
+        Dep { name: "rhumb", caps: [] },
+        Dep { name: "rhumb.write", caps: [.Fs] },
         Dep { name: "summary", caps: [] },
     ]
 }

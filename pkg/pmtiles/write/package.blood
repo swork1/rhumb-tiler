@@ -2,5 +2,5 @@
 Package {
     name: "pmtiles.write"
     caps: [.Fs]
-    deps: [Dep { name: "geo" }, Dep { name: "pmtiles" }]
+    deps: [Dep { name: "geo" }, Dep { name: "pmtiles" }, Dep { name: "spool", caps: [.Fs] }]
 }
