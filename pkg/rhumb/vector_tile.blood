@@ -83,7 +83,7 @@ priv fn push_feature(mut out: std.bytes.Bytes, layer: rhumb_tile.Layer, i: u64, 
         for t in tags { mvt.push_varint(mut numbers, t) }
         mvt.push_bytes_field(mut out, 2, numbers.view_of())
     }
-    if i < layer.ids.len() && layer.ids[i] != 0 { mvt.push_uint_field(mut out, 1, layer.ids[i]) }
+    if i < layer.ids.len() && layer.ids[i] is .Some(id) { mvt.push_uint_field(mut out, 1, id) }
     let steps = std.bytes.Bytes.new()
     push_shape(mut steps, layer.shapes, feature)
     if !steps.is_empty() { mvt.push_bytes_field(mut out, 4, steps.view_of()) }

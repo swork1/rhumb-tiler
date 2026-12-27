@@ -22,7 +22,7 @@ test "shapes and numbers that are rare come back too" {
     let cells: Vec<rhumb_tile.Cell> = [.Number(3458764513820540928.0), .Number(-9223372036854775808.0), .Number(0.1), .Number(1e300)]
     let others: Vec<rhumb_tile.Cell> = [.Text(words.number("x")), .Nothing, .Flag(false), .Text(words.number("x"))]
     let layer = rhumb_tile.Layer {
-        name: words.number("l"), extent: 512, version: 1, grows: false, shapes, ids: [std.u64.MAX, 0, 1, 0],
+        name: words.number("l"), extent: 512, version: 1, grows: false, shapes, ids: [.Some(std.u64.MAX), .None, .Some(1), .Some(0)],
         columns: [
             rhumb_tile.Columns { source: .Drawing, list: [rhumb_tile.Column { name: words.number("n"), cells: cells.clone() }] },
             rhumb_tile.Columns { source: .Other, list: [rhumb_tile.Column { name: words.number("o"), cells: others.clone() }] },

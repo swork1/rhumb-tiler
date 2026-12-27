@@ -39,7 +39,7 @@ pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
 
 pub fn Reader.about(r: Reader) -> rhumb.About {
     let about: view rhumb_tile.Description = r.map.file.about
-    rhumb.About { min_zoom: about.min.to_u8(), max_zoom: about.max.to_u8(), name: about.name.clone(), credit: about.credit.clone() }
+    rhumb.About { min_zoom: about.min.to_u8(), max_zoom: about.max.to_u8(), bounds: about.bounds, center: about.center, name: about.name.clone(), credit: about.credit.clone() }
 }
 
 /// Every tile by zoom, then column, then from south to north, as in MBTiles.

@@ -55,6 +55,8 @@ pub fn Writer.finish(mut w: Writer, about: rhumb.About) needs { std.sys.Fs } fai
     let settings = rhumb_tile_writer.Settings.whole(about.min_zoom.to_u64(), about.max_zoom.to_u64())
     settings.name = about.name.clone()
     settings.credit = about.credit.clone()
+    settings.bounds = .Some(about.bounds)
+    settings.center = .Some(about.center)
     settings.languages = w.details.languages.clone()
     let places: Vec<rhumb_tile.Place> = [rhumb.place_of(t.at) for t in w.tiles]
     let keys: Vec<u64> = [p.key() for p in places]
