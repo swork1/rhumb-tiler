@@ -96,16 +96,20 @@ priv fn push_attribute(mut out: std.bytes.Bytes, attr: AttributeStats) {
         if i > 0 { out.push_byte(',') }
         match attr.values[i] {
             .Text(s) => mvt.push_quoted(mut out, std.bytes.of_str(s)),
-            .Number(text) => out.push_str(text),
+            .Number(text) => out.push_str(if is_nonfinite_text(text) { "null" } else { text }),
             .Flag(b) => out.push_str(if b { "true" } else { "false" }),
         }
     }
     out.push_byte(']')
     if attr.has_min {
         out.push_str(",\"min\":")
-        out.push_str(mvt.float_text(attr.min))
+        out.push_str(mvt.json_float_text(attr.min))
         out.push_str(",\"max\":")
-        out.push_str(mvt.float_text(attr.max))
+        out.push_str(mvt.json_float_text(attr.max))
     }
     out.push_byte('}')
+}
+
+priv fn is_nonfinite_text(text: str) -> bool {
+    text == "inf" || text == "-inf" || text == "nan"
 }

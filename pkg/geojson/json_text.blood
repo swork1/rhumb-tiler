@@ -64,5 +64,5 @@ priv fn is_plain(text: str) -> bool {
 priv fn number_text(node: std.json.DocNode) -> str {
     if node.as_u64() is .Some(u) { return "$u" }
     if node.as_i64() is .Some(i) { return "$i" }
-    mvt.float_text(double_of(node))
+    mvt.json_float_text(double_of(node))
 }

@@ -40,3 +40,13 @@ test "float_text prints infinities the way Tippecanoe does" {
     assert float_text(std.f64.INFINITY) == "inf"
     assert float_text(-std.f64.INFINITY) == "-inf"
 }
+
+test "json_float_text writes non-finite values as null" {
+    assert json_float_text(std.f64.NAN) == "null"
+    assert json_float_text(std.f64.INFINITY) == "null"
+    assert json_float_text(-std.f64.INFINITY) == "null"
+    assert json_float_text(0.0) == "0"
+    assert json_float_text(-0.0) == "0"
+    assert json_float_text(1.5) == "1.5"
+    assert json_float_text(1e308) == "1e+308"
+}

@@ -66,8 +66,8 @@ impl geojson.Places for Grid {
             return
         }
         let unit: f64 = if g.coordinates == .Fraction { g.extent } else { 1.0 }
-        out.push_str(mvt.float_text(s.x.to_f64() / unit))
+        out.push_str(mvt.json_float_text(s.x.to_f64() / unit))
         out.push_str(", ")
-        out.push_str(mvt.float_text(s.y.to_f64() / unit))
+        out.push_str(mvt.json_float_text(s.y.to_f64() / unit))
     }
 }

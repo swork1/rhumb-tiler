@@ -30,3 +30,7 @@ test "only text that JSON would call a number is one" {
         assert number_in(text) is .None
     }
 }
+
+test "overflowing JSON numbers serialize as null" {
+    assert written("[1e400, -1e400, 1e308]")? == "[null,null,1e+308]"
+}

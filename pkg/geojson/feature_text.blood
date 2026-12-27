@@ -19,7 +19,7 @@ pub fn push_attribute(mut out: std.bytes.Bytes, name: [u8], value: mvt.StoredVal
         .Text(at) => mvt.push_quoted(mut out, text[at.from..at.to]),
         .Int(n) => out.push_str("$n"),
         .Uint(n) => out.push_u64(n),
-        .Number(n) => out.push_str(mvt.float_text(n)),
+        .Number(n) => out.push_str(mvt.json_float_text(n)),
         .Bool(b) => out.push_str(if b { "true" } else { "false" }),
     }
 }
