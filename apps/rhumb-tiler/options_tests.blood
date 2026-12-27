@@ -303,3 +303,10 @@ test "a multiplier is at least 1, and changes what the metadata says about thinn
     assert o.style.multiplier.times == 3 && o.style.multiplier.density == 64 && !o.default_thinning(o.maxzoom)
     assert stop_of(["--retain-points-multiplier=0", "-o", "o.mbtiles", "in.json"]).message == "--retain-points-multiplier must be at least 1"
 }
+
+test "Rhumb Tile options put attributes and languages in their lists" {
+    let first = options_of(["--rhumb-first=a", "--rhumb-first", "b", "--rhumb-languages=de,fr", "-o", "o.rhumb", "in.json"])?
+    assert first.output.details.first == ["a", "b"] && first.output.details.later == [] && first.output.details.languages == ["de", "fr"]
+    let later = options_of(["--rhumb-later=c", "--rhumb-languages", "en", "-o", "o.rhumb", "in.json"])?
+    assert later.output.details.first == [] && later.output.details.later == ["c"] && later.output.details.languages == ["en"]
+}
