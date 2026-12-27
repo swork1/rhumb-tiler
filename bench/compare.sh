@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Times our programs against Tippecanoe on large made-up data, with bench/compare/. See its options with --help.
+# This needs Linux, because Tippecanoe does. On Windows, use WSL2.
 # Usage: bench/compare.sh [--size small|medium|large] [--runs N] [--save] [--summary FILE] [--rhumb] [TEST...]
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -18,7 +19,7 @@ if [ "$(cat "$once/.ready" 2>/dev/null)" != "$(cat .cache/tippecanoe/.built)" ];
   quietly make -C "$once" -j"$(nproc)" tippecanoe
   cp .cache/tippecanoe/.built "$once/.ready"
 fi
-[ -x .cache/bin/blood ] || quietly scripts/setup-blood.sh
+quietly scripts/setup-blood.sh
 quietly .cache/bin/blood pkg fetch
 quietly .cache/bin/blood build bench_data.main -o .cache/bin/bench-data
 quietly .cache/bin/blood build bench_compare.main -o .cache/bin/bench-compare

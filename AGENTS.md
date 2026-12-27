@@ -7,7 +7,7 @@ A vector tile builder. Language: [Blood](https://blood-lang.org/). Agree on a pl
 Read only what the task needs.
 
 - **Where code goes:** [ARCHITECTURE.md](ARCHITECTURE.md). Read it before adding a file or package.
-- **Writing Blood:** the [Blood skill](https://github.com/anomalyco/blood/blob/v0.0.19/skills/blood/SKILL.md), [style guide](https://github.com/anomalyco/blood/blob/v0.0.19/docs/blood-style.md), and [compiler errors and fixes](https://github.com/anomalyco/blood/blob/v0.0.19/skills/blood/references/traps.md). Offline: `blood guide`.
+- **Writing Blood:** the [Blood skill](https://github.com/anomalyco/blood/blob/v0.0.24/skills/blood/SKILL.md), [style guide](https://github.com/anomalyco/blood/blob/v0.0.24/docs/style.md), and [compiler errors and fixes](https://github.com/anomalyco/blood/blob/v0.0.24/skills/blood/references/traps.md). Offline: `blood guide`.
 - **Commands:** `scripts/setup-blood.sh` installs the compiler as `.cache/bin/blood`. `scripts/check.sh` runs every check. `scripts/compat.sh` runs Tippecanoe's tests against our programs. `bench/compare.sh` times them on large made-up data, and [benchmark.yml](.github/workflows/benchmark.yml) runs it on GitHub, only by hand.
 - **Finding code:** `blood map` and `blood show`. Do not write file or function lists into docs.
 - **Merging:** [pull-requests.yml](.github/workflows/pull-requests.yml).
@@ -16,7 +16,10 @@ Read only what the task needs.
 
 `scripts/pins.sh` holds the exact versions and hashes. Change them only there, in their own pull request.
 
-- **Compiler:** Blood 0.0.19. It needs Linux or WSL2 on x86-64, and glibc 2.27+.
+- **Compiler:** Blood 0.0.24, on Linux or Windows, x86-64. Blood calls its Windows version experimental.
+  - **Linux:** glibc 2.27+. If there is no Clang 16+ with lld, the setup script unpacks one with apt.
+  - **Windows:** Git, LLVM's Clang with lld, and the Visual Studio C++ tools with a Windows SDK. Run the scripts in Git Bash.
+  - `scripts/compat.sh` and `bench/compare.sh` need Linux or WSL2, because Tippecanoe does.
 - **Compatibility target:** `felt/tippecanoe` 2.79.0.
 
 ## Size and shape
@@ -52,7 +55,7 @@ Read only what the task needs.
 
 ## Blood notes
 
-- Linking needs LLVM's `lld`. GNU `ld` fails with "TLS definition mismatches non-TLS reference". The setup script handles this.
+- On Linux, linking needs LLVM's `lld`. GNU `ld` fails with "TLS definition mismatches non-TLS reference". The setup script handles this.
 - In `f(p, g(mut p))`, `f` can receive `p` after `g` changes it. Copy `p` first.
 - `std.os.args()` leaves out the program name. Use `std.os.argv0_bytes()`.
 - We compress tiles with Blood's own gzip on purpose. Its bytes and sizes differ a little from zlib's, so Tippecanoe tests that depend on them go in `tests/compat/blood-compression.txt`, where `tests/compat/close/` checks everything else. Do not list a test there for any other reason.

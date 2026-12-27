@@ -14,6 +14,7 @@
 # The tests in tests/compat/blood-compression.txt differ from Tippecanoe on purpose. They run like the others,
 # but tests/compat/close compares their output, and allows only the differences we chose.
 #
+# This needs Linux, because Tippecanoe does. On Windows, use WSL2.
 # Logs of failed tests stay in .cache/compat/logs. Tippecanoe's unit tests are left out: they
 # test its internal functions, which our programs do not have.
 set -euo pipefail
@@ -54,6 +55,7 @@ mkdir -p "$root/logs" "$root/results"
 copy() { mkdir -p "$1" && tar -C .cache/tippecanoe --exclude=.git --exclude='*.o' -cf - . | tar -C "$1" -xf -; }
 copy "$root/base"
 
+if [ "$mode" != upstream ]; then scripts/setup-blood.sh; .cache/bin/blood pkg fetch; fi
 keep="" ours_found=""
 for pair in $PROGRAMS; do
   ours=${pair%:*} theirs=${pair#*:}
@@ -61,8 +63,6 @@ for pair in $PROGRAMS; do
   if [ "$mode" = upstream ]; then continue; fi
   label=theirs program=$PWD/.cache/tippecanoe/$theirs
   if [ -f "apps/$ours/package.blood" ]; then
-    [ -x .cache/bin/blood ] || scripts/setup-blood.sh
-    .cache/bin/blood pkg fetch
     .cache/bin/blood build "${ours//-/_}.main" -o ".cache/bin/$ours"
     label=ours program=$PWD/.cache/bin/$ours ours_found=yes
   fi

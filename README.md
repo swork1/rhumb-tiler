@@ -24,7 +24,14 @@ The data is made up, and both programs ran on the same GitHub machine for each t
 
 ## Make a map file
 
-There are no downloads yet, so build it first. This needs Linux or WSL2 on an x86-64 computer. It also needs Clang 16 or newer with `lld`, or `apt`, so that `setup-blood.sh` can download them for you. That script downloads the compiler too:
+There are no downloads yet, so build it first. This works on Linux and on Windows, on an x86-64 computer:
+
+| System | What it needs | Where to run it |
+| --- | --- | --- |
+| Linux | Git, glibc 2.27 or newer, `gcc` or `libc6-dev`, and Clang 16 or newer with `lld`. On Debian and Ubuntu, `setup-blood.sh` gets Clang and `lld` by itself. | Any terminal |
+| Windows | [Git](https://git-scm.com/downloads/win), [LLVM](https://github.com/llvm/llvm-project/releases)'s Clang 16 or newer with `lld`, and the [Visual Studio C++ tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with a Windows SDK. | Git Bash, which comes with Git |
+
+The [Blood](https://blood-lang.org/) compiler calls its Windows version experimental. `setup-blood.sh` downloads that compiler, and the rest is the same on both:
 
 ```sh
 git clone https://github.com/swork1/rhumb-tiler.git
@@ -66,6 +73,8 @@ For a [Rhumb Tile](https://github.com/swork1/rhumb-tile) map, end it in `.rhumb`
 ```sh
 scripts/check.sh
 ```
+
+The tests that compare it with Tippecanoe, `scripts/compat.sh` and `bench/compare.sh`, need Linux or WSL2, because Tippecanoe does.
 
 ## Contributing
 
