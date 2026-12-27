@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds the pinned Tippecanoe in .cache/tippecanoe. Compatibility and speed tests compare against it.
-# Needs git, make, g++, and the SQLite and zlib headers. Safe to run again. Usage: scripts/setup-tippecanoe.sh
+# Needs Linux, git, make, g++, and the SQLite and zlib headers. Safe to run again. Usage: scripts/setup-tippecanoe.sh
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 . scripts/pins.sh
+[ "$(uname -s)" = Linux ] || { echo "setup-tippecanoe: Tippecanoe needs Linux. On Windows, use WSL2." >&2; exit 1; }
 
 dir=.cache/tippecanoe
 if [ "$(cat "$dir/.built" 2>/dev/null)" != "$TIPPECANOE_COMMIT" ]; then

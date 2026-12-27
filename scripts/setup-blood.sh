@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Installs the pinned Blood compiler as .cache/bin/blood. Safe to run again.
-# If the machine has no usable Clang, it unpacks one into .cache/clang, which needs apt but no root.
+# Installs the pinned Blood compiler as .cache/bin/blood. Safe to run again. On Windows, run it in Git Bash.
+# If a Linux machine has no usable Clang, it unpacks one into .cache/clang, which needs apt but no root.
 # Usage: scripts/setup-blood.sh
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 . scripts/pins.sh
 
 die() { echo "setup-blood: $*" >&2; exit 1; }
-[ "$(uname -sm)" = "Linux x86_64" ] || die "Blood $BLOOD_VERSION needs Linux on x86-64. On Windows, use WSL2."
+case "$(uname -sm)" in
+  "Linux x86_64") os=linux file=linux-x86_64.tar.gz sha=$BLOOD_SHA256_LINUX exe=blood ;;
+  MINGW*" x86_64") os=windows file=windows-x86_64.zip sha=$BLOOD_SHA256_WINDOWS exe=bin/blood.exe ;;
+  *) die "Blood $BLOOD_VERSION needs Linux or Windows on x86-64." ;;
+esac
 
 cache=$PWD/.cache
 mkdir -p "$cache/bin"
@@ -15,20 +19,31 @@ tmp=$(mktemp -d "$cache/tmp.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 # --- Compiler ----------------------------------------------------------------
-home=$cache/blood-$BLOOD_VERSION
-if [ ! -x "$home/blood" ]; then
-  file=blood-${BLOOD_VERSION#v}-linux-x86_64.tar.gz
+home=$cache/blood-$BLOOD_VERSION-$os # apart, for a clone that both Windows and WSL2 use
+if [ ! -x "$home/$exe" ]; then
+  file=blood-${BLOOD_VERSION#v}-$file
   echo "Downloading $file"
   curl -fsSL --retry 3 -o "$tmp/$file" "https://github.com/anomalyco/blood/releases/download/$BLOOD_VERSION/$file"
-  echo "$BLOOD_SHA256  $tmp/$file" | sha256sum -c --quiet || die "$file does not match the pinned SHA-256."
+  echo "$sha  $tmp/$file" | sha256sum -c --quiet || die "$file does not match the pinned SHA-256."
   mkdir "$tmp/blood"
-  tar xzf "$tmp/$file" -C "$tmp/blood"
+  case $file in
+    # Git Bash can lack unzip, but tar in Windows reads zip files.
+    *.zip) "$(cygpath -S)/tar.exe" -xf "$(cygpath -w "$tmp/$file")" -C "$(cygpath -w "$tmp/blood")" ;;
+    *) tar xzf "$tmp/$file" -C "$tmp/blood" ;;
+  esac
   rm -rf "$home"
   mv "$tmp/blood" "$home"
 fi
 
+# On Windows, Blood finds Clang, lld-link and the Windows SDK by itself.
+if [ $os = windows ]; then
+  printf '#!/bin/sh\n# Written by scripts/setup-blood.sh\nexec "%s" "$@"\n' "$home/$exe" >"$cache/bin/blood"
+  "$cache/bin/blood" --version
+  exit 0
+fi
+
 # --- Clang -------------------------------------------------------------------
-# Blood 0.0.19 needs Clang 16+ and LLVM's lld. GNU ld fails with "TLS definition mismatches non-TLS reference".
+# Blood needs Clang 16+ and LLVM's lld. GNU ld fails with "TLS definition mismatches non-TLS reference".
 links() { echo 'int main(void) { return 0; }' | "$@" -fuse-ld=lld -x c - -o "$tmp/a.out" 2>/dev/null; }
 
 write_cc() { # library path, clang
