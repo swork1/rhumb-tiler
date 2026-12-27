@@ -1,0 +1,40 @@
+name: Windows
+
+# Checks main on Windows after a merge. It is apart from Checks, so pull requests never wait for it.
+# A merge by a workflow starts no push event, so this also runs when the workflow that merges is done.
+
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [Pull requests]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+# One at a time, and none is dropped: a run after one that merged nothing must not replace it.
+concurrency:
+  group: windows
+  queue: max
+
+env:
+  REPO_URL: https://github.com/${{ github.repository }}.git
+  STARTED: ${{ github.event.workflow_run.run_started_at }}
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash # Git Bash
+    steps:
+      - name: Check main, unless the run that merges merged nothing
+        run: |
+          git clone -q --branch main "$REPO_URL" .
+          if [ -n "$STARTED" ] && [ "$(git log -1 --format=%ct)" -lt "$(date -d "$STARTED" +%s)" ]; then
+            echo "Nothing new on main."
+            exit 0
+          fi
+          scripts/check.sh # This installs Blood first.
