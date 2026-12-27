@@ -21,7 +21,20 @@ fn combined(values: Vec<Option<mvt.Value>>, method: combine.Method) -> (str, u64
     let tile: Tile = tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false)
     fs.count_combined(tile)
     assert tile.len() == 1
-    let text: str = if tile.layers[0].combined.len() == 1 { tile.layers[0].combined[0].written.text.clone() } else { "one of them" }
+    let text: str = if tile.layers[0].combined.len() == 1 {
+        tile.layers[0].combined[0].written.text.clone()
+    } else {
+        assert tile.layers[0].combined.len() == 0
+        let layer: mvt.Layer = tile.layers[0].drawn
+        let names: Vec<str> = fs.layers[tile.layers[0].place].names
+        let found: Option<str> = .None
+        for j in 0..layer.property_count(0) {
+            let (key, at) = layer.property(0, j)
+            if names[key] == "a" { found = .Some(combine.text_in(layer.property_values(), at)) }
+        }
+        assert found is .Some(_)
+        found ?? ""
+    }
     (text, stats_in(fs).attributes[0].count)
 }
 
@@ -33,8 +46,8 @@ test "values are combined by their method, and the results are in the statistics
     assert combined(numbers, .Count) == ("3", 4)
     assert combined(numbers, .Comma) == ("4,0.5,6", 4)
     assert combined(numbers, .Concat) == ("40.56", 4)
-    assert combined(numbers, .Max) == ("one of them", 3)
-    assert combined(numbers, .Min) == ("one of them", 3)
+    assert combined(numbers, .Max) == ("6", 3)
+    assert combined(numbers, .Min) == ("0.5", 3)
 }
 
 test "text counts as the number it starts with, and true as text" {
@@ -51,7 +64,7 @@ test "a feature without the attribute gets it from the first one that passes it 
     // Tippecanoe stops with an error here.
     assert combined(two, .Comma).0 == "7,9"
     assert combined(two, .Product).0 == "63"
-    assert combined([.None, .Some(.Int(7))], .Comma).0 == "one of them"
+    assert combined([.None, .Some(.Int(7))], .Comma).0 == "7"
 }
 
 test "set values take the place of a feature's own, or come last" {
