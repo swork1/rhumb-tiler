@@ -41,7 +41,7 @@ pub fn gather(sources: [(str, tileset.Metadata)], maxzoom: u8, compares: bool) -
                     highest = .Some(own)
                 }
                 "center" => s.add_center(row.value),
-                "attribution" => s.attribution = .Some(row.value.clone()),
+                "attribution" => if row.value != "" { s.attribution = .Some(row.value.clone()) },
                 "description" => s.description = row.value.clone(),
                 "name" => s.add_name(row.value),
                 "json" => s.add_layers(row.value),

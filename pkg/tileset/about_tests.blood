@@ -1,0 +1,37 @@
+namespace tileset
+
+fn about_with(attribution: Option<str>) -> About {
+    let bounds = summary.Bounds { min_lon: 0.0, min_lat: 0.0, max_lon: 0.0, max_lat: 0.0 }
+    let summary_value = summary.Summary {
+        bounds,
+        adjusted: bounds,
+        center: summary.Center { lon: 0.0, lat: 0.0, zoom: 0 },
+        minzoom: 0,
+        maxzoom: 0,
+        layers: [],
+        stats: [],
+        tilestats: false,
+    }
+    About {
+        name: "n",
+        description: "d",
+        attribution: attribution.clone(),
+        summary: summary_value,
+        strategies: .None,
+        decisions: .None,
+        generator: "rhumb-tiler",
+        commands: "",
+    }
+}
+
+fn attribution_of(rows: [mbtiles.Entry]) -> Option<str> {
+    for r in rows { if r.name == "attribution" { return .Some(r.value.clone()) } }
+    .None
+}
+
+test "attribution is omitted when missing or empty, and kept when non-empty" {
+    assert attribution_of(about_with(.None).rows().view_of()) == .None
+    assert attribution_of(about_with(.Some("")).rows().view_of()) == .None
+    assert attribution_of(about_with(.Some("OpenStreetMap")).rows().view_of()) == .Some("OpenStreetMap")
+    assert attribution_of(about_with(.Some(" ")).rows().view_of()) == .Some(" ")
+}

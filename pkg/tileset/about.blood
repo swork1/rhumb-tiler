@@ -33,7 +33,7 @@ pub fn About.rows(a: About) -> Vec<mbtiles.Entry> {
         row("generator_options", a.commands),
     ]
     for (name, value) in [("attribution", a.attribution.clone()), ("strategies", a.strategies.clone()), ("tippecanoe_decisions", a.decisions.clone())] {
-        if value is .Some(text) { rows.push(row(name, text)) }
+        if value is .Some(text) { if text != "" { rows.push(row(name, text)) } }
     }
     rows
 }

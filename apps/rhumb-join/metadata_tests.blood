@@ -27,3 +27,12 @@ test "descriptions come from the layers, and counts of each zoom add up" {
     assert s.attributes.len() == 1 && s.attributes[0].name == "y" && s.attributes[0].text == "why"
     assert summary.left_out_text(s.left_out) == .Some("[{},{\"dropped_by_rate\":4,\"tiny_polygons\":2}]")
 }
+
+test "an empty attribution row is ignored and does not clear an earlier one" {
+    assert gather([source("a", [("attribution", "")])], 9, true).attribution == .None
+    let s = gather([
+        source("a", [("attribution", "OpenStreetMap")]),
+        source("b", [("attribution", "")]),
+    ], 9, true)
+    assert s.attribution == .Some("OpenStreetMap")
+}
