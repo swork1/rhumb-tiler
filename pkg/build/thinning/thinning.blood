@@ -159,13 +159,14 @@ pub fn Features.missing(fs: Features, range: ZoomRange) -> Missing {
 /// There has to be one that thins it out.
 priv fn Features.only_thinned(fs: Features, rank: u64, zooms: ZoomRange, names: Vec<Vec<Option<u64>>>) -> bool {
     if fs.filter is .None { return is_above(fs.lowest[rank], zooms.max) }
+    if fs.steady is .Some(f) { return !f.leaves_out(rank) && is_above(fs.lowest[rank], zooms.max) }
     let head: Head = fs.head(fs.items[rank].at)
     let place: u64 = fs.places[head.layer.to_u64()].to_u64()
     let hidden: Vec<u64> = []
     let thinned: bool = false
     for z in zooms.min..=zooms.max {
         if is_above(fs.lowest[rank], z) && thinned { continue }
-        if !fs.passes(head, z, names[place], mut hidden) { continue }
+        if !fs.passes(head, z, names[place], fs.layers[place].name, mut hidden) { continue }
         if !is_above(fs.lowest[rank], z) { return false }
         thinned = true
     }

@@ -36,6 +36,8 @@ pub struct Features {
     filter: Option<filter.Filter> = .None,
     /// What it does, if that is the same at every zoom.
     steady: Option<Filtered> = .None,
+    /// Whether features that it leaves out lose their properties as they come in.
+    drops_left_out: bool = false,
     tolerance: Tolerance = Tolerance { below: .None, last: .None },
     /// Where lines meet, once they are simplified without losing those places.
     nodes: Option<simplify.Nodes> = .None,
@@ -140,6 +142,12 @@ fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, pl
     if !one || f.geometry.kind != .Point || !geo.is_on_map(placed.parts[0][0]) { fs.only_points = false }
     fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
     fs.packed.push_bytes(fs.properties.view_of())
+    if fs.filters_once() && !fs.passes_now(at, number) {
+        // No zoom shows it, so nothing asks for what it has.
+        fs.packed.truncate(at)
+        fs.properties.clear()
+        fs.pack_head(kind_code(f.geometry.kind) | LEFT_OUT | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
+    }
     if f.geometry.kind == .Polygon {
         fs.note_label(placed.rings)
         fs.pack_rings(placed.rings)

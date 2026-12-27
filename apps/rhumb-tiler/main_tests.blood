@@ -71,3 +71,38 @@ test "quiet and json-progress suppress thinned-out feature warnings" {
     let json_err: str = stderr_of(["-Z", "0", "-z", "0", "-B", "5", "-u"], input)?
     assert is_json_progress_only(json_err)
 }
+
+/// Passes through the GeoJSON given to `-C`, failing if the kept feature lost its property.
+priv layer CheckPrefilter: build.Shell {
+    fn run(command: str, tile: geo.TileId, text: std.bytes.Bytes) -> std.bytes.Bytes fails { build.BadCommand } {
+        let s: str = std.text.from_utf8_lossy(text.view_of())
+        if !s.contains("\"a\": 2") {
+            fail build.BadCommand { tile, command: command.clone(), problem: "missing property" }
+        }
+        text.clone()
+    }
+}
+
+test "a build with a -C command and a filter without $$zoom writes the tile" {
+    let input: str = "{\"type\":\"Feature\",\"properties\":{\"a\":1},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}\n{\"type\":\"Feature\",\"properties\":{\"a\":2},\"geometry\":{\"type\":\"Point\",\"coordinates\":[2,2]}}\n"
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, CheckPrefilter } {
+        std.sys.Fs.write("/in.geojson", std.bytes.of_str(input))?
+        let words: Vec<std.bytes.Bytes> = [
+            std.bytes.Bytes.from_vec(std.bytes.of_str("-e")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("/out")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("-f")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("-Z")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("0")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("-z")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("0")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("-C")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("check")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("-j")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("{\"in\":[\"==\",\"a\",2]}")),
+            std.bytes.Bytes.from_vec(std.bytes.of_str("/in.geojson")),
+        ]
+        run(words)?
+        let tile: Vec<u8> = std.sys.Fs.read("/out/0/0/0.pbf")?
+        assert tile.len() > 0
+    }
+}
