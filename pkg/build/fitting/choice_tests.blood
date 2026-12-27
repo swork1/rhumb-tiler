@@ -59,3 +59,37 @@ test "merged lines that simplifying leaves nothing of are not drawn and do not c
     let tile: Tile = squeezed([back.clone(), back, pt(90.0, 0.0)], .MergeInZoom)
     assert tile.len() == 1 && tile.hollow == 0 && tile.gone == 1
 }
+
+/// Small polygons inside one tile of zoom 2, fitted under `limits` with `shrink`.
+fn fit_small_polygons(inputs: [geojson.InputFeature], shrink: Shrink, tiny_mode: TinyMode, move limits: Limits) -> (u64, u64, i64, Reduced) fails { TooBig, BadCommand } {
+    let range = ZoomRange { min: 2, max: 2 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    for f in inputs { fs.add(f, "t") }
+    fs.style.shrink = shrink
+    fs.style.tiny_mode = tiny_mode
+    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    fs.sort(.Geographic)
+    let tiles = place_features(mut fs, range, 2)
+    let stored: u64 = tiles.polygons.raw.list.len()
+    let fit = ZoomFit.new(move limits, range, 2)
+    let drawn: u64 = 0
+    loop {
+        drawn = 0
+        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { drawn += features_in(tile)? }
+        if !fit.again(mut tiles, mut fs) { return (stored, drawn, tiles.tiny_polygons.to_i64() + fit.reduced.tiny, fit.reduced) }
+    }
+}
+
+test "small polygons in a tile that is too large are re-cut on demand, also when tiny polygons are reduced" {
+    let small: Vec<geojson.InputFeature> = []
+    for i in 0..20 { small.push(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5)) }
+    let (stored, drawn, _, reduced) = fit_small_polygons(small.view_of(), .DropInZoom, .Never, Limits { features: .Some(10), ..FREE })?
+    assert stored == 0 && drawn == 9 && reduced.dropped == 11
+    let (merged_stored, merged_drawn, _, merged_reduced) = fit_small_polygons(small.view_of(), .MergeSmallest, .Never, Limits { features: .Some(10), ..FREE })?
+    assert merged_stored == 0 && merged_drawn == 10 && merged_reduced.merged == 10
+    let mixed: Vec<geojson.InputFeature> = []
+    for i in 0..10 { mixed.push(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5)) }
+    for i in 0..20 { mixed.push(square_at(10.0 + i.to_f64() * 0.5, 20.0, 0.02)) }
+    let (tiny_stored, tiny_drawn, tiny_kept, tiny_reduced) = fit_small_polygons(mixed.view_of(), .DropInTile, .Always, Limits { features: .Some(6), ..FREE })?
+    assert tiny_stored == 0 && tiny_drawn > 0 && tiny_drawn <= 6 && tiny_reduced.dropped > 0 && tiny_kept > 0 && tiny_reduced.tiny < 0
+}
