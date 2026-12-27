@@ -25,18 +25,18 @@ pub fn push_layer(mut tile: std.bytes.Bytes, layer: rhumb_tile.Layer, words: rhu
 /// name, then its value.
 priv fn push_tables(mut out: std.bytes.Bytes, layer: rhumb_tile.Layer, words: rhumb_tile.Words) -> Vec<Vec<u64>> {
     let tags: Vec<Vec<u64>> = Vec.filled(layer.shapes.features.len(), [])
-    let known: std.BTreeMap<(u64, u64), u64> = std.BTreeMap.new()
+    let known: Map<(u64, u64), u64> = Map.new()
     let name: u64 = 0
     for columns in layer.columns {
         for column in columns.list {
             mvt.push_str_field(mut out, 3, words.text(column.name))
             for row in 0..column.cells.len() {
-                let .Some((value, key)) = value_of(column.cells[row], words) else { continue }
+                let .Some(key) = key_of(column.cells[row]) else { continue }
                 let number: u64 = known.get_cloned(key) ?? known.len()
                 if number == known.len() {
                     known.insert(key, number)
                     let message = std.bytes.Bytes.new()
-                    mvt.push_value(mut message, value)
+                    if value_of(column.cells[row], words) is .Some(value) { mvt.push_value(mut message, value) }
                     mvt.push_bytes_field(mut out, 4, message.view_of())
                 }
                 tags[row].push(name)
@@ -48,13 +48,22 @@ priv fn push_tables(mut out: std.bytes.Bytes, layer: rhumb_tile.Layer, words: rh
     tags
 }
 
-/// The value in a cell, with a key that no other value has.
-priv fn value_of(cell: rhumb_tile.Cell, words: rhumb_tile.Words) -> Option<(mvt.Value, (u64, u64))> {
+/// Something that no other value has. Nothing for a cell without a value.
+priv fn key_of(cell: rhumb_tile.Cell) -> Option<(u64, u64)> {
     match cell {
         .Nothing => .None,
-        .Text(word) => .Some((.String(words.text(word).to_owned()), (0, word))),
-        .Number(n) => .Some((exact_number(n), (1, std.f64.to_bits(n)))),
-        .Flag(b) => .Some((.Bool(b), (2, if b { 1 } else { 0 }))),
+        .Text(word) => .Some((0, word)),
+        .Number(n) => .Some((1, std.f64.to_bits(n))),
+        .Flag(b) => .Some((2, if b { 1 } else { 0 })),
+    }
+}
+
+priv fn value_of(cell: rhumb_tile.Cell, words: rhumb_tile.Words) -> Option<mvt.Value> {
+    match cell {
+        .Nothing => .None,
+        .Text(word) => .Some(.String(words.text(word).to_owned())),
+        .Number(n) => .Some(exact_number(n)),
+        .Flag(b) => .Some(.Bool(b)),
     }
 }
 
