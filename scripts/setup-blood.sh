@@ -27,7 +27,8 @@ if [ ! -x "$home/$exe" ]; then
   echo "$sha  $tmp/$file" | sha256sum -c --quiet || die "$file does not match the pinned SHA-256."
   mkdir "$tmp/blood"
   case $file in
-    *.zip) unzip -q "$tmp/$file" -d "$tmp/blood" ;;
+    # Git Bash can lack unzip, but tar in Windows reads zip files.
+    *.zip) "$(cygpath -S)/tar.exe" -xf "$(cygpath -w "$tmp/$file")" -C "$(cygpath -w "$tmp/blood")" ;;
     *) tar xzf "$tmp/$file" -C "$tmp/blood" ;;
   esac
   rm -rf "$home"
