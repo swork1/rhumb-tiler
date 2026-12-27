@@ -4,7 +4,9 @@
 
 A command-line program that turns map data into vector tiles: a map cut into small squares, so that a viewer only loads what it shows. It reads GeoJSON, FlatGeobuf, Geobuf, and CSV, and writes MBTiles, PMTiles, [Rhumb Tile](https://github.com/swork1/rhumb-tile) maps, or a folder of tiles.
 
-> **Pre-alpha.** Points, lines and polygons work, with Tippecanoe's options.
+It takes the same options as [Tippecanoe](https://github.com/felt/tippecanoe) 2.79.0 and makes the same tiles, apart from [a few chosen differences](tests/compat/). Tippecanoe's own tests check this.
+
+> **Pre-alpha.** Points, lines and polygons work.
 
 <table>
   <tr>
@@ -13,6 +15,12 @@ A command-line program that turns map data into vector tiles: a map cut into sma
     <td align="center" valign="top" width="33%"><a href="https://github.com/swork1/rhumb-map"><img src="https://raw.githubusercontent.com/swork1/rhumb-map/main/assets/icon.svg" width="44" alt=""><br><b>Rhumb Map</b></a><br>Will serve and draw the map</td>
   </tr>
 </table>
+
+## Speed
+
+<img src="assets/speed.svg" width="760" alt="Bar chart of 16 speed tests against Tippecanoe 2.79.0. Rhumb Tiler is faster in all of them, from 1.1 times as fast for very large coastlines to 7.7 times for points from a CSV file.">
+
+The data is made up, and both programs ran on the same GitHub machine for each test. Rhumb Tiler works on one processor core. [All results](bench/RESULTS.md) has the memory used too, and how to repeat a test.
 
 ## Make a map file
 
@@ -35,27 +43,7 @@ echo '{"type":"Feature","properties":{"name":"Café"},"geometry":{"type":"Point"
 
 For MBTiles, end the name of the map file in `.mbtiles` instead. For a folder of tiles, use `-e places`.
 
-### Rhumb Tile maps
-
-End the name in `.rhumb` for a [Rhumb Tile](https://github.com/swork1/rhumb-tile) map. `rhumb-join` also turns a map that you already have into one, such as an OpenStreetMap map in PMTiles from [Planetiler](https://github.com/onthegomap/planetiler):
-
-```sh
-.cache/bin/blood build rhumb_join.main -o .cache/bin/rhumb-join
-.cache/bin/rhumb-join --no-tile-size-limit -o places.rhumb places.pmtiles
-```
-
-- **The format is a draft.** Files made now may stop working when it changes.
-- The map has the same tiles as the other formats. If a tile has something that the format can't hold, the program says what and stops.
-- Of the metadata, only the zooms, the bounds, the center, the name and the attribution are kept.
-- **Some attributes can wait.** A viewer can draw the map first and load the rest when someone needs it. Repeat `--rhumb-later=NAME` for each attribute that can wait, or `--rhumb-first=NAME` for each one that can't, so that all others wait. Name everything that the map's style uses, or the map can't be drawn right at first.
-- **So can languages.** With `--rhumb-languages=de,fr`, attributes such as `name:de` and `name_fr` are stored by language, and a viewer loads only the languages it shows. The file itself can get larger.
-- `rhumb-decode` turns a map back into GeoJSON, and `rhumb-join` can read one and store it in another format.
-
-## Goals
-
-- **Fast:** build large maps quickly on one machine.
-- **Compatible:** take the same options as [Tippecanoe](https://github.com/felt/tippecanoe) 2.79.0 and make the same tiles, checked with its own tests. The table below says which program stands in for which.
-- **Its own design:** the methods inside can differ, as long as the output is right.
+For a [Rhumb Tile](https://github.com/swork1/rhumb-tile) map, end it in `.rhumb`. That format is still a draft: [Rhumb Tile maps](docs/rhumb-tile-maps.md) says how to make one from a map you already have, and what to load later.
 
 ## In this repository
 
@@ -69,7 +57,8 @@ End the name in `.rhumb` for a [Rhumb Tile](https://github.com/swork1/rhumb-tile
 | [apps/rhumb-overzoom/](apps/rhumb-overzoom/) | Makes one tile out of others, usually from lower zooms. Stands in for `tippecanoe-overzoom` |
 | [pkg/](pkg/) | The parts that the programs are made of, such as reading GeoJSON, cutting shapes to tiles, and writing map files |
 | [tests/compat/](tests/compat/) | Which of Tippecanoe's tests pass, and what may differ in the others |
-| [bench/](bench/) | Speed tests on made-up data |
+| [bench/](bench/) | Speed tests on made-up data, and [their results](bench/RESULTS.md) |
+| [docs/](docs/) | More about [Rhumb Tile maps](docs/rhumb-tile-maps.md) |
 | [scripts/](scripts/) | Setup, checks and tests |
 
 [ARCHITECTURE.md](ARCHITECTURE.md) shows how the parts fit together. This runs every check:
@@ -77,31 +66,6 @@ End the name in `.rhumb` for a [Rhumb Tile](https://github.com/swork1/rhumb-tile
 ```sh
 scripts/check.sh
 ```
-
-## Speed
-
-Time and memory for each speed test, next to Tippecanoe 2.79.0. The data is made up. Both programs ran on the same GitHub machine for each test. Rhumb Tiler works on one processor core, while Tippecanoe usually uses about three.
-
-| Test | Our time | Tippecanoe's time | Times as fast | Our memory | Tippecanoe's memory |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 7.5 million points from a CSV file | 18 s | 143 s | 7.8× | 565 MB | 568 MB |
-| 4 million points, one zoom level | 14 s | 94 s | 7.0× | 300 MB | 878 MB |
-| 4 million points | 17 s | 115 s | 6.6× | 305 MB | 884 MB |
-| 750,000 roads in one GeoJSON file | 28 s | 108 s | 3.9× | 287 MB | 546 MB |
-| 40,000 roads, down to zoom 17 | 29 s | 102 s | 3.6× | 153 MB | 142 MB |
-| 1.25 million roads, one on each line of the file | 46 s | 157 s | 3.4× | 449 MB | 2,855 MB |
-| 1.25 million features with many attributes | 44 s | 140 s | 3.2× | 1,241 MB | 2,818 MB |
-| 3 million points, joined into clusters | 35 s | 108 s | 3.1× | 489 MB | 657 MB |
-| Turning tiles of 600,000 roads back into GeoJSON | 11 s | 31 s | 2.9× | 28 MB | 23 MB |
-| 4 million buildings, each tile kept under 100 KB | 55 s | 155 s | 2.9× | 1,239 MB | 1,257 MB |
-| 600,000 buildings, down to zoom 14 | 15 s | 38 s | 2.6× | 305 MB | 233 MB |
-| 200,000 roads in 500 files | 27 s | 62 s | 2.3× | 217 MB | 231 MB |
-| 9,000 long tracks | 35 s | 81 s | 2.3× | 231 MB | 1,031 MB |
-| Copying tiles of 3 million roads from MBTiles to PMTiles | 12 s | 19 s | 1.6× | 35 MB | 202 MB |
-| 300,000 land parcels that share borders | 74 s | 110 s | 1.5× | 532 MB | 828 MB |
-| 900 very large coastlines | 117 s | 137 s | 1.2× | 197 MB | 502 MB |
-
-Measured on 2026-12-26 at commit 51cc2c8, in [this run](https://github.com/swork1/rhumb-tiler/actions/runs/52023341995), which also lists the options and checks the tiles from both programs against each other. Where it says "differs only as chosen", the tiles differ in ways we chose. To repeat a test, use [bench/compare.sh](bench/compare.sh).
 
 ## Contributing
 
