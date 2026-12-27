@@ -88,7 +88,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
             if over { continue }
             lines.place(mut p.latest, rank, layer, polygons.edges, features)
             placements.add(p.latest)
-            if features.style.shrink.merges() { lines.save(rank) }
+            if features.shrink_at(z).merges() { lines.save(rank) }
             if thins && !features.starts_itself(rank) { lines.look(mut p.thinner, rank, layer) }
             continue
         }

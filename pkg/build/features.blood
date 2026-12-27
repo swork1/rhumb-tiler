@@ -129,7 +129,7 @@ fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, pl
     let key: u64 = match f.geometry.kind {
         .Point => points_key(placed.parts, fs.grid.curve),
         .LineString => fs.line_key(placed.parts),
-        .Polygon => polygon_key(placed.rings, fs.grid, fs.style.shrink.uses_middles()),
+        .Polygon => polygon_key(placed.rings, fs.grid, fs.style.shrink.uses_middles() || fs.style.merges_after_cluster),
     }
     let id: Option<u64> = if fs.style.shows_index { fs.pack_properties(with_index(f.properties, key), number.to_u64()) } else { fs.pack_properties(f.properties, number.to_u64()) }
     if id is .None { id = f.id }

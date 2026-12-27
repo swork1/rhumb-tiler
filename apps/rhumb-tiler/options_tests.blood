@@ -295,7 +295,16 @@ test "clustering has a distance and a last zoom, which can be the one below the 
     assert options_of(["-K10", "-k3", "-o", "o.mbtiles", "in.json"])?.style.clustering.end == 4
     assert options_of(["-K10", "-kg", "-aa", "-o", "o.mbtiles", "in.json"])?.cluster_below_highest
     assert stop_of(["-K256", "-o", "o.mbtiles", "in.json"]).message == "--cluster-distance can be at most 255"
-    assert options_of(["-aC", "-aS", "-o", "o.mbtiles", "in.json"])?.style.shrink == .ClusterDensest
+    let both = options_of(["-aC", "-aS", "-o", "o.mbtiles", "in.json"])?
+    assert both.style.shrink == .ClusterDensest && both.style.merges_after_cluster
+    let reversed = options_of(["-aS", "-aC", "-o", "o.mbtiles", "in.json"])?
+    assert reversed.style.shrink == .ClusterDensest && reversed.style.merges_after_cluster
+    assert !options_of(["-aC", "-o", "o.mbtiles", "in.json"])?.style.merges_after_cluster
+    assert !options_of(["-aS", "-o", "o.mbtiles", "in.json"])?.style.merges_after_cluster
+    let dropped = options_of(["-aC", "-aS", "-as", "-o", "o.mbtiles", "in.json"])?
+    assert dropped.style.shrink == .DropDensest && !dropped.style.merges_after_cluster
+    let dropped_first = options_of(["-as", "-aC", "-aS", "-o", "o.mbtiles", "in.json"])?
+    assert dropped_first.style.shrink == .DropDensest && !dropped_first.style.merges_after_cluster
 }
 
 test "a multiplier is at least 1, and changes what the metadata says about thinning" {
