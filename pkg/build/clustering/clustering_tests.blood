@@ -40,6 +40,22 @@ test "tiles that are too big cluster the densest features if they may" {
     assert text.contains("spoiled|") && reduced.merged > 0 && reduced.dropped == 0 && reduced.clustered == 0
 }
 
+test "tiles past the last clustering zoom merge the densest features if asked to" {
+    let without = row_of(40)
+    without.style.clustering.end = 0
+    let failed: bool = false
+    try { let _ = rounds_with(mut without, .ClusterDensest, Limits { features: .Some(20), ..FREE })? } catch {
+        TooBig { .. } => { failed = true }
+        BadCommand { tile, command, problem } => fail BadCommand { tile, command, problem }
+    }
+    assert failed
+    let with_merge = row_of(40)
+    with_merge.style.clustering.end = 0
+    with_merge.style.merges_after_cluster = true
+    let (text, reduced) = rounds_with(mut with_merge, .ClusterDensest, Limits { features: .Some(20), ..FREE })?
+    assert text.contains("spoiled|") && reduced.merged > 0 && reduced.dropped == 0 && reduced.clustered == 0
+}
+
 test "counts are short from a thousand on, with halves as C rounds them" {
     assert [abbreviated(n) for n in [2u64, 999, 1000, 1250, 1350, 1750, 9999, 10_000, 10_500, 11_500]] == ["2", "999", "1.0k", "1.2k", "1.4k", "1.8k", "10.0k", "10k", "10k", "12k"]
 }

@@ -23,8 +23,13 @@ fn Clustering.gap_at(c: Clustering, z: u8) -> u64 {
     across * across
 }
 
+/// How zoom `z` makes a tile smaller when it is too big.
+pub fn Features.shrink_at(fs: Features, z: u8) -> Shrink {
+    if fs.style.merges_after_cluster && fs.style.shrink == .ClusterDensest && z >= fs.style.clustering.end { .MergeDensest } else { fs.style.shrink }
+}
+
 /// Whether zoom `z` can leave features out of a tile that is too big.
-fn Features.shrinks_at(fs: Features, z: u8) -> bool { fs.style.shrink != .ClusterDensest || z < fs.style.clustering.end }
+fn Features.shrinks_at(fs: Features, z: u8) -> bool { fs.shrink_at(z) != .ClusterDensest || z < fs.style.clustering.end }
 
 /// Whether tiles compare the places of features. Without that, Tippecanoe does not know them once it draws.
 fn Features.uses_places(fs: Features) -> bool { fs.style.shrink != .Coarser || fs.style.clustering.distance > 0 || fs.style.gamma > 0.0 || fs.style.raises_gamma || fs.multiplies() || fs.style.labels || fs.style.shows_density }

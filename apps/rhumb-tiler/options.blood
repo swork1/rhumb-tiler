@@ -310,7 +310,14 @@ pub fn Options.tolerance(o: Options) -> build.Tolerance {
 pub fn Options.share(o: Options) -> geo.Share { if o.no_copies { .Once } else if o.whole_features { .Whole } else { .Part } }
 
 /// Has tiles that are too big do this. If there are several ways, the one that `build.Shrink` has first counts.
-priv fn Options.shrink_by(mut o: Options, how: build.Shrink) { if how < o.style.shrink { o.style.shrink = how } }
+/// With both `-aC` and `-aS`, zooms that do not cluster any more merge the densest features instead.
+priv fn Options.shrink_by(mut o: Options, how: build.Shrink) {
+    if (o.style.shrink == .ClusterDensest && how == .MergeDensest) || (o.style.shrink == .MergeDensest && how == .ClusterDensest) {
+        o.style.merges_after_cluster = true
+    }
+    if how < o.style.shrink { o.style.shrink = how }
+    if o.style.shrink == .DropDensest { o.style.merges_after_cluster = false }
+}
 
 /// Whether tiles up to `highest` are thinned out as they are without `-B`, `-r` or `--retain-points-multiplier`.
 pub fn Options.default_thinning(o: Options, highest: u8) -> bool {

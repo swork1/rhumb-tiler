@@ -8,6 +8,8 @@ pub struct Style {
     pub multiplier: Multiplier = Multiplier.new(),
     /// What tiles do when they are too big.
     pub shrink: Shrink = .Coarser,
+    /// Whether zooms that do not cluster any more merge the densest features instead.
+    pub merges_after_cluster: bool = false,
     /// How much features are spaced out. 0 leaves out none, and more leaves out more.
     pub gamma: f64 = 0.0,
     /// Whether tiles that are too big raise that until they fit.

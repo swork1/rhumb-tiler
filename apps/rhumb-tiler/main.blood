@@ -201,7 +201,7 @@ priv fn write_zoom(mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut featu
     loop {
         loop {
             let next = fit.next(mut tiles, mut features) catch {
-                build.TooBig { id, size, limit, bytes } => fail too_big(build.TooBig { id, size, limit, bytes }, o.style.shrink)
+                build.TooBig { id, size, limit, bytes } => fail too_big(build.TooBig { id, size, limit, bytes }, features.shrink_at(id.z))
                 build.BadCommand { tile, command: text, problem } => fail bad_command(build.BadCommand { tile, command: text, problem })
             }
             let .Some(tile) = next else { break }
