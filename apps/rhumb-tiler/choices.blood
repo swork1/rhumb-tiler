@@ -71,7 +71,7 @@ const CHOICES: [command.Choice; 119] = [
     command.Choice { short: "pC", name: "no-tile-compression", takes_value: false },
     command.Choice { short: "al", name: "drop-lines", takes_value: false },
     command.Choice { short: "ap", name: "drop-polygons", takes_value: false },
-    command.Choice { short: "", name: "calculate-feature-density", takes_value: false },
+    command.Choice { short: "ag", name: "calculate-feature-density", takes_value: false },
     command.Choice { short: "at", name: "generate-variable-depth-tile-pyramid", takes_value: false },
     command.Choice { short: "aG", name: "increase-gamma-as-needed", takes_value: false },
     command.Choice { short: "ad", name: "drop-fraction-as-needed", takes_value: false },
