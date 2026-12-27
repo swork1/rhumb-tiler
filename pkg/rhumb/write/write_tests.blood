@@ -11,7 +11,7 @@ fn tile_at(x: i32) -> Vec<u8> {
     out.into_vec()
 }
 
-const ABOUT: rhumb.About = rhumb.About { min_zoom: 0, max_zoom: 1, name: .None, credit: .None }
+const ABOUT: rhumb.About = rhumb.About { min_zoom: 0, max_zoom: 1, bounds: rhumb_tile.Bounds { west: -1.0, south: -2.0, east: 3.0, north: 4.0 }, center: rhumb_tile.Center { lon: 1.0, lat: 2.0, zoom: 0.0 }, name: .None, credit: .None }
 
 /// Writes some tiles, and finishes the map or not.
 fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError, rhumb.Unfit } {
@@ -22,7 +22,7 @@ fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError, rhumb.
     w.keep_first(1)?
     w.add_tile(geo.TileId { z: 1, x: 0, y: 1 }, tile_at(2).view_of())?
     w.add_tile(geo.TileId { z: 0, x: 0, y: 0 }, tile_at(1).view_of())?
-    if finish { w.finish(rhumb.About { min_zoom: 0, max_zoom: 1, name: .Some("Dots"), credit: .Some("Me") })? }
+    if finish { w.finish(rhumb.About { min_zoom: 0, max_zoom: 1, bounds: rhumb_tile.Bounds { west: -1.0, south: -2.0, east: 3.0, north: 4.0 }, center: rhumb_tile.Center { lon: 1.0, lat: 2.0, zoom: 0.0 }, name: .Some("Dots"), credit: .Some("Me") })? }
 }
 
 test "every tile comes back from the map" {

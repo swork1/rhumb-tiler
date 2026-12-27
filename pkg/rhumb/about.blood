@@ -4,6 +4,9 @@ namespace rhumb
 pub struct About {
     pub min_zoom: u8,
     pub max_zoom: u8,
+    pub bounds: rhumb_tile.Bounds,
+    /// Where a viewer starts.
+    pub center: rhumb_tile.Center,
     pub name: Option<str>,
     /// What a viewer must show.
     pub credit: Option<str>,

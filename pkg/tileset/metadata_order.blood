@@ -24,7 +24,12 @@ fn view_of(rows: [mbtiles.Entry]) -> pmtiles.View {
 /// What a Rhumb Tile map keeps of the metadata `rows`. The format has no place for the rest.
 fn map_about(rows: [mbtiles.Entry]) -> rhumb.About {
     let view: pmtiles.View = view_of(rows)
-    let about = rhumb.About { min_zoom: view.min_zoom, max_zoom: view.max_zoom, name: .None, credit: .None }
+    // Tilesets from elsewhere can say anything here, but the format takes only places on Earth, and zooms of the map.
+    let (west, south): (f64, f64) = (view.west.clamp(-180.0, 180.0), view.south.clamp(-90.0, 90.0))
+    let bounds = rhumb_tile.Bounds { west, south, east: view.east.clamp(west, 180.0), north: view.north.clamp(south, 90.0) }
+    let zoom: u8 = std.num.min(std.num.max(view.center_zoom, view.min_zoom), view.max_zoom)
+    let center = rhumb_tile.Center { lon: view.center_lon.clamp(-180.0, 180.0), lat: view.center_lat.clamp(-90.0, 90.0), zoom: zoom.to_f64() }
+    let about = rhumb.About { min_zoom: view.min_zoom, max_zoom: view.max_zoom, bounds, center, name: .None, credit: .None }
     for r in rows {
         if r.name == "name" { about.name = .Some(r.value.clone()) }
         if r.name == "attribution" { about.credit = .Some(r.value.clone()) }
@@ -36,6 +41,9 @@ fn map_about(rows: [mbtiles.Entry]) -> rhumb.About {
 fn map_rows(about: rhumb.About) -> Vec<mbtiles.Entry> {
     let rows: Vec<mbtiles.Entry> = []
     if about.credit is .Some(credit) { rows.push(mbtiles.Entry { name: "attribution", value: credit.clone() }) }
+    let (b, c): (rhumb_tile.Bounds, rhumb_tile.Center) = (about.bounds, about.center)
+    rows.push(mbtiles.Entry { name: "bounds", value: summary.bounds_text(summary.Bounds { min_lon: b.west, min_lat: b.south, max_lon: b.east, max_lat: b.north }) })
+    rows.push(mbtiles.Entry { name: "center", value: summary.center_text(summary.Center { lon: c.lon, lat: c.lat, zoom: c.zoom.to_u8() }) })
     rows.push(mbtiles.Entry { name: "maxzoom", value: "${about.max_zoom}" })
     rows.push(mbtiles.Entry { name: "minzoom", value: "${about.min_zoom}" })
     if about.name is .Some(name) { rows.push(mbtiles.Entry { name: "name", value: name.clone() }) }

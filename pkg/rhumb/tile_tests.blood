@@ -33,7 +33,7 @@ test "rows become columns, and shapes keep their parts" {
     let tile: rhumb_tile.Tile = read_tile(tile_of(layer).view_of(), AT, Details {}, mut words)?
     assert tile.place == rhumb_tile.Place { z: 3, x: 1, y: 2 } && tile.layers.len() == 1
     let l: rhumb_tile.Layer = tile.layers[0].clone()
-    assert words.text(l.name) == "l" && l.extent == 512 && l.version == 2 && l.ids == [7, 0]
+    assert words.text(l.name) == "l" && l.extent == 512 && l.version == 2 && l.ids == [.Some(7), .None]
     let columns: Vec<rhumb_tile.Column> = l.columns[0].list.clone()
     assert [words.text(c.name).to_owned() for c in columns] == ["b", "a"]
     assert columns[0].cells[0] == .Text(words.number("x")) && columns[0].cells[1] == .Flag(true)

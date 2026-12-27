@@ -36,7 +36,7 @@ priv fn unfit(why: str) -> Unfit { Unfit { at: .None, why: why.clone() } }
 
 priv fn read_layer(tile: [u8], stored: mvt.StoredLayer, details: Details, mut words: rhumb_tile.Words) -> rhumb_tile.Layer fails { Unfit, mvt.Damaged } {
     let shapes = rhumb_tile.Shapes.new()
-    let ids: Vec<u64> = []
+    let ids: Vec<Option<u64>> = []
     let table = Table { names: [], cells: [], column_of: [], columns: [] }
     for key in stored.keys { table.names.push(words.number(text_at(tile, key)?)) }
     for value in stored.values { table.cells.push(cell_of(tile, value, mut words)?) }
@@ -44,7 +44,7 @@ priv fn read_layer(tile: [u8], stored: mvt.StoredLayer, details: Details, mut wo
     let feature = mvt.StoredFeature.new()
     for i in 0..stored.features.len() {
         feature.read(tile, stored.features[i])?
-        ids.push(feature.id ?? 0)
+        ids.push(feature.id)
         add_shape(mut shapes, feature)?
         table.add_row(i, stored.features.len(), feature.tags, words)?
     }

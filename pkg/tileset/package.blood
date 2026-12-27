@@ -14,7 +14,7 @@ Package {
         Dep { name: "rhumb", caps: [] },
         Dep { name: "rhumb.read", caps: [.Fs] },
         Dep { name: "rhumb.write", caps: [.Fs] },
-        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "19b3e1a2d7871f83bb81eb9213921ff66f70721c", path: "reader" }, caps: [] },
+        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "34214c3421f956ea3088c849bd90a9140d2afdd8", path: "reader" }, caps: [] },
         Dep { name: "summary", caps: [] },
     ]
 }
