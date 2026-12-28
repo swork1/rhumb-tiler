@@ -53,8 +53,8 @@ pub fn Wide.add(w: Wide, o: Wide) -> Wide {
 
 pub fn Wide.sub(w: Wide, o: Wide) -> Wide { w.add(o.negate()) }
 
-/// Twice the signed area of a ring: positive when it winds clockwise on the screen, whose y grows
-/// down, as an outer ring of a tile does.
+/// Sign of the signed area of a ring (-1, 0, or 1): positive when it winds clockwise on the screen,
+/// whose y grows down, as an outer ring of a tile does.
 pub fn area_sign(points: [geo.WorldPoint]) -> i32 {
     let sum = Wide.zero()
     for i in 0..points.len() {

@@ -82,7 +82,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
         let layer: u32 = features.places[head.layer.to_u64()]
         let over: bool = z < head.zooms.min || filtered.leaves_out(i)
         if head.kind() == .LineString {
-            // Lines are never thinned out.
+            // Lines are not thinned out here; --drop-lines thins them per tile in ZoomTiles.choose.
             if z > head.zooms.max { continue }
             // A tile can look at a line that no tile holds a part of.
             if lines.cut(features, head) && z < head.zooms.max { goes_on = true }
@@ -108,8 +108,8 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     ZoomTiles { z, grids, placements: move placements, lines: move lines, polygons: move polygons, looks: move looks, filtered: move filtered, cuts: TileCuts.none(), done: 0, fullest: .None, most: 0, thinned_out: p.thinner.thinned_out, tiny_polygons: tiny_count, goes_on }
 }
 
-/// Places the polygons, which are never thinned out, in geographic order. Returns whether the next zoom can have any
-/// to draw.
+/// Places the polygons, which are not thinned out here (`--drop-polygons` thins them per tile in `ZoomTiles.choose`),
+/// in geographic order. Returns whether the next zoom can have any to draw.
 priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<Placement>, mut looks: Looks, filtered: Filtered) -> bool needs { std.tasks.Tasks } {
     let z: u8 = polygons.z
     let goes_on: bool = false
