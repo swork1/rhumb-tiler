@@ -43,27 +43,64 @@ priv fn below(t: geo.TileId) -> Vec<geo.TileId> {
     [geo.TileId { z: t.z + 1, x: 2 * t.x + i % 2, y: 2 * t.y + i / 2 } for i in 0u32..4]
 }
 
-/// The next tile by zoom, then column, then from south to north, not compressed, up to `last`. It can be empty.
-/// Nothing if there is nothing more to see at any zoom up to `last`.
-pub fn Deeper.next(mut d: Deeper, mut reader: tileset.Reader, last: u8) -> Option<(geo.TileId, Vec<u8>)> needs { std.sys.Fs } fails { command.Stop } {
+/// The next tile by zoom, then column, then from south to north, not compressed. It can be empty. Nothing if there is
+/// nothing more to see at any zoom.
+pub fn Deeper.next(mut d: Deeper, mut reader: tileset.Reader) -> Option<(geo.TileId, Vec<u8>)> needs { std.sys.Fs } fails { command.Stop } {
     if d.due.len() == 0 {
         d.due = std.mem.take(mut d.after)
         d.due.sort_by { (a: Due, b: Due) -> std.Ordering => b.at.x.cmp(a.at.x).then(a.at.y.cmp(b.at.y)) }
     }
     let .Some(due) = d.due.try_pop() else { return .None }
-    if due.at.z > last {
-        d.due.clear()
-        return .None
+    .Some((due.at, d.make(mut reader, due)?))
+}
+
+/// How many tiles to try on the way to the first one of a zoom. The edge of a polygon can have many that end up empty.
+const MOST_TRIED: u64 = 256
+
+/// The first tile at zoom `z` in the same order, which can be empty, without making the others. It is only a good guess
+/// if it takes too long to find. Nothing comes after it.
+pub fn Deeper.first_at(mut d: Deeper, mut reader: tileset.Reader, z: u8) -> Option<(geo.TileId, Vec<u8>)> needs { std.sys.Fs } fails { command.Stop } {
+    let left: Vec<Due> = std.mem.take(mut d.due)
+    let tried: u64 = 0
+    loop {
+        for due in std.mem.take(mut d.after) { left.push(due) }
+        if left.len() == 0 { return .None }
+        let best: u64 = 0
+        for i in 1..left.len() { if left[i].leads(left[best], z) { best = i } }
+        let due: Due = left[best]
+        left[best] = left[left.len() - 1]
+        let _ = left.try_pop()
+        let data: Vec<u8> = d.make(mut reader, due)?
+        tried += 1
+        if due.at.z >= z || tried == MOST_TRIED {
+            let (x, y) = due.corner(z)
+            return .Some((geo.TileId { z, x: x.to_u32(), y: y.to_u32() }, data))
+        }
     }
+}
+
+/// Whether the first tile at zoom `z` in `a` comes before the one in `b`. At the same place, the smaller tile leads.
+priv fn Due.leads(a: Due, b: Due, z: u8) -> bool {
+    let (ax, ay) = a.corner(z)
+    let (bx, by) = b.corner(z)
+    if ax != bx { ax < bx } else if ay != by { ay > by } else { a.at.z > b.at.z }
+}
+
+/// The column and row of the southwest tile at zoom `z` in this one.
+priv fn Due.corner(d: Due, z: u8) -> (u64, u64) {
+    let across: u64 = 1u64 << (z - d.at.z).to_u64()
+    (d.at.x.to_u64() * across, (d.at.y.to_u64() + 1) * across - 1)
+}
+
+/// Makes one tile, which can be empty, and notes the ones below it.
+priv fn Deeper.make(mut d: Deeper, mut reader: tileset.Reader, due: Due) -> Vec<u8> needs { std.sys.Fs } fails { command.Stop } {
     try {
         let i: u64 = d.unpack(mut reader, due.place)?
-        let .Some(made) = zoomed(due.at, d.buffer, false, due.source, d.unpacked[i].1.view_of())? else { return .Some((due.at, [])) }
-        if due.at.z < last {
-            for at in below(due.at) {
-                if zoomed(at, d.buffer, true, due.at, made.view_of())? is .Some(_) { d.after.push(Due { at, source: due.source, place: due.place }) }
-            }
+        let .Some(made) = zoomed(due.at, d.buffer, false, due.source, d.unpacked[i].1.view_of())? else { return [] }
+        for at in below(due.at) {
+            if zoomed(at, d.buffer, true, due.at, made.view_of())? is .Some(_) { d.after.push(Due { at, source: due.source, place: due.place }) }
         }
-        .Some((due.at, made.into_vec()))
+        made.into_vec()
     } catch {
         mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile ${due.source.z}/${due.source.x}/${due.source.y}" }
         overzoom.TooFar {} => fail command.Stop { status: command.BAD_TILE, message: "tile ${due.source.z}/${due.source.x}/${due.source.y} has something too far from tile ${due.at.z}/${due.at.x}/${due.at.y}" }

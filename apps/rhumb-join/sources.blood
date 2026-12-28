@@ -10,8 +10,10 @@ pub linear struct Sources {
     deeper: Vec<Deeper>,
     /// The readers, by their next tile. In the end this is also the order in which their metadata counts.
     queue: Vec<u64>,
-    /// The highest zoom that any of the readers has tiles for. Those that are made stop there.
+    /// The zoom at which the tiles that are made stop.
     last: u8,
+    /// The highest zoom that any of the readers has tiles for, which can be past `last`.
+    top: u8,
 }
 
 /// How far a reader is.
@@ -33,7 +35,7 @@ pub struct Stack {
 /// Opens tilesets to read their tiles from zoom `minzoom` to `maxzoom`. With `overzoom`, which is the buffer for new
 /// tiles, those that end at a lower zoom than others go on up to there. Some tiles outside the zooms can come along.
 pub fn Sources.open(files: [std.path.OsPath], minzoom: u8, maxzoom: u8, overzoom: Option<u32>) -> Sources needs { std.sys.Fs } fails { command.Stop } {
-    let s = Sources { readers: [], turns: [], deeper: [], queue: [], last: 0 }
+    let s = Sources { readers: [], turns: [], deeper: [], queue: [], last: 0, top: 0 }
     errdefer Sources.close(move s)
     for file in files {
         let kind: tileset.Kind = tileset.kind_of(file)? ?? fail command.Stop { status: command.BAD_DATABASE, message: "${file.to_str_lossy()}: not a tileset" }
@@ -42,20 +44,17 @@ pub fn Sources.open(files: [std.path.OsPath], minzoom: u8, maxzoom: u8, overzoom
         let left: Vec<(u64, geo.TileId)> = []
         let places: Vec<geo.TileId> = s.readers[i].tiles()?
         let highest: u8 = 0
-        let beyond: bool = false
-        for at in places {
-            if at.z <= maxzoom { highest = std.num.max(highest, at.z) } else { beyond = true }
-        }
-        // Tippecanoe also counts zooms above `maxzoom` in a database, so others go on up to `maxzoom` itself.
-        s.last = std.num.max(s.last, if beyond && kind == .Mbtiles { maxzoom } else { highest })
+        for at in places { if at.z <= maxzoom || kind == .Mbtiles { highest = std.num.max(highest, at.z) } }
+        s.top = std.num.max(s.top, highest)
+        s.last = if overzoom is .Some(_) { std.num.min(s.top, maxzoom) } else { s.top }
         for k in 0..places.len() {
             let at: geo.TileId = places[k]
             // Tippecanoe goes to the very last tile of a database, and that decides whose metadata counts.
-            if (at.z >= minzoom && at.z <= maxzoom) || (kind == .Mbtiles && k + 1 == places.len()) || (overzoom is .Some(_) && !beyond && at.z == highest) { left.push((k, at)) }
+            if (at.z >= minzoom && at.z <= maxzoom) || (kind == .Mbtiles && k + 1 == places.len()) || (overzoom is .Some(_) && at.z == highest) { left.push((k, at)) }
         }
         left.reverse()
         if overzoom is .Some(buffer) {
-            let deepest: Vec<(u64, geo.TileId)> = if beyond { [] } else { [(k, at) for (k, at) in left if at.z == highest] }
+            let deepest: Vec<(u64, geo.TileId)> = [(k, at) for (k, at) in left if at.z == highest]
             s.deeper.push(Deeper.new(deepest, buffer))
         }
         s.turns.push(Turn { left: move left, at: geo.TileId { z: 0, x: 0, y: 0 }, data: [], ended: false })
@@ -72,7 +71,7 @@ pub fn Sources.close(move s: Sources) needs { std.sys.Fs } {
 
 /// The next tile by zoom, then column, then from south to north. Nothing after the last one.
 pub fn Sources.next(mut s: Sources) -> Option<Stack> needs { std.sys.Fs } fails { command.Stop } {
-    if s.queue.len() == 0 || s.turns[s.queue[0]].ended { return .None }
+    if s.queue.len() == 0 || s.turns[s.queue[0]].ended || s.turns[s.queue[0]].at.z > s.last { return .None }
     let stack = Stack { at: s.turns[s.queue[0]].at, tiles: [] }
     loop {
         let i: u64 = s.queue[0]
@@ -89,7 +88,7 @@ priv fn Sources.advance(mut s: Sources, i: u64) needs { std.sys.Fs } fails { com
     let .Some((place, at)) = s.turns[i].left.try_pop() else {
         s.turns[i].ended = true
         if s.deeper.len() == 0 { return }
-        let .Some((made, data)) = s.deeper[i].next(mut s.readers[i], s.last)? else { return }
+        let .Some((made, data)) = s.deeper[i].next(mut s.readers[i])? else { return }
         s.turns[i].at = made
         s.turns[i].data = data
         s.turns[i].ended = false
@@ -114,8 +113,24 @@ priv fn Turn.compare(a: Turn, b: Turn) -> std.Ordering {
     zoom.then(a.at.x.cmp(b.at.x)).then(b.at.y.cmp(a.at.y)).then(std.bytes.cmp(a.data.view_of(), b.data.view_of()))
 }
 
+/// Puts the readers in the order that they would have after going on to the highest zoom of all, as Tippecanoe does,
+/// but without making the tiles on the way there.
+priv fn Sources.look_ahead(mut s: Sources) needs { std.sys.Fs } fails { command.Stop } {
+    s.queue = []
+    for i in 0..s.turns.len() {
+        s.turns[i].ended = true
+        if s.deeper[i].first_at(mut s.readers[i], s.top + 1)? is .Some((at, data)) {
+            s.turns[i].at = at
+            s.turns[i].data = data
+            s.turns[i].ended = false
+        }
+        s.line_up(i)
+    }
+}
+
 /// The metadata of every tileset with the path to it, in the order in which it counts. Call it after the last tile.
 pub fn Sources.metadata(mut s: Sources) -> Vec<(str, tileset.Metadata)> needs { std.sys.Fs } fails { command.Stop } {
+    if s.top > s.last { s.look_ahead()? }
     let all: Vec<(str, tileset.Metadata)> = []
     for i in s.queue.clone() { all.push((s.readers[i].path.clone(), s.readers[i].metadata()?)) }
     all

@@ -10,6 +10,12 @@ fn write_tiles(folder: str, places: [(u8, u32, u32)]) needs { std.sys.Fs } fails
 
 /// The places of all tiles, each with how many tilesets have something there.
 fn stacks(files: [str], minzoom: u8, maxzoom: u8, overzoom: Option<u32>) -> Vec<(str, u64)> needs { std.sys.Fs } fails { command.Stop } {
+    let (out, _) = stacks_and_order(files, minzoom, maxzoom, overzoom)?
+    out
+}
+
+/// The same, and the tilesets in the order in which their metadata counts.
+fn stacks_and_order(files: [str], minzoom: u8, maxzoom: u8, overzoom: Option<u32>) -> (Vec<(str, u64)>, Vec<str>) needs { std.sys.Fs } fails { command.Stop } {
     let paths: Vec<std.path.OsPath> = [std.path.OsPath.from_bytes(std.bytes.of_str(f)) for f in files]
     let sources = Sources.open(paths, minzoom, maxzoom, overzoom)?
     defer Sources.close(move sources)
@@ -19,7 +25,8 @@ fn stacks(files: [str], minzoom: u8, maxzoom: u8, overzoom: Option<u32>) -> Vec<
         for t in stack.tiles { if t.len() > 0 { full += 1 } }
         if full > 0 { out.push(("${stack.at.z}/${stack.at.x}/${stack.at.y}", full)) }
     }
-    out
+    let order: Vec<str> = [path.clone() for (path, _) in sources.metadata()?]
+    (out, order)
 }
 
 test "a tileset that ends early goes on as far as the others, where it has something" {
@@ -45,54 +52,26 @@ test "there is nothing to go on to for one tileset, or past the highest zoom ask
     }
 }
 
-/// An MBTiles file with a point in the middle of each given XYZ tile.
-fn write_mbtiles(path: str, places: [(u8, u32, u32)]) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.AlreadyThere } {
+/// A database of tiles. Each of them has a point in its middle.
+fn write_database(path: str, places: [(u8, u32, u32)]) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.AlreadyThere } {
     let w = mbtiles.Writer.create(path)?
     defer mbtiles.Writer.close(move w)
-    for (z, x, y) in places {
-        w.add_tile(mbtiles.TileRow { z, x, y, data: tile_with("a", 4096, 2047, "x") })?
-    }
+    for (z, x, y) in places { w.add_tile(mbtiles.TileRow { z, x, y, data: tile_with("a", 4096, 2047, "x") })? }
     w.finish([])?
 }
 
-/// The non-empty tiles and final metadata path order for `files`.
-fn stacks_and_order(files: [str], minzoom: u8, maxzoom: u8, overzoom: Option<u32>) -> (Vec<(str, u64)>, Vec<str>) needs { std.sys.Fs } fails { command.Stop } {
-    let paths: Vec<std.path.OsPath> = [std.path.OsPath.from_bytes(std.bytes.of_str(f)) for f in files]
-    let sources = Sources.open(paths, minzoom, maxzoom, overzoom)?
-    defer Sources.close(move sources)
-    let out: Vec<(str, u64)> = []
-    while sources.next()? is .Some(stack) {
-        let full: u64 = 0
-        for t in stack.tiles { if t.len() > 0 { full += 1 } }
-        if full > 0 { out.push(("${stack.at.z}/${stack.at.x}/${stack.at.y}", full)) }
-    }
-    let order: Vec<str> = [path.clone() for (path, _) in sources.metadata()?]
-    (out, order)
-}
-
-test "mbtiles overzoom stops at maxzoom while keeping final-tile metadata order" {
+test "zooms of a database that are not asked for count, but nothing is made there" {
     provide { std.sys.MemFs } {
-        write_mbtiles("/low.mbtiles", [(0, 0, 0)])?
-        write_mbtiles("/z20.mbtiles", [(20, 1, 0)])?
-        write_mbtiles("/z1_and_z20.mbtiles", [(1, 0, 0), (20, 0, 0)])?
-        write_mbtiles("/sparse.mbtiles", [(0, 0, 0), (5, 0, 0)])?
-
-        // /z20.mbtiles goes past maxzoom=1, so /low.mbtiles overzooms up to z1.
-        // The final tile of /z20.mbtiles is still popped, and that decides the metadata order.
-        let (tiles1, order1) = stacks_and_order(["/z20.mbtiles", "/low.mbtiles"], 0, 1, .Some(0))?
-        assert tiles1 == [("0/0/0", 1), ("1/0/0", 1), ("20/1/0", 1)]
-        assert order1 == ["/low.mbtiles", "/z20.mbtiles"]
-
-        // /z1_and_z20.mbtiles raises the in-range highest zoom to 1, so /low.mbtiles overzooms to z1
-        // and stops there instead of continuing to z20. /z1_and_z20.mbtiles ends at (20, 0, 0) (x=0),
-        // which sorts before /low.mbtiles's last z1 tile (x=1) in metadata order.
-        let (tiles2, order2) = stacks_and_order(["/low.mbtiles", "/z1_and_z20.mbtiles"], 0, 1, .Some(0))?
-        assert tiles2 == [("0/0/0", 1), ("1/0/0", 2), ("20/0/0", 1)]
-        assert order2 == ["/z1_and_z20.mbtiles", "/low.mbtiles"]
-
-        // A sparse MBTiles file with tiles both below and above maxzoom does not emit out-of-order
-        // overzoomed tiles after popping its z5 final tile.
-        let (tiles3, _) = stacks_and_order(["/sparse.mbtiles", "/z1_and_z20.mbtiles"], 0, 1, .Some(0))?
-        assert tiles3 == [("0/0/0", 1), ("1/0/0", 1), ("5/0/0", 1), ("20/0/0", 1)]
+        write_database("/low", [(0, 0, 0)])?
+        write_database("/west", [(20, 1, 0)])?
+        write_database("/both", [(1, 0, 0), (20, 1_000_000, 0)])?
+        write_database("/gap", [(0, 0, 0), (5, 0, 0)])?
+        // The metadata goes by the first tile past zoom 20 that each of them would have.
+        let (tiles, order) = stacks_and_order(["/low", "/west"], 0, 1, .Some(0))?
+        assert tiles == [("0/0/0", 1), ("1/0/0", 1)] && order == ["/west", "/low"]
+        let (more, later) = stacks_and_order(["/both", "/low"], 0, 1, .Some(0))?
+        assert more == [("0/0/0", 1), ("1/0/0", 2)] && later == ["/low", "/both"]
+        // The database with a gap has nothing at zoom 1, even though it goes on after that.
+        assert stacks(["/gap", "/both"], 0, 1, .Some(0))? == [("0/0/0", 1), ("1/0/0", 1)]
     }
 }
