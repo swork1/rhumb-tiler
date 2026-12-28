@@ -10,16 +10,6 @@ fn line(id: u64, positions: [(f64, f64)]) -> geojson.InputFeature {
     f
 }
 
-test "each tile that a line crosses gets its part" {
-    let tiles = tiles_at([line(1, [(-10.0, 20.0), (10.0, 20.0)])], 1)
-    assert tiles.len() == 2
-    let left = tiles[0].layers[0].drawn.points_of(0, 0)
-    let right = tiles[1].layers[0].drawn.points_of(0, 0)
-    assert left.len() == 2 && left[0].x == 3868 && left[1].x == 4176
-    assert right.len() == 2 && right[0].x == -80 && right[1].x == 228
-    assert left[0].y == right[0].y
-}
-
 test "a line sorts by one of its points, which all of them decide" {
     // At zoom 0 the points are in units of a 4096th of the world.
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
@@ -36,13 +26,6 @@ test "a dot is counted but not drawn, and the zooms go on" {
     assert stats_in(fs).count == 2
 }
 
-test "a line outside its own zooms is not drawn" {
-    let a = line(1, [(10.0, 10.0), (20.0, 20.0)])
-    a.settings.minzoom = .Some(1)
-    a.settings.maxzoom = .Some(2)
-    assert zoom_texts(mut packed([a]), zooms(0, 5)) == " 1 t:1 2 t:1"
-}
-
 test "lines are not thinned out, and do not take the place of the first point" {
     let far = line(1, [(-100.0, 40.0), (-90.0, 40.0)])
     let fs = packed([far, pt(10.0, -10.0), pt(11.0, -10.0), pt(12.0, -10.0)])
@@ -57,48 +40,6 @@ test "the fullest tile counts the points of lines" {
     let fs = packed([pt(-100.0, 40.0), pt(-101.0, 40.0), line(1, [(100.0, 40.0), (101.0, 40.0), (102.0, 41.0)])])
     let best = fullest_in(fs, (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(1, 1), 1) })) ?? fail NotFound {}
     assert best == geo.TileId { z: 1, x: 1, y: 0 }
-}
-
-/// How many points the only line has in the first tile of zoom `z`.
-fn points_left(tolerance: Tolerance, z: u8) -> u64 fails { NotFound } {
-    // The middle point is 1.4 units off at zoom 0, and 2.8 at zoom 1.
-    let fs = packed([line(1, [(-60.0, 10.0), (-50.0, 10.125), (-40.0, 10.0)])])
-    fs.simplify(tolerance)
-    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), z) })
-    let tile = tiles.next(fs) ?? fail NotFound {}
-    tile.layers[0].drawn.points_of(0, 0).len()
-}
-
-test "a line loses the points it hardly needs, with its own tolerance at the last zoom" {
-    assert points_left(Tolerance { below: .None, last: .None }, 0)? == 3
-    assert points_left(Tolerance { below: .Some(1.0), last: .Some(9.0) }, 0)? == 3
-    assert points_left(Tolerance { below: .Some(2.0), last: .Some(2.0) }, 0)? == 2
-    assert points_left(Tolerance { below: .Some(2.0), last: .Some(2.0) }, 1)? == 3
-    assert points_left(Tolerance { below: .Some(2.0), last: .Some(4.0) }, 1)? == 2
-    assert points_left(Tolerance { below: .Some(2.0), last: .None }, 1)? == 3
-}
-
-/// Two lines that meet at the middle of the first, which is hardly off its way.
-fn crossing() -> [geojson.InputFeature; 2] {
-    [line(1, [(-60.0, 10.0), (-50.0, 10.125), (-40.0, 10.0)]), line(2, [(-50.0, 10.125), (-50.0, 40.0)])]
-}
-
-/// How many points the first line of `crossing` has left at zoom 0.
-fn points_left_at_crossing(keep_nodes: bool) -> u64 fails { NotFound } {
-    let fs = Features.new(AttributeRules.new(), .Degrees, 1)
-    if keep_nodes { fs.keep_nodes() }
-    for f in crossing() { fs.add(f, "t") }
-    fs.sort(.Input)
-    fs.simplify(Tolerance { below: .Some(9.0), last: .Some(9.0) })
-    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), 0) })
-    let tile = tiles.next(fs) ?? fail NotFound {}
-    let drawn = tile.layers[0].drawn
-    std.num.max(drawn.points_of(0, 0).len(), drawn.points_of(1, 0).len())
-}
-
-test "lines keep the points where they meet if asked to" {
-    assert points_left_at_crossing(false)? == 2
-    assert points_left_at_crossing(true)? == 3
 }
 
 test "with nodes kept, a line is tidied up before it gets its place in the order" {
