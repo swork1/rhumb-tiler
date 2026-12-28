@@ -1,0 +1,38 @@
+/// Getting what a tile holds of its next polygons on all cores, before the tile chooses which of them stay. Many have to
+/// be cut again for that.
+namespace build
+
+struct RawAhead {
+    parts: Vec<Part> = [],
+    /// The place of the first one that was not asked for yet.
+    next: u64 = 0,
+    /// Which candidate comes after these.
+    end: u64 = 0,
+}
+
+/// How many candidates are looked at for each core.
+const AHEAD_FOR_EACH: u64 = 256
+
+/// Goes on with the candidates from `end`. It leaves out those that surely go without being merged. With one core, it
+/// leaves out all, so each is read when its turn comes.
+fn RawAhead.read(mut a: RawAhead, polygons: Polygons, tile: u64, candidates: Vec<Candidate>, shrink: Shrink, after: u64, features: Features) needs { std.tasks.Tasks } {
+    let cores: u64 = std.tasks.Tasks.width()
+    a.parts.clear()
+    a.next = 0
+    if cores == 1 {
+        a.end = candidates.len()
+        return
+    }
+    let to: u64 = std.num.min(a.end + cores * AHEAD_FOR_EACH, candidates.len())
+    let wanted: Vec<Candidate> = [c for c in candidates.view_of()[a.end..to] if c.kind == .Polygon && (shrink.merges() || !shrink.takes(c.score, 0.0, after))]
+    a.end = to
+    if wanted.len() > 0 { a.parts = std.tasks.par_map_dynamic(wanted.view_of(), 8, { c => polygons.raw_part(tile, c, features) }) }
+}
+
+/// The part of the polygon at `rank`, if it was read. Ask in the order of the candidates, once for each.
+fn RawAhead.take(mut a: RawAhead, rank: u32) -> Option<Part> {
+    while a.next < a.parts.len() && a.parts[a.next].rank != rank { a.next += 1 }
+    if a.next == a.parts.len() { return .None }
+    a.next += 1
+    .Some(a.parts[a.next - 1].taken())
+}
