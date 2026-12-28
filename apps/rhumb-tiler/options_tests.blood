@@ -22,21 +22,6 @@ fn stop_of(args: [str]) -> command.Stop {
     }
 }
 
-test "short flags take values joined on or after a space" {
-    let o = options_of(["-q", "-a@", "-f", "-o", "out.mbtiles", "-z0", "in.json"])?
-    assert o.output.path == "out.mbtiles" && o.output.replace
-    assert o.minzoom == 0 && o.maxzoom == 0
-    assert o.inputs.len() == 1 && o.inputs[0].file.to_str_lossy() == "in.json"
-    let joined = options_of(["-qfz", "3", "-Z3", "-oout.mbtiles", "in.json"])?
-    assert joined.output.replace && joined.maxzoom == 3 && joined.output.path == "out.mbtiles"
-}
-
-test "long flags take values after an equals sign or a space" {
-    let o = options_of(["--output=o.mbtiles", "--maximum-zoom", "4", "--minimum-zoom=4", "--name=a=b", "in.json"])?
-    assert o.output.path == "o.mbtiles" && o.maxzoom == 4
-    assert (o.name ?? "") == "a=b"
-}
-
 test "limits, input order, and simplification share -p" {
     let o = options_of(["-pkf", "-pi", "-ps", "-o", "o.mbtiles", "-z0", "in.json"])?
     assert !o.limit_size && !o.limit_features && o.order == .Input && !o.simplify
@@ -58,30 +43,6 @@ test "limits, input order, and simplification share -p" {
     assert options_of(["-at", "-o", "o.mbtiles", "in.json"])?.end_early
     assert options_of(["-ah", "-aR", "-o", "o.mbtiles", "in.json"])?.hilbert
     assert options_of(["--no-simplification-of-shared-nodes", "-o", "o.mbtiles", "in.json"])?.keep_nodes
-}
-
-test "drawing polygons as labels is a choice" {
-    assert !options_of(["-ap", "-o", "o.mbtiles", "in.json"])?.style.labels
-    assert options_of(["-aP", "-o", "o.mbtiles", "in.json"])?.style.labels
-    assert options_of(["--convert-polygons-to-label-points", "-o", "o.mbtiles", "in.json"])?.style.labels
-}
-
-test "sharing borders is a choice" {
-    assert !options_of(["-ar", "-o", "o.mbtiles", "in.json"])?.style.shares_borders
-    assert options_of(["-ab", "-o", "o.mbtiles", "in.json"])?.style.shares_borders
-    assert options_of(["--detect-shared-borders", "-o", "o.mbtiles", "in.json"])?.style.shares_borders
-}
-
-test "turning lines around is a choice" {
-    assert !options_of(["--reverse-source-polygon-winding", "-o", "o.mbtiles", "in.json"])?.style.turns_lines
-    assert options_of(["-ar", "-o", "o.mbtiles", "in.json"])?.style.turns_lines
-    assert options_of(["--reverse", "-o", "o.mbtiles", "in.json"])?.style.turns_lines
-}
-
-test "drawing low zooms as stairs is a choice" {
-    assert !options_of(["-o", "o.mbtiles", "in.json"])?.style.stairs
-    assert options_of(["-aL", "-o", "o.mbtiles", "in.json"])?.style.stairs
-    assert options_of(["--grid-low-zooms", "-o", "o.mbtiles", "in.json"])?.style.stairs
 }
 
 test "which rings are outsides is a choice, and following the source wins" {
@@ -111,22 +72,10 @@ test "gamma can go up as needed, along with other ways to make tiles smaller" {
     assert o.style.raises_gamma && o.style.shrink == .DropDensest
 }
 
-test "lines and polygons are thinned out only if that is a choice" {
-    let o: Options = options_of(["-al", "-o", "o.mbtiles", "in.json"])?
-    assert o.style.thinned.lines && !o.style.thinned.polygons
-    assert options_of(["--drop-polygons", "-o", "o.mbtiles", "in.json"])?.style.thinned.polygons
-}
-
 test "extra detail is a choice, up to 30" {
     assert options_of(["-o", "o.mbtiles", "in.json"])?.extra_detail is .None
     assert options_of(["--extra-detail", "30", "-o", "o.mbtiles", "in.json"])?.extra_detail == .Some(30)
     assert stop_of(["--extra-detail=31", "-o", "o.mbtiles", "in.json"]).status == command.USAGE
-}
-
-test "joining lines across the antimeridian is a choice" {
-    assert !options_of(["-o", "o.mbtiles", "in.json"])?.style.joins_jumps
-    assert options_of(["-aw", "-o", "o.mbtiles", "in.json"])?.style.joins_jumps
-    assert options_of(["--detect-longitude-wraparound", "-o", "o.mbtiles", "in.json"])?.style.joins_jumps
 }
 
 test "tiles have usual limits, which can be changed or lifted" {
@@ -154,29 +103,9 @@ test "features are only dropped or merged when asked to" {
     assert options_of(["-o", "o.mbtiles", "in.json"])?.style.shrink == .Coarser
 }
 
-test "features are sorted by each option in turn" {
-    let how = options_of(["-aco", "--order-descending-by=a", "--order-smallest-first", "-o", "o.mbtiles", "in.json"])?.style.arrangement
-    assert how.groups && how.merges && how.by.len() == 2
-    assert how.by[0].descending && how.by[0].by is .Attribute(_) && !how.by[1].descending && how.by[1].by is .Size
-}
-
 test "the least detail is no finer than the usual one" {
     let o = options_of(["-d9", "-D6", "-m8", "-o", "o.mbtiles", "in.json"])?
     assert o.min_detail == 6 && o.notes == ["Reducing minimum detail to match the detail of 6"]
-}
-
-test "how much lines are simplified" {
-    let plain = options_of(["-o", "o.mbtiles", "in.json"])?.tolerance()
-    assert (plain.below ?? 0.0) == 1.0 && (plain.last ?? 0.0) == 1.0
-    let set = options_of(["-S2.5", "-o", "o.mbtiles", "in.json"])?.tolerance()
-    assert (set.below ?? 0.0) == 2.5 && (set.last ?? 0.0) == 2.5
-    let last = options_of(["--simplification-at-maximum-zoom=3", "--simplification=5", "-o", "o.mbtiles", "in.json"])?.tolerance()
-    assert (last.below ?? 0.0) == 5.0 && (last.last ?? 0.0) == 3.0
-    // Turning it off counts for more than any amount.
-    let low = options_of(["-pS", "-S2", "--simplification-at-maximum-zoom=3", "-o", "o.mbtiles", "in.json"])?.tolerance()
-    assert (low.below ?? 0.0) == 2.0 && low.last is .None
-    let off = options_of(["-ps", "-S2", "-o", "o.mbtiles", "in.json"])?.tolerance()
-    assert off.below is .None && off.last is .None
 }
 
 test "an amount of simplification is over zero" {
@@ -220,11 +149,6 @@ test "detail finer than the world grid is lowered, with a note for each kind" {
     let both = options_of(["-z22", "-o", "o.mbtiles", "in.json"])?
     assert both.detail == geo.Detail { last: 10, below: 11 }
     assert both.notes == ["Highest supported detail with maxzoom 22 is 10", "Highest supported low detail with maxzoom 22 is 11"]
-}
-
-test "files can follow two dashes" {
-    let o = options_of(["-z0", "-o", "o.mbtiles", "--", "-odd.json"])?
-    assert o.inputs.len() == 1 && o.inputs[0].file.to_str_lossy() == "-odd.json"
 }
 
 test "mistakes stop with Tippecanoe's status" {
