@@ -57,12 +57,12 @@ priv enum Origin {
 /// Marks a value that was not counted yet.
 const NEVER: u64 = std.u64.MAX
 
-pub fn Source.new(data: [u8], stored: mvt.StoredLayer, rules: AttributeRules, table: Table, database: Database, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) -> Source {
+pub fn Source.new(data: [u8], stored: mvt.StoredLayer, rules: AttributeRules, table: Table, answers: Answers, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) -> Source {
     let s = Source { keys: [], asked: [], columns: [], found: [], counted: Vec.filled(stored.values.len(), NEVER), hidden: [], picked: [] }
     for k in stored.keys { s.keys.push(key_of(std.text.from_utf8_lossy(data[k.from..k.to]), rules, table, chosen, room, mut layer)) }
     for k in s.keys { s.asked.push(k.asked) }
     for i in 1..std.num.max(table.columns.len(), 1) { s.columns.push(key_of(table.columns[i], rules, table, chosen, room, mut layer)) }
-    for name in database.columns() { s.found.push(key_of(name, rules, table, chosen, room, mut layer)) }
+    for name in answers.columns { s.found.push(key_of(name, rules, table, chosen, room, mut layer)) }
     s
 }
 
@@ -111,7 +111,7 @@ pub fn Source.pick(mut s: Source, data: [u8], stored: mvt.StoredLayer, feature: 
 }
 
 /// Chooses the attributes of a feature that has this row of the database. Returns the id that it gets.
-pub fn Source.pick_row(mut s: Source, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature, rules: AttributeRules, database: Database, row: u64) -> Option<u64> fails { mvt.Damaged } {
+pub fn Source.pick_row(mut s: Source, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature, rules: AttributeRules, answers: Answers, row: u64) -> Option<u64> fails { mvt.Damaged } {
     s.picked.clear()
     let id: Option<u64> = feature.id
     for t in 0..feature.tags.len() / 2 {
@@ -121,8 +121,8 @@ pub fn Source.pick_row(mut s: Source, data: [u8], stored: mvt.StoredLayer, featu
         s.picked.push(Picked { number: key.number, from: .Stored(value) })
     }
     for column in 0..s.found.len() {
-        let .Some(cell) = database.cell(row, column) else { continue }
-        if database.id_column() == .Some(column) && id_in(cell.value) is .Some(new) {
+        let .Some(cell) = answers.cell(row, column) else { continue }
+        if answers.id_column == .Some(column) && id_in(cell.value) is .Some(new) {
             id = .Some(new)
             continue
         }
@@ -153,7 +153,7 @@ priv fn Source.place_of(s: Source, number: u64) -> Option<u64> {
 }
 
 /// Gives the attributes from `pick` to the latest feature of `layer`, and counts them.
-pub fn Source.add_picked(mut s: Source, data: [u8], stored: mvt.StoredLayer, table: Table, database: Database, mut layer: mvt.Layer, mut about: summary.Layer) {
+pub fn Source.add_picked(mut s: Source, data: [u8], stored: mvt.StoredLayer, table: Table, answers: Answers, mut layer: mvt.Layer, mut about: summary.Layer) {
     for p in s.picked {
         match p.from {
             .Stored(value) => {
@@ -164,7 +164,7 @@ pub fn Source.add_picked(mut s: Source, data: [u8], stored: mvt.StoredLayer, tab
                 about.attributes[p.number].add(value_of(data, stored.values[value]))
             }
             .Cell { row, column } => if table.cell(row, column) is .Some(cell) { add_cell(p.number, cell, mut layer, mut about) },
-            .Found { row, column } => if database.cell(row, column) is .Some(cell) { add_cell(p.number, cell, mut layer, mut about) },
+            .Found { row, column } => if answers.cell(row, column) is .Some(cell) { add_cell(p.number, cell, mut layer, mut about) },
         }
     }
 }

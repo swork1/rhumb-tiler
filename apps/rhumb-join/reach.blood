@@ -32,3 +32,11 @@ pub fn Reach.adjusted(r: Reach) -> summary.Bounds {
     let turned: summary.Bounds = summary.box_of(r.eastward, r.rows)
     if plain.max_lon - plain.min_lon <= turned.max_lon - turned.min_lon { plain } else { turned }
 }
+
+/// Adds what other features reach.
+pub fn Reach.add_all(mut r: Reach, more: Reach) {
+    if more.is_empty() { return }
+    for x in [more.columns.min, more.columns.max] { r.columns.add(x) }
+    for x in [more.eastward.min, more.eastward.max] { r.eastward.add(x) }
+    for y in [more.rows.min, more.rows.max] { r.rows.add(y) }
+}

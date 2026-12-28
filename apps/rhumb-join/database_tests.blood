@@ -32,7 +32,9 @@ fn answers(sql: [str], more: [str], values: [mvt.Value]) -> Vec<str> fails { bsq
         let table: Database = Database.open(lookup)?
         defer Database.close(move table)
         let j = Joiner.new(o, .None, Table.new())
-        let .Some(tile) = j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [tile_of(values)] }, mut table)? else { return [] }
+        let stack = Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [tile_of(values)] }
+        j.look_up(mut stack, mut table)?
+        let .Some(tile) = j.join(stack, table.answers, mut Joined {})? else { return [] }
         let data: [u8] = tile.view_of()
         let f = mvt.StoredFeature.new()
         for layer in mvt.read_layers(data)? {

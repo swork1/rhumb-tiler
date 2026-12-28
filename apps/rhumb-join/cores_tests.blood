@@ -1,0 +1,60 @@
+/// The same tileset comes out with any number of cores.
+namespace rhumb_join
+
+/// Tiles of zoom 6 in two databases that share some, and a table for their features, also as a database.
+fn write_inputs() needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.AlreadyThere, std.sys.IoError } {
+    let table: str = "k,more\n"
+    let db = bsqlite.Database.open_rw("/table.db")?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("CREATE TABLE t (k TEXT, more)")?
+    for (path, from) in [("/a", 0u32), ("/b", 200)] {
+        let w = mbtiles.Writer.create(path)?
+        defer mbtiles.Writer.close(move w)
+        for i in from..from + 400 {
+            let layer: str = if i % 7 == 0 { "rare" } else { "common" }
+            w.add_tile(mbtiles.TileRow { z: 6, x: i / 64, y: i % 64, data: tile_naming(if i % 5 == 0 { "k" } else { "other" }, layer, 4096, (i * 37 % 4096).to_i32(), "$path $i") })?
+            table = "$table$path $i,${i * i}\n"
+            let _ = db.exec("INSERT INTO t VALUES ('$path $i', ${i * i})")?
+        }
+        w.finish([mbtiles.Entry { name: "name", value: "joined" }])?
+    }
+    std.sys.Fs.write("/table", std.bytes.of_str(table))?
+}
+
+/// The files that joining both of them in each of these ways makes.
+fn made_by(ways: Vec<Vec<str>>) -> Vec<Vec<u8>> needs { std.tasks.Tasks } fails { bsqlite.Error, mbtiles.AlreadyThere, command.Stop, std.sys.IoError } {
+    let out: Vec<Vec<u8>> = []
+    for more in ways {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+            write_inputs()?
+            let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(w)) for w in ["-o", "/out.pmtiles", "/a", "/b"]]
+            for m in more { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(m))) }
+            run(words)?
+            out.push(std.sys.Fs.read("/out.pmtiles")?)
+        }
+    }
+    out
+}
+
+test "tilesets are joined the same on one core and on all" {
+    let ways: Vec<Vec<str>> = [[], ["-pC"], ["-c", "/table"], ["-j", "{\"common\":[\"has\",\"k\"]}"], ["-l", "rare", "-x", "other"],
+        ["--join-sqlite", "/table.db", "--join-table", "t", "--join-table-expression", "k", "--join-tile-attribute", "k"]]
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { made_by(ways)? }
+    let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { made_by(ways)? }
+    assert one.all({ file => file.len() > 2_000 })
+    assert one == all
+}
+
+test "the first broken tile is the one to hear about" {
+    for width in [1u64, 8] {
+        let c = Crew { workers: [Worker {} for _ in 0..width], most: 100 }
+        let stacks: Vec<Stack> = [Stack { at: geo.TileId { z: 6, x: i, y: 0 }, tiles: [if i == 20 || i == 40 { [0x1au8, 9] } else { tile_with("a", 10, 1, "x") }] } for i in 0u32..60]
+        c.share_out(move stacks)
+        let j = joiner_of([], Table.new())?
+        for w in mut c.workers { w.work(j, Answers {}, false) }
+        let (tiles, problem) = c.take()
+        assert tiles.len() == 20 && tiles[19].0.x == 19
+        let .Some(stop) = problem else { fail command.unsupported("a broken tile is") }
+        assert stop.message.contains("6/20/0")
+    }
+}
