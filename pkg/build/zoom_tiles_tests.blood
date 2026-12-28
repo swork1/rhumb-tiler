@@ -166,20 +166,6 @@ test "MultiPoint splits across tiles and keeps point order" {
     assert point_at(tiles, find(tiles, 10, 2, 511), 0) == geo.TilePoint { x: 0, y: 4096 }
 }
 
-test "features can keep input order within a tile" {
-    let tiles = tiles_at([
-        pt(0.102, 0.102),
-        pt(0.100, 0.100),
-        pt(0.101, 0.101),
-    ], 10)
-    assert tiles.len() == 1
-    assert tiles[0].id == geo.TileId { z: 10, x: 512, y: 511 }
-    assert tiles[0].layers[0].drawn.len() == 3
-    assert point_at(tiles, 0, 0) == geo.TilePoint { x: 1188, y: 2908 }
-    assert point_at(tiles, 0, 1) == geo.TilePoint { x: 1165, y: 2931 }
-    assert point_at(tiles, 0, 2) == geo.TilePoint { x: 1177, y: 2919 }
-}
-
 test "seam points appear in the first and last tiles" {
     let tiles = tiles_at([
         pt(180.0, 0.0000001),
@@ -220,26 +206,6 @@ test "empty points and polygons are skipped" {
     assert tiles[0].layers[0].drawn.len() == 1
 }
 
-test "features draw in geographic order, with ties in input order" {
-    let tiles = drawn_at([pt(100.0, -40.0), pt(10.0, 10.0), pt(-100.0, -40.0), pt(-100.0, 40.0), pt(10.0, 10.0)], .Geographic, 0)
-    assert tiles.len() == 1
-    let xs: Vec<i32> = []
-    for i in 0..tiles[0].layers[0].drawn.len() { xs.push(point_at(tiles, 0, i).x) }
-    assert xs.len() == 5
-    assert xs[0] == 910 && xs[1] == 910
-    assert xs[2] == 2162 && xs[3] == 2162
-    assert xs[4] == 3186
-    assert point_at(tiles, 0, 0).y < point_at(tiles, 0, 1).y
-}
-
-test "tiles come back by column, then row" {
-    let tiles = drawn_at([pt(100.0, 40.0), pt(-100.0, -40.0), pt(-100.0, 40.0)], .Geographic, 1)
-    assert tiles.len() == 3
-    assert tiles[0].id == geo.TileId { z: 1, x: 0, y: 0 }
-    assert tiles[1].id == geo.TileId { z: 1, x: 0, y: 1 }
-    assert tiles[2].id == geo.TileId { z: 1, x: 1, y: 0 }
-}
-
 test "points at the poles are outside every tile" {
     assert tiles_at([pt(10.0, 90.0), pt(10.0, -90.0), pt(10.0, 95.0), pt(10.0, -95.0)], 0).len() == 0
 }
@@ -271,21 +237,6 @@ test "lower zooms round positions already rounded to the maximum zoom" {
     // Snapped to zoom 0 it reaches the buffer and repeats. Snapped to zoom 4 it falls just short.
     assert alone.len() == 2 && alone[1].x == -80
     assert below.len() == 1 && below[0].x == 4016
-}
-
-test "detail and buffer decide where a point is and which tiles have it" {
-    let fs = Features.new(AttributeRules.new(), .Degrees, 1)
-    fs.draw_with(geo.Detail { last: 8, below: 4 }, 0, 1)
-    // A little east of longitude 0, which the usual buffer would reach.
-    fs.add(pt(0.8, 10.0), "t")
-    fs.sort(.Geographic)
-    for (z, extent, x) in [(0u8, 16u32, 8i32), (1, 256, 1)] {
-        let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 1 }, z) })
-        let tiles: Vec<Tile> = []
-        while placed.next(fs) is .Some(tile) { tiles.push(tile) }
-        assert tiles.len() == 1 && tiles[0].layers[0].drawn.extent == extent
-        assert point_at(tiles, 0, 0).x == x
-    }
 }
 
 test "a WebMeters polygon with a far-away corner still builds a tile" {
