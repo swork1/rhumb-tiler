@@ -26,6 +26,8 @@ struct Lines {
     /// The tiles that the feature cut last is only passed to. Empty unless this `wants_strays`.
     strays: Vec<geo.TileId> = [],
     wants_strays: bool = false,
+    /// Only if lines are turned around.
+    turned: Option<geo.Curve> = .None,
     /// Only if tiles may merge features.
     raw: RawShapes = RawShapes.new(),
     /// Whether to note `hollow` lines.
@@ -56,10 +58,38 @@ fn Lines.new(z: u8, grids: Grids, tolerance: Option<f64>, share: geo.Share, note
     }
 }
 
-/// The same for one zoom.
+/// Turns lines around so that they go along `curve`.
 fn Lines.turn(mut l: Lines, curve: geo.Curve) {
+    l.turned = .Some(curve)
     l.drawn.follow(curve)
     l.simpler.follow(curve)
+}
+
+/// One that does the same, with nothing in it yet.
+fn Lines.another(l: Lines, share: geo.Share) -> Lines {
+    let a = Lines {
+        z: l.z,
+        detail: l.detail,
+        drawn_detail: l.drawn_detail,
+        tolerance: l.tolerance,
+        merged_tolerance: l.merged_tolerance,
+        stairs: l.stairs,
+        wants_strays: l.wants_strays,
+        outline: clip.Outline.new(share),
+        simplifier: simplify.Simplifier.new(l.simplifier.method),
+        notes: l.notes,
+    }
+    if l.turned is .Some(curve) { a.turn(curve) }
+    a
+}
+
+/// Adds what `more` drew and noted. Returns where its drawings start now.
+fn Lines.append(mut l: Lines, more: Lines) -> u64 {
+    let before: u64 = l.packed.append(more.packed)
+    l.raw.append(more.raw)
+    for h in more.hollow { l.hollow.push(h) }
+    for h in more.uncounted { l.uncounted.push(h) }
+    before
 }
 
 /// Cuts the feature that `head` starts to the tiles of the zoom. Returns whether any of them holds a
@@ -257,12 +287,6 @@ priv fn Lines.draw_simpler(mut l: Lines, tolerance: f64) {
 
 /// A length in tile units in world units.
 priv fn Lines.in_world(l: Lines, length: f64) -> f64 { length * unit_at(l.z, l.detail) }
-
-/// Notes the tiles that looked at the feature placed last without drawing any of it. Call it for one
-/// that does not set its own lowest zoom.
-fn Lines.look(l: Lines, mut thinner: Thinner, rank: u32, layer: u32) {
-    for tile in l.undrawn { thinner.look(Look { group: Group { tile, layer }, rank, thinned: false }) }
-}
 
 /// Notes the tiles near the feature cut last, even if they draw none of it, and those that it is only
 /// passed to if this `wants_strays`.
