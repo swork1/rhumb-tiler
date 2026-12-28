@@ -43,19 +43,25 @@ priv fn below(t: geo.TileId) -> Vec<geo.TileId> {
     [geo.TileId { z: t.z + 1, x: 2 * t.x + i % 2, y: 2 * t.y + i / 2 } for i in 0u32..4]
 }
 
-/// The next tile by zoom, then column, then from south to north, not compressed. It can be empty. Nothing if there is
-/// nothing more to see at any zoom.
-pub fn Deeper.next(mut d: Deeper, mut reader: tileset.Reader) -> Option<(geo.TileId, Vec<u8>)> needs { std.sys.Fs } fails { command.Stop } {
+/// The next tile by zoom, then column, then from south to north, not compressed, up to `last`. It can be empty.
+/// Nothing if there is nothing more to see at any zoom up to `last`.
+pub fn Deeper.next(mut d: Deeper, mut reader: tileset.Reader, last: u8) -> Option<(geo.TileId, Vec<u8>)> needs { std.sys.Fs } fails { command.Stop } {
     if d.due.len() == 0 {
         d.due = std.mem.take(mut d.after)
         d.due.sort_by { (a: Due, b: Due) -> std.Ordering => b.at.x.cmp(a.at.x).then(a.at.y.cmp(b.at.y)) }
     }
     let .Some(due) = d.due.try_pop() else { return .None }
+    if due.at.z > last {
+        d.due.clear()
+        return .None
+    }
     try {
         let i: u64 = d.unpack(mut reader, due.place)?
         let .Some(made) = zoomed(due.at, d.buffer, false, due.source, d.unpacked[i].1.view_of())? else { return .Some((due.at, [])) }
-        for at in below(due.at) {
-            if zoomed(at, d.buffer, true, due.at, made.view_of())? is .Some(_) { d.after.push(Due { at, source: due.source, place: due.place }) }
+        if due.at.z < last {
+            for at in below(due.at) {
+                if zoomed(at, d.buffer, true, due.at, made.view_of())? is .Some(_) { d.after.push(Due { at, source: due.source, place: due.place }) }
+            }
         }
         .Some((due.at, made.into_vec()))
     } catch {

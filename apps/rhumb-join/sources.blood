@@ -42,16 +42,19 @@ pub fn Sources.open(files: [std.path.OsPath], minzoom: u8, maxzoom: u8, overzoom
         let left: Vec<(u64, geo.TileId)> = []
         let places: Vec<geo.TileId> = s.readers[i].tiles()?
         let highest: u8 = 0
-        for at in places { if at.z <= maxzoom || kind == .Mbtiles { highest = std.num.max(highest, at.z) } }
+        let beyond: bool = false
+        for at in places {
+            if at.z <= maxzoom { highest = std.num.max(highest, at.z) } else { beyond = true }
+        }
         s.last = std.num.max(s.last, highest)
         for k in 0..places.len() {
             let at: geo.TileId = places[k]
             // Tippecanoe goes to the very last tile of a database, and that decides whose metadata counts.
-            if (at.z >= minzoom && at.z <= maxzoom) || (kind == .Mbtiles && k + 1 == places.len()) || (overzoom is .Some(_) && at.z == highest) { left.push((k, at)) }
+            if (at.z >= minzoom && at.z <= maxzoom) || (kind == .Mbtiles && k + 1 == places.len()) || (overzoom is .Some(_) && !beyond && at.z == highest) { left.push((k, at)) }
         }
         left.reverse()
         if overzoom is .Some(buffer) {
-            let deepest: Vec<(u64, geo.TileId)> = [(k, at) for (k, at) in left if at.z == highest]
+            let deepest: Vec<(u64, geo.TileId)> = if beyond { [] } else { [(k, at) for (k, at) in left if at.z == highest] }
             s.deeper.push(Deeper.new(deepest, buffer))
         }
         s.turns.push(Turn { left: move left, at: geo.TileId { z: 0, x: 0, y: 0 }, data: [], ended: false })
@@ -68,7 +71,7 @@ pub fn Sources.close(move s: Sources) needs { std.sys.Fs } {
 
 /// The next tile by zoom, then column, then from south to north. Nothing after the last one.
 pub fn Sources.next(mut s: Sources) -> Option<Stack> needs { std.sys.Fs } fails { command.Stop } {
-    if s.queue.len() == 0 || s.turns[s.queue[0]].ended || s.turns[s.queue[0]].at.z > s.last { return .None }
+    if s.queue.len() == 0 || s.turns[s.queue[0]].ended { return .None }
     let stack = Stack { at: s.turns[s.queue[0]].at, tiles: [] }
     loop {
         let i: u64 = s.queue[0]
@@ -85,7 +88,7 @@ priv fn Sources.advance(mut s: Sources, i: u64) needs { std.sys.Fs } fails { com
     let .Some((place, at)) = s.turns[i].left.try_pop() else {
         s.turns[i].ended = true
         if s.deeper.len() == 0 { return }
-        let .Some((made, data)) = s.deeper[i].next(mut s.readers[i])? else { return }
+        let .Some((made, data)) = s.deeper[i].next(mut s.readers[i], s.last)? else { return }
         s.turns[i].at = made
         s.turns[i].data = data
         s.turns[i].ended = false
