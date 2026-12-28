@@ -3,11 +3,11 @@
 namespace build
 
 /// Draws `parts` in order, those of each layer of a tile together. Returns a placement, if anything is left, for each.
-fn Polygons.drawn_together(mut p: Polygons, mut parts: Vec<Part>, features: Features) -> Vec<Option<Placement>> {
+fn Polygons.drawn_together(mut p: Polygons, mut parts: Vec<Part>, features: Features) -> Vec<Option<Placement>> needs { std.tasks.Tasks } {
     let out: Vec<Option<Placement>> = []
     for g in grouped(mut parts) {
         let some: [Part] = parts.view_of()[g.from..g.to]
-        let drawn: Vec<Option<Vec<Vec<geo.TilePoint>>>> = p.group_rings(some, features)
+        let drawn: Vec<Option<Vec<Vec<geo.TilePoint>>>> = p.rings_of_all(p.simplified_group(some, features).view_of(), features)
         for i in 0..some.len() { out.push(p.pack(some[i], drawn[i])) }
     }
     out
@@ -31,7 +31,7 @@ fn Polygons.all_together(mut p: Polygons, mut parts: Vec<Part>, features: Featur
 }
 
 priv fn Polygons.rings_of_groups(p: Polygons, parts: [Part], groups: [PartGroup], features: Features) -> Vec<Vec<Option<Vec<Vec<geo.TilePoint>>>>> needs { std.tasks.Tasks } {
-    std.tasks.par_map_dynamic(groups, 1, { g => p.group_rings(parts[g.from..g.to], features) })
+    std.tasks.par_map_dynamic(groups, 1, { g => [p.drawn_rings(part, features) for part in p.simplified_group(parts[g.from..g.to], features)] })
 }
 
 /// Where the parts of one layer of one tile are.
@@ -54,8 +54,8 @@ priv fn grouped(mut parts: Vec<Part>) -> Vec<PartGroup> {
     out
 }
 
-/// What each of `parts`, which are in one layer of one tile, draws once they are simplified together.
-priv fn Polygons.group_rings(p: Polygons, parts: [Part], features: Features) -> Vec<Option<Vec<Vec<geo.TilePoint>>>> {
+/// Simplifies `parts` together, which are in one layer of one tile.
+priv fn Polygons.simplified_group(p: Polygons, parts: [Part], features: Features) -> Vec<Part> {
     let rings: Vec<Vec<geo.WorldPoint>> = []
     for part in parts { for ring in part.rings { if ring.points.len() > 0 { rings.push(closed_ring(ring.points)) } } }
     let corners: Corners = corners_of(rings)
@@ -63,7 +63,7 @@ priv fn Polygons.group_rings(p: Polygons, parts: [Part], features: Features) -> 
     let steps: Vec<Vec<Step>> = [stretches.add_ring(ring, corners) for ring in rings]
     if p.border_tolerance is .Some(_) && !p.stairs { p.simplify_lines(mut stretches.lines, parts[0].tile, features) }
     let next: u64 = 0
-    let out: Vec<Option<Vec<Vec<geo.TilePoint>>>> = []
+    let out: Vec<Part> = []
     for part in parts {
         let simpler: Vec<repair.Ring> = []
         for ring in part.rings {
@@ -72,7 +72,7 @@ priv fn Polygons.group_rings(p: Polygons, parts: [Part], features: Features) -> 
             if steps[next].len() > 0 { simpler.push(repair.Ring { points: stretches.ring_of(steps[next]), outer: ring.outer }) }
             next += 1
         }
-        out.push(p.drawn_rings(Part { tile: part.tile, rank: part.rank, layer: part.layer, rings: simpler, simplify: false, waits: part.waits, reduced: part.reduced, merged: part.merged }, features))
+        out.push(Part { tile: part.tile, rank: part.rank, layer: part.layer, rings: simpler, simplify: false, waits: part.waits, reduced: part.reduced, merged: part.merged })
     }
     out
 }

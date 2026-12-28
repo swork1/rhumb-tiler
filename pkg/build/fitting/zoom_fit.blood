@@ -228,7 +228,7 @@ fn ZoomFit.count(mut f: ZoomFit, tile: Tile, tiles: ZoomTiles, mut features: Fea
 
 /// Counts the same for the tiles that looked at features without a part of any to draw. As in Tippecanoe, those
 /// drop and merge features like the others.
-priv fn ZoomFit.count_undrawn(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) {
+priv fn ZoomFit.count_undrawn(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) needs { std.tasks.Tasks } {
     let from: u64 = 0
     while tiles.looks.next_tile(from) is .Some(tile) {
         from = tile + 1

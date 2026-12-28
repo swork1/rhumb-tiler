@@ -22,7 +22,7 @@ test "a line sorts by one of its points, which all of them decide" {
 test "a dot is counted but not drawn, and the zooms go on" {
     let fs = packed([line(1, [(10.0, 10.0)]), line(2, [(10.0, 10.0), (10.0, 10.0)])])
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 3), 0) })
-    assert tiles.goes_on && tiles.next(fs) is .None
+    assert tiles.goes_on && (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) is .None
     assert stats_in(fs).count == 2
 }
 
@@ -32,7 +32,7 @@ test "lines are not thinned out, and do not take the place of the first point" {
     fs.thin(Thinning { base: 9, rate: 10.0 }, zooms(0, 0))
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 0), 0) })
     assert tiles.thinned_out == 2
-    let tile = tiles.next(fs) ?? fail NotFound {}
+    let tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
     assert tile.len() == 2
 }
 
@@ -57,5 +57,5 @@ test "with nodes kept, a dot does not make the zooms go on" {
     fs.add(line(1, [(10.0, 10.0), (10.0, 10.0)]), "t")
     fs.sort(.Input)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 3), 0) })
-    assert !tiles.goes_on && tiles.next(fs) is .None
+    assert !tiles.goes_on && (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) is .None
 }

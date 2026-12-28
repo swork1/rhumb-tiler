@@ -16,7 +16,7 @@ test "every tile keeps its first feature" {
     for z in 0u8..=4 {
         let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 4), z) })
         assert tiles.thinned_out == 0
-        let tile = tiles.next(fs) ?? fail NotFound {}
+        let tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
         assert tile.layers[0].drawn.len() == 1
     }
     assert fs.missing(zooms(0, 4)).thinned_out == 0
@@ -39,7 +39,7 @@ test "input order does not change which features stay" {
     fs.thin(Thinning { base: 1, rate: 2.5 }, zooms(0, 1))
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), 0) })
     let xs: Vec<i32> = []
-    while tiles.next(fs) is .Some(tile) {
+    while (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) is .Some(tile) {
         for i in 0..tile.layers[0].drawn.len() { xs.push(tile.layers[0].drawn.points_of(i, 0)[0].x) }
     }
     // West to east, 0, 2, 4, 7 and 9 stay. They are drawn from the east, as in the input.
@@ -122,7 +122,7 @@ test "points and polygons with a drop rate still count undrawn polygons, and cle
     fs.thin(Thinning { base: 2, rate: 2.5 }, zooms(0, 2))
     let z0 = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 2), 0) })
     assert z0.thinned_out == 2 && z0.polygons.undrawn.len() == 0
-    let tile = z0.next(fs) ?? fail NotFound {}
+    let tile = (provide { std.tasks.Tasks.Deterministic } { z0.next(fs) }) ?? fail NotFound {}
     assert tile.layers[0].drawn.len() == 1
     let z2 = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 2), 2) })
     assert z2.thinned_out == 0 && z2.polygons.undrawn.len() == 0

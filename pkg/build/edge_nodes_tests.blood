@@ -18,7 +18,7 @@ fn points_in_east(features: [geojson.InputFeature]) -> u64 {
     fs.sort(.Input)
     fs.simplify(Tolerance { below: .Some(9.0), last: .Some(9.0) })
     let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 1, max: 1 }, 1) })
-    while placed.next(fs) is .Some(tile) {
+    while (provide { std.tasks.Tasks.Deterministic } { placed.next(fs) }) is .Some(tile) {
         if tile.id.x == EAST.x && tile.id.y == EAST.y { return tile.layers[0].drawn.points_of(0, 0).len() }
     }
     0
