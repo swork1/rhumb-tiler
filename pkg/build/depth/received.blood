@@ -6,15 +6,24 @@ struct Received {
     looks: Looks,
     /// The part of each feature that each tile holds. Empty unless it was asked for.
     held: RawShapes,
+    /// Whether any feature reached a tile at this zoom and continues to a higher zoom.
+    goes_on: bool,
 }
 
 /// What the tiles of zoom `z` get, and also what they hold of it if this `holds` that.
 fn Features.received_at(fs: Features, z: u8, holds: bool) -> Received {
+    fs.cut_raw(z, holds, true, Filtered { left_out: [], hidden: [] }, false)
+}
+
+/// Cuts features to the tiles of zoom `z` without simplifying or rounding, recording `looks`,
+/// optionally keeping raw shapes in `held`, and tracking whether any feature continues past `z`.
+fn Features.cut_raw(fs: Features, z: u8, holds: bool, strays: bool, filtered: Filtered, respect_min: bool) -> Received {
     let looks = Looks.new(true)
-    looks.strays = true
+    looks.strays = strays
     let held = RawShapes.new()
     let lines = Lines.new(z, Grids.same(0), .None, fs.grid.share, false)
-    lines.wants_strays = true
+    lines.wants_strays = strays
+    let goes_on: bool = false
     let thinner = Thinner.new(fs)
     let points: Vec<geo.WorldPoint> = []
     let spots: Vec<geo.Spot> = []
@@ -23,31 +32,36 @@ fn Features.received_at(fs: Features, z: u8, holds: bool) -> Received {
         let rank: u32 = i.to_u32()
         let head: Head = fs.head(fs.items[i].at)
         if z > head.zooms.max { continue }
+        let save: bool = holds && !(respect_min && (z < head.zooms.min || filtered.leaves_out(i)))
+        let reached: bool = false
         match head.kind() {
             .LineString => {
-                let _ = lines.cut(fs, head)
+                reached = lines.cut(fs, head)
                 lines.note(mut looks, rank)
-                if holds { lines.save(rank) }
+                if save { lines.save(rank) }
             }
             .Polygon => {
-                for c in fs.polygon_cuts(head, z, true) {
+                for c in fs.polygon_cuts(head, z, strays) {
+                    if c.reached { reached = true }
                     looks.add_cut(c, rank)
-                    if holds && c.reached { held.add_cut(c, rank) }
+                    if save && c.reached { held.add_cut(c, rank) }
                 }
             }
             .Point => {
                 fs.read_points(head, mut points)
                 placements.clear()
                 fs.spots(points.view_of(), z, mut spots)
+                reached = spots.len() > 0
                 place_all(mut placements, spots, rank, 0, 0)
                 thinner.list_tiles(placements)
                 thinner.note(mut looks, points, rank, z)
-                if holds { for tile in thinner.tiles { held.add_points([s.at for s in spots if tile_key(s.tile) == tile], tile, rank) } }
+                if save { for tile in thinner.tiles { held.add_points([s.at for s in spots if tile_key(s.tile) == tile], tile, rank) } }
             }
         }
+        if reached && z < head.zooms.max { goes_on = true }
     }
     looks.sort()
     held.append(lines.raw)
     held.sort()
-    Received { looks: move looks, held: move held }
+    Received { looks: move looks, held: move held, goes_on }
 }

@@ -24,53 +24,12 @@ fn TileCuts.next(mut c: TileCuts) -> Option<u64> {
 
 /// The tiles of zoom `z`, with nothing drawn yet.
 fn cut_features(features: Features, z: u8, grids: Grids) -> ZoomTiles {
-    let share: geo.Share = features.grid.share
-    let lines = Lines.new(z, grids, .None, share, false)
-    let looks = Looks.new(true)
     let filtered: Filtered = features.filter_at(z)
-    let raw = RawShapes.new()
-    let goes_on: bool = false
-    let thinner = Thinner.new(features)
-    let points: Vec<geo.WorldPoint> = []
-    let spots: Vec<geo.Spot> = []
-    let placements: Vec<Placement> = []
-    for i in 0..features.items.len() {
-        let rank: u32 = i.to_u32()
-        let head: Head = features.head(features.items[i].at)
-        if z > head.zooms.max { continue }
-        let over: bool = z < head.zooms.min || filtered.leaves_out(i)
-        let reached: bool = false
-        match head.kind() {
-            .LineString => {
-                reached = lines.cut(features, head)
-                lines.note(mut looks, rank)
-                if !over { lines.save(rank) }
-            }
-            .Polygon => {
-                for c in features.polygon_cuts(head, z, false) {
-                    if c.reached { reached = true }
-                    looks.add_cut(c, rank)
-                    if !over && c.reached { raw.add_cut(c, rank) }
-                }
-            }
-            .Point => {
-                features.read_points(head, mut points)
-                placements.clear()
-                features.spots(points.view_of(), z, mut spots)
-                reached = spots.len() > 0
-                place_all(mut placements, spots, rank, 0, 0)
-                thinner.list_tiles(placements)
-                thinner.note(mut looks, points, rank, z)
-                if !over { for tile in thinner.tiles { raw.add_points([s.at for s in spots if tile_key(s.tile) == tile], tile, rank) } }
-            }
-        }
-        if reached && z < head.zooms.max { goes_on = true }
-    }
-    looks.sort()
-    raw.append(lines.raw)
-    raw.sort()
-    let cuts = TileCuts { raw: move raw, done: 0 }
-    ZoomTiles { z, grids, placements: Placements {}, lines: move lines, polygons: Polygons.new(z, grids, .None, false), looks: move looks, filtered: move filtered, cuts: move cuts, done: 0, fullest: .None, most: 0, thinned_out: 0, tiny_polygons: 0, goes_on }
+    let got: Received = features.cut_raw(z, true, false, filtered, true)
+    let cuts = TileCuts { raw: move got.held, done: 0 }
+    let lines = Lines.new(z, grids, .None, features.grid.share, false)
+    let polygons = Polygons.new(z, grids, .None, false)
+    ZoomTiles { z, grids, placements: Placements {}, lines: move lines, polygons: move polygons, looks: move got.looks, filtered: move filtered, cuts: move cuts, done: 0, fullest: .None, most: 0, thinned_out: 0, tiny_polygons: 0, goes_on: got.goes_on }
 }
 
 /// The features of `tile` as GeoJSON, one to a line.
