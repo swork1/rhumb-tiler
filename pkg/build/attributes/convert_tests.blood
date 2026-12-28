@@ -37,6 +37,18 @@ test "leading zeros are dropped, where Tippecanoe reads base 8" {
     assert converted("00", .Int) == "0 int 0"
 }
 
+test "number_from keeps exact signed 64-bit integers and falls back otherwise" {
+    assert shown(as_written(number_from("-9007199254740993"))) == "-9007199254740993 sint -9007199254740993"
+    assert shown(as_written(number_from("-9223372036854775808"))) == "${std.i64.MIN} sint ${std.i64.MIN}"
+    assert shown(as_written(number_from("-0"))) == "0 int 0"
+    assert shown(as_written(number_from("-00012"))) == "-12 sint -12"
+    assert shown(as_written(number_from("-9223372036854775809"))) == "-9223372036854776000 float -9223372036854776000"
+    assert shown(as_written(number_from("-12.5"))) == "-12.5 float -12.5"
+    assert shown(as_written(number_from("-1e5"))) == "-100000 sint -100000"
+    assert shown(as_written(number_from("-abc"))) == "0 int 0"
+    assert shown(as_written(number_from("-"))) == "0 int 0"
+}
+
 test "numbers become floats in the smallest type that is exact" {
     assert converted("2.5", .Float) == "2.5 float 2.5"
     assert converted("0.4", .Float) == "0.4 double 0.4"

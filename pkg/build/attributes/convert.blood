@@ -108,6 +108,12 @@ priv fn without_leading_zeros(digits: str) -> str {
 /// The value of text that is meant to be a number. Whole numbers stay exact.
 pub fn number_from(text: str) -> mvt.Value {
     if is_digits(text) { return to_whole(text).value }
+    if text.starts_with("-") && is_digits(text[1..text.len()]) {
+        let i: i64 = std.num.parse_i64(text) catch {
+            std.Malformed { .. } | std.Overflow { .. } => return mvt.number_value(leading_number(text))
+        }
+        return if i < 0 { .Sint(i) } else { .Int(i) }
+    }
     mvt.number_value(leading_number(text))
 }
 
