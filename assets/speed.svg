@@ -1,59 +1,59 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" role="img" aria-labelledby="t d">
 <title id="t">How many times as fast as Tippecanoe 2.79.0</title>
-<desc id="d">One bar for each of 16 speed tests, from 1.7 to 8.7 times as fast. bench/RESULTS.md has the same numbers as a table.</desc>
+<desc id="d">One bar for each of 16 speed tests, from 2.8 to 10.7 times as fast. bench/RESULTS.md has the same numbers as a table.</desc>
 <style>
 text{font:13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1f2328}.h{font-size:16px;font-weight:600}.m{fill:#59636e}.v{font-weight:600}.b{fill:#2a78d6}.o{stroke:#59636e;stroke-dasharray:3 3}
 @media (prefers-color-scheme:dark){text{fill:#f0f6fc}.m{fill:#9198a1}.b{fill:#3987e5}.o{stroke:#9198a1}}
 </style>
 <text class="h" x="0" y="18">How many times as fast as Tippecanoe 2.79.0</text>
 <text class="m" x="0" y="38">Our time and Tippecanoe's are at the end of each bar. Longer is better.</text>
-<text x="0" y="81">4 million points, one zoom level</text>
-<path class="b" d="M270 68h327.1a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-327.1z"/>
-<text class="v" x="609.1" y="81">8.7×</text><text class="m" x="645.1" y="81">8.0 s, not 69 s</text>
-<text x="0" y="107">7.5 million points from a CSV file</text>
-<path class="b" d="M270 94h316.1a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-316.1z"/>
-<text class="v" x="598.1" y="107">8.4×</text><text class="m" x="634.1" y="107">22 s, not 188 s</text>
+<text x="0" y="81">7.5 million points from a CSV file</text>
+<path class="b" d="M270 68h317.6a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-317.6z"/>
+<text class="v" x="599.6" y="81">10.7×</text><text class="m" x="639.6" y="81">15 s, not 157 s</text>
+<text x="0" y="107">4 million points, one zoom level</text>
+<path class="b" d="M270 94h303.5a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-303.5z"/>
+<text class="v" x="585.5" y="107">10.3×</text><text class="m" x="625.5" y="107">8.8 s, not 90 s</text>
 <text x="0" y="133">4 million points</text>
-<path class="b" d="M270 120h309.7a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-309.7z"/>
-<text class="v" x="591.7" y="133">8.3×</text><text class="m" x="627.7" y="133">10 s, not 83 s</text>
-<text x="0" y="159">1.25 million features, many attributes</text>
-<path class="b" d="M270 146h188.5a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-188.5z"/>
-<text class="v" x="470.5" y="159">5.1×</text><text class="m" x="506.5" y="159">33 s, not 167 s</text>
-<text x="0" y="185">750,000 roads in one GeoJSON file</text>
-<path class="b" d="M270 172h159.6a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-159.6z"/>
-<text class="v" x="441.6" y="185">4.3×</text><text class="m" x="477.6" y="185">33 s, not 141 s</text>
-<text x="0" y="211">600,000 buildings, down to zoom 14</text>
-<path class="b" d="M270 198h137a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-137z"/>
-<text class="v" x="419" y="211">3.7×</text><text class="m" x="455" y="211">15 s, not 55 s</text>
-<text x="0" y="237">40,000 roads, down to zoom 17</text>
-<path class="b" d="M270 224h135a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-135z"/>
-<text class="v" x="417" y="237">3.7×</text><text class="m" x="453" y="237">16 s, not 60 s</text>
-<text x="0" y="263">1.25 million roads, one on each line</text>
-<path class="b" d="M270 250h134.1a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-134.1z"/>
-<text class="v" x="416.1" y="263">3.6×</text><text class="m" x="452.1" y="263">55 s, not 201 s</text>
-<text x="0" y="289">4 million buildings, tiles under 100 KB</text>
-<path class="b" d="M270 276h133.8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-133.8z"/>
-<text class="v" x="415.8" y="289">3.6×</text><text class="m" x="451.8" y="289">51 s, not 184 s</text>
-<text x="0" y="315">3 million points, joined into clusters</text>
-<path class="b" d="M270 302h123.2a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-123.2z"/>
-<text class="v" x="405.2" y="315">3.3×</text><text class="m" x="441.2" y="315">23 s, not 78 s</text>
-<text x="0" y="341">Tiles of 600,000 roads back to GeoJSON</text>
-<path class="b" d="M270 328h113.9a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-113.9z"/>
-<text class="v" x="395.9" y="341">3.1×</text><text class="m" x="431.9" y="341">13 s, not 39 s</text>
-<text x="0" y="367">900 very large coastlines</text>
-<path class="b" d="M270 354h102a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-102z"/>
-<text class="v" x="384" y="367">2.8×</text><text class="m" x="420" y="367">62 s, not 172 s</text>
-<text x="0" y="393">200,000 roads in 500 files</text>
-<path class="b" d="M270 380h101.2a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-101.2z"/>
-<text class="v" x="383.2" y="393">2.8×</text><text class="m" x="419.2" y="393">31 s, not 86 s</text>
-<text x="0" y="419">9,000 long tracks</text>
-<path class="b" d="M270 406h93.9a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-93.9z"/>
-<text class="v" x="375.9" y="419">2.6×</text><text class="m" x="411.9" y="419">42 s, not 109 s</text>
-<text x="0" y="445">300,000 land parcels that share borders</text>
-<path class="b" d="M270 432h72.1a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-72.1z"/>
-<text class="v" x="354.1" y="445">2.0×</text><text class="m" x="390.1" y="445">67 s, not 134 s</text>
-<text x="0" y="471">Tiles of 3 million roads, copied</text>
-<path class="b" d="M270 458h59.3a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-59.3z"/>
-<text class="v" x="341.3" y="471">1.7×</text><text class="m" x="377.3" y="471">17 s, not 28 s</text>
-<path class="o" d="M308 60V494"/><text class="m" x="314" y="56">same speed</text>
+<path class="b" d="M270 120h274.9a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-274.9z"/>
+<text class="v" x="556.9" y="133">9.3×</text><text class="m" x="596.9" y="133">12 s, not 108 s</text>
+<text x="0" y="159">750,000 roads in one GeoJSON file</text>
+<path class="b" d="M270 146h213.2a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-213.2z"/>
+<text class="v" x="495.2" y="159">7.2×</text><text class="m" x="535.2" y="159">16 s, not 116 s</text>
+<text x="0" y="185">1.25 million roads, one on each line</text>
+<path class="b" d="M270 172h184a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-184z"/>
+<text class="v" x="466" y="185">6.3×</text><text class="m" x="506" y="185">26 s, not 165 s</text>
+<text x="0" y="211">40,000 roads, down to zoom 17</text>
+<path class="b" d="M270 198h150.7a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-150.7z"/>
+<text class="v" x="432.7" y="211">5.2×</text><text class="m" x="472.7" y="211">18 s, not 91 s</text>
+<text x="0" y="237">1.25 million features, many attributes</text>
+<path class="b" d="M270 224h137.2a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-137.2z"/>
+<text class="v" x="419.2" y="237">4.7×</text><text class="m" x="459.2" y="237">22 s, not 105 s</text>
+<text x="0" y="263">9,000 long tracks</text>
+<path class="b" d="M270 250h133.9a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-133.9z"/>
+<text class="v" x="415.9" y="263">4.6×</text><text class="m" x="455.9" y="263">14 s, not 67 s</text>
+<text x="0" y="289">200,000 roads in 500 files</text>
+<path class="b" d="M270 276h121.8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-121.8z"/>
+<text class="v" x="403.8" y="289">4.2×</text><text class="m" x="443.8" y="289">16 s, not 68 s</text>
+<text x="0" y="315">4 million buildings, tiles under 100 KB</text>
+<path class="b" d="M270 302h108.5a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-108.5z"/>
+<text class="v" x="390.5" y="315">3.7×</text><text class="m" x="430.5" y="315">29 s, not 111 s</text>
+<text x="0" y="341">300,000 land parcels that share borders</text>
+<path class="b" d="M270 328h105a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-105z"/>
+<text class="v" x="387" y="341">3.6×</text><text class="m" x="427" y="341">24 s, not 88 s</text>
+<text x="0" y="367">3 million points, joined into clusters</text>
+<path class="b" d="M270 354h101a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-101z"/>
+<text class="v" x="383" y="367">3.5×</text><text class="m" x="423" y="367">30 s, not 103 s</text>
+<text x="0" y="393">600,000 buildings, down to zoom 14</text>
+<path class="b" d="M270 380h98.9a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-98.9z"/>
+<text class="v" x="380.9" y="393">3.4×</text><text class="m" x="420.9" y="393">9.2 s, not 31 s</text>
+<text x="0" y="419">Tiles of 3 million roads, copied</text>
+<path class="b" d="M270 406h86.6a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-86.6z"/>
+<text class="v" x="368.6" y="419">3.0×</text><text class="m" x="408.6" y="419">7.3 s, not 22 s</text>
+<text x="0" y="445">900 very large coastlines</text>
+<path class="b" d="M270 432h80.5a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-80.5z"/>
+<text class="v" x="362.5" y="445">2.8×</text><text class="m" x="402.5" y="445">38 s, not 108 s</text>
+<text x="0" y="471">Tiles of 600,000 roads back to GeoJSON</text>
+<path class="b" d="M270 458h80a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-80z"/>
+<text class="v" x="362" y="471">2.8×</text><text class="m" x="402" y="471">13 s, not 35 s</text>
+<path class="o" d="M300 60V494"/><text class="m" x="306" y="56">same speed</text>
 </svg>
