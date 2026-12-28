@@ -6,18 +6,15 @@ priv layer NoShell: build.Shell {
     }
 }
 
-/// Runs `rhumb-tiler` in memory on `input` with `args`, writing to `/out`, and returns stderr.
-fn stderr_of(args: [str], input: str) -> str fails { std.sys.IoError, std.Malformed, command.Stop } {
+/// Runs `rhumb-tiler` in memory on `input` with `args` and `extra`, writing to `/out`, and returns stderr.
+fn stderr_of(args: [str], extra: [str], input: str) -> str fails { std.sys.IoError, std.Malformed, command.Stop } {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, NoShell, std.tasks.Tasks.Deterministic } {
         std.sys.Fs.write("/in.geojson", std.bytes.of_str(input))?
-        let words: Vec<std.bytes.Bytes> = [
-            std.bytes.Bytes.from_vec(std.bytes.of_str("-e")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("/out")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("-f")),
-        ]
-        for a in args { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(a))) }
-        words.push(std.bytes.Bytes.from_vec(std.bytes.of_str("/in.geojson")))
-        run(words)?
+        let words: Vec<str> = ["-e", "/out", "-f"]
+        for a in args { words.push(a.clone()) }
+        for a in extra { words.push(a.clone()) }
+        words.push("/in.geojson")
+        run(arguments(words))?
         std.sys.Stdio.Capture.stderr_text()?
     }
 }
@@ -43,33 +40,20 @@ fn many_points(n: u64) -> str {
     out
 }
 
-test "quiet and json-progress suppress reduced-tile warnings" {
-    let input: str = many_points(20)
-    let loud: str = stderr_of(["-z", "2", "-O", "5", "-ad", "-Q"], input)?
-    assert loud.contains("left features out")
-    assert stderr_of(["-z", "2", "-O", "5", "-ad", "-q"], input)? == ""
-    let json_err: str = stderr_of(["-z", "2", "-O", "5", "-ad", "-u"], input)?
-    assert is_json_progress_only(json_err)
-    let both_err: str = stderr_of(["-z", "2", "-O", "5", "-ad", "-u", "-q"], input)?
-    assert is_json_progress_only(both_err)
-}
-
-test "quiet and json-progress suppress out-of-range zoom warnings" {
-    let input: str = "{\"type\":\"Feature\",\"tippecanoe\":{\"minzoom\":5,\"maxzoom\":5},\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0,0]}}\n{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,0]}}\n"
-    let loud: str = stderr_of(["-Z", "0", "-z", "2", "-Q"], input)?
-    assert loud.contains("Left out 1 of 2 features")
-    assert stderr_of(["-Z", "0", "-z", "2", "-q"], input)? == ""
-    let json_err: str = stderr_of(["-Z", "0", "-z", "2", "-u"], input)?
-    assert is_json_progress_only(json_err)
-}
-
-test "quiet and json-progress suppress thinned-out feature warnings" {
-    let input: str = many_points(20)
-    let loud: str = stderr_of(["-Z", "0", "-z", "0", "-B", "5", "-Q"], input)?
-    assert loud.contains("Thinned out")
-    assert stderr_of(["-Z", "0", "-z", "0", "-B", "5", "-q"], input)? == ""
-    let json_err: str = stderr_of(["-Z", "0", "-z", "0", "-B", "5", "-u"], input)?
-    assert is_json_progress_only(json_err)
+test "quiet and json-progress suppress warnings" {
+    let points: str = many_points(20)
+    let out_of_range: str = "{\"type\":\"Feature\",\"tippecanoe\":{\"minzoom\":5,\"maxzoom\":5},\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0,0]}}\n{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,0]}}\n"
+    let cases: [(Vec<str>, str, str); 3] = [
+        (["-z", "2", "-O", "5", "-ad"], points.clone(), "left features out"),
+        (["-Z", "0", "-z", "2"], out_of_range, "Left out 1 of 2 features"),
+        (["-Z", "0", "-z", "0", "-B", "5"], points, "Thinned out"),
+    ]
+    for (args, input, expected) in cases {
+        assert stderr_of(args, ["-Q"], input)?.contains(expected)
+        assert stderr_of(args, ["-q"], input)? == ""
+        assert is_json_progress_only(stderr_of(args, ["-u"], input)?)
+        assert is_json_progress_only(stderr_of(args, ["-u", "-q"], input)?)
+    }
 }
 
 /// Passes through the GeoJSON given to `-C`, failing if the kept feature lost its property.
@@ -87,21 +71,7 @@ test "a build with a -C command and a filter without $$zoom writes the tile" {
     let input: str = "{\"type\":\"Feature\",\"properties\":{\"a\":1},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}\n{\"type\":\"Feature\",\"properties\":{\"a\":2},\"geometry\":{\"type\":\"Point\",\"coordinates\":[2,2]}}\n"
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, CheckPrefilter, std.tasks.Tasks.Deterministic } {
         std.sys.Fs.write("/in.geojson", std.bytes.of_str(input))?
-        let words: Vec<std.bytes.Bytes> = [
-            std.bytes.Bytes.from_vec(std.bytes.of_str("-e")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("/out")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("-f")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("-Z")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("0")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("-z")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("0")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("-C")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("check")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("-j")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("{\"in\":[\"==\",\"a\",2]}")),
-            std.bytes.Bytes.from_vec(std.bytes.of_str("/in.geojson")),
-        ]
-        run(words)?
+        run(arguments(["-e", "/out", "-f", "-Z", "0", "-z", "0", "-C", "check", "-j", "{\"in\":[\"==\",\"a\",2]}", "/in.geojson"]))?
         let tile: Vec<u8> = std.sys.Fs.read("/out/0/0/0.pbf")?
         assert tile.len() > 0
     }
