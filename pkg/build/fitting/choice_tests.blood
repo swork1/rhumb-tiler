@@ -7,7 +7,7 @@ fn squeezed(inputs: [geojson.InputFeature], shrink: Shrink) -> Tile {
     fs.style.shrink = shrink
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     fs.sort(.Input)
-    let tiles = place_features(mut fs, ONLY_0, 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false)
 }
 
@@ -69,13 +69,13 @@ fn fit_small_polygons(inputs: [geojson.InputFeature], shrink: Shrink, tiny_mode:
     fs.style.tiny_mode = tiny_mode
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     fs.sort(.Geographic)
-    let tiles = place_features(mut fs, range, 2)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
     let stored: u64 = tiles.polygons.raw.list.len()
     let fit = ZoomFit.new(move limits, range, 2)
     let drawn: u64 = 0
     loop {
         drawn = 0
-        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { drawn += features_in(tile)? }
+        while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { drawn += features_in(tile)? }
         if !fit.again(mut tiles, mut fs) { return (stored, drawn, tiles.tiny_polygons.to_i64() + fit.reduced.tiny, fit.reduced) }
     }
 }

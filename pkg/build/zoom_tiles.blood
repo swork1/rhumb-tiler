@@ -28,7 +28,7 @@ pub struct ZoomTiles {
 }
 
 /// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
-pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles {
+pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles needs { std.tasks.Tasks } {
     let grids: Grids = features.grids_at(z, range.max)
     features.forget_input_order()
     if features.commands.before is .Some(_) { cut_features(features, z, grids) } else { place_on(mut features, range, z, grids) }
@@ -38,7 +38,7 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
 const MANY_FEATURES: u64 = 1_000_000
 
 /// The same on these grids.
-fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> ZoomTiles {
+fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> ZoomTiles needs { std.tasks.Tasks } {
     let placements = Placements.for_features(features.items.len())
     let stairs: bool = features.style.stairs && z < range.max
     let tolerance: Option<f64> = features.tolerance.at(z, range)
@@ -110,19 +110,52 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
 
 /// Places the polygons, which are never thinned out, in geographic order. Returns whether the next zoom can have any
 /// to draw.
-priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<Placement>, mut looks: Looks, filtered: Filtered) -> bool {
+priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<Placement>, mut looks: Looks, filtered: Filtered) -> bool needs { std.tasks.Tasks } {
     let z: u8 = polygons.z
     let goes_on: bool = false
+    let cores: u64 = std.tasks.Tasks.width()
+    // Few enough that what they are cut to stays small next to the features.
+    let most: u64 = if cores == 1 { 1 } else { std.num.clamp(POINTS_AT_ONCE * features.items.len() / std.num.max(features.polygon_points, 1), cores * 2, 4096) }
+    let batch: Vec<ToCut> = []
     for rank in 0..if features.polygon_points == 0 { 0 } else { features.items.len() } {
         let head: Head = features.head(features.items[rank].at)
         if head.kind() != .Polygon || z > head.zooms.max { continue }
         let layer: u32 = features.places[head.layer.to_u64()]
         let over: bool = z < head.zooms.min || filtered.leaves_out(rank)
-        if polygons.place(features, head, mut out, mut looks, rank.to_u32(), layer, over) && z < head.zooms.max { goes_on = true }
+        batch.push(ToCut { head, rank: rank.to_u32(), layer, over })
+        if batch.len() == most { if place_batch(mut polygons, features, mut batch, mut out, mut looks) { goes_on = true } }
     }
+    if place_batch(mut polygons, features, mut batch, mut out, mut looks) { goes_on = true }
     polygons.finish(features, mut out)
     // Some had to wait for others.
     out.sort_by_key(|p| p.rank)
+    goes_on
+}
+
+/// About how many points of polygons are cut before their parts are drawn.
+const POINTS_AT_ONCE: u64 = 2_000_000
+
+/// A polygon to cut.
+@derive(Copy)
+priv struct ToCut { head: Head, rank: u32, layer: u32, over: bool }
+
+/// Cuts the polygons in `batch` on all cores, and places them in order. Leaves it empty.
+priv fn place_batch(mut polygons: Polygons, features: Features, mut batch: Vec<ToCut>, mut out: Vec<Placement>, mut looks: Looks) -> bool needs { std.tasks.Tasks } {
+    let z: u8 = polygons.z
+    let strays: bool = looks.strays
+    let goes_on: bool = false
+    let all: Vec<Vec<repair.Cut>> = if batch.len() < 2 {
+        [features.polygon_cuts(c.head, z, strays) for c in batch]
+    } else {
+        std.tasks.par_map_dynamic(batch.view_of(), if batch.len() > 512 { 8 } else { 1 }, { c => features.polygon_cuts(c.head, z, strays) })
+    }
+    let ready: Vec<Part> = []
+    for i in 0..batch.len() {
+        let c: ToCut = batch[i]
+        if polygons.place(features, std.mem.take(mut all[i]), mut out, mut looks, c.rank, c.layer, c.over, mut ready) && z < c.head.zooms.max { goes_on = true }
+    }
+    polygons.draw_all(ready, features, mut out)
+    batch.clear()
     goes_on
 }
 

@@ -20,7 +20,7 @@ It takes the same options as [Tippecanoe](https://github.com/felt/tippecanoe) 2.
 
 <img src="assets/speed.svg" width="760" alt="Bar chart of 16 speed tests against Tippecanoe 2.79.0. Rhumb Tiler is faster in all of them, from 1.1 times as fast for very large coastlines to 7.4 times for points from a CSV file.">
 
-The data is made up, and both programs ran on the same GitHub machine for each test. Rhumb Tiler works on one processor core. [All results](bench/RESULTS.md) has the memory used too, and how to repeat a test.
+The data is made up, and both programs ran on the same GitHub machine for each test. Rhumb Tiler still worked on one processor core then. [All results](bench/RESULTS.md) has the memory used too, and how to repeat a test.
 
 ## Make a map file
 

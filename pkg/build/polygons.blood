@@ -70,11 +70,10 @@ fn Polygons.simplifies(p: Polygons) -> bool { p.tolerance is .Some(_) && !p.stai
 /// A tile unit in world units.
 fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64()).to_f64() }
 
-/// Cuts the polygon that `head` starts to the tiles of the zoom. Adds a placement for each tile that
-/// draws something, now or in `finish`, unless it should only `look` at where the polygon reaches.
+/// Places a polygon that is cut to the tiles of the zoom. Parts to draw go to `ready`, or wait for `finish`, unless it
+/// should only `look` at where the polygon reaches. Labels get their placements now.
 /// Returns whether any tile holds a part of it, even if too small to draw.
-fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<Placement>, mut looks: Looks, rank: u32, layer: u32, look: bool) -> bool {
-    let cuts: Vec<repair.Cut> = features.polygon_cuts(head, p.z, looks.strays)
+fn Polygons.place(mut p: Polygons, features: Features, move cuts: Vec<repair.Cut>, mut out: Vec<Placement>, mut looks: Looks, rank: u32, layer: u32, look: bool, mut ready: Vec<Part>) -> bool {
     let reached: bool = false
     // Cutting it again later is quick.
     let alone: bool = cuts.len() == 1
@@ -108,30 +107,53 @@ fn Polygons.place(mut p: Polygons, features: Features, head: Head, mut out: Vec<
         }
         if part.waits || features.style.shares_borders {
             p.waiting.push(part)
-        } else if p.drawn(part, features) is .Some(placement) {
-            out.push(placement)
         } else {
-            if p.notes_undrawn { p.undrawn.push(part.unseen()) }
+            ready.push(part)
         }
     }
     reached
+}
+
+/// How many parts are drawn before they are packed.
+const DRAWN_AT_ONCE: u64 = 4096
+
+/// Draws `parts` on all cores, and adds a placement for each that has anything to draw, in order.
+fn Polygons.draw_all(mut p: Polygons, parts: Vec<Part>, features: Features, mut out: Vec<Placement>) needs { std.tasks.Tasks } {
+    let from: u64 = 0
+    while from < parts.len() {
+        let some: [Part] = parts.view_of()[from..std.num.min(from + DRAWN_AT_ONCE, parts.len())]
+        let drawn: Vec<Option<Vec<Vec<geo.TilePoint>>>> = p.rings_of_all(some, features)
+        for i in 0..some.len() { p.add(some[i], p.pack(some[i], drawn[i]), mut out) }
+        from += some.len()
+    }
+}
+
+/// What `drawn_rings` returns for each of `parts`.
+priv fn Polygons.rings_of_all(p: Polygons, parts: [Part], features: Features) -> Vec<Option<Vec<Vec<geo.TilePoint>>>> needs { std.tasks.Tasks } {
+    if parts.len() == 1 || std.tasks.Tasks.width() == 1 { return [p.drawn_rings(part, features) for part in parts] }
+    std.tasks.par_map_dynamic(parts, 4, { part => p.drawn_rings(part, features) })
+}
+
+/// Adds the placement of a part, or notes that its tile draws nothing of it.
+priv fn Polygons.add(mut p: Polygons, part: Part, placement: Option<Placement>, mut out: Vec<Placement>) {
+    if placement is .Some(drawn) { out.push(drawn) } else if p.notes_undrawn { p.undrawn.push(part.unseen()) }
 }
 
 /// The tiny polygons that `tile` has if it draws all features.
 fn Polygons.tiny_in(p: Polygons, tile: u64) -> Tiny { p.tiny.get_cloned(tile) ?? NO_TINY }
 
 /// Draws the parts that were waiting for the edge nodes. Call it after the last polygon of the zoom.
-fn Polygons.finish(mut p: Polygons, features: Features, mut out: Vec<Placement>) {
+fn Polygons.finish(mut p: Polygons, features: Features, mut out: Vec<Placement>) needs { std.tasks.Tasks } {
     p.edges.sort()
     p.raw.sort()
     let parts: Vec<Part> = []
     std.mem.swap(mut parts, mut p.waiting)
     if features.style.shares_borders {
-        let drawn: Vec<Option<Placement>> = p.drawn_together(mut parts, features)
-        for i in 0..parts.len() { if drawn[i] is .Some(placement) { out.push(placement) } else { if p.notes_undrawn { p.undrawn.push(parts[i].unseen()) } } }
+        let drawn: Vec<Option<Placement>> = p.all_together(mut parts, features)
+        for i in 0..parts.len() { p.add(parts[i], drawn[i], mut out) }
         return
     }
-    for part in parts { if p.drawn(part, features) is .Some(placement) { out.push(placement) } else { if p.notes_undrawn { p.undrawn.push(part.unseen()) } } }
+    p.draw_all(parts, features, mut out)
 }
 
 priv fn Part.unseen(part: Part) -> Look { Look { group: Group { tile: tile_key(part.tile), layer: part.layer }, rank: part.rank, thinned: false } }
@@ -189,6 +211,11 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
 /// Simplifies, rounds and repairs a part, and packs what is left to draw, if anything. If tiles merge
 /// features that are the same, one with nothing left gets a placement too, as for lines.
 fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Placement> {
+    p.pack(part, p.drawn_rings(part, features))
+}
+
+/// The same without packing it, which other cores can do at the same time.
+fn Polygons.drawn_rings(p: Polygons, part: Part, features: Features) -> Option<Vec<Vec<geo.TilePoint>>> {
     if p.whole { return p.drawn_whole(part, features.style.arrangement.merges) }
     let unit: f64 = unit_at(p.z, p.drawn_detail)
     let changed: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { [] }
@@ -201,21 +228,18 @@ fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Pla
     if drawn.len() == 0 {
         if repair.stand_in(rounded.view_of(), area) is .Some(ring) { drawn.push(ring) } else if !features.style.arrangement.merges { return .None }
     }
-    let at: u64 = p.pack(drawn)
-    .Some(Placement { tile: tile_key(part.tile), rank: part.rank, layer: part.layer, at })
+    .Some(drawn)
 }
 
 /// The same for a part that is only rounded. Rings that rounding shrinks to a point go.
-priv fn Polygons.drawn_whole(mut p: Polygons, part: Part, merges: bool) -> Option<Placement> {
+priv fn Polygons.drawn_whole(p: Polygons, part: Part, merges: bool) -> Option<Vec<Vec<geo.TilePoint>>> {
     let drawn: Vec<Vec<geo.TilePoint>> = []
     for ring in part.rings {
         let points: Vec<geo.TilePoint> = [geo.local_point(at, p.z, p.drawn_detail) for at in ring.points]
         points.dedup()
         if points.len() > 1 { drawn.push(points) }
     }
-    if drawn.len() == 0 && !merges { return .None }
-    let at: u64 = p.pack(drawn)
-    .Some(Placement { tile: tile_key(part.tile), rank: part.rank, layer: part.layer, at })
+    if drawn.len() == 0 && !merges { .None } else { .Some(drawn) }
 }
 
 /// Whether the points of each of the `rings` all round to one place in the tile, as Tippecanoe checks before
@@ -282,9 +306,10 @@ fn box_from_corner(tile: geo.TileId) -> geo.Box {
     geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: size, y: size } }
 }
 
-/// Packs the rings of one tile. Returns where they start.
-priv fn Polygons.pack(mut p: Polygons, rings: Vec<Vec<geo.TilePoint>>) -> u64 {
+/// Packs what a part draws, if anything. Returns its placement.
+fn Polygons.pack(mut p: Polygons, part: Part, drawn: Option<Vec<Vec<geo.TilePoint>>>) -> Option<Placement> {
+    let .Some(rings) = drawn else { return .None }
     let at: u64 = p.packed.start(rings.len())
     for ring in rings { p.packed.add(ring.view_of()) }
-    at
+    .Some(Placement { tile: tile_key(part.tile), rank: part.rank, layer: part.layer, at })
 }

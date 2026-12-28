@@ -15,7 +15,7 @@ fn feature(id: Option<u64>, names: [str]) -> geojson.InputFeature {
 /// The only tile of zoom 0, encoded.
 fn tile_of(features: [geojson.InputFeature]) -> std.bytes.Bytes fails { NotFound } {
     let fs = packed(features)
-    let tiles = place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0) })
     let tile: Tile = tiles.next(fs) ?? fail NotFound {}
     tile.encode(fs)
 }

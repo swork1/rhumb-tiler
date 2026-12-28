@@ -49,7 +49,7 @@ test "every tile keeps its first feature" {
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 9, rate: 10.0 }, zooms(0, 4))
     for z in 0u8..=4 {
-        let tiles = place_features(mut fs, zooms(0, 4), z)
+        let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 4), z) })
         assert tiles.thinned_out == 0
         let tile = tiles.next(fs) ?? fail NotFound {}
         assert tile.layers[0].drawn.len() == 1
@@ -61,7 +61,7 @@ test "features that no zoom keeps are counted" {
     let fs = row_of(10)
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 4, rate: 2.0 }, zooms(2, 2))
-    let tiles = place_features(mut fs, zooms(2, 2), 2)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(2, 2), 2) })
     // Every fourth, and the first.
     assert tiles.thinned_out == 7
     assert fs.missing(zooms(2, 2)).thinned_out == 7
@@ -72,7 +72,7 @@ test "input order does not change which features stay" {
     for i in 0..10 { fs.add(pt(10.0 - i.to_f64() * 0.5, 1.0), "t") }
     fs.sort(.Input)
     fs.thin(Thinning { base: 1, rate: 2.5 }, zooms(0, 1))
-    let tiles = place_features(mut fs, zooms(0, 1), 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), 0) })
     let xs: Vec<i32> = []
     while tiles.next(fs) is .Some(tile) {
         for i in 0..tile.layers[0].drawn.len() { xs.push(tile.layers[0].drawn.points_of(i, 0)[0].x) }
@@ -87,7 +87,7 @@ fn thinned_at(features: [geojson.InputFeature], z: u8) -> u64 {
     let fs = packed(features)
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 40, rate: 2.5 }, zooms(0, 4))
-    place_features(mut fs, zooms(0, 4), z).thinned_out
+    (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 4), z) }).thinned_out
 }
 
 test "a tile counts what its parent draws around it" {
@@ -118,7 +118,7 @@ test "a polygon that a tile looks at but does not draw takes the place of the fi
     fs.style.tiny_mode = .Never
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 40, rate: 2.5 }, zooms(0, 4))
-    assert place_features(mut fs, zooms(0, 4), 0).thinned_out == 1
+    assert (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 4), 0) }).thinned_out == 1
 }
 
 /// How many features zoom 0 has of three points, three lines and three squares, and how many it thins out.
@@ -133,10 +133,10 @@ fn thinned_shapes(thinned: Thinned) -> (u64, u64) fails { TooBig, BadCommand } {
     fs.sort(.Geographic)
     fs.style.thinned = thinned
     fs.thin(Thinning { base: 1, rate: 100.0 }, zooms(0, 1))
-    let tiles = place_features(mut fs, zooms(0, 1), 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), 0) })
     let fit = ZoomFit.new(FREE.clone(), zooms(0, 1), 0)
     let count: u64 = 0
-    while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { count += features_in(tile)? }
+    while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { count += features_in(tile)? }
     (count, tiles.thinned_out + fit.reduced.thinned_out)
 }
 
@@ -155,10 +155,10 @@ test "points and polygons with a drop rate still count undrawn polygons, and cle
     fs.style.tiny_mode = .Always
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 2, rate: 2.5 }, zooms(0, 2))
-    let z0 = place_features(mut fs, zooms(0, 2), 0)
+    let z0 = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 2), 0) })
     assert z0.thinned_out == 2 && z0.polygons.undrawn.len() == 0
     let tile = z0.next(fs) ?? fail NotFound {}
     assert tile.layers[0].drawn.len() == 1
-    let z2 = place_features(mut fs, zooms(0, 2), 2)
+    let z2 = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 2), 2) })
     assert z2.thinned_out == 0 && z2.polygons.undrawn.len() == 0
 }

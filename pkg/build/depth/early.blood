@@ -14,7 +14,7 @@ priv enum Early {
 
 /// The next tile of a zoom where parts of the map may end. Even one that draws nothing as usual can have something
 /// to show in more detail, so this goes through all that look at a feature.
-fn ZoomFit.next_or_last(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
+fn ZoomFit.next_or_last(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell, std.tasks.Tasks } fails { TooBig, BadCommand } {
     while tiles.looks.next_tile(f.looked) is .Some(tile) {
         f.looked = tile + 1
         let id: geo.TileId = tile_id(f.z, tile)
@@ -43,7 +43,7 @@ fn ZoomFit.may_be_last(mut f: ZoomFit, tile: geo.TileId, grids: Grids, features:
 }
 
 /// Draws a tile in the finest detail, and ends the map there if it fits.
-fn ZoomFit.fit_last(mut f: ZoomFit, id: geo.TileId, mut tiles: ZoomTiles, mut features: Features) -> Early needs { Shell } fails { BadCommand } {
+fn ZoomFit.fit_last(mut f: ZoomFit, id: geo.TileId, mut tiles: ZoomTiles, mut features: Features) -> Early needs { Shell, std.tasks.Tasks } fails { BadCommand } {
     let grids: Grids = Grids.whole(f.z)
     f.tries += 1
     let tile: Tile = f.draw(id, grids, mut tiles, mut features, f.after, false)

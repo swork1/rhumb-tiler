@@ -1,6 +1,6 @@
 # Speed test results
 
-Time and memory for each speed test, next to Tippecanoe 2.79.0. The data is made up. Both programs ran on the same GitHub machine for each test. Rhumb Tiler works on one processor core, while Tippecanoe usually uses about three.
+Time and memory for each speed test, next to Tippecanoe 2.79.0. The data is made up. Both programs ran on the same GitHub machine for each test. Rhumb Tiler still worked on one processor core then, while Tippecanoe usually uses about three.
 
 | Test | Our time | Tippecanoe's time | Times as fast | Our memory | Tippecanoe's memory |
 | --- | ---: | ---: | ---: | ---: | ---: |

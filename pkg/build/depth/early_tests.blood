@@ -9,11 +9,11 @@ fn pyramid(mut fs: Features, most: u64) -> str fails { TooBig, BadCommand } {
     fs.sort(.Geographic)
     let out: str = ""
     for z in 0u8..=3 {
-        let tiles = place_features(mut fs, TO_3, z)
+        let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, TO_3, z) })
         if tiles.is_past_end(fs) { return "$out end" }
         let fit = ZoomFit.new(Limits { features: .Some(most), ..FREE }, TO_3, z)
         loop {
-            while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(t) { out = "$out ${t.id.z}/${t.id.x}/${t.id.y}:${features_in(t)?}" }
+            while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(t) { out = "$out ${t.id.z}/${t.id.x}/${t.id.y}:${features_in(t)?}" }
             if !fit.again(mut tiles, mut fs) { break }
             out = "$out again"
         }
@@ -42,7 +42,7 @@ test "a tile right inside one where the map ended can be the fullest" {
     fs.end_early(500_000)
     fs.sort(.Geographic)
     fs.depth.ended.add(geo.TileId { z: 1, x: 1, y: 0 })
-    let tiles = place_features(mut fs, ZoomRange { min: 0, max: 2 }, 2)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 2 }, 2) })
     assert tiles.is_past_end(fs) && tiles.placements.end() == 0
     tiles.count_past_end(mut fs)
     assert tiles.fullest == .Some(geo.TileId { z: 2, x: 3, y: 1 })

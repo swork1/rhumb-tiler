@@ -2,7 +2,7 @@
 namespace rhumb_tiler
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, SystemShell } {
+    provide { std.sys.Host, std.tasks.PoolTasks, SystemShell } {
         try {
             run(std.os.args_bytes())?
             0
@@ -12,7 +12,7 @@ pub fn main() -> u8 {
     }
 }
 
-fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let o = parse_options(args)?
     if o.tells is .Some(text) {
         std.sys.Stdio.eprintln(text)
@@ -141,7 +141,7 @@ priv fn read_file(o: Options, input: Input, mut features: build.Features) needs 
 
 /// Writes the tileset, and takes out what it wrote if anything goes wrong. Returns its zooms, of which there can
 /// be more than those in `range`.
-priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let w = tileset.Writer.create(o.output, o.compress)?
     errdefer tileset.Writer.give_up(move w)
     let zooms: build.ZoomRange = write_zooms(o, mut features, range, words, mut w)?
@@ -150,7 +150,7 @@ priv fn write_tileset(o: Options, mut features: build.Features, range: build.Zoo
 }
 
 /// Writes every zoom, and then the metadata.
-priv fn write_zooms(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str], mut w: tileset.Writer) -> build.ZoomRange needs { build.Shell, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+priv fn write_zooms(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str], mut w: tileset.Writer) -> build.ZoomRange needs { build.Shell, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let fullest: Option<geo.TileId> = .None
     let all: build.ZoomRange = range
     let shown: build.ZoomRange = range
@@ -197,7 +197,7 @@ priv fn write_zooms(o: Options, mut features: build.Features, range: build.ZoomR
 
 /// Writes one zoom. If a later tile needs more features dropped, the zoom starts over. The highest zoom can
 /// add another one after it. `count` is how many tiles there are.
-priv fn write_zoom(mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut features: build.Features, o: Options, mut progress: Progress, mut count: u64, mut w: tileset.Writer) needs { build.Shell, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+priv fn write_zoom(mut fit: build.ZoomFit, mut tiles: build.ZoomTiles, mut features: build.Features, o: Options, mut progress: Progress, mut count: u64, mut w: tileset.Writer) needs { build.Shell, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let before: u64 = count
     loop {
         loop {

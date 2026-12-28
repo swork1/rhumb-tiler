@@ -45,7 +45,7 @@ pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
 /// is the zoom, made from `features`.
-pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
+pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell, std.tasks.Tasks } fails { TooBig, BadCommand } {
     if features.depth.most is .Some(_) && features.commands.before is .None { return f.next_or_last(mut tiles, mut features)? }
     while tiles.done < tiles.placements.end() {
         let next: u64 = tiles.done
@@ -62,7 +62,7 @@ pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features
 }
 
 /// Runs the command that changes features for `tile`, and then tries the tile until it fits.
-priv fn ZoomFit.fit_remade(mut f: ZoomFit, tile: u64, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
+priv fn ZoomFit.fit_remade(mut f: ZoomFit, tile: u64, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell, std.tasks.Tasks } fails { TooBig, BadCommand } {
     let made: Features = features.remade(tiles, tile)?
     let id: geo.TileId = tile_id(f.z, tile)
     let tried: bool = f.may_be_last(id, tiles.grids, features)
@@ -100,7 +100,7 @@ pub fn ZoomFit.needs_zoom(f: ZoomFit) -> bool { f.drops && f.z == f.range.max &&
 
 /// Adds a zoom above the highest, which was this one. If this zoom has to be done again, that is on the
 /// grid of a lower zoom, for which `detail` is what the options ask for. Call it before `again`.
-pub fn ZoomFit.add_zoom(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features, detail: geo.Detail) {
+pub fn ZoomFit.add_zoom(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features, detail: geo.Detail) needs { std.tasks.Tasks } {
     f.range.max += 1
     features.end_at(detail, f.range.max)
     if !f.is_spoiled() { return }
@@ -135,7 +135,7 @@ pub fn ZoomFit.again(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feature
 }
 
 /// Tries a tile until it fits, first on `grids`. Returns nothing if there is nothing in it.
-fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell } fails { TooBig, BadCommand } {
+fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: ZoomTiles, mut features: Features) -> Option<Packed> needs { Shell, std.tasks.Tasks } fails { TooBig, BadCommand } {
     if f.take_done(id, grids) is .Some(d) {
         tiles.note_steps(d.tile)
         f.count(d.tile, tiles, mut features)
@@ -259,7 +259,7 @@ fn ZoomFit.room(f: ZoomFit) -> Room {
 }
 
 /// Draws a tile on `grids`. `tiles` is the zoom as usual. Others are made when they are first needed.
-fn ZoomFit.draw(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: ZoomTiles, mut features: Features, squeeze: Squeeze, choose: bool) -> Tile {
+fn ZoomFit.draw(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: ZoomTiles, mut features: Features, squeeze: Squeeze, choose: bool) -> Tile needs { std.tasks.Tasks } {
     let room: Room = f.room()
     if grids == tiles.grids { return tiles.draw_at(id, features, squeeze, room, choose) }
     let i: u64 = 0
