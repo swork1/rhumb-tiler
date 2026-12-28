@@ -21,6 +21,11 @@ pub fn Layer.new(name: str, extent: u32) -> Layer {
 /// How many features the layer has.
 pub fn Layer.len(l: Layer) -> u64 { l.features.len() }
 
+/// About how much memory the layer takes.
+pub fn Layer.byte_count(l: Layer) -> u64 {
+    l.values.len() + l.tags.len() * std.mem.size_of<Tag>() + l.features.len() * std.mem.size_of<Feature>() + l.parts.len() * std.mem.size_of<Part>() + l.points.len() * std.mem.size_of<geo.TilePoint>()
+}
+
 /// How many steps it takes to draw its features: one for each point, and one to close each ring.
 pub fn Layer.step_count(l: Layer) -> u64 {
     let steps: u64 = l.points.len()

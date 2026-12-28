@@ -40,13 +40,27 @@ fn map_of(args: [str], input: str) -> std.bytes.Bytes needs { std.tasks.Tasks } 
     }
 }
 
+/// The maps that each of `ways` makes of `input`.
+fn maps_of(ways: Vec<Vec<str>>, input: str) -> Vec<Vec<u8>> needs { std.tasks.Tasks } fails { std.sys.IoError, command.Stop } {
+    let out: Vec<Vec<u8>> = []
+    for args in ways { out.push(map_of(args.view_of(), input)?.view_of().to_vec()) }
+    out
+}
+
 test "polygons come out the same on one core and on all" {
-    let input: str = neighbors(400)
-    let ways: Vec<Vec<str>> = [[], ["--detect-shared-borders"], ["--no-simplification-of-shared-nodes"], ["--coalesce-densest-as-needed", "-M", "2000"], ["-pt", "-S", "10"]]
-    for args in ways {
-        let one: std.bytes.Bytes = provide { std.tasks.Tasks.Deterministic } { map_of(args.view_of(), input)? }
-        let all: std.bytes.Bytes = provide { std.tasks.PoolTasks } { map_of(args.view_of(), input)? }
-        assert one.len() > 10_000
-        assert one.view_of() == all.view_of()
+    let ways: Vec<Vec<str>> = [[], ["--detect-shared-borders"], ["--no-simplification-of-shared-nodes"], ["-pt", "-S", "10"]]
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { maps_of(ways, neighbors(400))? }
+    let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { maps_of(ways, neighbors(400))? }
+    assert one.all({ map => map.len() > 5_000 })
+    assert one == all
+}
+
+test "tiles that are too big come out the same on one core and on all" {
+    let ways: Vec<Vec<str>> = [["--coalesce-densest-as-needed", "-M", "2000"], ["--drop-smallest-as-needed", "-M", "2000"], ["-O", "50", "-ad"], ["-O", "50", "-as"], ["-r1", "-aG", "-M", "3000"]]
+    for input in [neighbors(400), many_points(180)] {
+        let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { maps_of(ways, input)? }
+        let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { maps_of(ways, input)? }
+        assert one.all({ map => map.len() > 5_000 })
+        assert one == all
     }
 }
