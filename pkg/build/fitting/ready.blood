@@ -1,0 +1,60 @@
+/// Making the first try of the next few tiles before `fit_next` asks for it. They are drawn in order, and then encoded
+/// and compressed on all cores.
+namespace build
+
+/// The first try of a tile, and its data unless it has none or too many features.
+struct Ready {
+    tile: Tile,
+    data: Vec<u8>,
+}
+
+/// How many tiles are made ready at once for each core, if they do not take too many bytes before.
+const READY_FOR_EACH: u64 = 16
+const READY_BYTES: u64 = 16_777_216
+
+/// Makes tiles ready from the one that comes next in `tiles`, unless some still are. If tiles run commands, or there is
+/// one core, each is made when its turn comes.
+fn ZoomFit.get_ready(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) needs { std.tasks.Tasks } {
+    let cores: u64 = std.tasks.Tasks.width()
+    if f.ready.len() > 0 || cores == 1 || features.runs_commands() { return }
+    let done: u64 = tiles.done
+    let bytes: u64 = 0
+    let drawn: Vec<Tile> = []
+    while drawn.len() < cores * READY_FOR_EACH && bytes < READY_BYTES && tiles.done < tiles.placements.end() {
+        let next: u64 = tiles.done
+        tiles.placements.pass_tile(mut next)
+        let id: geo.TileId = tile_id(f.z, tiles.placements.tile(tiles.done))
+        // That one is finished already.
+        if !f.has_done(id, tiles.grids) {
+            let tile: Tile = f.draw(id, tiles.grids, mut tiles, mut features, f.after, false)
+            for l in tile.layers { bytes += l.drawn.byte_count() }
+            drawn.push(tile)
+        }
+        tiles.done = next
+    }
+    tiles.done = done
+    let data: Vec<Vec<u8>> = first_data(drawn.view_of(), features, f.limits.compress)
+    // The next one comes last, where it is quick to take.
+    while drawn.len() > 0 { f.ready.push(Ready { tile: drawn.pop() ?? break, data: data.pop() ?? [] }) }
+}
+
+priv fn first_data(tiles: [Tile], features: Features, compress: bool) -> Vec<Vec<u8>> needs { std.tasks.Tasks } {
+    std.tasks.par_map_dynamic(tiles, 4, { tile =>
+        if tile.len() == 0 || tile.has_too_many() {
+            []
+        } else {
+            let encoded: std.bytes.Bytes = tile.encode(features)
+            let packer = mvt.Packer.new()
+            if compress { packer.pack(encoded.view_of()) } else { encoded.view_of().to_vec() }
+        }
+    })
+}
+
+/// The first try of a tile, if it is ready.
+fn ZoomFit.take_ready(mut f: ZoomFit, id: geo.TileId) -> Option<Ready> {
+    if f.ready.len() == 0 || f.ready[f.ready.len() - 1].tile.id != id { return .None }
+    try { .Some(f.ready.pop()?) } catch { std.NotFound { .. } => .None }
+}
+
+/// Whether it has more features than fit, counting those with nothing left to draw.
+priv fn Tile.has_too_many(t: Tile) -> bool { t.tally.has_too_many(t.tally.estimate(t.len() + t.hollow)) }

@@ -28,6 +28,8 @@ pub struct ZoomFit {
     packer: mvt.Packer,
     /// The tile that had to go furthest, which is the same when the zoom is done again.
     done_before: Option<DoneTile>,
+    /// First tries of the next tiles, the very next one last.
+    ready: Vec<Ready>,
 }
 
 /// A finished tile, and where it began to drop features.
@@ -40,7 +42,7 @@ priv struct DoneTile {
 
 /// For zoom `z`, one of those in `range`.
 pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
-    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none(), packer: mvt.Packer.new(), done_before: .None }
+    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none(), packer: mvt.Packer.new(), done_before: .None, ready: [] }
 }
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
@@ -50,6 +52,7 @@ pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features
     while tiles.done < tiles.placements.end() {
         let next: u64 = tiles.done
         tiles.placements.pass_tile(mut next)
+        f.get_ready(mut tiles, mut features)
         let packed: Option<Packed> = f.fit_next(tile_id(f.z, tiles.placements.tile(tiles.done)), tiles.grids, mut tiles, mut features)?
         tiles.done = next
         if packed is .Some(p) { return .Some(p) }
@@ -149,9 +152,13 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
     // Whether the tile has to say what it could drop. If it runs a command, it does so from the start, so that no try
     // only finds out that it has to.
     let choose: bool = features.runs_commands() && shrink != .Coarser
+    let ready: Option<Ready> = f.take_ready(id)
     loop {
         f.tries += 1
-        let tile: Tile = f.draw(id, grids.coarser(lower), mut tiles, mut features, squeeze, choose)
+        // Only the first try can be ready.
+        let first: Option<Ready> = std.mem.take(mut ready)
+        let made: bool = first is .Some(_)
+        let Ready { tile, data } = move first ?? Ready { tile: f.draw(id, grids.coarser(lower), mut tiles, mut features, squeeze, choose), data: [] }
         if tile.len() == 0 {
             f.count(tile, tiles, mut features)
             return .None
@@ -159,11 +166,11 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
         let tally: Tally = tile.tally.clone()
         let count: u64 = tally.estimate(tile.len() + tile.hollow)
         let over: bool = tally.has_too_many(count)
-        let encoded: std.bytes.Bytes = if over && !features.runs_commands() { std.bytes.Bytes.new() } else { features.finish(tile, grids.coarser(lower).drawn)? }
+        let encoded: std.bytes.Bytes = if made || (over && !features.runs_commands()) { std.bytes.Bytes.new() } else { features.finish(tile, grids.coarser(lower).drawn)? }
         // A command can leave nothing of the tile.
         let nothing: bool = features.runs_commands() && encoded.is_empty()
         let too_many: bool = over && !nothing
-        let data: Vec<u8> = if too_many || nothing { [] } else { f.packed(encoded) }
+        if !made && !too_many && !nothing { data = f.packed(encoded) }
         let size: u64 = tally.estimate(data.len())
         if !nothing && (too_many || tally.is_too_large(size)) {
             let raised: Option<f64> = if features.style.raises_gamma { raised_gamma(std.num.max(features.style.gamma, squeeze.gamma)) } else { .None }
@@ -302,7 +309,10 @@ priv fn ZoomTiles.sample(mut t: ZoomTiles, mut tile: Tile, features: Features) -
 
 /// The tile, if the last round finished it just as this one would.
 priv fn ZoomFit.take_done(mut f: ZoomFit, id: geo.TileId, grids: Grids) -> Option<DoneTile> {
-    let .Some(d) = f.done_before else { return .None }
-    if d.tile.id != id || d.at != f.after || d.grids != grids { return .None }
-    std.mem.take(mut f.done_before)
+    if f.has_done(id, grids) { std.mem.take(mut f.done_before) } else { .None }
+}
+
+fn ZoomFit.has_done(f: ZoomFit, id: geo.TileId, grids: Grids) -> bool {
+    let .Some(d) = f.done_before else { return false }
+    d.tile.id == id && d.at == f.after && d.grids == grids
 }
