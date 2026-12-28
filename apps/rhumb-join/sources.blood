@@ -46,7 +46,8 @@ pub fn Sources.open(files: [std.path.OsPath], minzoom: u8, maxzoom: u8, overzoom
         for at in places {
             if at.z <= maxzoom { highest = std.num.max(highest, at.z) } else { beyond = true }
         }
-        s.last = std.num.max(s.last, highest)
+        // Tippecanoe also counts zooms above `maxzoom` in a database, so others go on up to `maxzoom` itself.
+        s.last = std.num.max(s.last, if beyond && kind == .Mbtiles { maxzoom } else { highest })
         for k in 0..places.len() {
             let at: geo.TileId = places[k]
             // Tippecanoe goes to the very last tile of a database, and that decides whose metadata counts.

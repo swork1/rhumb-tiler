@@ -77,10 +77,10 @@ test "mbtiles overzoom stops at maxzoom while keeping final-tile metadata order"
         write_mbtiles("/z1_and_z20.mbtiles", [(1, 0, 0), (20, 0, 0)])?
         write_mbtiles("/sparse.mbtiles", [(0, 0, 0), (5, 0, 0)])?
 
-        // z20 is above maxzoom=1, so highest in-range zoom is 0 and /low.mbtiles does not overzoom.
-        // /z20.mbtiles's final tile (x=1) is still popped, placing it after /low.mbtiles (x=0).
+        // /z20.mbtiles goes past maxzoom=1, so /low.mbtiles overzooms up to z1.
+        // The final tile of /z20.mbtiles is still popped, and that decides the metadata order.
         let (tiles1, order1) = stacks_and_order(["/z20.mbtiles", "/low.mbtiles"], 0, 1, .Some(0))?
-        assert tiles1 == [("0/0/0", 1), ("20/1/0", 1)]
+        assert tiles1 == [("0/0/0", 1), ("1/0/0", 1), ("20/1/0", 1)]
         assert order1 == ["/low.mbtiles", "/z20.mbtiles"]
 
         // /z1_and_z20.mbtiles raises the in-range highest zoom to 1, so /low.mbtiles overzooms to z1
