@@ -42,7 +42,7 @@ fn drawn_below(features: [geojson.InputFeature], draw: DrawOrder, maxzoom: u8, z
     let fs = Features.new(AttributeRules.new(), .Degrees, maxzoom)
     for f in features { fs.add(f, "t") }
     fs.sort(draw)
-    let placed = place_features(mut fs, ZoomRange { min: z, max: maxzoom }, z)
+    let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: z, max: maxzoom }, z) })
     let tiles: Vec<Tile> = []
     while placed.next(fs) is .Some(tile) { tiles.push(tile) }
     tiles
@@ -280,7 +280,7 @@ test "detail and buffer decide where a point is and which tiles have it" {
     fs.add(pt(0.8, 10.0), "t")
     fs.sort(.Geographic)
     for (z, extent, x) in [(0u8, 16u32, 8i32), (1, 256, 1)] {
-        let placed = place_features(mut fs, ZoomRange { min: 0, max: 1 }, z)
+        let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 1 }, z) })
         let tiles: Vec<Tile> = []
         while placed.next(fs) is .Some(tile) { tiles.push(tile) }
         assert tiles.len() == 1 && tiles[0].layers[0].drawn.extent == extent
@@ -308,7 +308,7 @@ test "a WebMeters polygon with a far-away corner still builds a tile" {
     let fs = Features.new(AttributeRules.new(), .WebMeters, 0)
     fs.add(polygon, "t")
     fs.sort(.Geographic)
-    let placed = place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0)
+    let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0) })
     let tiles: Vec<Tile> = []
     while placed.next(fs) is .Some(tile) { tiles.push(tile) }
     assert tiles.len() == 1

@@ -8,7 +8,7 @@ priv layer NoShell: build.Shell {
 
 /// Runs `rhumb-tiler` in memory on `input` with `args`, writing to `/out`, and returns stderr.
 fn stderr_of(args: [str], input: str) -> str fails { std.sys.IoError, std.Malformed, command.Stop } {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, NoShell } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, NoShell, std.tasks.Tasks.Deterministic } {
         std.sys.Fs.write("/in.geojson", std.bytes.of_str(input))?
         let words: Vec<std.bytes.Bytes> = [
             std.bytes.Bytes.from_vec(std.bytes.of_str("-e")),
@@ -85,7 +85,7 @@ priv layer CheckPrefilter: build.Shell {
 
 test "a build with a -C command and a filter without $$zoom writes the tile" {
     let input: str = "{\"type\":\"Feature\",\"properties\":{\"a\":1},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,2]}}\n{\"type\":\"Feature\",\"properties\":{\"a\":2},\"geometry\":{\"type\":\"Point\",\"coordinates\":[2,2]}}\n"
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, CheckPrefilter } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, CheckPrefilter, std.tasks.Tasks.Deterministic } {
         std.sys.Fs.write("/in.geojson", std.bytes.of_str(input))?
         let words: Vec<std.bytes.Bytes> = [
             std.bytes.Bytes.from_vec(std.bytes.of_str("-e")),

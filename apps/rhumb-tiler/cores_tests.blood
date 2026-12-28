@@ -1,0 +1,52 @@
+/// The same map comes out with any number of cores.
+namespace rhumb_tiler
+
+/// `n` squares next to each other in rows, with sides that zigzag, and one large polygon around them all.
+fn neighbors(n: u64) -> str {
+    let out: str = "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[-60,-50],[70,-55],[65,60],[-70,50],[-60,-50]]]}}\n"
+    for i in 0..n {
+        let x: u64 = i % 20 * 10
+        let y: u64 = i / 20 * 10
+        let ring: str = "[$x,$y],[${x + 5},${y + 1}],[${x + 10},$y],[${x + 11},${y + 5}],[${x + 10},${y + 10}],[${x + 5},${y + 11}],[$x,${y + 10}],[${x + 1},${y + 5}],[$x,$y]"
+        // In tenths of a degree, as an exponent says.
+        let small: str = ring.replace(",", "e-1,").replace("]e-1,", "],").replace("]", "e-1]")
+        out = "${out}{\"type\":\"Feature\",\"properties\":{\"i\":$i},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[$small]]}}\n"
+    }
+    out
+}
+
+/// The tiles down to zoom 6 around the middle of the map, one after another, each after its place.
+fn map_of(args: [str], input: str) -> std.bytes.Bytes needs { std.tasks.Tasks } fails { std.sys.IoError, command.Stop } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, NoShell } {
+        std.sys.Fs.write("/in.geojson", std.bytes.of_str(input))?
+        let words: Vec<std.bytes.Bytes> = []
+        for a in ["-e", "/out", "-z", "6", "-q"] { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(a))) }
+        for a in args { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(a))) }
+        words.push(std.bytes.Bytes.from_vec(std.bytes.of_str("/in.geojson")))
+        run(words)?
+        let out = std.bytes.Bytes.new()
+        for z in 0..7 {
+            for x in 0..1 << z {
+                for y in 0..1 << z {
+                    let path: str = "/out/$z/$x/$y.pbf"
+                    if !std.sys.Fs.exists(path)? { continue }
+                    let tile: Vec<u8> = std.sys.Fs.read(path)?
+                    out.push_str("$z/$x/$y ")
+                    out.push_bytes(tile.view_of())
+                }
+            }
+        }
+        out
+    }
+}
+
+test "polygons come out the same on one core and on all" {
+    let input: str = neighbors(400)
+    let ways: Vec<Vec<str>> = [[], ["--detect-shared-borders"], ["--no-simplification-of-shared-nodes"], ["--coalesce-densest-as-needed", "-M", "2000"], ["-pt", "-S", "10"]]
+    for args in ways {
+        let one: std.bytes.Bytes = provide { std.tasks.Tasks.Deterministic } { map_of(args.view_of(), input)? }
+        let all: std.bytes.Bytes = provide { std.tasks.PoolTasks } { map_of(args.view_of(), input)? }
+        assert one.len() > 10_000
+        assert one.view_of() == all.view_of()
+    }
+}

@@ -31,7 +31,7 @@ test "a line sorts by one of its points, which all of them decide" {
 
 test "a dot is counted but not drawn, and the zooms go on" {
     let fs = packed([line(1, [(10.0, 10.0)]), line(2, [(10.0, 10.0), (10.0, 10.0)])])
-    let tiles = place_features(mut fs, zooms(0, 3), 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 3), 0) })
     assert tiles.goes_on && tiles.next(fs) is .None
     assert stats_in(fs).count == 2
 }
@@ -47,7 +47,7 @@ test "lines are not thinned out, and do not take the place of the first point" {
     let far = line(1, [(-100.0, 40.0), (-90.0, 40.0)])
     let fs = packed([far, pt(10.0, -10.0), pt(11.0, -10.0), pt(12.0, -10.0)])
     fs.thin(Thinning { base: 9, rate: 10.0 }, zooms(0, 0))
-    let tiles = place_features(mut fs, zooms(0, 0), 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 0), 0) })
     assert tiles.thinned_out == 2
     let tile = tiles.next(fs) ?? fail NotFound {}
     assert tile.len() == 2
@@ -55,7 +55,7 @@ test "lines are not thinned out, and do not take the place of the first point" {
 
 test "the fullest tile counts the points of lines" {
     let fs = packed([pt(-100.0, 40.0), pt(-101.0, 40.0), line(1, [(100.0, 40.0), (101.0, 40.0), (102.0, 41.0)])])
-    let best = fullest_in(fs, place_features(mut fs, zooms(1, 1), 1)) ?? fail NotFound {}
+    let best = fullest_in(fs, (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(1, 1), 1) })) ?? fail NotFound {}
     assert best == geo.TileId { z: 1, x: 1, y: 0 }
 }
 
@@ -64,7 +64,7 @@ fn points_left(tolerance: Tolerance, z: u8) -> u64 fails { NotFound } {
     // The middle point is 1.4 units off at zoom 0, and 2.8 at zoom 1.
     let fs = packed([line(1, [(-60.0, 10.0), (-50.0, 10.125), (-40.0, 10.0)])])
     fs.simplify(tolerance)
-    let tiles = place_features(mut fs, zooms(0, 1), z)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), z) })
     let tile = tiles.next(fs) ?? fail NotFound {}
     tile.layers[0].drawn.points_of(0, 0).len()
 }
@@ -90,7 +90,7 @@ fn points_left_at_crossing(keep_nodes: bool) -> u64 fails { NotFound } {
     for f in crossing() { fs.add(f, "t") }
     fs.sort(.Input)
     fs.simplify(Tolerance { below: .Some(9.0), last: .Some(9.0) })
-    let tiles = place_features(mut fs, zooms(0, 1), 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), 0) })
     let tile = tiles.next(fs) ?? fail NotFound {}
     let drawn = tile.layers[0].drawn
     std.num.max(drawn.points_of(0, 0).len(), drawn.points_of(1, 0).len())
@@ -115,6 +115,6 @@ test "with nodes kept, a dot does not make the zooms go on" {
     fs.keep_nodes()
     fs.add(line(1, [(10.0, 10.0), (10.0, 10.0)]), "t")
     fs.sort(.Input)
-    let tiles = place_features(mut fs, zooms(0, 3), 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 3), 0) })
     assert !tiles.goes_on && tiles.next(fs) is .None
 }

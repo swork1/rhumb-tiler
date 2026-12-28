@@ -7,7 +7,7 @@ fn clustered(features: [geojson.InputFeature], clustering: Clustering) -> Tile {
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     for f in features { fs.add(f, "t") }
     fs.sort(.Geographic)
-    let tiles = place_features(mut fs, ONLY_0, 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     tiles.draw(fs, NO_SQUEEZE, ANY_ROOM, false)
 }
 

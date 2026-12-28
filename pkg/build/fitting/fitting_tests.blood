@@ -14,11 +14,11 @@ fn rounds(mut fs: Features, move limits: Limits) -> (str, Reduced) fails { TooBi
 fn rounds_with(mut fs: Features, shrink: Shrink, move limits: Limits) -> (str, Reduced) fails { TooBig, BadCommand } {
     fs.style.shrink = shrink
     fs.sort(.Geographic)
-    let tiles = place_features(mut fs, ONLY_0, 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     let fit = ZoomFit.new(move limits, ONLY_0, 0)
     let out: str = ""
     loop {
-        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) {
+        while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(tile) {
             let spoiled: str = if fit.is_spoiled() { "spoiled" } else { "" }
             out = "$out${features_in(tile)?}$spoiled"
         }
@@ -175,12 +175,12 @@ fn rounds_with_added_zoom(shrink: Shrink) -> (str, u8) fails { TooBig, BadComman
     fs.end_at(detail, 0)
     fs.style.shrink = shrink
     fs.sort(.Geographic)
-    let tiles = place_features(mut fs, ONLY_0, 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     let fit = ZoomFit.new(Limits { features: .Some(20), ..FREE }, ONLY_0, 0)
     let out: str = ""
     loop {
-        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { out = "$out${features_in(tile)?} at ${tiles.grids.detail}" }
-        if fit.needs_zoom() { fit.add_zoom(mut tiles, mut fs, detail) }
+        while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { out = "$out${features_in(tile)?} at ${tiles.grids.detail}" }
+        if fit.needs_zoom() { provide { std.tasks.Tasks.Deterministic } { fit.add_zoom(mut tiles, mut fs, detail) } }
         if !fit.again(mut tiles, mut fs) { return (out, fit.range.max) }
         out = "$out|"
     }
@@ -197,7 +197,7 @@ test "a point that comes once the tile is full cannot stand for others" {
     let fs = packed([line(1, [(-100.0, 60.0), (-90.0, 60.0)]), line(2, [(-100.0, 59.0), (-90.0, 59.0)]), line(3, [(-100.0, 58.0), (-90.0, 58.0)]), pt(100.0, -60.0), pt(101.0, -60.0), pt(102.0, -60.0)])
     fs.style.shrink = .DropInZoom
     fs.sort(.Geographic)
-    let tiles = place_features(mut fs, ONLY_0, 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     let tile: Tile = tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, Room { features: .Some(0), ..ANY_ROOM }, false)
     assert tile.len() == 1 && tile.tally.skipped == 3 && tile.gone == 2
 }
@@ -208,13 +208,13 @@ fn zoom_one_run(mut fs: Features, move limits: Limits, keep: bool) -> (Vec<Packe
     let range = ZoomRange { min: 1, max: 1 }
     fs.style.shrink = .DropInZoom
     fs.sort(.Geographic)
-    let tiles = place_features(mut fs, range, 1)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 1) })
     let fit = ZoomFit.new(move limits, range, 1)
     let tries_per_round: Vec<u64> = []
     loop {
         fit.tries = 0
         let round: Vec<Packed> = []
-        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { round.push(tile) }
+        while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { round.push(tile) }
         tries_per_round.push(fit.tries)
         if !keep { fit.done_before = .None }
         if !fit.again(mut tiles, mut fs) {

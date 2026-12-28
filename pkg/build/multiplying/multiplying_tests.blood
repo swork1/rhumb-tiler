@@ -6,7 +6,7 @@ fn multiplied(multiplier: Multiplier, order: DrawOrder) -> (Tile, Features) {
     fs.style.multiplier = multiplier
     fs.sort(order)
     fs.thin(Thinning { base: 1, rate: 10.0 }, ONLY_0)
-    let tiles = place_features(mut fs, ONLY_0, 0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     (tiles.draw(fs, NO_SQUEEZE, ANY_ROOM, false), fs)
 }
 

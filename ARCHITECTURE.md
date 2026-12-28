@@ -18,6 +18,7 @@ pkg/geo    coordinates, tile math, and geometry types
 
 - A package may use the ones below it, never the ones above or beside it, except that filters, readers, and writers may use `pkg/mvt`, and readers of other formats use `pkg/geojson` for the features that they all make.
 - Geometry and encoding packages declare `caps: []`, so the compiler stops them from touching files or the network. Only `apps/`, `pkg/command`, readers, and writers do I/O. A reader keeps parsing in `pkg/<format>/` with `caps: []` and puts file reading in a child package such as `pkg/geojson/read/` with `caps: [.Fs, .Stdio]`, so `pkg/build` can use the parser without reaching the filesystem.
+- Work that runs on several cores asks for `std.tasks.Tasks`, which only `apps/` provide. Workers read shared data and return what they made. One thread then puts it together in the old order, so the output is the same with any number of cores.
 - Each geometry step is its own package. There is no general "tile" package for everything to pile into.
 - A folder without its own `package.blood`, such as `pkg/build/thinning/`, is part of the package around it and shares its namespace. Use one when a package has too many files for one folder.
 
