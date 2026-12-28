@@ -18,7 +18,7 @@ fn combined(values: Vec<Option<mvt.Value>>, method: combine.Method) -> (str, u64
     fs.style.shrink = .DropInZoom
     fs.sort(.Geographic)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
-    let tile: Tile = tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false)
+    let tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false) })
     fs.count_combined(tile)
     assert tile.len() == 1
     let text: str = if tile.layers[0].combined.len() == 1 {
@@ -92,7 +92,7 @@ test "the first feature that a tile looks at passes nothing on, even if none of 
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 9, rate: 100.0 }, zooms(0, 1))
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), 1) })
-    let tile: Tile = tiles.next(fs) ?? fail NotFound {}
+    let tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
     assert tile.id == geo.TileId { z: 1, x: 0, y: 0 } && tile.len() == 1 && tile.passed.len() == 0
 }
 
@@ -105,7 +105,7 @@ test "text that was cut short counts in the statistics once it stands for severa
     fs.style.shrink = .DropInZoom
     fs.sort(.Geographic)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
-    fs.count_combined(tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false))
+    fs.count_combined((provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false) }))
     assert stats_in(fs).attributes[0].count == 3
 }
 
@@ -117,7 +117,7 @@ test "numbers combine in four ways under new names, and others do not" {
     fs.style.shrink = .DropInZoom
     fs.sort(.Geographic)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
-    fs.count_combined(tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false))
+    fs.count_combined((provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false) }))
     let shown: str = ""
     for a in stats_in(fs).attributes { if a.name.ends_with(":a") { shown = "$shown ${a.name}=${a.max}" } }
     assert shown == " all:count:a=2.0 all:max:a=7.0 all:min:a=4.0 all:sum:a=11.0"

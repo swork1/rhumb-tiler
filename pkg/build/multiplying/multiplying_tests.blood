@@ -7,7 +7,7 @@ fn multiplied(multiplier: Multiplier, order: DrawOrder) -> (Tile, Features) {
     fs.sort(order)
     fs.thin(Thinning { base: 1, rate: 10.0 }, ONLY_0)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
-    (tiles.draw(fs, NO_SQUEEZE, ANY_ROOM, false), fs)
+    ((provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, NO_SQUEEZE, ANY_ROOM, false) }), fs)
 }
 
 /// The names of what each feature has, in short.
@@ -62,6 +62,6 @@ test "a multiplier finishes when the drop rate is zero" {
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 1, rate: 0.0 }, ONLY_0)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
-    let tile: Tile = tiles.draw(fs, NO_SQUEEZE, ANY_ROOM, false)
+    let tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, NO_SQUEEZE, ANY_ROOM, false) })
     assert tile.len() == 4 && tile.thinned_out == 0
 }

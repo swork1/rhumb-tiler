@@ -129,7 +129,7 @@ fn Polygons.draw_all(mut p: Polygons, parts: Vec<Part>, features: Features, mut 
 }
 
 /// What `drawn_rings` returns for each of `parts`.
-priv fn Polygons.rings_of_all(p: Polygons, parts: [Part], features: Features) -> Vec<Option<Vec<Vec<geo.TilePoint>>>> needs { std.tasks.Tasks } {
+fn Polygons.rings_of_all(p: Polygons, parts: [Part], features: Features) -> Vec<Option<Vec<Vec<geo.TilePoint>>>> needs { std.tasks.Tasks } {
     if parts.len() == 1 || std.tasks.Tasks.width() == 1 { return [p.drawn_rings(part, features) for part in parts] }
     std.tasks.par_map_dynamic(parts, 4, { part => p.drawn_rings(part, features) })
 }
@@ -154,6 +154,11 @@ fn Polygons.finish(mut p: Polygons, features: Features, mut out: Vec<Placement>)
         return
     }
     p.draw_all(parts, features, mut out)
+}
+
+/// The part, which has no rings after that.
+fn Part.taken(mut part: Part) -> Part {
+    Part { tile: part.tile, rank: part.rank, layer: part.layer, rings: std.mem.take(mut part.rings), simplify: part.simplify, waits: part.waits, reduced: part.reduced, merged: part.merged }
 }
 
 priv fn Part.unseen(part: Part) -> Look { Look { group: Group { tile: tile_key(part.tile), layer: part.layer }, rank: part.rank, thinned: false } }

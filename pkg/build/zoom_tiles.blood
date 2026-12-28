@@ -177,7 +177,7 @@ fn tile_id(z: u8, tile: u64) -> geo.TileId {
 
 /// The next tile, by column and then row, or nothing when the zoom is finished. Pass the same
 /// `features` as to `place_features`.
-pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
+pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> needs { std.tasks.Tasks } {
     if t.done == t.placements.end() { return .None }
     let tile: Tile = t.draw(features, NO_SQUEEZE, ANY_ROOM, false)
     t.note_steps(tile)
@@ -185,7 +185,7 @@ pub fn ZoomTiles.next(mut t: ZoomTiles, features: Features) -> Option<Tile> {
 }
 
 /// Draws the tile that comes next, and goes past it. There has to be one.
-fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile {
+fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile needs { std.tasks.Tasks } {
     let placements: Vec<Placement> = t.placements.take_tile(mut t.done, features)
     let tile: u64 = placements[0].tile
     t.draw_from(tile, placements, features, squeeze, room, choose)
@@ -193,7 +193,7 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, squeeze: Squeeze, room: 
 
 /// Draws the tile `number`, which has these `placements` or none. Features go as far as `squeeze` says. If all
 /// stay, the tile only notes what it could drop if it has to `choose` or could have more than there is `room` for.
-fn ZoomTiles.draw_from(mut t: ZoomTiles, number: u64, placements: Vec<Placement>, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile {
+fn ZoomTiles.draw_from(mut t: ZoomTiles, number: u64, placements: Vec<Placement>, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile needs { std.tasks.Tasks } {
     let tile = Tile.empty(tile_id(t.z, number))
     if squeeze.after == 0 && !choose && features.style.clustering.gap_at(t.z) == 0 && features.style.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !features.style.shows_density && !room.may_overflow(t.looks.count_in(number)) {
         tile.passed = t.passed_on(number, placements.view_of(), [], [], features)
@@ -233,7 +233,7 @@ fn ZoomTiles.go_to(mut t: ZoomTiles, id: geo.TileId) -> bool {
 }
 
 /// Draws a tile, even one that draws nothing.
-fn ZoomTiles.draw_at(mut t: ZoomTiles, id: geo.TileId, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile {
+fn ZoomTiles.draw_at(mut t: ZoomTiles, id: geo.TileId, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile needs { std.tasks.Tasks } {
     if t.go_to(id) { t.draw(features, squeeze, room, choose) } else { t.draw_from(tile_key(id), [], features, squeeze, room, choose) }
 }
 

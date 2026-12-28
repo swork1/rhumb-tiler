@@ -56,7 +56,8 @@ test "polygons come out the same on one core and on all" {
 }
 
 test "tiles that are too big come out the same on one core and on all" {
-    let ways: Vec<Vec<str>> = [["--coalesce-densest-as-needed", "-M", "2000"], ["--drop-smallest-as-needed", "-M", "2000"], ["-O", "50", "-ad"], ["-O", "50", "-as"], ["-r1", "-aG", "-M", "3000"]]
+    let ways: Vec<Vec<str>> = [["--coalesce-densest-as-needed", "-M", "2000"], ["--drop-smallest-as-needed", "-M", "2000"], ["-O", "50", "-ad"], ["-O", "50", "-as"], ["-r1", "-aG", "-M", "3000"],
+        ["--coalesce-smallest-as-needed", "-M", "3000", "--no-simplification-of-shared-nodes"], ["--coalesce-densest-as-needed", "-M", "3000", "--detect-shared-borders"]]
     for input in [neighbors(400), many_points(180)] {
         let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { maps_of(ways, input)? }
         let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { maps_of(ways, input)? }

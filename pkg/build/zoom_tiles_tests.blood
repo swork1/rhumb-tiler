@@ -44,13 +44,13 @@ fn drawn_below(features: [geojson.InputFeature], draw: DrawOrder, maxzoom: u8, z
     fs.sort(draw)
     let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: z, max: maxzoom }, z) })
     let tiles: Vec<Tile> = []
-    while placed.next(fs) is .Some(tile) { tiles.push(tile) }
+    while (provide { std.tasks.Tasks.Deterministic } { placed.next(fs) }) is .Some(tile) { tiles.push(tile) }
     tiles
 }
 
 /// The tile with the most points.
 fn fullest_in(fs: Features, move tiles: ZoomTiles) -> Option<geo.TileId> {
-    while tiles.next(fs) is .Some(_) {}
+    while (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) is .Some(_) {}
     tiles.fullest
 }
 
@@ -262,7 +262,7 @@ test "a WebMeters polygon with a far-away corner still builds a tile" {
         fs.sort(.Geographic)
         let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: z, max: z }, z) })
         let tiles: Vec<Tile> = []
-        while placed.next(fs) is .Some(tile) { tiles.push(tile) }
+        while (provide { std.tasks.Tasks.Deterministic } { placed.next(fs) }) is .Some(tile) { tiles.push(tile) }
         assert tiles.len() > 0
         assert tiles[0].layers[0].drawn.len() == 1
     }
