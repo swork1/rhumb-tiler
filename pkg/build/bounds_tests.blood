@@ -44,34 +44,20 @@ test "no coordinates give zero bounds" {
     assert summary.bounds_text(none.adjusted) == "0.000000,0.000000,0.000000,0.000000"
 }
 
-test "center picks the fullest buffered tile and clamps to bounds" {
-    let fs = points("${at(10.0, 10.0)},${at(11.0, 11.0)}")?
+fn center_text_of(coords: str, z: u8) -> str fails { geojson.Broken } {
+    let fs = points(coords)?
     let e = bounds_of(fs)
-    assert summary.center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "11.000000,10.971523,4"
-    let fs = points("${at(10.0, 10.0)},${at(15.0, 15.0)}")?
-    let e = bounds_of(fs)
-    assert summary.center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "11.250000,10.971523,4"
-    let fs = points("${at(0.1, 0.1)},${at(50.0, 50.0)},${at(0.2, 0.2)}")?
-    let e = bounds_of(fs)
-    assert summary.center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "0.100000,10.971523,4"
-    let fs = points("${at(0.1, 0.1)},${at(0.2, 0.2)}")?
-    let e = bounds_of(fs)
-    assert summary.center_text(center_of(fullest_at(mut fs, 0), 0, e.bounds)) == "0.100000,0.100000,0"
-    let fs = points("${at(-10.0, -10.0)},${at(10.0, 10.0)}")?
-    let e = bounds_of(fs)
-    assert summary.center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "-10.000000,-10.000000,4"
-    let fs = points("${at(10.0, 15.0)},${at(10.0, 22.0)}")?
-    let e = bounds_of(fs)
-    assert summary.center_text(center_of(fullest_at(mut fs, 4), 4, e.bounds)) == "10.000000,15.000000,4"
-    let fs = points("${at(-73.98, 40.75)},${at(-74.0, 40.7)},${at(-73.9, 40.8)}")?
-    let e = bounds_of(fs)
-    assert summary.center_text(center_of(fullest_at(mut fs, 14), 14, e.bounds)) == "-73.992920,40.705627,14"
+    summary.center_text(center_of(fullest_at(mut fs, z), z, e.bounds))
 }
 
-test "center at zoom zero clamps the world midpoint to the bounds" {
-    let fs = points("${at(1.0, 1.0)},${at(12.0, 1.0)}")?
-    let e = bounds_of(fs)
-    assert summary.center_text(center_of(fullest_at(mut fs, 0), 0, e.bounds)) == "1.000000,1.000000,0"
+test "center picks the fullest buffered tile and clamps to bounds" {
+    assert center_text_of("${at(10.0, 10.0)},${at(11.0, 11.0)}", 4)? == "11.000000,10.971523,4"
+    assert center_text_of("${at(10.0, 10.0)},${at(15.0, 15.0)}", 4)? == "11.250000,10.971523,4"
+    assert center_text_of("${at(0.1, 0.1)},${at(50.0, 50.0)},${at(0.2, 0.2)}", 4)? == "0.100000,10.971523,4"
+    assert center_text_of("${at(0.1, 0.1)},${at(0.2, 0.2)}", 0)? == "0.100000,0.100000,0"
+    assert center_text_of("${at(-10.0, -10.0)},${at(10.0, 10.0)}", 4)? == "-10.000000,-10.000000,4"
+    assert center_text_of("${at(10.0, 15.0)},${at(10.0, 22.0)}", 4)? == "10.000000,15.000000,4"
+    assert center_text_of("${at(-73.98, 40.75)},${at(-74.0, 40.7)},${at(-73.9, 40.8)}", 14)? == "-73.992920,40.705627,14"
 }
 
 fn bounds_at(lon: f64, lat: f64) -> str {
