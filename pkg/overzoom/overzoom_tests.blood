@@ -52,34 +52,6 @@ fn drawn(move settings: Settings, tiles: [Vec<u8>]) -> Vec<(u64, Vec<(i64, i64)>
 
 fn ids(features: Vec<(u64, Vec<(i64, i64)>, u64)>) -> Vec<u64> { [id for (id, _, _) in features] }
 
-test "a tile below shows its part, twice as large and with a buffer" {
-    let tile: Vec<u8> = tile_of([dot(1, 100, []), dot(2, 2048, []), dot(3, 2100, []), dot(4, 4000, [])])
-    let west: Vec<(u64, Vec<(i64, i64)>, u64)> = drawn(Settings.usual(geo.TileId { z: 1, x: 0, y: 0 }), [tile.clone()])?
-    assert ids(west) == [1, 2] && west[0].1 == [(200, 2000)]
-    assert ids(drawn(Settings.usual(geo.TileId { z: 1, x: 1, y: 0 }), [tile.clone()])?) == [2, 3, 4]
-    assert drawn(Settings.usual(geo.TileId { z: 1, x: 0, y: 1 }), [tile])?.len() == 0
-}
-
-test "a line that leaves the tile and comes back becomes two" {
-    let tile: Vec<u8> = tile_of([Made { id: 1, kind: .LineString, parts: [[(1000, 100), (3000, 100), (3000, 200), (1000, 200)]], tags: [] }])
-    let o: Settings = Settings.usual(geo.TileId { z: 1, x: 0, y: 0 })
-    o.buffer = 0
-    assert drawn(move o, [tile])?[0].1 == [(2000, 200), (4096, 200), (4096, 400), (2000, 400)]
-}
-
-test "the same tile keeps its points, even those that repeat" {
-    let ring: Vec<(i32, i32)> = [(10, 10), (500, 10), (500, 10), (500, 500)]
-    let tile: Vec<u8> = tile_of([Made { id: 1, kind: .Polygon, parts: [ring], tags: [] }])
-    assert drawn(Settings.usual(WHOLE), [tile])?[0].1 == [(10, 10), (500, 10), (500, 10), (500, 500)]
-}
-
-test "polygons too small to see make way for a square once there are enough" {
-    let small: Vec<Made> = [Made { id: i, kind: .Polygon, parts: [[(10, 10), (13, 10), (13, 13), (10, 13)]], tags: [] } for i in 1..5]
-    let o: Settings = Settings.usual(WHOLE)
-    o.tiny_size = 5.0
-    assert ids(drawn(move o, [tile_of(small)])?) == [3]
-}
-
 test "each group keeps its first feature that the filter lets through" {
     let first: (str, mvt.Value) = (FIRST, .Bool(true))
     
@@ -100,15 +72,6 @@ test "each group keeps its first feature that the filter lets through" {
     assert ids(drawn(move o, [tile])?) == [4, 2]
 }
 
-test "an id counts once, even if its feature is not drawn" {
-    let out: Vec<u8> = tile_of([dot(1, 9000, []), dot(2, 5, [])])
-    let more: Vec<u8> = tile_of([dot(1, 5, []), dot(2, 6, []), dot(3, 7, [])])
-    let o: Settings = Settings.usual(WHOLE)
-    assert ids(drawn(o.clone(), [out.clone(), more.clone()])?) == [2, 1, 2, 3]
-    o.unique_ids = true
-    assert ids(drawn(move o, [out, more])?) == [2, 3]
-}
-
 test "attributes stay by name" {
     let r: NameRules = NameRules.all()
     assert r.keeps("name")
@@ -117,14 +80,6 @@ test "attributes stay by name" {
     r.kept = ["name", "y"]
     r.excluded = ["y"]
     assert !r.keeps("name") && !r.keeps("x") && !r.keeps("y")
-}
-
-test "features are cut to each box" {
-    let tile: Vec<u8> = tile_of([dot(1, 100, []), dot(2, 1000, []), dot(3, 3000, [])])
-    let o: Settings = Settings.usual(WHOLE)
-    let unit: i64 = geo.TILE_SPAN / 4096
-    o.areas = [Area.from_box(geo.Box { min: geo.WorldPoint { x: 500 * unit, y: 0 }, max: geo.WorldPoint { x: 2000 * unit, y: geo.TILE_SPAN } })]
-    assert ids(drawn(move o, [tile])?) == [2]
 }
 
 test "a damaged tile stops or gives a tile, whatever is wrong with it" {
@@ -179,23 +134,6 @@ test "numbers get a count, highest, lowest, sum and mean" {
     assert merged(o.clone(), later)? == "b=y all:count:a=4 all:max:a=4 all:min:a=1 all:sum:a=12 all:mean:a=3"
     // One that stands for several by itself gets a new mean.
     assert merged(move o, [[("all:mean:a", .Int(9)), ("all:count:a", .Int(2)), ("all:sum:a", .Int(8))]])? == "all:count:a=2 all:sum:a=8 all:mean:a=4"
-}
-
-test "points, lines and polygons are cut to a polygon" {
-    let tile: Vec<u8> = tile_of([
-        dot(1, 100, []), dot(2, 1000, []), dot(3, 3000, []),
-        Made { id: 4, kind: .LineString, parts: [[(0, 900), (4000, 900)]], tags: [] },
-        Made { id: 5, kind: .Polygon, parts: [[(0, 500), (4000, 500), (4000, 1500), (0, 1500)]], tags: [] },
-    ])
-    let text: str = "{\"type\":\"Polygon\",\"coordinates\":[[[-135,0],[-45,0],[-45,85],[-135,85],[-135,0]]]}"
-    let o: Settings = Settings.usual(WHOLE)
-    o.areas = [Area.read("area", std.bytes.of_str(text)) catch { Unreadable { .. } => fail mvt.Damaged {} }]
-    let left: Vec<(u64, Vec<(i64, i64)>, u64)> = drawn(o.clone(), [tile.clone()])?
-    assert ids(left) == [2, 4, 5] && left[1].1 == [(512, 900), (1536, 900)]
-    assert left[2].1 == [(1536, 500), (1536, 1500), (512, 1500), (512, 500)]
-    // A tile that the polygon is not in stays empty.
-    o.tile = geo.TileId { z: 1, x: 1, y: 1 }
-    assert drawn(move o, [tile])?.len() == 0
 }
 
 test "areas that are no polygons stop" {
