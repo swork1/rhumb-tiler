@@ -1,0 +1,85 @@
+/// Finding where features are without reading them, so that several cores can do that at the same time. If anything is
+/// out of the ordinary, the stream goes back and reads that piece of text one feature at a time.
+namespace geojson
+
+/// Where a feature is in the text of a stream.
+@derive(Copy)
+pub struct Passage {
+    from: u64,
+    to: u64,
+    line: u64,
+    /// Whether it is only a geometry.
+    bare: bool,
+    /// Whether nothing has looked inside it yet.
+    whole: bool,
+}
+
+/// Where a stream was.
+@derive(std.Default)
+struct Before {
+    at: u64 = 0,
+    line: u64 = 1,
+    open: Vec<Open> = [],
+    skipped: Skipped = Skipped { start: 0, line: 1, feature: false, depth: 0, quoted: false, escaped: false },
+    any_feature: bool = false,
+}
+
+/// Takes the next piece of text like `feed`, but only fills `found`. Call `read` for each of those, and then `settle`. If
+/// this returns false or `read` returns nothing, call `read_again` instead.
+pub fn Stream.find(mut s: Stream, piece: [u8]) -> bool {
+    s.text.push_bytes(piece)
+    s.before = Before { at: s.at, line: s.line, open: s.open.clone(), skipped: s.skipped, any_feature: s.any_feature }
+    s.found.clear()
+    s.finds = true
+    let nothing: Vec<InputFeature> = []
+    let usual: bool = try {
+        s.advance(false, mut nothing)?
+        true
+    } catch {
+        Broken { .. } => false
+    }
+    s.finds = false
+    usual
+}
+
+/// The features of a passage. What is left out goes into `notes`.
+pub fn Stream.read(s: Stream, p: Passage, mut notes: Vec<Note>) -> Option<Vec<InputFeature>> {
+    let out: Vec<InputFeature> = []
+    try {
+        let doc = parse_json(s.text.view_range(p.from, p.to), p.line)?
+        if p.whole && !is_usual(doc.root()) { return .None }
+        if p.bare { parse_bare_geometry(doc.root(), p.line, mut notes, mut out)? } else { parse_feature(doc.root(), p.line, mut notes, mut out)? }
+    } catch {
+        Broken { .. } => return .None
+    }
+    .Some(out)
+}
+
+/// Goes on after all of `found` was read. `notes` are those from that, in order.
+pub fn Stream.settle(mut s: Stream, notes: [Note]) {
+    for n in notes { add_note(mut s.notes, n.line, n.reason) }
+    s.found.clear()
+    s.forget()
+}
+
+/// Reads the piece that `find` took one feature at a time.
+pub fn Stream.read_again<S: Sink>(mut s: Stream, mut out: S) fails { Broken } {
+    let before: Before = std.mem.take(mut s.before)
+    s.at = before.at
+    s.line = before.line
+    s.open = before.open.clone()
+    s.skipped = before.skipped
+    s.any_feature = before.any_feature
+    s.found.clear()
+    s.advance(false, mut out)?
+    s.forget()
+}
+
+/// Notes where the object is that was just closed.
+fn Stream.find_closed(mut s: Stream, o: Open) fails { Broken } {
+    // One feature or geometry inside another, or a geometry after the first feature. All are rare.
+    if s.is_inside(o) || (o.role == .Geometry && s.any_feature) { fail Broken { line: o.line, problem: .Nested } }
+    s.found.push(Passage { from: o.start, to: s.at, line: o.line, bare: o.role == .Geometry, whole: false })
+    if o.role == .Feature { s.note_feature() }
+    s.value_done(true)
+}

@@ -24,14 +24,14 @@ pub fn Features.cut_to(mut fs: Features, west: f64, south: f64, east: f64, north
     fs.boxes.push(geo.Box { min: geo.WorldPoint { x: a.x, y: b.y }, max: geo.WorldPoint { x: b.x, y: a.y } })
 }
 
-/// Places a feature on the world grid, and notes how far it reaches.
-fn Features.place(mut fs: Features, g: geojson.Geometry) -> Placed {
+/// Places a feature on the world grid, and notes in `reach` how far it goes.
+fn Features.place(fs: Features, g: geojson.Geometry, mut reach: Reach) -> Placed {
     let parts: Vec<Vec<geo.WorldPoint>> = Vec.with_capacity(g.parts.len())
     for part in g.parts { parts.push([fs.projection.place(p.lon, p.lat) for p in part]) }
-    for part in parts { for at in part { fs.reach.add_given(at) } }
+    for part in parts { for at in part { reach.add_given(at) } }
     if fs.style.joins_jumps && g.kind != .Point { parts = joined_jumps(parts, g.kind == .Polygon) }
     if fs.boxes.len() == 0 {
-        for part in parts { for at in part { fs.reach.add_kept(at) } }
+        for part in parts { for at in part { reach.add_kept(at) } }
         if g.kind != .Polygon { return Placed { parts: move parts, rings: [] } }
         return Placed { parts: [], rings: grid_rings(parts, g.outers, fs.style.outsides, fs.grid) }
     }
@@ -40,8 +40,8 @@ fn Features.place(mut fs: Features, g: geojson.Geometry) -> Placed {
         .LineString => Placed { parts: fs.lines_in_boxes(parts), rings: [] },
         .Polygon => Placed { parts: [], rings: fs.rings_in_boxes(grid_rings(parts, g.outers, fs.style.outsides, fs.grid)) },
     }
-    for part in placed.parts { for at in part { fs.reach.add_kept(at) } }
-    for ring in placed.rings { for at in ring.points { fs.reach.add_kept(fs.grid.from_units(at)) } }
+    for part in placed.parts { for at in part { reach.add_kept(at) } }
+    for ring in placed.rings { for at in ring.points { reach.add_kept(fs.grid.from_units(at)) } }
     placed
 }
 

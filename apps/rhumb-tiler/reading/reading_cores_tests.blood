@@ -1,0 +1,96 @@
+/// Input is read the same with any number of cores, also when it is out of the ordinary.
+namespace rhumb_tiler
+
+/// What comes of a file: its lowest tile and the metadata, or why it stopped. Then what the user is told.
+fn outcome(name: str, text: str, more: [str]) -> str needs { std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, NoShell } {
+        std.sys.Fs.write(name, std.bytes.of_str(text))?
+        let words: Vec<str> = ["-e", "/out", "-q", "-z0", "-pk", "-pf", "-pC", "-r1", name.clone()]
+        for m in more { words.push(m.clone()) }
+        let out: str = try {
+            run(arguments(words))?
+            "made "
+        } catch {
+            stop => "${stop.status} ${stop.message}"
+        }
+        if out == "made " {
+            for path in ["/out/metadata.json", "/out/0/0/0.pbf"] {
+                // A filter can leave out everything.
+                if !std.sys.Fs.exists(path)? { continue }
+                for b in std.sys.Fs.read(path)? { out = "$out$b," }
+            }
+        }
+        "$out ${std.sys.Stdio.Capture.stderr_text()?}"
+    }
+}
+
+/// The outcomes for each of `texts` with each of `ways`.
+fn outcomes(name: str, texts: Vec<str>, ways: Vec<Vec<str>>) -> Vec<str> needs { std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<str> = []
+    for text in texts { for more in ways { out.push(outcome(name, text, more.view_of())?) } }
+    out
+}
+
+fn point_of(i: u64, properties: str) -> str { "\"properties\":{$properties},\"geometry\":{\"type\":\"Point\",\"coordinates\":[${i % 170},${i % 80}]}" }
+
+/// 300 lines with a feature each, but `odd` on line 151.
+fn with_odd(odd: str) -> str {
+    let out: str = ""
+    for i in 0..300 { out = "$out${if i == 150 { odd } else { "{\"type\":\"Feature\",${point_of(i, "\"a\":$i")}}" }}\n" }
+    out
+}
+
+test "GeoJSON is read the same on all cores, whatever its form" {
+    let names: str = ""
+    let list: str = "{\"type\":\"FeatureCollection\",\"features\":["
+    let bare: str = ""
+    for i in 0..300 {
+        // Names that come up late and in another order, other layers, and the type last.
+        let properties: str = if i % 7 == 3 { "\"z$i\":true,\"a\":$i" } else if i % 5 == 0 { "\"b\":\"${i * i}\",\"a\":null" } else { "\"a\":$i.5,\"b\":[$i]" }
+        let layer: str = if i % 11 == 10 { ",\"tippecanoe\":{\"layer\":\"l${i % 3}\",\"minzoom\":0}" } else { "" }
+        names = "$names{\"type\":\"Feature\",\"id\":$i,${point_of(i, properties)}$layer}\n"
+        list = "$list${if i > 0 { "," } else { "" }}\n  {${point_of(i, properties)}, \"type\" : \"Feature\"}"
+        bare = "$bare{\"type\":\"Point\",\"coordinates\":[$i,1]}\n"
+    }
+    let texts: Vec<str> = [names, "$list]}", bare]
+    let ways: Vec<Vec<str>> = [[], ["-ai"], ["-X", "-y", "a", "-pi"], ["-j", "{\"*\":[\">\",\"a\",100]}"]]
+    let one: Vec<str> = provide { std.tasks.Tasks.Deterministic } { outcomes("/in.json", texts, ways)? }
+    let all: Vec<str> = provide { std.tasks.PoolTasks } { outcomes("/in.json", texts, ways)? }
+    assert one == all
+    for made in one { assert made.starts_with("made ") }
+}
+
+test "what is odd in GeoJSON is told the same on all cores" {
+    let feature: str = "{\"type\":\"Feature\",${point_of(1, "")}}"
+    let odd: [(str, str); 8] = [
+        ("{\"type\":\"Feature\",\"more\":{\"x\":[1]},${point_of(1, "")}}", "made "),
+        ("{\"type\":\"Feature\",\"geometry\":null,\"properties\":{}}", "in.json:151: left out"),
+        ("{\"type\":\"Point\",\"coordinates\":[1,1]}", "in.json:151: left out"),
+        ("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[\"1\",1]}}", "in.json:151: malformed point"),
+        ("{\"type\":\"Feature\",\"properties\":{\"a\":tru},\"geometry\":null}", "in.json:151: not valid GeoJSON"),
+        ("{\"type\":\"Feature\",\"more\":$feature,${point_of(1, "")}}", "in.json:151: a feature inside another"),
+        ("]", "in.json:151: not valid GeoJSON"),
+        ("{\"type\":\"Feature\",", "in.json:"),
+    ]
+    let texts: Vec<str> = [with_odd(line) for (line, _) in odd]
+    let one: Vec<str> = provide { std.tasks.Tasks.Deterministic } { outcomes("/in.json", texts, [[]])? }
+    let all: Vec<str> = provide { std.tasks.PoolTasks } { outcomes("/in.json", texts, [[]])? }
+    assert one == all
+    for i in 0..odd.len() { assert one[i].contains(odd[i].1) }
+}
+
+test "CSV is read the same on all cores, and problems are on the same line" {
+    let text: str = "lat,lon,name,n\n"
+    for i in 0..400 { text = "$text${i % 80},${i},\"x,$i\",${i * 7}${if i % 9 == 0 { "\r\n\n" } else { "\n" }}" }
+    let cases: [(str, str); 4] = [
+        (text.clone(), "made "),
+        ("${text}5,,a,1\n${text.replace("lat,lon,name,n\n", "")}x,1,b,2", "/in.csv:447: not drawn: the position is missing or not a number. This is the first of 2."),
+        ("${text}1,2,3\n$text", "/in.csv:447: Mismatched column count: 3 in line, 4 in header"),
+        ("${text}1,2,\"3\n$text", "/in.csv:447"),
+    ]
+    let texts: Vec<str> = [t.clone() for (t, _) in cases]
+    let one: Vec<str> = provide { std.tasks.Tasks.Deterministic } { outcomes("/in.csv", texts, [[]])? }
+    let all: Vec<str> = provide { std.tasks.PoolTasks } { outcomes("/in.csv", texts, [[]])? }
+    assert one == all
+    for i in 0..cases.len() { assert one[i].contains(cases[i].1) }
+}

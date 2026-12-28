@@ -36,6 +36,13 @@ pub fn Range.add(mut r: Range, v: i64) {
     if v > r.max { r.max = v }
 }
 
+/// Adds all of another range, which can be empty.
+pub fn Range.add_all(mut r: Range, more: Range) {
+    if more.min > more.max { return }
+    r.add(more.min)
+    r.add(more.max)
+}
+
 /// The box in degrees around positions on the world grid. Rows count from the north, so the last one is the lowest latitude.
 pub fn box_of(columns: Range, rows: Range) -> Bounds {
     if columns.min > columns.max { return Bounds { min_lon: 0.0, min_lat: 0.0, max_lon: 0.0, max_lat: 0.0 } }

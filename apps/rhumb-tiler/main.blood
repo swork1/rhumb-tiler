@@ -80,7 +80,7 @@ priv fn guess_thinning(mut o: Options, features: build.Features) needs { std.sys
 }
 
 /// Reads every input, and stops if any feature would be drawn wrongly.
-priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.Features needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.Features needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let features = build.Features.new(o.attributes.clone(), o.projection, o.maxzoom)
     features.draw_with(o.detail, o.buffer, o.maxzoom)
     features.share_by(o.share())
@@ -101,7 +101,7 @@ priv fn read_features(o: Options, move chosen: Option<filter.Filter>) -> build.F
     features
 }
 
-priv fn read_file(o: Options, input: Input, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+priv fn read_file(o: Options, input: Input, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let path: str = if input.is_standard() { "standard input" } else { input.file.to_str_lossy() }
     try {
         if input.is_in("fgb") {
@@ -116,19 +116,7 @@ priv fn read_file(o: Options, input: Input, mut features: build.Features) needs 
             read_csv(o, input, path, mut features)?
             return
         }
-        let reader = if input.is_standard() { geojson.read.Reader.standard_input() } else { geojson.read.Reader.open(input.file)? }
-        defer geojson.read.Reader.close(move reader)
-        let more: bool = true
-        while more {
-            let piece: Vec<geojson.InputFeature> = []
-            more = reader.next(mut piece)?
-            for f in piece {
-                features.add(f, input.layer)
-            }
-        }
-        for n in reader.notes() {
-            std.sys.Stdio.eprintln("$path:${n.line}: left out: ${n.reason}. Others like it are not listed.")
-        }
+        read_geojson(input, path, mut features)?
     } catch {
         std.sys.IoError { kind, .. } => fail command.Stop { status: command.NO_FEATURES, message: "$path: ${kind.message()}" }
         geojson.Broken { line, problem } => fail broken(path, geojson.Broken { line, problem })

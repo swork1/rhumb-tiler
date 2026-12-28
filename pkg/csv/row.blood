@@ -37,3 +37,24 @@ pub fn split(bytes: [u8]) -> Vec<Field> fails { Problem } {
         while at < bytes.len() && (bytes[at] == ' ' || bytes[at] == '\t') { at += 1 }
     }
 }
+
+/// Goes over the rows of a text. Quotes do not go past the end of a line.
+@derive(Copy)
+pub struct Rows {
+    at: u64 = 0,
+    /// How many lines it has gone past, with that of the latest row.
+    pub lines: u64 = 0,
+}
+
+/// The next row, or nothing at the end. Empty lines are passed over.
+pub fn Rows.next(mut r: Rows, text: [u8]) -> Option<Vec<Field>> fails { Problem } {
+    while r.at < text.len() {
+        let start: u64 = r.at
+        let end: u64 = if std.bytes.find_byte_opt(text[start..], '\n') is .Some(n) { start + n } else { text.len() }
+        r.at = end + 1
+        r.lines += 1
+        if end > start && text[end - 1] == '\r' { end -= 1 }
+        if end > start { return .Some(split(text[start..end])?) }
+    }
+    .None
+}

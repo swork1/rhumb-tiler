@@ -50,20 +50,29 @@ fn LayerBuild.number_of(mut l: LayerBuild, name: str, place: u64, rules: Attribu
     number
 }
 
-/// The number of the layer called `name`, which is new if the name is.
-fn Features.layer_of(mut fs: Features, name: str) -> u32 {
+/// Finds the number of a layer by its name.
+struct LayerNumbers {
+    by_name: std.Map<str, u64>,
+    /// The latest one.
+    latest: u64,
+}
+
+fn LayerNumbers.new() -> LayerNumbers { LayerNumbers { by_name: std.Map.new(), latest: 0 } }
+
+/// The number of the layer called `name` in `layers`, which is new if the name is.
+fn LayerNumbers.find(mut n: LayerNumbers, mut layers: Vec<LayerBuild>, name: str) -> u64 {
     // Most features are in the same layer as the one before.
-    if fs.latest < fs.layers.len() && fs.layers[fs.latest].name == name { return fs.latest.to_u32() }
-    fs.latest = match fs.layer_numbers.get_cloned(name) {
+    if n.latest < layers.len() && layers[n.latest].name == name { return n.latest }
+    n.latest = match n.by_name.get_cloned(name) {
         .Some(known) => known,
         .None => {
-            let next: u64 = fs.layers.len()
-            fs.layer_numbers.insert(name.clone(), next)
-            fs.layers.push(LayerBuild.new(name, next.to_u32()))
+            let next: u64 = layers.len()
+            n.by_name.insert(name.clone(), next)
+            layers.push(LayerBuild.new(name, next.to_u32()))
             next
         }
     }
-    fs.latest.to_u32()
+    n.latest
 }
 
 /// Says what the metadata tells about the layer called `name`, if it gets any features. The first text for a

@@ -42,7 +42,7 @@ fn Features.described_layers(fs: Features) -> Vec<LayerBuild> {
     let out: Vec<LayerBuild> = [l.clone() for l in fs.returned if l.kinds.total() > 0]
     for l in mut out {
         // What tiles worked out counts too, even if the command left it out.
-        if fs.layer_numbers.contains(l.name) { for worked_out in fs.layers { if worked_out.name == l.name { l.absorb(worked_out, fs.rules, 1) } } }
+        if fs.layer_numbers.by_name.contains(l.name) { for worked_out in fs.layers { if worked_out.name == l.name { l.absorb(worked_out, fs.rules, 1) } } }
     }
     out.sort_by { (a: LayerBuild, b: LayerBuild) -> std.Ordering => summary.compare_str(a.name, b.name) }
     out

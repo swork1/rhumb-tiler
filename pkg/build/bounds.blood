@@ -47,6 +47,15 @@ fn Reach.add_given(mut r: Reach, p: geo.WorldPoint) {
     r.eastward.add(if x < geo.TILE_SPAN / 2 { x + geo.TILE_SPAN } else { x })
 }
 
+/// Adds what other features reach.
+fn Reach.add_all(mut r: Reach, more: Reach) {
+    r.clipped.add_all(more.clipped)
+    r.rows.add_all(more.rows)
+    r.wrapped.add_all(more.wrapped)
+    r.eastward.add_all(more.eastward)
+    r.all_rows.add_all(more.all_rows)
+}
+
 /// Bounds of all feature coordinates, or zeros when there are none.
 pub fn bounds_of(features: Features) -> Extents {
     let r = features.reach.clone()
