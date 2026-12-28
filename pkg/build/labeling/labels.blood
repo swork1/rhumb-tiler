@@ -8,7 +8,7 @@ struct Labels {
     spots: Vec<LabelSpot>,
 }
 
-/// The label of the feature that `comes` after so many others.
+/// The label of the feature that `came` after so many others.
 @derive(Copy)
 priv struct LabelSpot {
     came: u32,

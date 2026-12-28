@@ -1,7 +1,7 @@
 /// Running the shell commands that change what goes into tiles.
 namespace rhumb_tiler
 
-/// Runs commands with `sh`, which gets the zoom, column and row of the tile as `$$1`, `$$2` and `$$3`.
+/// Runs commands with `sh`, which gets the zoom, column and row of the tile as `$1`, `$2` and `$3`.
 ///
 /// Tippecanoe carries on when a command fails, and the tileset then lacks what the command did not give back. This
 /// program stops, so that a map never has missing data without anyone noticing.
