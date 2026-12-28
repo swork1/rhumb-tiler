@@ -6,10 +6,12 @@ pub struct Crew {
     workers: Vec<Worker>,
     /// How many tiles to take on at once, unless they have too many bytes before that.
     most: u64,
+    /// What went wrong when reading, after the tiles that were taken on.
+    problem: Option<command.Stop> = .None,
 }
 
 /// Does a part of the tiles that are taken on, and keeps count of what is in them.
-priv struct Worker {
+struct Worker {
     joined: Joined = Joined {},
     packer: mvt.Packer = mvt.Packer.new(),
     todo: Vec<Stack> = [],
@@ -29,25 +31,42 @@ pub fn Crew.new() -> Crew needs { std.tasks.Tasks } {
     Crew { workers, most: if cores == 1 { 1 } else { cores * TILES_FOR_EACH } }
 }
 
-/// Puts the next few tiles from `sources` together. Returns whether there were any left.
-pub fn Crew.go_on(mut c: Crew, joiner: Joiner, o: Options, mut sources: Sources, mut database: Database) -> bool needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } {
+/// Puts the next few tiles from `sources` together, for `take`. Returns whether there were any left.
+pub fn Crew.go_on(mut c: Crew, joiner: Joiner, o: Options, mut sources: Sources, mut database: Database) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
     let stacks: Vec<Stack> = []
     let bytes: u64 = 0
     while stacks.len() < c.most && bytes < c.workers.len() / 2 * BYTES_FOR_EACH + 1 {
-        let .Some(stack) = sources.next()? else { break }
+        let next: Option<Stack> = sources.next() catch {
+            stop => {
+                c.problem = .Some(stop)
+                break
+            }
+        }
+        let .Some(stack) = next else { break }
         if stack.at.z < o.minzoom || stack.at.z > o.maxzoom { continue }
         bytes += stack.size()
         stacks.push(move stack)
     }
-    if stacks.len() == 0 { return false }
-    if database.is_open() {
-        database.make_room()
-        for stack in mut stacks { joiner.look_up(mut stack, mut database)? }
-    }
-    c.share_out(move stacks, bytes)
+    if stacks.len() == 0 && c.problem is .None { return false }
+    if database.is_open() { c.look_up(mut stacks, joiner, mut database) }
+    c.share_out(move stacks)
     let compress: bool = o.compress
     std.tasks.par_for_chunks_mut(mut c.workers[..], 1, |_: u64, mut some: [Worker]| -> () { for w in mut some { w.work(joiner, database.answers, compress) } })
     true
+}
+
+/// Asks the database about all tiles, up to the first one that has something wrong with it.
+priv fn Crew.look_up(mut c: Crew, mut stacks: Vec<Stack>, joiner: Joiner, mut database: Database) needs { std.sys.Fs } {
+    database.make_room()
+    for i in 0..stacks.len() {
+        joiner.look_up(mut stacks[i], mut database) catch {
+            stop => {
+                c.problem = .Some(stop)
+                stacks.truncate(i)
+                return
+            }
+        }
+    }
 }
 
 /// How many bytes a tile has in all tilesets, and a few more so that empty ones count too.
@@ -58,7 +77,9 @@ priv fn Stack.size(s: Stack) -> u64 {
 }
 
 /// Gives each worker about as many bytes, in order.
-priv fn Crew.share_out(mut c: Crew, move stacks: Vec<Stack>, bytes: u64) {
+fn Crew.share_out(mut c: Crew, move stacks: Vec<Stack>) {
+    let bytes: u64 = 0
+    for stack in stacks { bytes += stack.size() }
     for w in mut c.workers {
         w.todo.clear()
         w.done.clear()
@@ -71,7 +92,7 @@ priv fn Crew.share_out(mut c: Crew, move stacks: Vec<Stack>, bytes: u64) {
     }
 }
 
-priv fn Worker.work(mut w: Worker, joiner: Joiner, answers: Answers, compress: bool) {
+fn Worker.work(mut w: Worker, joiner: Joiner, answers: Answers, compress: bool) {
     for stack in w.todo {
         let made: Option<std.bytes.Bytes> = joiner.join(stack, answers, mut w.joined) catch {
             stop => {
@@ -91,7 +112,7 @@ pub fn Crew.take(mut c: Crew) -> (Vec<(geo.TileId, Vec<u8>)>, Option<command.Sto
         out.append_move(std.mem.take(mut w.done))
         if w.stopped is .Some(stop) { return (out, .Some(command.Stop { status: stop.status, message: stop.message.clone() })) }
     }
-    (out, .None)
+    (out, std.mem.take(mut c.problem))
 }
 
 /// What is in all of the tiles.

@@ -38,7 +38,7 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, 
 /// Writes every tile, and then the metadata.
 priv fn write_tileset(o: Options, joiner: Joiner, mut sources: Sources, mut database: Database, words: [str], mut w: tileset.Writer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let crew = Crew.new()
-    while crew.go_on(joiner, o, mut sources, mut database)? {
+    while crew.go_on(joiner, o, mut sources, mut database) {
         let (tiles, problem) = crew.take()
         for (at, data) in move tiles {
             if data.len() > LARGEST_TILE && !o.any_size {

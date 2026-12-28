@@ -95,13 +95,12 @@ priv fn Joiner.add_layers(j: Joiner, mut tile: JoinedTile, data: [u8], answers: 
             if j.layer_rules.new_name(old) is .Some(name) { j.add_layer(mut tile, data, stored, name, answers, mut done)? }
         }
     } catch {
-        command.Stop { status, message } => fail command.Stop { status, message }
         mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile ${tile.at.z}/${tile.at.x}/${tile.at.y}" }
     }
 }
 
 /// Adds a layer to those with the same `name`.
-priv fn Joiner.add_layer(j: Joiner, mut tile: JoinedTile, data: [u8], stored: mvt.StoredLayer, name: str, answers: Answers, mut done: Joined) fails { command.Stop, mvt.Damaged } {
+priv fn Joiner.add_layer(j: Joiner, mut tile: JoinedTile, data: [u8], stored: mvt.StoredLayer, name: str, answers: Answers, mut done: Joined) fails { mvt.Damaged } {
     if stored.extent == 0 { fail mvt.Damaged {} }
     let place: u64 = done.place_of(name)
     let i: u64 = 0
