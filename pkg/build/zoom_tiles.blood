@@ -42,8 +42,11 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     let placements = Placements.for_features(features.items.len())
     let stairs: bool = features.style.stairs && z < range.max
     let tolerance: Option<f64> = features.tolerance.at(z, range)
+    // Most features are in one tile. Growing these lists would hold them twice for a moment.
+    let most: u64 = features.items.len() + features.items.len() / 4
     let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.style.arrangement.merges || features.depth.most is .Some(_))
     looks.strays = features.gaps.wanted
+    if looks.wanted { looks.seen.reserve(most) }
     let lines = Lines.new(z, grids, tolerance, features.grid.share, looks.wanted)
     lines.wants_strays = looks.strays
     lines.stairs = stairs && !grids.whole
@@ -57,7 +60,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     let thins: bool = !features.thins_in_tiles() && features.thins_at(z)
     polygons.notes_undrawn = thins
     // Polygons are drawn first, because lines need to know where those cross the edges of tiles.
-    let from_polygons: Vec<Placement> = []
+    let from_polygons: Vec<Placement> = Vec.with_capacity(if features.polygon_points == 0 { 0 } else { most })
     let goes_on: bool = place_polygons(mut polygons, features, mut from_polygons, mut looks, filtered)
     let next_polygon: u64 = 0
     let p = PointPlacer { z, detail: grids.drawn, thins, inner: if thins { Inner.new(features, z, looks) } else { Inner {} }, thinner: Thinner.new(features) }
