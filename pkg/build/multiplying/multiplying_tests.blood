@@ -55,3 +55,13 @@ test "a feature that would be dropped joins the group before it while that has r
     let last: str = text[(text.find("|") ?? 0) + 1..text.len()]
     assert std.num.parse_u64(last)? > 20 && reduced.dropped > 0
 }
+
+test "a multiplier finishes when the drop rate is zero" {
+    let fs = row_of(4)
+    fs.style.multiplier = Multiplier { times: 2, density: 0 }
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 1, rate: 0.0 }, ONLY_0)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
+    let tile: Tile = tiles.draw(fs, NO_SQUEEZE, ANY_ROOM, false)
+    assert tile.len() == 4 && tile.thinned_out == 0
+}
