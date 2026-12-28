@@ -61,6 +61,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     let goes_on: bool = place_polygons(mut polygons, features, mut from_polygons, mut looks, filtered)
     let next_polygon: u64 = 0
     let p = PointPlacer { z, detail: grids.drawn, thins, inner: if thins { Inner.new(features, z, looks) } else { Inner {} }, thinner: Thinner.new(features) }
+    let ahead = LinesAhead.new(features, z, thins)
     if thins { for l in polygons.undrawn { if !features.starts_itself(l.rank) { p.thinner.look(l) } } }
     polygons.undrawn = []
     for i in 0..features.items.len() {
@@ -79,24 +80,18 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
             placements.add(p.latest)
             continue
         }
-        let layer: u32 = features.places[head.layer.to_u64()]
-        let over: bool = z < head.zooms.min || filtered.leaves_out(i)
         if head.kind() == .LineString {
             // Lines are not thinned out here; --drop-lines thins them per tile in ZoomTiles.choose.
-            if z > head.zooms.max { continue }
-            // A tile can look at a line that no tile holds a part of.
-            if lines.cut(features, head) && z < head.zooms.max { goes_on = true }
-            lines.note(mut looks, rank)
-            if over { continue }
-            lines.place(mut p.latest, rank, layer, polygons.edges, features)
+            ahead.take(rank, mut lines, mut p.latest, mut p.thinner, mut looks, features, filtered, polygons.edges)
             placements.add(p.latest)
-            if features.shrink_at(z).merges() { lines.save(rank) }
-            if thins && !features.starts_itself(rank) { lines.look(mut p.thinner, rank, layer) }
             continue
         }
+        let layer: u32 = features.places[head.layer.to_u64()]
+        let over: bool = z < head.zooms.min || filtered.leaves_out(i)
         if p.place(features, head, rank, layer, over, mut looks) { goes_on = true }
         placements.add(p.latest)
     }
+    if ahead.goes_on { goes_on = true }
     placements.sort()
     // Lists that grew left holes behind, which would stay with the program. With few features they are small.
     if features.items.len() > MANY_FEATURES { let _ = std.mem.trim_heap() }
@@ -135,9 +130,9 @@ priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<
 /// About how many points of polygons are cut before their parts are drawn.
 const POINTS_AT_ONCE: u64 = 2_000_000
 
-/// A polygon to cut.
+/// A line or polygon to cut.
 @derive(Copy)
-priv struct ToCut { head: Head, rank: u32, layer: u32, over: bool }
+struct ToCut { head: Head, rank: u32, layer: u32, over: bool }
 
 /// Cuts the polygons in `batch` on all cores, and places them in order. Leaves it empty.
 priv fn place_batch(mut polygons: Polygons, features: Features, mut batch: Vec<ToCut>, mut out: Vec<Placement>, mut looks: Looks) -> bool needs { std.tasks.Tasks } {

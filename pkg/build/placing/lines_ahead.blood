@@ -1,0 +1,101 @@
+/// Cutting and drawing lines on all processor cores, some at a time, ahead of when their turn comes. The results are
+/// put together in geographic order, so they do not depend on how many cores there are.
+namespace build
+
+struct LinesAhead {
+    /// The features from this one on still have to be looked at.
+    next: u64 = 0,
+    /// What tiles draw of the latest batch, in geographic order, and how many of those had their turn.
+    placements: Vec<Placement> = [],
+    placed: u64 = 0,
+    /// The same for tiles that looked at a line without drawing it. Empty unless this `thins`.
+    looks: Vec<Look> = [],
+    looked: u64 = 0,
+    thins: bool,
+    /// Whether to keep lines as they are cut, because tiles may merge them.
+    saves: bool,
+    /// How many lines go to a core at once, and how many to a batch.
+    group: u64,
+    batch: u64,
+    /// Whether the next zoom can have any lines to draw.
+    goes_on: bool = false,
+}
+
+/// What came of a few lines. Places in `lines` start at its own beginning.
+priv struct SomeLines {
+    lines: Lines,
+    seen: Looks,
+    placements: Vec<Placement> = [],
+    looks: Vec<Look> = [],
+    goes_on: bool = false,
+}
+
+/// About how many points of lines go to a core at once, and how many to a batch. That keeps what a batch is cut to
+/// small next to the features.
+const LINE_POINTS_AT_ONCE: u64 = 20_000
+const LINE_POINTS_IN_BATCH: u64 = 2_000_000
+
+fn LinesAhead.new(features: Features, z: u8, thins: bool) -> LinesAhead needs { std.tasks.Tasks } {
+    let each: u64 = std.num.max(features.line_points / std.num.max(features.items.len(), 1), 1)
+    let group: u64 = std.num.clamp(LINE_POINTS_AT_ONCE / each, 1, 256)
+    let cores: u64 = std.tasks.Tasks.width()
+    let batch: u64 = if cores == 1 { group } else { std.num.clamp(LINE_POINTS_IN_BATCH / each, cores * 2, 65_536) }
+    LinesAhead { thins, saves: features.shrink_at(z).merges(), group, batch }
+}
+
+/// Adds the placements of the line at `rank` to `out`. Lines have to come in geographic order.
+fn LinesAhead.take(mut a: LinesAhead, rank: u32, mut lines: Lines, mut out: Vec<Placement>, mut thinner: Thinner, mut seen: Looks, features: Features, filtered: Filtered, edges: EdgeNodes) needs { std.tasks.Tasks } {
+    if rank.to_u64() >= a.next { a.fill(mut lines, mut seen, features, filtered, edges) }
+    while a.placed < a.placements.len() && a.placements[a.placed].rank == rank {
+        out.push(a.placements[a.placed])
+        a.placed += 1
+    }
+    while a.looked < a.looks.len() && a.looks[a.looked].rank == rank {
+        thinner.look(a.looks[a.looked])
+        a.looked += 1
+    }
+}
+
+/// Places the next batch.
+priv fn LinesAhead.fill(mut a: LinesAhead, mut lines: Lines, mut seen: Looks, features: Features, filtered: Filtered, edges: EdgeNodes) needs { std.tasks.Tasks } {
+    a.placements.clear()
+    a.looks.clear()
+    a.placed = 0
+    a.looked = 0
+    let batch: Vec<ToCut> = []
+    while a.next < features.items.len() && batch.len() < a.batch {
+        let head: Head = features.head(features.items[a.next].at)
+        if head.kind() == .LineString && lines.z <= head.zooms.max {
+            batch.push(ToCut { head, rank: a.next.to_u32(), layer: features.places[head.layer.to_u64()], over: lines.z < head.zooms.min || filtered.leaves_out(a.next) })
+        }
+        a.next += 1
+    }
+    let starts: Vec<u64> = [i * a.group for i in 0..(batch.len() + a.group - 1) / a.group]
+    let all: Vec<SomeLines> = std.tasks.par_map_dynamic(starts.view_of(), 1, { from =>
+        place_some(lines, batch.view_of()[from..std.num.min(from + a.group, batch.len())], a, seen, features, edges)
+    })
+    for some in move all {
+        let before: u64 = lines.append(some.lines)
+        for p in some.placements { a.placements.push(Placement { at: p.at + before, ..p }) }
+        for l in some.looks { a.looks.push(l) }
+        for s in some.seen.seen { seen.seen.push(s) }
+        if some.goes_on { a.goes_on = true }
+    }
+}
+
+/// Places a few lines the way that `like` does. `seen` only says what to note.
+priv fn place_some(like: Lines, some: [ToCut], a: LinesAhead, seen: Looks, features: Features, edges: EdgeNodes) -> SomeLines {
+    let out = SomeLines { lines: like.another(features.grid.share), seen: Looks { wanted: seen.wanted, strays: seen.strays, seen: [] } }
+    for c in some {
+        // A tile can look at a line that no tile holds a part of.
+        if out.lines.cut(features, c.head) && like.z < c.head.zooms.max { out.goes_on = true }
+        out.lines.note(mut out.seen, c.rank)
+        if c.over { continue }
+        out.lines.place(mut out.placements, c.rank, c.layer, edges, features)
+        if a.saves { out.lines.save(c.rank) }
+        if a.thins && !features.starts_itself(c.rank) {
+            for tile in out.lines.undrawn { out.looks.push(Look { group: Group { tile, layer: c.layer }, rank: c.rank, thinned: false }) }
+        }
+    }
+    out
+}

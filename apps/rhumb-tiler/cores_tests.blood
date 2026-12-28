@@ -64,3 +64,24 @@ test "tiles that are too big come out the same on one core and on all" {
         assert one == all
     }
 }
+
+/// `n` winding lines, some of which meet, between squares and points.
+fn crossings(n: u64) -> str {
+    let out: str = neighbors(40)
+    for i in 0..n {
+        let x: u64 = i * 7 % 50
+        let y: u64 = i * 11 % 40
+        let line: str = "[$x,$y],[${x + 1}.3,${y + 2}.1],[${x + 3}.7,${y + 2}.4],[${x + 5},${y + 6}],[${x + 9}.2,${y + 5}]"
+        out = "${out}{\"type\":\"Feature\",\"properties\":{\"i\":${i % 5}},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[$line]}}\n"
+        if i % 3 == 0 { out = "${out}{\"type\":\"Feature\",\"properties\":{\"i\":$i},\"geometry\":{\"type\":\"Point\",\"coordinates\":[$x.5,$y.5]}}\n" }
+    }
+    out
+}
+
+test "lines come out the same on one core and on all" {
+    let ways: Vec<Vec<str>> = [[], ["--no-simplification-of-shared-nodes"], ["--coalesce", "--reorder", "-ar"], ["--coalesce-densest-as-needed", "-M", "20000"], ["--drop-lines", "-r2"], ["--grid-low-zooms"]]
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { maps_of(ways, crossings(600))? }
+    let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { maps_of(ways, crossings(600))? }
+    assert one.all({ map => map.len() > 5_000 })
+    assert one == all
+}
