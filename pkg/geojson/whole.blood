@@ -16,6 +16,12 @@ fn Stream.starts_feature(s: Stream) -> bool {
 /// Reads the feature that was passed over.
 fn Stream.end_feature<S: Sink>(mut s: Stream, mut out: S) fails { Broken } {
     let start: Skipped = s.skipped
+    if s.finds {
+        s.found.push(Passage { from: start.start, to: s.at, line: start.line, bare: false, whole: true })
+        s.note_feature()
+        s.value_done(true)
+        return
+    }
     let doc = parse_json(s.text.view_range(start.start, s.at), start.line) catch {
         Broken { .. } => {
             s.go_into(start)
@@ -41,7 +47,7 @@ fn Stream.go_into(mut s: Stream, start: Skipped) {
 }
 
 /// Whether no member of a feature could have another feature inside that is not its content.
-priv fn is_usual(feature: std.json.DocNode) -> bool {
+fn is_usual(feature: std.json.DocNode) -> bool {
     let it = feature.fields()
     while it.next(feature) is .Some(f) {
         if !f.value.is_object() && !f.value.is_array() { continue }

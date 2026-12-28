@@ -11,7 +11,7 @@ fn read_geobuf(input: Input, path: str, mut features: build.Features) needs { st
         more = pieces.next()?
         let found: Vec<geojson.InputFeature> = []
         if more { stream.feed(pieces.piece.view_of(), mut found)? } else { stream.finish(mut found)? }
-        for f in found { features.add(f, input.layer) }
+        add_some(found, input.layer, mut features)
     }
     if stream.without_geometry > 0 { std.sys.Stdio.eprintln("$path: left out ${stream.without_geometry} features without a geometry.") }
 }

@@ -91,6 +91,8 @@ pub struct Attribute {
     recent: Vec<Recent>,
     /// How many came before that.
     early: u64,
+    /// What sorts after this is not needed.
+    end: Option<Entry>,
 }
 
 /// A value added not long ago: its bits, or its text if that is short, and what those stand for. Adding one again
@@ -112,7 +114,7 @@ const FRACTION: u64 = 2
 const WRITTEN: u64 = 16
 
 pub fn Attribute.new(name: str, room: u64) -> Attribute {
-    Attribute { name: name.clone(), seen: false, room, has_min: false, min: 0.0, max: 0.0, entries: [], recent: [], early: 0 }
+    Attribute { name: name.clone(), seen: false, room, has_min: false, min: 0.0, max: 0.0, entries: [], recent: [], early: 0, end: .None }
 }
 
 pub fn Attribute.add(mut a: Attribute, value: mvt.Value) {
@@ -147,6 +149,12 @@ pub fn Attribute.add_written(mut a: Attribute, value: mvt.Value, text: str) {
     a.keep(text, if value is .Bool(_) { .Flag } else { .Text })
 }
 
+/// Leaves out values from now on that `other` has no room for. Call this if it will absorb these.
+pub fn Attribute.go_after(mut a: Attribute, other: Attribute) {
+    let n: u64 = other.entries.len()
+    if n > 0 && n >= other.room { a.end = .Some(Entry { first: other.entries[n - 1].first, text: other.entries[n - 1].text.clone(), kind: other.entries[n - 1].kind }) }
+}
+
 /// Adds what another attribute has seen.
 pub fn Attribute.absorb(mut a: Attribute, other: Attribute) {
     if other.has_min && other.min.is_finite() && other.max.is_finite() {
@@ -174,6 +182,7 @@ priv fn Attribute.was_recent(mut a: Attribute, new: Recent) -> bool {
 fn Attribute.keep(mut a: Attribute, text: str, kind: Kind) {
     let first: u64 = mvt.first_bytes(std.bytes.of_str(text))
     if text.len() <= 8 && a.was_recent(Recent { bits: first, form: WRITTEN * (text.len() + 1) + kind.number() }) { return }
+    if a.end is .Some(end) && end.compare(first, text, kind) == .Less { return }
     let low: u64 = 0
     let high: u64 = a.entries.len()
     if high >= a.room && (high == 0 || a.entries[high - 1].compare(first, text, kind) == .Less) { return }

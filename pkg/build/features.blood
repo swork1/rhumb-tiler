@@ -43,13 +43,11 @@ pub struct Features {
     nodes: Option<simplify.Nodes> = .None,
     /// The layers with features in them, in order of name once sorted.
     layers: Vec<LayerBuild> = [],
-    layer_numbers: std.Map<str, u64> = std.Map.new(),
+    layer_numbers: LayerNumbers = LayerNumbers.new(),
     /// What the metadata says about layers, by their names.
     descriptions: std.Map<str, str> = std.Map.new(),
     /// Where the layer with each number is in `layers`, once sorted.
     places: Vec<u32> = [],
-    /// The layer of the latest feature.
-    latest: u64 = 0,
     /// Whether any feature sets its own lowest or highest zoom.
     has_zooms: bool = false,
     labels: Labels = Labels.new(),
@@ -68,10 +66,6 @@ pub struct Features {
     dropped: Option<Vec<bool>> = .None,
     /// The layers of what commands gave back.
     returned: Vec<LayerBuild> = [],
-    /// Scratch space.
-    value: std.bytes.Bytes = std.bytes.Bytes.new(),
-    properties: std.bytes.Bytes = std.bytes.Bytes.new(),
-    lines: clip.Pieces = clip.Pieces.new(),
 }
 
 /// Where a feature is packed, and its place in geographic order.
@@ -111,179 +105,11 @@ pub fn Features.keep_to(mut fs: Features, root: geo.TileId) { fs.grid.root = .So
 /// Sets the geographic order. Call this after `draw_with`.
 pub fn Features.go_along(mut fs: Features, curve: geo.Curve) { fs.grid.curve = curve }
 
-/// Adds a feature after those already there, in `layer` unless it names its own. One without any
-/// positions, or outside the boxes that the input is cut to, is ignored.
+/// Adds a feature after those already there, in `layer` unless it names its own. `add_all` is faster for many.
 pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
-    let placed: Placed = fs.place(f.geometry)
-    if placed.is_empty() { return }
-    fs.add_placed(f, layer, placed)
-    fs.end_full_batch()
-}
-
-/// The same for a feature that is `placed` already, with something left of it.
-fn Features.add_placed(mut fs: Features, f: geojson.InputFeature, layer: str, placed: Placed) {
-    let at: u64 = fs.packed.len()
-    let number: u32 = match f.settings.layer {
-        .Some(name) => fs.layer_of(name),
-        .None => fs.layer_of(layer),
-    }
-    fs.layers[number.to_u64()].kinds.add(f.geometry.kind)
-    let key: u64 = match f.geometry.kind {
-        .Point => points_key(placed.parts, fs.grid.curve),
-        .LineString => fs.line_key(placed.parts),
-        .Polygon => polygon_key(placed.rings, fs.grid, fs.style.shrink.uses_middles() || fs.style.merges_after_cluster),
-    }
-    let id: Option<u64> = if fs.style.shows_index { fs.pack_properties(with_index(f.properties, key), number.to_u64()) } else { fs.pack_properties(f.properties, number.to_u64()) }
-    if id is .None { id = f.id }
-    if id is .None && fs.rules.text_ids { id = f.text_id }
-    if id is .None && fs.rules.numbered { id = .Some(fs.len() + 1) }
-    if f.settings.minzoom is .Some(_) || f.settings.maxzoom is .Some(_) { fs.has_zooms = true }
-    let one: bool = placed.parts.len() == 1 && placed.parts[0].len() == 1
-    if !one || f.geometry.kind != .Point || !geo.is_on_map(placed.parts[0][0]) { fs.only_points = false }
-    fs.pack_head(kind_code(f.geometry.kind) | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
-    fs.packed.push_bytes(fs.properties.view_of())
-    if fs.filters_once() && !fs.passes_now(at, number) {
-        // No zoom shows it, so nothing asks for what it has.
-        fs.packed.truncate(at)
-        fs.properties.clear()
-        fs.pack_head(kind_code(f.geometry.kind) | LEFT_OUT | (if one { ONE_POSITION } else { 0 }), id, number, f.settings)
-    }
-    if f.geometry.kind == .Polygon {
-        fs.note_label(placed.rings)
-        fs.pack_rings(placed.rings)
-    } else {
-        let last: geo.WorldPoint = ORIGIN
-        if one {
-            push_position(mut fs.packed, fs.grid.to_units(placed.parts[0][0]), mut last)
-        } else {
-            mvt.push_varint(mut fs.packed, placed.parts.len())
-            for part in placed.parts { push_positions(mut fs.packed, [fs.grid.to_units(p) for p in part].view_of(), mut last) }
-        }
-        if f.geometry.kind == .LineString { for part in placed.parts { fs.line_points += part.len() } }
-    }
-    fs.items.push(Item { key, at })
-}
-
-/// Packs the properties to keep into `fs.properties`, and counts them in the statistics of `layer`.
-/// Returns the feature's ID if a property holds it.
-priv fn Features.pack_properties(mut fs: Features, properties: Vec<geojson.Property>, layer: u64) -> Option<u64> {
-    fs.properties.clear()
-    let id: Option<u64> = .None
-    let set: Vec<geojson.Property> = fs.rules.set.clone()
-    // Where each value to set goes. Those for new attributes come last.
-    let places: Vec<u64> = [place_of(properties, s.key) for s in set]
-    for i in 0..properties.len() {
-        let s: u64 = places.index_of(i) ?? set.len()
-        fs.pack_attribute(if s < set.len() { set[s] } else { properties[i] }, i, layer, mut id)
-    }
-    let next: u64 = properties.len()
-    for s in 0..set.len() {
-        if places[s] < properties.len() { continue }
-        fs.pack_attribute(set[s], next, layer, mut id)
-        next += 1
-    }
-    id
-}
-
-/// Where the property called `key` is, or the number of properties if there is none.
-priv fn place_of(properties: Vec<geojson.Property>, key: str) -> u64 {
-    for i in 0..properties.len() { if properties[i].key == key { return i } }
-    properties.len()
-}
-
-/// Packs one property, unless it is left out or holds the feature's ID. It is at `place` in the feature.
-priv fn Features.pack_attribute(mut fs: Features, property: geojson.Property, place: u64, layer: u64, mut id: Option<u64>) {
-    let number: u64 = fs.layers[layer].number_of(property.key, place, fs.rules)
-    let use: Use = fs.layers[layer].uses[number]
-    if !use.wanted && !use.holds_id { return }
-    if property.value is .None && use.kind is .None {
-        // A null counts only where it gets a type. Otherwise, only a filter sees it.
-        if use.wanted && fs.filter is .Some(_) { fs.pack_null(number) }
-        return
-    }
-    if use.kind is .None && !use.holds_id && !fs.rules.single && property.written is .None {
-        if property.value is .Some(value) {
-            fs.layers[layer].attributes[number].add(value)
-            fs.pack_property(number, value)
-        }
-        return
-    }
-    let w: Written = match property.value {
-        .Some(value) => if property.written is .Some(text) { Written { value: value.clone(), text: text.clone() } } else { as_written(value) },
-        .None => as_written(.String("null")),
-    }
-    if use.kind is .Some(kind) { w = convert(w.text, kind) }
-    if fs.rules.single { w = w.shortened() }
-    if use.holds_id && w.as_id(fs.rules.text_ids) is .Some(n) {
-        if id is .None { id = .Some(n) }
-        return
-    }
-    if !use.wanted { return }
-    fs.layers[layer].attributes[number].add_written(w.value, w.text)
-    fs.pack_property(number, w.value)
-}
-
-priv fn Features.pack_property(mut fs: Features, number: u64, value: mvt.Value) {
-    fs.value.clear()
-    fs.pack_value(value)
-    mvt.push_varint(mut fs.properties, number)
-    mvt.push_varint(mut fs.properties, fs.value.len())
-    fs.properties.push_bytes(fs.value.view_of())
-}
-
-/// Packs a null, which takes no bytes.
-priv fn Features.pack_null(mut fs: Features, number: u64) {
-    mvt.push_varint(mut fs.properties, number)
-    mvt.push_varint(mut fs.properties, 0)
-}
-
-/// Encodes a value into `fs.value`, with text cut to the longest allowed.
-priv fn Features.pack_value(mut fs: Features, value: mvt.Value) {
-    if value is .String(s) {
-        if s.len() > fs.rules.longest_text {
-            let end: u64 = std.text.floor_char_boundary(s, fs.rules.longest_text)
-            mvt.push_value(mut fs.value, .String(s[0..end].clone()))
-            return
-        }
-    }
-    mvt.push_value(mut fs.value, value)
-}
-
-/// Packs the rings of a polygon, which `Placed` has in units of the grid already, without their closing points.
-priv fn Features.pack_rings(mut fs: Features, rings: Vec<repair.Ring>) {
-    mvt.push_varint(mut fs.packed, rings.len())
-    let last: geo.WorldPoint = ORIGIN
-    for ring in rings {
-        let open: [geo.WorldPoint] = ring.points.view_of()[..std.num.max(ring.points.len(), 1) - 1]
-        push_ring(mut fs.packed, open, ring.outer, mut last)
-        fs.polygon_points += open.len()
-    }
-}
-
-/// The place of points in geographic order: that of the box around them.
-priv fn points_key(parts: Vec<Vec<geo.WorldPoint>>, curve: geo.Curve) -> u64 {
-    let around: Option<geo.Box> = .None
-    for part in parts { geo.widen(mut around, part.view_of()) }
-    if around is .Some(b) { curve.key_between(b.min, b.max) } else { 0 }
-}
-
-/// The place of a line in geographic order: that of one of its positions. Which one depends on all of
-/// them, as in Tippecanoe.
-fn Features.line_key(mut fs: Features, parts: Vec<Vec<geo.WorldPoint>>) -> u64 {
-    fs.lines.clear()
-    for part in parts {
-        if part.len() == 0 { continue }
-        fs.lines.start_line()
-        for p in part { fs.lines.add_point(fs.grid.snap(p), false) }
-    }
-    if fs.style.keeps_nodes { fs.lines.tidy() }
-    let points: [geo.WorldPoint] = fs.lines.all_points()
-    if points.len() == 0 { return 0 }
-    let unit: i64 = fs.grid.unit()
-    let sum: u64 = 0
-    for at in points { sum = sum.wrapping_add((at.x / unit).to_u64()).wrapping_add((at.y / unit).to_u64()) }
-    let at: geo.WorldPoint = points[sum % points.len()]
-    fs.grid.curve.key(at)
+    let one = Arrivals.new()
+    one.push(fs, f, layer)
+    fs.add_all(one)
 }
 
 /// Replaces `out` with the lines of the feature that `head` starts, with nodes marked. If nodes are kept,
@@ -398,7 +224,7 @@ pub fn Features.is_empty(fs: Features) -> bool { fs.len() == 0 }
 
 pub fn Features.len(fs: Features) -> u64 { fs.batched + fs.items.len() }
 
-priv fn kind_code(kind: mvt.GeometryType) -> u8 {
+fn kind_code(kind: mvt.GeometryType) -> u8 {
     match kind {
         .Point => 0,
         .LineString => 1,

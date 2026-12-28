@@ -61,28 +61,97 @@ priv fn has_place(f: geojson.InputFeature) -> bool {
     at.lon.is_finite() && at.lat.is_finite()
 }
 
+/// What came of a part of the lines.
+struct Points {
+    arrivals: build.Arrivals = build.Arrivals.new(),
+    lines: u64 = 0,
+    /// How many have no position, and the first of them, counted from the start of the part.
+    missing: u64 = 0,
+    first: u64 = 0,
+    /// What is wrong with the last line that was looked at, if anything.
+    problem: Option<BadRow> = .None,
+}
+
+@derive(Copy)
+enum BadRow {
+    Broken(csv.Problem),
+    /// It has this many columns.
+    Columns(u64),
+}
+
+/// Reads whole lines, up to the first one with something wrong.
+fn PointTable.points(t: PointTable, text: [u8], layer: str, features: build.Features) -> Points {
+    let out = Points {}
+    let rows = csv.Rows {}
+    loop {
+        let next: Option<Vec<csv.Field>> = rows.next(text) catch {
+            problem => {
+                out.problem = .Some(.Broken(problem))
+                .None
+            }
+        }
+        out.lines = rows.lines
+        let .Some(row) = next else { return out }
+        if row.len() != t.names.len() {
+            out.problem = .Some(.Columns(row.len()))
+            return out
+        }
+        let placed: bool = false
+        if t.point(row) is .Some(point) {
+            placed = has_place(point)
+            // Without a place it is not drawn, but the metadata counts it, as in Tippecanoe.
+            out.arrivals.push(features, point, layer)
+        }
+        if !placed {
+            if out.missing == 0 { out.first = rows.lines }
+            out.missing += 1
+        }
+    }
+}
+
+/// How many parts the lines are split into for each core.
+const PARTS_FOR_EACH: u64 = 4
+
+/// Splits text into `count` parts of about the same size that end with a line. Some can be empty.
+fn line_parts(text: [u8], count: u64) -> Vec<mvt.Span> {
+    let out: Vec<mvt.Span> = []
+    let from: u64 = 0
+    for i in 1..count + 1 {
+        let to: u64 = std.num.max(from, text.len() * i / count)
+        to = if std.bytes.find_byte_opt(text[to..], '\n') is .Some(n) { to + n + 1 } else { text.len() }
+        out.push(mvt.Span { from, to })
+        from = to
+    }
+    out
+}
+
 /// Adds the points of a CSV file, called `path` in messages. Rows without a position are not drawn, and
 /// the user is told.
-fn read_csv(o: Options, input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop, std.sys.IoError, csv.Broken } {
+fn read_csv(o: Options, input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop, std.sys.IoError, csv.Broken } {
     let reader = if input.is_standard() { csv.read.Reader.standard_input() } else { csv.read.Reader.open(input.file)? }
     defer csv.read.Reader.close(move reader)
     let table: PointTable = PointTable.find(reader.next()? ?? [], o) ?? fail command.Stop { status: command.BAD_CSV, message: "$path: Can't find \"lat\" and \"lon\" columns" }
     let missing: u64 = 0
     let first: u64 = 0
-    while reader.next()? is .Some(row) {
-        if row.len() != table.names.len() {
-            fail command.Stop { status: command.BAD_CSV, message: "$path:${reader.line}: Mismatched column count: ${row.len()} in line, ${table.names.len()} in header" }
-        }
-        let placed: bool = false
-        if table.point(row) is .Some(point) {
-            placed = has_place(point)
-            // Without a place it is not drawn, but the metadata counts it, as in Tippecanoe.
-            features.add(point, input.layer)
-        }
-        if !placed {
-            if missing == 0 { first = reader.line }
-            missing += 1
+    while reader.next_lines()? {
+        for part in move points_of(table, reader.lines(), input.layer, features) {
+            if missing == 0 { first = reader.line + part.first }
+            missing += part.missing
+            reader.line += part.lines
+            if part.problem is .Some(problem) {
+                match problem {
+                    .Broken(p) => fail csv.Broken { line: reader.line, problem: p },
+                    .Columns(n) => fail command.Stop { status: command.BAD_CSV, message: "$path:${reader.line}: Mismatched column count: $n in line, ${table.names.len()} in header" },
+                }
+            }
+            features.add_all(part.arrivals)
         }
     }
     if missing > 0 { std.sys.Stdio.eprintln("$path:$first: not drawn: the position is missing or not a number. This is the first of $missing.") }
+}
+
+/// The points in `text`, in parts that all cores work on.
+priv fn points_of(table: PointTable, text: [u8], layer: str, features: build.Features) -> Vec<Points> needs { std.tasks.Tasks } {
+    let parts: Vec<mvt.Span> = line_parts(text, std.tasks.Tasks.width() * PARTS_FOR_EACH)
+    std.tasks.par_map_dynamic(parts.view_of(), 1, { p => table.points(text[p.from..p.to], layer, features) })
 }

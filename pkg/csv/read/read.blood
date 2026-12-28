@@ -18,6 +18,8 @@ pub linear struct Reader {
     /// What has been read. Rows before `at` are done with.
     raw: std.bytes.Bytes,
     at: u64,
+    /// Where the lines of `lines` start.
+    from: u64,
     ended: bool,
     /// The line that the last row was on.
     pub line: u64,
@@ -30,7 +32,7 @@ pub fn Reader.open(path: std.path.OsPath) -> Reader needs { std.sys.Fs } fails {
 pub fn Reader.standard_input() -> Reader { Reader.of(.StandardInput) }
 
 priv fn Reader.of(move source: Source) -> Reader {
-    Reader { source: move source, raw: std.bytes.Bytes.new(), at: 0, ended: false, line: 0 }
+    Reader { source: move source, raw: std.bytes.Bytes.new(), at: 0, from: 0, ended: false, line: 0 }
 }
 
 /// The next row, or nothing at the end. Empty lines are passed over.
@@ -45,6 +47,17 @@ pub fn Reader.next(mut r: Reader) -> Option<Vec<csv.Field>> needs { std.sys.Fs, 
         if row.len() > 0 { return .Some(row) }
     }
 }
+
+/// Goes past the next lines, about as many as are read at once. Then `lines` has their text, to split with `csv.Rows`.
+/// Add how many there are to `line`. Returns false at the end.
+pub fn Reader.next_lines(mut r: Reader) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, csv.Broken } {
+    if r.line_end()? is .None { return false }
+    r.from = r.at
+    r.at = if r.ended { r.raw.len() } else { r.from + (std.bytes.rfind_byte(r.raw.view_range(r.from, r.raw.len()), '\n') ?? 0) + 1 }
+    true
+}
+
+pub fn Reader.lines(r: Reader) -> [u8] { r.raw.view_range(r.from, r.at) }
 
 /// Where the line at `at` ends, or nothing if there is no line. Reads until all of it is there, which can move `at`.
 priv fn Reader.line_end(mut r: Reader) -> Option<u64> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, csv.Broken } {

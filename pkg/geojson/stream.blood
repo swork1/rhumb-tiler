@@ -80,6 +80,10 @@ pub struct Stream {
     any_feature: bool = false,
     /// What was left out so far.
     pub notes: Vec<Note> = [],
+    /// Whether to note where features are instead of reading them. Then where they are, and where that began.
+    finds: bool = false,
+    pub found: Vec<Passage> = [],
+    before: Before = Before {},
 }
 
 pub fn Stream.new() -> Stream {
@@ -109,7 +113,7 @@ priv fn Stream.broken(s: Stream, problem: Problem) -> Broken {
 }
 
 /// Goes as far as the text allows. `last` means no more is coming.
-priv fn Stream.advance<S: Sink>(mut s: Stream, last: bool, mut out: S) fails { Broken } {
+fn Stream.advance<S: Sink>(mut s: Stream, last: bool, mut out: S) fails { Broken } {
     loop {
         if s.skipped.depth > 0 {
             if !s.skip_on() { return }
@@ -315,12 +319,12 @@ priv fn Stream.close<S: Sink>(mut s: Stream, c: u8, mut out: S) fails { Broken }
     let wanted: bool = o.role == .Feature || o.role == .Geometry
     if wanted {
         if o.used { fail Broken { line: o.line, problem: .Nested } }
-        let doc = parse_json(s.text.view_range(o.start, s.at), o.line)?
-        // Whether it belongs to a feature or a geometry around it.
-        let inside: bool = o.role == .Geometry && s.open.len() > 0 && s.open[s.open.len() - 1].has_geometry
-        for outer in s.open {
-            if outer.role == .Feature || outer.role == .Geometry { inside = true }
+        if s.finds {
+            s.find_closed(o)?
+            return
         }
+        let doc = parse_json(s.text.view_range(o.start, s.at), o.line)?
+        let inside: bool = s.is_inside(o)
         if o.role == .Feature {
             if inside { fail Broken { line: o.line, problem: .Nested } }
             out.take_feature(doc.root(), o.line, mut s.notes)?
@@ -334,6 +338,12 @@ priv fn Stream.close<S: Sink>(mut s: Stream, c: u8, mut out: S) fails { Broken }
     s.value_done(wanted)
 }
 
+/// Whether an object that was just closed belongs to a feature or a geometry around it.
+fn Stream.is_inside(s: Stream, o: Open) -> bool {
+    if o.role == .Geometry && s.open.len() > 0 && s.open[s.open.len() - 1].has_geometry { return true }
+    s.open.any({ outer => outer.role == .Feature || outer.role == .Geometry })
+}
+
 /// Notes that there has been a feature, inside of all that is open.
 fn Stream.note_feature(mut s: Stream) {
     s.any_feature = true
@@ -342,7 +352,7 @@ fn Stream.note_feature(mut s: Stream) {
 
 /// Drops the text that is no longer needed: everything before the first object that could still turn
 /// out to be a feature.
-priv fn Stream.forget(mut s: Stream) {
+fn Stream.forget(mut s: Stream) {
     let keep: u64 = if s.skipped.depth > 0 { s.skipped.start } else { s.at }
     for o in s.open {
         if !o.list && !o.used && o.role != .Other { keep = std.num.min(keep, o.start) }

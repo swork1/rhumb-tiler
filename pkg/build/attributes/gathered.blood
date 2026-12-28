@@ -1,0 +1,147 @@
+/// The layers and attributes of a part of the input, with numbers of their own, so that several cores can each pack a part
+/// without waiting for the others. Adding a part to the tileset gives them the numbers that they have there.
+namespace build
+
+struct Gathered {
+    layers: Vec<LayerBuild> = [],
+    numbers: LayerNumbers = LayerNumbers.new(),
+    /// The packed properties of each feature, one after another.
+    properties: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// Scratch space.
+    value: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+/// The numbers in the tileset of a layer and of its attributes.
+struct Renumbered {
+    layer: u32,
+    attributes: Vec<u64>,
+    /// Whether those of the attributes are the same as before.
+    same: bool,
+}
+
+/// The number of an attribute name here. What `fs` has already helps to pass over values that the statistics do not need.
+priv fn Gathered.number_of(mut g: Gathered, fs: Features, layer: u64, name: str, place: u64) -> u64 {
+    let before: u64 = g.layers[layer].names.len()
+    let number: u64 = g.layers[layer].number_of(name, place, fs.rules)
+    if number < before { return number }
+    let .Some(known) = fs.layer_numbers.by_name.get_cloned(g.layers[layer].name) else { return number }
+    let .Some(there) = fs.layers[known].numbers.get_cloned(name) else { return number }
+    g.layers[layer].attributes[number].go_after(fs.layers[known].attributes[there])
+    number
+}
+
+/// Adds the layers, names and statistics of a part. Returns the numbers for each of its layers.
+fn Features.add_layers(mut fs: Features, g: Gathered) -> Vec<Renumbered> {
+    let out: Vec<Renumbered> = []
+    for l in g.layers {
+        let layer: u64 = fs.layer_numbers.find(mut fs.layers, l.name)
+        fs.layers[layer].kinds.add_all(l.kinds)
+        let numbers: Vec<u64> = []
+        for a in l.attributes {
+            let number: u64 = fs.layers[layer].number_of(a.name, NO_PLACE, fs.rules)
+            if a.seen { fs.layers[layer].attributes[number].seen = true }
+            fs.layers[layer].attributes[number].absorb(a)
+            numbers.push(number)
+        }
+        let same: bool = true
+        for i in 0..numbers.len() { if numbers[i] != i { same = false } }
+        out.push(Renumbered { layer: layer.to_u32(), attributes: numbers, same })
+    }
+    out
+}
+
+/// Adds packed properties to `out` with their new numbers.
+fn Renumbered.push(r: Renumbered, mut out: std.bytes.Bytes, properties: [u8]) {
+    let next: u64 = 0
+    while next < properties.len() {
+        mvt.push_varint(mut out, r.attributes[mvt.read_varint(properties, mut next)])
+        let from: u64 = next
+        let length: u64 = mvt.read_varint(properties, mut next)
+        next += length
+        out.push_bytes(properties[from..next])
+    }
+}
+
+/// Packs the properties to keep after those in `g.properties`, and counts them in the statistics of `layer`.
+/// Returns the feature's ID if a property holds it.
+fn Gathered.pack_properties(mut g: Gathered, fs: Features, properties: Vec<geojson.Property>, layer: u64) -> Option<u64> {
+    let id: Option<u64> = .None
+    let set: Vec<geojson.Property> = fs.rules.set.clone()
+    // Where each value to set goes. Those for new attributes come last.
+    let places: Vec<u64> = [place_of(properties, s.key) for s in set]
+    for i in 0..properties.len() {
+        let s: u64 = places.index_of(i) ?? set.len()
+        g.pack_attribute(fs, if s < set.len() { set[s] } else { properties[i] }, i, layer, mut id)
+    }
+    let next: u64 = properties.len()
+    for s in 0..set.len() {
+        if places[s] < properties.len() { continue }
+        g.pack_attribute(fs, set[s], next, layer, mut id)
+        next += 1
+    }
+    id
+}
+
+/// Where the property called `key` is, or the number of properties if there is none.
+priv fn place_of(properties: Vec<geojson.Property>, key: str) -> u64 {
+    for i in 0..properties.len() { if properties[i].key == key { return i } }
+    properties.len()
+}
+
+/// Packs one property, unless it is left out or holds the feature's ID. It is at `place` in the feature.
+priv fn Gathered.pack_attribute(mut g: Gathered, fs: Features, property: geojson.Property, place: u64, layer: u64, mut id: Option<u64>) {
+    let number: u64 = g.number_of(fs, layer, property.key, place)
+    let use: Use = g.layers[layer].uses[number]
+    if !use.wanted && !use.holds_id { return }
+    if property.value is .None && use.kind is .None {
+        // A null counts only where it gets a type. Otherwise, only a filter sees it.
+        if use.wanted && fs.filter is .Some(_) { g.pack_null(number) }
+        return
+    }
+    if use.kind is .None && !use.holds_id && !fs.rules.single && property.written is .None {
+        if property.value is .Some(value) {
+            g.layers[layer].attributes[number].add(value)
+            g.pack_property(number, value, fs.rules.longest_text)
+        }
+        return
+    }
+    let w: Written = match property.value {
+        .Some(value) => if property.written is .Some(text) { Written { value: value.clone(), text: text.clone() } } else { as_written(value) },
+        .None => as_written(.String("null")),
+    }
+    if use.kind is .Some(kind) { w = convert(w.text, kind) }
+    if fs.rules.single { w = w.shortened() }
+    if use.holds_id && w.as_id(fs.rules.text_ids) is .Some(n) {
+        if id is .None { id = .Some(n) }
+        return
+    }
+    if !use.wanted { return }
+    g.layers[layer].attributes[number].add_written(w.value, w.text)
+    g.pack_property(number, w.value, fs.rules.longest_text)
+}
+
+priv fn Gathered.pack_property(mut g: Gathered, number: u64, value: mvt.Value, longest: u64) {
+    g.value.clear()
+    g.pack_value(value, longest)
+    mvt.push_varint(mut g.properties, number)
+    mvt.push_varint(mut g.properties, g.value.len())
+    g.properties.push_bytes(g.value.view_of())
+}
+
+/// Packs a null, which takes no bytes.
+priv fn Gathered.pack_null(mut g: Gathered, number: u64) {
+    mvt.push_varint(mut g.properties, number)
+    mvt.push_varint(mut g.properties, 0)
+}
+
+/// Encodes a value into `g.value`, with text cut to the longest allowed.
+priv fn Gathered.pack_value(mut g: Gathered, value: mvt.Value, longest: u64) {
+    if value is .String(s) {
+        if s.len() > longest {
+            let end: u64 = std.text.floor_char_boundary(s, longest)
+            mvt.push_value(mut g.value, .String(s[0..end].clone()))
+            return
+        }
+    }
+    mvt.push_value(mut g.value, value)
+}

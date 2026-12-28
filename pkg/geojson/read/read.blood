@@ -13,11 +13,15 @@ priv linear enum Source {
 pub linear struct Reader {
     source: Source,
     raw: std.bytes.Bytes = std.bytes.Bytes.new(),
-    plain: Vec<u8> = [],
+    /// How much of that is unpacked, and whether nothing comes after it.
+    used: u64 = 0,
+    ended: bool = false,
+    /// The text that was read last.
+    pub text: Vec<u8> = [],
     started: bool = false,
     packed: bool = false,
     gzip: std.compress.gzip.Decoder,
-    stream: geojson.Stream = geojson.Stream.new(),
+    pub stream: geojson.Stream = geojson.Stream.new(),
 }
 
 /// Opens a GeoJSON file, plain or gzip-compressed. The format is detected by content, not by the
@@ -38,16 +42,34 @@ priv fn Reader.of(move source: Source) -> Reader {
 
 /// Reads the next piece and gives its features to `out`. Returns false once all has been read.
 pub fn Reader.next<S: geojson.Sink>(mut r: Reader, mut out: S) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, geojson.Broken } {
+    let more: bool = r.read_text()?
+    if more { r.stream.feed(r.text.view_of(), mut out)? } else { r.stream.finish(mut out)? }
+    more
+}
+
+/// Replaces `text` with the next piece, for those who give it to `stream` themselves. Returns false at the end.
+pub fn Reader.read_text(mut r: Reader) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, geojson.Broken } {
+    r.text.clear()
+    loop {
+        if r.used == r.raw.len() && !r.ended { r.fill()? }
+        if !r.packed {
+            r.text = std.mem.replace(mut r.raw, std.bytes.Bytes.new()).into_vec()
+            return r.text.len() > 0
+        }
+        if !r.unpack()? { return false }
+        if r.text.len() > 0 { return true }
+    }
+}
+
+/// Reads the next piece as it is in the file.
+priv fn Reader.fill(mut r: Reader) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     r.raw.clear()
-    let more: bool = true
-    while more && r.raw.len() < PIECE { more = r.source.read(mut r.raw)? > 0 }
+    r.used = 0
+    while !r.ended && r.raw.len() < PIECE { r.ended = r.source.read(mut r.raw)? == 0 }
     if !r.started {
         r.started = true
         r.packed = r.raw.len() >= 2 && r.raw.byte(0) == 0x1f && r.raw.byte(1) == 0x8b
     }
-    if r.packed { r.unpack(more, mut out)? } else { r.stream.feed(r.raw.view_of(), mut out)? }
-    if !more { r.stream.finish(mut out)? }
-    more
 }
 
 priv fn Source.read(s: Source, mut into: std.bytes.Bytes) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
@@ -57,23 +79,17 @@ priv fn Source.read(s: Source, mut into: std.bytes.Bytes) -> u64 needs { std.sys
     }
 }
 
-/// Unpacks the piece just read, a bounded amount at a time.
-priv fn Reader.unpack<S: geojson.Sink>(mut r: Reader, more: bool, mut out: S) fails { geojson.Broken } {
+/// Unpacks a bounded amount, which can be nothing before the end. Returns false at the end.
+priv fn Reader.unpack(mut r: Reader) -> bool fails { geojson.Broken } {
     let damaged = geojson.Broken { line: 0, problem: .Gzip }
-    let used: u64 = 0
-    while used < r.raw.len() {
-        r.plain.clear()
-        let (took, _) = r.gzip.push_bounded(r.raw.view_range(used, r.raw.len()), PIECE, mut r.plain) catch { _ => fail damaged }
-        used += took
-        r.stream.feed(r.plain.view_of(), mut out)?
+    if r.used < r.raw.len() {
+        let (took, _) = r.gzip.push_bounded(r.raw.view_range(r.used, r.raw.len()), PIECE, mut r.text) catch { _ => fail damaged }
+        r.used += took
+        return true
     }
-    if more { return }
-    loop {
-        r.plain.clear()
-        let made: u64 = r.gzip.finish_bounded(PIECE, mut r.plain) catch { _ => fail damaged }
-        r.stream.feed(r.plain.view_of(), mut out)?
-        if made == 0 { return }
-    }
+    if !r.ended { return true }
+    let made: u64 = r.gzip.finish_bounded(PIECE, mut r.text) catch { _ => fail damaged }
+    made > 0
 }
 
 /// What was left out so far.

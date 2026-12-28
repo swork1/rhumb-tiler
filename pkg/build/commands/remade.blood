@@ -10,14 +10,17 @@ fn Features.remade(mut fs: Features, tiles: ZoomTiles, tile: u64) -> Features ne
     // They are packed in input order, because tiles can draw them in that.
     let order: Vec<u64> = [i for i in 0..returned.features.len()]
     order.sort_by_key(|i| returned.marks[i].sequence)
+    let arrivals = Arrivals.new()
     let kept: Vec<(u64, u32, Item)> = []
     for i in order {
         let f: geojson.InputFeature = returned.features[i]
         let placed: Placed = placed_again(f.geometry, fs.projection, fs.grid)
         if placed.is_empty() { continue }
-        made.add_placed(geojson.InputFeature { settings: geojson.Settings { layer: f.settings.layer.clone(), ..geojson.Settings.none() }, ..f.clone() }, NO_LAYER, placed)
-        kept.push((i, kept.len().to_u32(), Item { key: returned.marks[i].index, at: made.items[made.items.len() - 1].at }))
+        arrivals.push_placed(made, geojson.InputFeature { settings: geojson.Settings { layer: f.settings.layer.clone(), ..geojson.Settings.none() }, ..f.clone() }, NO_LAYER, placed)
+        kept.push((i, kept.len().to_u32(), Item { key: returned.marks[i].index, at: 0 }))
     }
+    made.add_all(arrivals)
+    for i in 0..kept.len() { kept[i].2.at = made.items[i].at }
     kept.sort_by_key(|k| k.0)
     made.items = [k.2 for k in kept]
     made.came = [k.1 for k in kept]
@@ -43,6 +46,8 @@ priv fn Features.empty_for(fs: Features, tile: geo.TileId) -> Features {
     made.order = fs.order
     made.style = Style { shows_index: false, thinned: Thinned { lines: false, polygons: false }, denser: 0, hole_density: 0, ..fs.style.clone() }
     made.drop_rate = fs.drop_rate
+    // What comes back stays in one piece.
+    made.batch = std.u64.MAX
     made.tolerance = fs.tolerance
     made
 }

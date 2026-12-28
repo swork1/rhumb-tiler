@@ -56,10 +56,10 @@ fn Features.head(fs: Features, at: u64) -> Head {
     Head { flags, id, layer: layer.to_u32(), zooms, properties: next, geometry: next + size }
 }
 
-/// Packs the head of a feature whose properties are in `fs.properties`.
-fn Features.pack_head(mut fs: Features, kind: u8, id: Option<u64>, layer: u32, settings: geojson.Settings) {
+/// Packs the head of a feature whose properties take `size` bytes.
+fn Features.pack_head(mut fs: Features, f: Arrival, more: u8, id: Option<u64>, layer: u32, size: u64) {
     let at: u64 = fs.packed.len()
-    let flags: u8 = kind
+    let flags: u8 = kind_code(f.kind) | (if f.one { ONE_POSITION } else { 0 }) | more
     fs.packed.push_byte(0)
     if id is .Some(n) {
         flags |= HAS_ID
@@ -69,14 +69,14 @@ fn Features.pack_head(mut fs: Features, kind: u8, id: Option<u64>, layer: u32, s
         flags |= HAS_LAYER
         mvt.push_varint(mut fs.packed, layer.to_u64())
     }
-    if settings.minzoom is .Some(z) {
+    if f.minzoom is .Some(z) {
         flags |= HAS_MIN
         fs.packed.push_byte(z)
     }
-    if settings.maxzoom is .Some(z) {
+    if f.maxzoom is .Some(z) {
         flags |= HAS_MAX
         fs.packed.push_byte(z)
     }
-    mvt.push_varint(mut fs.packed, fs.properties.len())
+    mvt.push_varint(mut fs.packed, size)
     fs.packed.set(at, flags)
 }
