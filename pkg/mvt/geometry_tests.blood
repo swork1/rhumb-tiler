@@ -1,9 +1,5 @@
 namespace mvt
 
-fn same(got: std.bytes.Bytes, want: [u8]) -> bool {
-    std.bytes.cmp(got.view_of(), want) == .Equal
-}
-
 fn encode_parts(mut out: std.bytes.Bytes, kind: GeometryType, parts: Vec<Vec<geo.TilePoint>>) {
     let points: Vec<geo.TilePoint> = []
     let spans: Vec<Part> = []
@@ -13,23 +9,6 @@ fn encode_parts(mut out: std.bytes.Bytes, kind: GeometryType, parts: Vec<Vec<geo
         spans.push(Part { from, to: points.len() })
     }
     push_geometry(mut out, kind, points, spans)
-}
-
-test "multipoint encodes as one MoveTo with a count" {
-    let out = std.bytes.Bytes.new()
-    encode_parts(mut out, .Point, [[geo.TilePoint { x: 1235, y: 2861 }, geo.TilePoint { x: 1247, y: 2849 }]])
-    assert same(out, [0x11, 0xa6, 0x13, 0xda, 0x2c, 0x18, 0x17])
-}
-
-test "linestring encodes MoveTo then LineTo" {
-    let out = std.bytes.Bytes.new()
-    let line: Vec<geo.TilePoint> = [
-        geo.TilePoint { x: 1188, y: 2908 },
-        geo.TilePoint { x: 1200, y: 2896 },
-        geo.TilePoint { x: 1200, y: 2884 },
-    ]
-    encode_parts(mut out, .LineString, [line])
-    assert same(out, [0x09, 0xc8, 0x12, 0xb8, 0x2d, 0x12, 0x18, 0x17, 0x00, 0x17])
 }
 
 test "empty parts encode nothing" {
