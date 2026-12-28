@@ -7,5 +7,6 @@ Package {
         Dep { name: "rhumb", caps: [] },
         Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", tag: "v0.1.0", path: "reader" }, caps: [] },
     ]
-    test_deps: [Dep { name: "mvt", caps: [] }, Dep { name: "rhumb.write", caps: [.Fs] }]
+    test_caps: [.Scheduler]
+    test_deps: [Dep { name: "mvt", caps: [] }, Dep { name: "rhumb.write", caps: [.Fs, .Scheduler] }]
 }

@@ -23,7 +23,7 @@ priv enum Step {
 
 /// Starts writing where `output` says, with tiles that are `compressed` with gzip or not. Call its `check` and
 /// `clear` first.
-pub fn Writer.create(output: Output, compressed: bool) -> Writer needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+pub fn Writer.create(output: Output, compressed: bool) -> Writer needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let w = Writer { output: output.clone(), adds: false, databases: [], archives: [], maps: [], folders: [] }
     errdefer Writer.give_up(move w)
     w.take(.Start, compressed)?
@@ -31,16 +31,16 @@ pub fn Writer.create(output: Output, compressed: bool) -> Writer needs { std.sys
 }
 
 /// Stores one tile. Tiles can come in any order, but each only once.
-pub fn Writer.add_tile(mut w: Writer, id: geo.TileId, move data: Vec<u8>) needs { std.sys.Fs } fails { command.Stop } { w.take(.Add(id, move data), true)? }
+pub fn Writer.add_tile(mut w: Writer, id: geo.TileId, move data: Vec<u8>) needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } { w.take(.Add(id, move data), true)? }
 
 /// Takes out every tile but the first `count`, so that they can be stored again.
-pub fn Writer.keep_first(mut w: Writer, count: u64) needs { std.sys.Fs } fails { command.Stop } { w.take(.KeepFirst(count), true)? }
+pub fn Writer.keep_first(mut w: Writer, count: u64) needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } { w.take(.KeepFirst(count), true)? }
 
 /// Stores the metadata and saves everything. Call it once, after the last tile, and then `close`.
-pub fn Writer.finish(mut w: Writer, move rows: Vec<mbtiles.Entry>) needs { std.sys.Fs } fails { command.Stop } { w.take(.Finish(move rows), true)? }
+pub fn Writer.finish(mut w: Writer, move rows: Vec<mbtiles.Entry>) needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } { w.take(.Finish(move rows), true)? }
 
 /// Takes a step, or says what is wrong.
-priv fn Writer.take(mut w: Writer, move step: Step, compressed: bool) needs { std.sys.Fs } fails { command.Stop } {
+priv fn Writer.take(mut w: Writer, move step: Step, compressed: bool) needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } {
     let path: str = w.output.path.clone()
     try {
         if step is .Start { w.start(compressed)? }
@@ -87,7 +87,7 @@ priv fn to_archive(mut a: pmtiles.write.Writer, move step: Step) needs { std.sys
     }
 }
 
-priv fn to_map(mut m: rhumb.write.Writer, move step: Step) needs { std.sys.Fs } fails { std.sys.IoError, rhumb.Unfit } {
+priv fn to_map(mut m: rhumb.write.Writer, move step: Step) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, rhumb.Unfit } {
     match move step {
         .Start => {}
         .Add(id, data) => m.add_tile(id, data.view_of())?,

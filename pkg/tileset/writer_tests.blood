@@ -1,14 +1,14 @@
 namespace tileset
 
 /// Starts a writer, adds one tile, and gives up.
-fn start_and_give_up(output: Output, id: geo.TileId, move data: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+fn start_and_give_up(output: Output, id: geo.TileId, move data: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let w = Writer.create(output, false)?
     defer Writer.give_up(move w)
     w.add_tile(id, move data)?
 }
 
 test "give_up removes new files and new folders" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.Tasks.Deterministic } {
         let a = geo.TileId { z: 0, x: 0, y: 0 }
         for output in [at("/new.mbtiles", ""), at("/new.pmtiles", ""), at("/new.rhumb", ""), at("/new_dir", "folder")] {
             start_and_give_up(output, a, sample_tile(1))?
@@ -19,7 +19,7 @@ test "give_up removes new files and new folders" {
 }
 
 test "give_up leaves an MBTiles file that was being added to as it was" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.Tasks.Deterministic } {
         let first = geo.TileId { z: 0, x: 0, y: 0 }
         let added = geo.TileId { z: 1, x: 0, y: 0 }
         write_tileset(at("/keep.mbtiles", ""), [(first, sample_tile(1))])?

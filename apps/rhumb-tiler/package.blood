@@ -18,6 +18,6 @@ Package {
         Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
         Dep { name: "mvt", caps: [] },
         Dep { name: "summary", caps: [] },
-        Dep { name: "tileset", caps: [.Clock, .Env, .Fs, .Stdio] },
+        Dep { name: "tileset", caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio] },
     ]
 }
