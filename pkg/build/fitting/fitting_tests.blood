@@ -255,35 +255,25 @@ fn two_tiles_zoom_one(move rules: AttributeRules) -> Features {
 
 test "keeping the finished tile on a retried zoom gives the same tiles and statistics" {
     let (plain, _, _, _) = zoom_one_run(mut two_tiles_zoom_one(AttributeRules.new()), FREE.clone(), true)?
-    let limit: u64 = (plain[0].data.len() + plain[1].data.len()) / 2
-    let limits = Limits { bytes: .Some(limit), ..FREE }
-    let (kept_tiles, kept_reduced, kept_stats, kept_tries) = zoom_one_run(mut two_tiles_zoom_one(AttributeRules.new()), limits.clone(), true)?
-    let (fresh_tiles, fresh_reduced, fresh_stats, fresh_tries) = zoom_one_run(mut two_tiles_zoom_one(AttributeRules.new()), limits, false)?
-    assert kept_tries.len() == 2 && fresh_tries.len() == 2
-    assert kept_tries[1] == 1 && fresh_tries[1] == 2
-    assert same_tiles(kept_tiles, fresh_tiles)
-    assert same_reduced(kept_reduced, fresh_reduced)
-    assert kept_stats == fresh_stats
-}
-
-test "retried zoom with combined features leaves out the shortcut and keeps the same tiles and statistics" {
-    let (plain, _, _, _) = zoom_one_run(mut two_tiles_zoom_one(AttributeRules.new()), FREE.clone(), true)?
-    let limit: u64 = (plain[0].data.len() + plain[1].data.len()) / 2
-    let limits = Limits { bytes: .Some(limit), ..FREE }
-    let (_, _, _, plain_tries) = zoom_one_run(mut two_tiles_zoom_one(AttributeRules.new()), limits.clone(), true)?
-    let rules_a = AttributeRules.new()
-    rules_a.methods = [combine.Rule { name: "a", method: .Sum }]
-    let rules_b = AttributeRules.new()
-    rules_b.methods = [combine.Rule { name: "a", method: .Sum }]
-    let (kept_tiles, kept_reduced, kept_stats, kept_tries) = zoom_one_run(mut two_tiles_zoom_one(move rules_a), limits.clone(), true)?
-    let (fresh_tiles, fresh_reduced, fresh_stats, fresh_tries) = zoom_one_run(mut two_tiles_zoom_one(move rules_b), limits, false)?
-    assert kept_tries.len() == 2 && fresh_tries.len() == 2
-    // Without the sample shortcut, round 1 takes an extra draw for the overflowing tile.
-    assert kept_tries[0] == plain_tries[0] + 1
-    assert kept_tries[1] == 1 && fresh_tries[1] == 2
-    assert same_tiles(kept_tiles, fresh_tiles)
-    assert same_reduced(kept_reduced, fresh_reduced)
-    assert kept_stats == fresh_stats
+    let limits = Limits { bytes: .Some((plain[0].data.len() + plain[1].data.len()) / 2), ..FREE }
+    let plain_round_one: u64 = 0
+    for combined in [false, true] {
+        let rules_a = AttributeRules.new()
+        let rules_b = AttributeRules.new()
+        if combined {
+            rules_a.methods = [combine.Rule { name: "a", method: .Sum }]
+            rules_b.methods = [combine.Rule { name: "a", method: .Sum }]
+        }
+        let (kept_tiles, kept_reduced, kept_stats, kept_tries) = zoom_one_run(mut two_tiles_zoom_one(move rules_a), limits.clone(), true)?
+        let (fresh_tiles, fresh_reduced, fresh_stats, fresh_tries) = zoom_one_run(mut two_tiles_zoom_one(move rules_b), limits.clone(), false)?
+        assert kept_tries.len() == 2 && fresh_tries.len() == 2
+        assert kept_tries[1] == 1 && fresh_tries[1] == 2
+        assert same_tiles(kept_tiles, fresh_tiles)
+        assert same_reduced(kept_reduced, fresh_reduced)
+        assert kept_stats == fresh_stats
+        // Without the sample shortcut, round 1 takes an extra draw for the overflowing tile.
+        if combined { assert kept_tries[0] == plain_round_one + 1 } else { plain_round_one = kept_tries[0] }
+    }
 }
 
 /// Leaves tiles as they are.
