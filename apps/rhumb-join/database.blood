@@ -25,22 +25,26 @@ pub linear struct Database {
     /// For each row of the table, sorted: a number made from what it has, and which row it is. This finds rows quickly
     /// without an index, and takes little memory. Nothing if the rows have no numbers, like those of a view.
     finder: Option<Vec<(u64, i64)>>,
-    answers: Answers,
+    pub answers: Answers,
 }
 
-/// What the table said so far. Most tiles ask for the same as others.
-priv struct Answers {
+/// What the table said so far. Most tiles ask for the same as others. All cores can read this at once.
+pub struct Answers {
+    /// The names of the columns, in the order that their values are added in.
+    pub columns: Vec<str> = [],
+    /// Which column says the id of features.
+    pub id_column: Option<u64> = .None,
+    /// As in `Lookup`. Nothing without a database.
+    attribute: Option<str> = .None,
     /// The places in `rows` for everything that was asked for.
-    places: std.Map<str, Vec<u64>>,
-    rows: Vec<Vec<Option<Cell>>>,
+    places: std.Map<str, Vec<u64>> = std.Map.new(),
+    rows: Vec<Vec<Option<Cell>>> = [],
 }
 
 /// With this many answers, start over instead of using ever more memory.
 const MOST_ANSWERS: u64 = 200_000
 
-priv fn Answers.new() -> Answers { Answers { places: std.Map.new(), rows: [] } }
-
-pub fn Database.none() -> Database { Database { open: [], lookup: .None, columns: [], finder: .None, answers: Answers.new() } }
+pub fn Database.none() -> Database { Database { open: [], lookup: .None, columns: [], finder: .None, answers: Answers {} } }
 
 pub fn Database.open(lookup: Lookup) -> Database needs { std.sys.Fs } fails { command.Stop } {
     let d = Database.none()
@@ -49,6 +53,11 @@ pub fn Database.open(lookup: Lookup) -> Database needs { std.sys.Fs } fails { co
     if !lookup.file.is_valid_utf8() { fail command.unsupported("a database name that is not valid UTF-8 is") }
     d.open.push(bsqlite.Database.open(lookup.file.to_str_lossy()) catch { problem => fail stop_for(lookup, problem) })
     d.look(lookup) catch { problem => fail stop_for(lookup, problem) }
+    d.answers.attribute = .Some(lookup.attribute.clone())
+    for i in 0..d.columns.len() {
+        if d.answers.id_column is .None && lookup.id == .Some(d.columns[i].0.clone()) { d.answers.id_column = .Some(i) }
+        d.answers.columns.push(d.columns[i].0.clone())
+    }
     d
 }
 
@@ -86,26 +95,24 @@ priv fn stop_for(lookup: Lookup, problem: bsqlite.Error) -> command.Stop {
     command.Stop { status: command.BAD_DATABASE, message: "${lookup.file.to_str_lossy()}: cannot find \"${lookup.expression}\" in table \"${lookup.table}\": ${bsqlite.error_text(problem)}" }
 }
 
-/// The names of the columns, in the order that their values are added in.
-pub fn Database.columns(d: Database) -> Vec<str> { [name.clone() for (name, _) in d.columns] }
+pub fn Answers.cell(a: Answers, row: u64, column: u64) -> Option<Cell> { a.rows[row][column].clone() }
 
-/// Which column says the id of features.
-pub fn Database.id_column(d: Database) -> Option<u64> {
-    let .Some(lookup) = d.lookup else { return .None }
-    for i in 0..d.columns.len() { if lookup.id == .Some(d.columns[i].0.clone()) { return .Some(i) } }
-    .None
+pub fn Database.is_open(d: Database) -> bool { d.open.len() > 0 }
+
+/// Forgets the answers if there are too many. Call it before the tiles that are next.
+pub fn Database.make_room(mut d: Database) {
+    if d.answers.places.len() + d.answers.rows.len() <= MOST_ANSWERS { return }
+    d.answers.places = std.Map.new()
+    d.answers.rows = []
 }
-
-pub fn Database.cell(d: Database, row: u64, column: u64) -> Option<Cell> { d.answers.rows[row][column].clone() }
 
 /// Finds the rows for all features of a stored layer. After that, `rows_for` knows them.
 pub fn Database.prepare_for(mut d: Database, data: [u8], stored: mvt.StoredLayer) needs { std.sys.Fs } fails { command.Stop, mvt.Damaged } {
     if d.open.len() == 0 { return }
-    if d.answers.places.len() + d.answers.rows.len() > MOST_ANSWERS { d.answers = Answers.new() }
     let feature = mvt.StoredFeature.new()
     for message in stored.features {
         feature.read(data, message)?
-        let .Some((text, value)) = d.asked_by(data, stored, feature)? else { continue }
+        let .Some((text, value)) = d.answers.asked_by(data, stored, feature)? else { continue }
         if d.answers.places.contains(text) { continue }
         let .Some(lookup) = d.lookup.clone() else { return }
         d.ask(lookup, text, value) catch { problem => fail stop_for(lookup, problem) }
@@ -113,9 +120,9 @@ pub fn Database.prepare_for(mut d: Database, data: [u8], stored: mvt.StoredLayer
 }
 
 /// What a feature says that its rows should have, also as text. Nothing if it does not say.
-priv fn Database.asked_by(d: Database, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature) -> Option<(str, bsqlite.OwnedVal)> fails { mvt.Damaged } {
-    let .Some(lookup) = d.lookup else { return .None }
-    let name: [u8] = std.bytes.of_str(lookup.attribute)
+priv fn Answers.asked_by(a: Answers, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature) -> Option<(str, bsqlite.OwnedVal)> fails { mvt.Damaged } {
+    let .Some(attribute) = a.attribute else { return .None }
+    let name: [u8] = std.bytes.of_str(attribute)
     for t in 0..feature.tags.len() / 2 {
         let (key, value) = (feature.tags[2 * t].to_u64(), feature.tags[2 * t + 1].to_u64())
         if key >= stored.keys.len() || value >= stored.values.len() { fail mvt.Damaged {} }
@@ -137,10 +144,9 @@ priv fn whole_in(n: f64) -> Option<i64> {
 }
 
 /// The rows for a feature of a layer that was prepared.
-pub fn Database.rows_for(d: Database, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature) -> Vec<u64> fails { mvt.Damaged } {
-    if d.open.len() == 0 { return [] }
-    let .Some((text, _)) = d.asked_by(data, stored, feature)? else { return [] }
-    d.answers.places.get_cloned(text) ?? []
+pub fn Answers.rows_for(a: Answers, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature) -> Vec<u64> fails { mvt.Damaged } {
+    let .Some((text, _)) = a.asked_by(data, stored, feature)? else { return [] }
+    a.places.get_cloned(text) ?? []
 }
 
 /// The first place that has `number` or more.

@@ -24,23 +24,20 @@ fn joiner_of(args: [str], table: Table) -> Joiner fails { command.Stop } {
 }
 
 /// One tile from these, without a database.
-fn joined(mut j: Joiner, tiles: [Vec<u8>]) -> Option<std.bytes.Bytes> fails { command.Stop } {
-    provide { std.sys.MemFs } {
-        let none: Database = Database.none()
-        defer Database.close(move none)
-        j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.to_vec() }, mut none)?
-    }
+fn joined(j: Joiner, mut done: Joined, tiles: [Vec<u8>]) -> Option<std.bytes.Bytes> fails { command.Stop } {
+    j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.to_vec() }, Answers {}, mut done)?
 }
 
 test "layers with the same name become one with the finer grid" {
     let j = joiner_of([], Table.new())?
-    let .Some(tile) = joined(mut j, [tile_with("a", 10, 3, "x"), std.compress.gzip.compress(tile_with("a", 20, 5, "y")), tile_with("b", 10, 1, "z")])? else { fail command.unsupported("nothing is") }
+    let done = Joined {}
+    let .Some(tile) = joined(j, mut done, [tile_with("a", 10, 3, "x"), std.compress.gzip.compress(tile_with("a", 20, 5, "y")), tile_with("b", 10, 1, "z")])? else { fail command.unsupported("nothing is") }
     let layers: Vec<mvt.StoredLayer> = mvt.read_layers(tile.view_of())?
     assert layers.len() == 2 && layers[0].extent == 20 && layers[0].features.len() == 2
     let f = mvt.StoredFeature.new()
     f.read(tile.view_of(), layers[0].features[0])?
     assert f.id == .Some(7) && f.steps[0].x == 6 && f.steps[0].y == 2
-    assert j.layers.len() == 2 && j.layers[0].about.kinds.total() == 2
+    assert done.layers.len() == 2 && done.layers[0].about.kinds.total() == 2
 }
 
 test "rows of the table go to the features with their key" {
@@ -48,25 +45,29 @@ test "rows of the table go to the features with their key" {
     t.columns = ["k", "new"]
     t.add_row([csv.Field { text: "x", quoted: false }, csv.Field { text: "5", quoted: false }], false)
     let j = joiner_of(["-i", "-x", "k"], t)?
-    assert joined(mut j, [tile_with("a", 10, 3, "y")])? is .None
-    assert joined(mut j, [tile_with("a", 10, 3, "x")])? is .Some(_)
-    let seen: Vec<str> = [a.name.clone() for a in j.layers[0].about.attributes if a.seen]
+    let done = Joined {}
+    assert joined(j, mut done, [tile_with("a", 10, 3, "y")])? is .None
+    assert joined(j, mut done, [tile_with("a", 10, 3, "x")])? is .Some(_)
+    let seen: Vec<str> = [a.name.clone() for a in done.layers[0].about.attributes if a.seen]
     assert seen == ["new"]
 }
 
 test "a filter sees attributes that are left out" {
     let j = joiner_of(["-X", "-j", "{\"a\":[\"==\",\"k\",\"x\"]}"], Table.new())?
-    assert joined(mut j, [tile_with("a", 10, 3, "x")])? is .Some(_)
-    assert joined(mut j, [tile_with("a", 10, 3, "y")])? is .None
+    let done = Joined {}
+    assert joined(j, mut done, [tile_with("a", 10, 3, "x")])? is .Some(_)
+    assert joined(j, mut done, [tile_with("a", 10, 3, "y")])? is .None
 }
 
 test "a filter sees the type of the feature, whatever its attributes say" {
     let j = joiner_of(["-j", "{\"a\":[\"==\",\"$$type\",\"Point\"]}"], Table.new())?
-    assert joined(mut j, [tile_naming("$$type", "a", 10, 3, "x")])? is .Some(_)
+    let done = Joined {}
+    assert joined(j, mut done, [tile_naming("$$type", "a", 10, 3, "x")])? is .Some(_)
 }
 
 test "damaged tiles stop" {
     let j = joiner_of([], Table.new())?
+    let done = Joined {}
     let tile: Vec<u8> = tile_with("a", 10, 3, "x")
-    assert (try joined(mut j, [tile[0..tile.len() - 2].to_vec()])) is .Err(_)
+    assert (try joined(j, mut done, [tile[0..tile.len() - 2].to_vec()])) is .Err(_)
 }

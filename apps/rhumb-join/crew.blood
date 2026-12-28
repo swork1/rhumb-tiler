@@ -1,0 +1,103 @@
+/// Putting several tiles together at once on all processor cores. The tiles come out in the order that they went in, so
+/// the result does not depend on how many cores there are.
+namespace rhumb_join
+
+pub struct Crew {
+    workers: Vec<Worker>,
+    /// How many tiles to take on at once, unless they have too many bytes before that.
+    most: u64,
+}
+
+/// Does a part of the tiles that are taken on, and keeps count of what is in them.
+priv struct Worker {
+    joined: Joined = Joined {},
+    packer: mvt.Packer = mvt.Packer.new(),
+    todo: Vec<Stack> = [],
+    /// What came of them, up to the first one that has something wrong with it. Those without features are left out.
+    done: Vec<(geo.TileId, Vec<u8>)> = [],
+    stopped: Option<command.Stop> = .None,
+}
+
+const TILES_FOR_EACH: u64 = 32
+const BYTES_FOR_EACH: u64 = 2_097_152
+
+/// With one core, one tile is done at a time.
+pub fn Crew.new() -> Crew needs { std.tasks.Tasks } {
+    let cores: u64 = std.tasks.Tasks.width()
+    // More parts than cores, because some cores are slower than others.
+    let workers: Vec<Worker> = [Worker {} for _ in 0..if cores == 1 { 1 } else { cores * 2 }]
+    Crew { workers, most: if cores == 1 { 1 } else { cores * TILES_FOR_EACH } }
+}
+
+/// Puts the next few tiles from `sources` together. Returns whether there were any left.
+pub fn Crew.go_on(mut c: Crew, joiner: Joiner, o: Options, mut sources: Sources, mut database: Database) -> bool needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } {
+    let stacks: Vec<Stack> = []
+    let bytes: u64 = 0
+    while stacks.len() < c.most && bytes < c.workers.len() / 2 * BYTES_FOR_EACH + 1 {
+        let .Some(stack) = sources.next()? else { break }
+        if stack.at.z < o.minzoom || stack.at.z > o.maxzoom { continue }
+        bytes += stack.size()
+        stacks.push(move stack)
+    }
+    if stacks.len() == 0 { return false }
+    if database.is_open() {
+        database.make_room()
+        for stack in mut stacks { joiner.look_up(mut stack, mut database)? }
+    }
+    c.share_out(move stacks, bytes)
+    let compress: bool = o.compress
+    std.tasks.par_for_chunks_mut(mut c.workers[..], 1, |_: u64, mut some: [Worker]| -> () { for w in mut some { w.work(joiner, database.answers, compress) } })
+    true
+}
+
+/// How many bytes a tile has in all tilesets, and a few more so that empty ones count too.
+priv fn Stack.size(s: Stack) -> u64 {
+    let bytes: u64 = 100
+    for t in s.tiles { bytes += t.len() }
+    bytes
+}
+
+/// Gives each worker about as many bytes, in order.
+priv fn Crew.share_out(mut c: Crew, move stacks: Vec<Stack>, bytes: u64) {
+    for w in mut c.workers {
+        w.todo.clear()
+        w.done.clear()
+    }
+    let before: u64 = 0
+    for stack in move stacks {
+        let size: u64 = stack.size()
+        c.workers[before * c.workers.len() / bytes].todo.push(move stack)
+        before += size
+    }
+}
+
+priv fn Worker.work(mut w: Worker, joiner: Joiner, answers: Answers, compress: bool) {
+    for stack in w.todo {
+        let made: Option<std.bytes.Bytes> = joiner.join(stack, answers, mut w.joined) catch {
+            stop => {
+                w.stopped = .Some(stop)
+                return
+            }
+        }
+        let .Some(tile) = made else { continue }
+        w.done.push((stack.at, if compress { w.packer.pack(tile.view_of()) } else { tile.into_vec() }))
+    }
+}
+
+/// Hands over the tiles in order. If one has something wrong with it, those before it still come.
+pub fn Crew.take(mut c: Crew) -> (Vec<(geo.TileId, Vec<u8>)>, Option<command.Stop>) {
+    let out: Vec<(geo.TileId, Vec<u8>)> = []
+    for w in mut c.workers {
+        out.append_move(std.mem.take(mut w.done))
+        if w.stopped is .Some(stop) { return (out, .Some(command.Stop { status: stop.status, message: stop.message.clone() })) }
+    }
+    (out, .None)
+}
+
+/// What is in all of the tiles.
+pub fn Crew.finish(move c: Crew, joiner: Joiner) -> Joined {
+    let Crew { workers, .. } = move c
+    let all = Joined {}
+    for w in workers { all.add_all(w.joined, joiner.room) }
+    all
+}

@@ -5,7 +5,7 @@ namespace rhumb_join
 const LARGEST_TILE: u64 = 500_000
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         try {
             run(std.os.args_bytes())?
             0
@@ -15,7 +15,7 @@ pub fn main() -> u8 {
     }
 }
 
-fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let o: Options = parse_options(args)?
     let chosen: Option<filter.Filter> = o.parsed_filter()?
     let table = if o.table is .Some(file) { Table.read(file, o.attributes.skip_empty)? } else { Table.new() }
@@ -36,19 +36,20 @@ fn run(args: [std.bytes.Bytes]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
 }
 
 /// Writes every tile, and then the metadata.
-priv fn write_tileset(o: Options, move joiner: Joiner, mut sources: Sources, mut database: Database, words: [str], mut w: tileset.Writer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
-    let j = move joiner
-    let packer = mvt.Packer.new()
-    while sources.next()? is .Some(stack) {
-        if stack.at.z < o.minzoom || stack.at.z > o.maxzoom { continue }
-        let .Some(tile) = j.join(stack, mut database)? else { continue }
-        let data: Vec<u8> = if o.compress { packer.pack(tile.view_of()) } else { tile.into_vec() }
-        if data.len() > LARGEST_TILE && !o.any_size {
-            tell("Tile ${stack.at.z}/${stack.at.x}/${stack.at.y} size is ${data.len()}, >$LARGEST_TILE. Skipping this tile. You can use --no-tile-size-limit to keep it.")
-            continue
+priv fn write_tileset(o: Options, joiner: Joiner, mut sources: Sources, mut database: Database, words: [str], mut w: tileset.Writer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
+    let crew = Crew.new()
+    while crew.go_on(joiner, o, mut sources, mut database)? {
+        let (tiles, problem) = crew.take()
+        for (at, data) in move tiles {
+            if data.len() > LARGEST_TILE && !o.any_size {
+                tell("Tile ${at.z}/${at.x}/${at.y} size is ${data.len()}, >$LARGEST_TILE. Skipping this tile. You can use --no-tile-size-limit to keep it.")
+                continue
+            }
+            w.add_tile(at, move data)?
         }
-        w.add_tile(stack.at, move data)?
+        if problem is .Some(stop) { fail command.Stop { status: stop.status, message: stop.message.clone() } }
     }
+    let j: Joined = Crew.finish(move crew, joiner)
     let said: Said = gather(sources.metadata()?, o.maxzoom, !o.overzooms)
     for note in said.notes { tell(note) }
     if j.unknown > 0 { tell("Left out ${j.unknown} features that are not points, lines or polygons.") }
