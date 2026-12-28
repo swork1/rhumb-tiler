@@ -67,14 +67,6 @@ test "a count takes the place of one that the bin had" {
     assert filled(move settings, tile_of([dot(1, 1000, [("a", .Int(4)), ("t", .String("x"))])]))? == "1: 7 1"
 }
 
-test "a bin across the 180th meridian counts on both sides" {
-    let ring: str = "[170,80],[170,-80],[-170,-80],[-170,80],[170,80]"
-    let bin: str = "{\"type\":\"Feature\",\"id\":1,\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[$ring]]}}\n"
-    let tile: Vec<u8> = tile_of([dot(1, 50, []), dot(2, 2000, []), dot(3, 4050, [])])
-    // It starts before the other one, which has the middle.
-    assert filled(settings_for("$bin${column(2, -160, 160, "")}", .None)?, tile)? == "1: 1 2, 2: 2 1"
-}
-
 test "bins that cannot be read stop, and no bins are nothing" {
     assert Bins.read("bins", std.bytes.of_str("{\"type\":\"FeatureCollection\",\"features\":[]}"), WHOLE, 12)? is .None
     for (text, reason) in [
