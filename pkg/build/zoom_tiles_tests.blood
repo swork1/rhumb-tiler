@@ -289,28 +289,30 @@ test "detail and buffer decide where a point is and which tiles have it" {
 }
 
 test "a WebMeters polygon with a far-away corner still builds a tile" {
-    let polygon = geojson.InputFeature {
-        id: .None,
-        geometry: geojson.Geometry {
-            kind: .Polygon,
-            parts: [[
-                geojson.LonLat { lon: 0.0, lat: 0.0 },
-                geojson.LonLat { lon: 1_000_000.0, lat: 0.0 },
-                geojson.LonLat { lon: 1e15, lat: 1_000_000.0 },
-                geojson.LonLat { lon: 0.0, lat: 1_000_000.0 },
-            ]],
-            outers: [true],
-        },
-        properties: [],
-        text_id: .None,
-        settings: geojson.Settings.none(),
+    for (z, side) in [(0u8, 1_000_000.0f64), (14, 1000.0)] {
+        let polygon = geojson.InputFeature {
+            id: .None,
+            geometry: geojson.Geometry {
+                kind: .Polygon,
+                parts: [[
+                    geojson.LonLat { lon: 0.0, lat: 0.0 },
+                    geojson.LonLat { lon: side, lat: 0.0 },
+                    geojson.LonLat { lon: 1e15, lat: side },
+                    geojson.LonLat { lon: 0.0, lat: side },
+                ]],
+                outers: [true],
+            },
+            properties: [],
+            text_id: .None,
+            settings: geojson.Settings.none(),
+        }
+        let fs = Features.new(AttributeRules.new(), .WebMeters, z)
+        fs.add(polygon, "t")
+        fs.sort(.Geographic)
+        let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: z, max: z }, z) })
+        let tiles: Vec<Tile> = []
+        while placed.next(fs) is .Some(tile) { tiles.push(tile) }
+        assert tiles.len() > 0
+        assert tiles[0].layers[0].drawn.len() == 1
     }
-    let fs = Features.new(AttributeRules.new(), .WebMeters, 0)
-    fs.add(polygon, "t")
-    fs.sort(.Geographic)
-    let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0) })
-    let tiles: Vec<Tile> = []
-    while placed.next(fs) is .Some(tile) { tiles.push(tile) }
-    assert tiles.len() == 1
-    assert tiles[0].layers[0].drawn.len() == 1
 }

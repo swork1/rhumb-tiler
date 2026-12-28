@@ -60,8 +60,9 @@ pub enum Projection {
 /// Radius of the web map's globe, in meters.
 const RADIUS: f64 = 6378137.0
 
-/// Farthest position from the edge of the world, so that products of distances between positions stay in range.
-const FARTHEST: f64 = 281474976710656.0
+/// Farthest position (2^32 + 2^30, a quarter of the world past its edge). Two positions stay less
+/// than 2^33.4 apart, leaving room for both `repair.furthest` and `simplify.Way.along`.
+const FARTHEST: f64 = 5_368_709_120.0
 
 /// The place of an input position on the world grid.
 pub fn Projection.place(p: Projection, x: f64, y: f64) -> WorldPoint {
