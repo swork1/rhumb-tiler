@@ -96,3 +96,23 @@ test "numbers and lengths that are too large are damage" {
     assert (try read_layers([0x1b])) is .Err(_)
     assert (try read_layers([0x00, 1])) is .Err(_)
 }
+
+test "read_layers_without_encoded matches read_layers and leaves encoded empty" {
+    let bytes = sample()
+    let tile: [u8] = bytes.view_of()
+    let full: Vec<StoredLayer> = read_layers(tile)?
+    let lite: Vec<StoredLayer> = read_layers_without_encoded(tile)?
+    assert full.len() == 1 && lite.len() == 1
+    assert full[0].encoded.len() == 7
+    assert lite[0].encoded.len() == 0
+    assert lite[0].name == full[0].name
+    assert lite[0].version == full[0].version && lite[0].extent == full[0].extent
+    assert lite[0].keys == full[0].keys && lite[0].features == full[0].features
+    assert lite[0].values.len() == full[0].values.len()
+    let v = lite[0].values
+    assert v[0] is .Text(at) && tile[at.from..at.to] == b"A"
+    assert v[1] is .Int(5) && v[2] is .Int(-5) && v[3] is .Uint(18446744073709551615)
+    assert v[4] is .Number(half) && half == 0.5
+    assert v[5] is .Number(tenth) && tenth == 0.1
+    assert v[6] is .Bool(true)
+}

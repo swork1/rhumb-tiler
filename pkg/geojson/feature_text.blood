@@ -158,21 +158,36 @@ priv fn push_list<P: Places>(mut out: std.bytes.Bytes, mut places: P, steps: [mv
 }
 
 priv fn push_lines<P: Places>(mut out: std.bytes.Bytes, mut places: P, steps: [mvt.Step]) {
-    let starts: Vec<u64> = []
-    for i in 0..steps.len() {
-        if steps[i].action == .Move { starts.push(i) }
+    let moves: u64 = 0
+    for s in steps {
+        if s.action == .Move {
+            moves += 1
+            if moves == 2 { break }
+        }
     }
-    if starts.len() < 2 {
+    if moves < 2 {
         out.push_str(" \"type\": \"LineString\", \"coordinates\": ")
         push_list(mut out, mut places, steps)
         return
     }
     out.push_str(" \"type\": \"MultiLineString\", \"coordinates\": [")
-    for i in 0..starts.len() {
-        out.push_str(if i > 0 { ", " } else { " " })
-        let from: u64 = if i > 0 { starts[i] } else { 0 }
-        push_list(mut out, mut places, steps[from..if i + 1 < starts.len() { starts[i + 1] } else { steps.len() }])
+    let from: u64 = 0
+    let seen_move: bool = false
+    let first: bool = true
+    for i in 0..steps.len() {
+        if steps[i].action == .Move {
+            if seen_move {
+                out.push_str(if first { " " } else { ", " })
+                first = false
+                push_list(mut out, mut places, steps[from..i])
+                from = i
+            } else {
+                seen_move = true
+            }
+        }
     }
+    out.push_str(", ")
+    push_list(mut out, mut places, steps[from..steps.len()])
     out.push_str(" ]")
 }
 

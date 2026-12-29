@@ -47,16 +47,25 @@ pub enum Action { Move, Line, Close }
 
 /// The layers of an unpacked tile.
 pub fn read_layers(tile: [u8]) -> Vec<StoredLayer> fails { Damaged } {
+    read_layers_with(tile, true)?
+}
+
+/// The layers of an unpacked tile, without keeping the raw encoded value spans.
+pub fn read_layers_without_encoded(tile: [u8]) -> Vec<StoredLayer> fails { Damaged } {
+    read_layers_with(tile, false)?
+}
+
+priv fn read_layers_with(tile: [u8], keep_encoded: bool) -> Vec<StoredLayer> fails { Damaged } {
     let layers: Vec<StoredLayer> = []
     let at: u64 = 0
     while at < tile.len() {
         let field: Field = read_field(tile, mut at, tile.len())?
-        if field.number == 3 { layers.push(read_layer(tile, field.span()?)?) }
+        if field.number == 3 { layers.push(read_layer(tile, field.span()?, keep_encoded)?) }
     }
     layers
 }
 
-priv fn read_layer(tile: [u8], message: Span) -> StoredLayer fails { Damaged } {
+priv fn read_layer(tile: [u8], message: Span, keep_encoded: bool) -> StoredLayer fails { Damaged } {
     let layer = StoredLayer { name: Span { from: 0, to: 0 }, version: 0, extent: 0, keys: [], values: [], encoded: [], features: [] }
     let at: u64 = message.from
     while at < message.to {
@@ -66,8 +75,9 @@ priv fn read_layer(tile: [u8], message: Span) -> StoredLayer fails { Damaged } {
             2 => layer.features.push(field.span()?),
             3 => layer.keys.push(field.span()?),
             4 => {
-                layer.values.push(read_value(tile, field.span()?)?)
-                layer.encoded.push(field.span()?)
+                let span: Span = field.span()?
+                layer.values.push(read_value(tile, span)?)
+                if keep_encoded { layer.encoded.push(span) }
             }
             5 => layer.extent = field.small()?,
             15 => layer.version = field.small()?,

@@ -127,9 +127,16 @@ fn push_metadata(mut out: std.bytes.Bytes, rows: [mbtiles.Entry], hidden: [std.b
     out.push_str("\n}, \"features\": [\n")
 }
 
+/// Largest text buffer capacity kept between writes, in bytes.
+const KEEP_TEXT: u64 = 262_144
+
+fn reset_text(mut p: Printer) {
+    if p.text.cap() > KEEP_TEXT { p.text = std.bytes.Bytes.new() } else { p.text.clear() }
+}
+
 fn write_out(mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
     std.sys.Stdio.write_out(p.text.view_of()) catch {
         std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_WRITE, message: "$path: ${kind.message()}" }
     }
-    p.text.clear()
+    reset_text(mut p)
 }
