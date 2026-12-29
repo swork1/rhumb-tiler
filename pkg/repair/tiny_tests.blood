@@ -78,3 +78,21 @@ test "area is measured from the first point" {
     back.points.reverse()
     assert area_of(back.points.view_of()) == -250000.0
 }
+
+test "a speck adds up like any tiny ring" {
+    let small: Vec<Ring> = [box_ring(500, 700, 60, true)]
+    let hole: Vec<Ring> = [box_ring(500, 700, 60, false)]
+    let line: Vec<Ring> = [Ring { points: [geo.WorldPoint { x: 1, y: 1 }, geo.WorldPoint { x: 9, y: 9 }], outer: true }]
+    assert speck_of(hole, 100.0) is .Some(_) && speck_of(line, 100.0) is .Some(_) && speck_of(small, 100.0) is .Some(_)
+    let (one, two): (f64, f64) = (0.0, 0.0)
+    for rings in [small.clone(), small.clone(), hole, line, small.clone(), small.clone()] {
+        let .Some(speck) = speck_of(rings, 100.0) else { continue }
+        let reduced: Reduced = reduce_tiny(rings, 100.0, mut one)
+        one = reduced.accum
+        let ring: Option<Ring> = add_speck(speck, 100.0, mut two)
+        assert one == two && reduced.reduced == speck.counts() && !reduced.still
+        assert (ring is .Some(_)) == (reduced.rings.len() == 1)
+        if ring is .Some(r) { assert r.points == reduced.rings[0].points }
+    }
+    assert speck_of(small, 50.0) is .None && speck_of([], 50.0) is .None
+}

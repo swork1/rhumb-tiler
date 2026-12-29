@@ -1,0 +1,24 @@
+namespace build
+
+/// What sorting gives for features in these tiles, one after the other, and whether that is in order.
+fn sorted(tiles: Vec<u64>, turned: bool) -> (Vec<(u64, u32)>, bool) {
+    let l = Looks.new(true)
+    for i in 0..tiles.len() { l.add(tiles[i], if turned { (tiles.len() - i).to_u32() } else { i.to_u32() }) }
+    l.sort()
+    let out: Vec<(u64, u32)> = [(s.tile, s.rank) for s in l.seen]
+    let ordered: bool = true
+    for i in 1..out.len() { if out[i - 1].0 > out[i].0 || (out[i - 1].0 == out[i].0 && out[i - 1].1 > out[i].1) { ordered = false } }
+    (out, ordered)
+}
+
+test "looks are sorted by tile and then in geographic order" {
+    // Long runs in a few tiles, a tile for each, runs that go backward, and none or one.
+    let long: Vec<u64> = [i / 50 * 7 % 5 for i in 0..1000]
+    let short: Vec<u64> = [i * 7 % 11 for i in 0..1000]
+    for tiles in [long, short, [], [3]] {
+        for turned in [false, true] {
+            let (out, ordered) = sorted(tiles, turned)
+            assert ordered && out.len() == tiles.len()
+        }
+    }
+}
