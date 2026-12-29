@@ -1,0 +1,24 @@
+namespace simplify
+
+test "only places with different ways are meetings, however many places there are" {
+    // Room for a few, so that it has to grow. Place 0 is one like any other.
+    let p = Passes.new(3)
+    for round in 0..3 {
+        for i in 0..5000 {
+            let way: u64 = if i % 3 == 0 { i + round } else { i }
+            p.add(i, mix(i), way)
+        }
+    }
+    let found: Vec<u64> = p.meetings()
+    found.sort_unstable_by(|a, b| a.cmp(b))
+    assert found == [i for i in 0..5000 if i % 3 == 0]
+}
+
+test "a way that looks like a mark is still a way" {
+    let p = Passes.new(1)
+    p.add(5, mix(5), FREE)
+    p.add(5, mix(5), FREE)
+    assert p.meetings().len() == 0
+    p.add(5, mix(5), 1)
+    assert p.meetings() == [5]
+}
