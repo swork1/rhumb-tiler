@@ -47,5 +47,5 @@ priv fn PointPlacer.thin(mut p: PointPlacer, features: Features, rank: u32, laye
         }
         p.thinner.keep(p.latest)
     }
-    p.inner.note(features.items[rank.to_u64()].key)
+    p.inner.note(features.keys[rank.to_u64()])
 }

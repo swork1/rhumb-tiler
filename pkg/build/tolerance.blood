@@ -36,8 +36,8 @@ priv fn Features.find_nodes(fs: Features) -> simplify.Nodes {
     let lines = clip.Pieces.new()
     let rings: Vec<repair.Ring> = []
     for first in [true, false] {
-        for item in fs.items {
-            let head: Head = fs.head(item.at)
+        for at in fs.starts {
+            let head: Head = fs.head(at)
             if head.kind() == .LineString {
                 fs.read_lines(head, mut lines)
                 for l in 0..lines.len() { if first { search.count(lines.points_of(l)) } else { search.visit(lines.points_of(l), false) } }

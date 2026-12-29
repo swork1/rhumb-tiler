@@ -46,11 +46,12 @@ priv fn ZoomTiles.point_areas(t: ZoomTiles, tile: u64, features: Features) -> Ve
     let out: Vec<(u32, u64)> = []
     let before: u64 = 0
     for rank in t.looks.ranks_in(tile) {
-        let item: Item = features.items[rank.to_u64()]
-        let head: Head = features.head(item.at)
+        let place: u64 = rank.to_u64()
+        let key: u64 = features.keys[place]
+        let head: Head = features.head(features.starts[place])
         if head.kind() != .Point || t.passes_over(rank, head) { continue }
-        out.push((rank, point_area(item.key, before)))
-        before = item.key
+        out.push((rank, point_area(key, before)))
+        before = key
     }
     out
 }

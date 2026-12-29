@@ -13,8 +13,8 @@ pub fn Features.is_too_wide_at(fs: Features, z: u8, maxzoom: u8) -> bool {
     // Zoom 0 cuts everything to less than this.
     if most >= 2 * geo.TILE_SPAN { return false }
     let shape = Shape.new()
-    for item in fs.items {
-        let head: Head = fs.head(item.at)
+    for at in fs.starts {
+        let head: Head = fs.head(at)
         if z < head.zooms.min || z > head.zooms.max { continue }
         shape.read(fs, head)
         if shape.points.len() > 0 && fs.width_of(shape.points.view_of()) > most { return true }

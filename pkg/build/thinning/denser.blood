@@ -14,8 +14,8 @@ fn Features.thin_denser(mut fs: Features, ranks: Vec<u64>, thinning: Thinning) {
     let gaps: Vec<(u64, u64)> = []
     let before: u64 = 0
     for rank in ranks {
-        gaps.push((fs.items[rank].key - before, rank))
-        before = fs.items[rank].key
+        gaps.push((fs.keys[rank] - before, rank))
+        before = fs.keys[rank]
     }
     // Those with the same gap stay in order.
     gaps.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => b.0.cmp(a.0) }

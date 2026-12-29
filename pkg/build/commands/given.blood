@@ -38,11 +38,12 @@ fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -
     let standings = Standings.new(features, t.z)
     let places = geojson.InWorld.whole(features.projection)
     for rank in t.looks.ranks_in(tile) {
-        let item: Item = features.items[rank.to_u64()]
-        let head: Head = features.head(item.at)
+        let place: u64 = rank.to_u64()
+        let key: u64 = features.keys[place]
+        let head: Head = features.head(features.starts[place])
         if t.passes_over(rank, head) { continue }
         // Even one that the tile has nothing of can be the first of its layer.
-        let dropped: bool = standings.next(head.layer.to_u64(), item.key, features.lowest_of(rank)) == .ThinnedOut
+        let dropped: bool = standings.next(head.layer.to_u64(), key, features.lowest_of(rank)) == .ThinnedOut
         let parts: Vec<repair.Ring> = t.cuts.raw.find(tile, rank)
         if features.grid.share == .Once && head.kind() != .Point { parts = without_repeats(parts, head.kind()) }
         if parts.len() == 0 { continue }
@@ -51,7 +52,7 @@ fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -
         out.push_str(", \"tippecanoe\": { \"layer\": ")
         mvt.push_quoted(mut out, std.bytes.of_str(features.layers[features.places[head.layer.to_u64()].to_u64()].name))
         out.push_str(if dropped { ", \"dropped\": true" } else { ", \"dropped\": false" })
-        if features.uses_places() { push_number(mut out, "index", "${item.key}") }
+        if features.uses_places() { push_number(mut out, "index", "$key") }
         push_number(mut out, "sequence", "${features.came_at(rank)}")
         push_number(mut out, "extent", "${features.extent_of(rank)}")
         out.push_str(" }, \"properties\": {")

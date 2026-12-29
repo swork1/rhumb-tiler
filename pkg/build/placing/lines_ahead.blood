@@ -36,7 +36,7 @@ const LINE_POINTS_AT_ONCE: u64 = 20_000
 const LINE_POINTS_IN_BATCH: u64 = 2_000_000
 
 fn LinesAhead.new(features: Features, z: u8, thins: bool) -> LinesAhead needs { std.tasks.Tasks } {
-    let each: u64 = std.num.max(features.line_points / std.num.max(features.items.len(), 1), 1)
+    let each: u64 = std.num.max(features.line_points / std.num.max(features.starts.len(), 1), 1)
     let group: u64 = std.num.clamp(LINE_POINTS_AT_ONCE / each, 1, 256)
     let cores: u64 = std.tasks.Tasks.width()
     let batch: u64 = if cores == 1 { group } else { std.num.clamp(LINE_POINTS_IN_BATCH / each, cores * 2, 65_536) }
@@ -63,8 +63,8 @@ priv fn LinesAhead.fill(mut a: LinesAhead, mut lines: Lines, mut seen: Looks, fe
     a.placed = 0
     a.looked = 0
     let batch: Vec<ToCut> = []
-    while a.next < features.items.len() && batch.len() < a.batch {
-        let head: Head = features.head(features.items[a.next].at)
+    while a.next < features.starts.len() && batch.len() < a.batch {
+        let head: Head = features.head(features.starts[a.next])
         if head.kind() == .LineString && lines.z <= head.zooms.max {
             batch.push(ToCut { head, rank: a.next.to_u32(), layer: features.places[head.layer.to_u64()], over: lines.z < head.zooms.min || filtered.leaves_out(a.next) })
         }

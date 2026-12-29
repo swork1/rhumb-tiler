@@ -13,10 +13,10 @@ fn Features.measure(mut fs: Features) {
 /// theirs depends on the tile. As in Tippecanoe, a polygon with holes that are bigger than it is has an
 /// area below 0.
 fn Features.areas(fs: Features) -> Vec<i64> {
-    let areas: Vec<i64> = Vec.with_capacity(fs.items.len())
+    let areas: Vec<i64> = Vec.with_capacity(fs.starts.len())
     let shape = Shape.new()
-    for item in fs.items {
-        let head: Head = fs.head(item.at)
+    for at in fs.starts {
+        let head: Head = fs.head(at)
         let area: f64 = 0.0
         if head.kind() == .Polygon {
             fs.read_polygons(head, mut shape.rings)

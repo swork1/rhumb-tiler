@@ -109,9 +109,10 @@ priv fn Features.out_of_groups(fs: Features, groups: Vec<Vec<Arranged>>, members
 /// The geographic order of the features at two ranks. As in Tippecanoe, ones at the same place are only equal
 /// if tiles cluster features, or drop or merge them when they are too big. Otherwise the one that came first stays first.
 priv fn Features.compare_places(fs: Features, a: u32, b: u32) -> std.Ordering {
-    let one: u64 = fs.items[a.to_u64()].key
-    let two: u64 = fs.items[b.to_u64()].key
-    if !fs.uses_places() || (one == 0 && two == 0) { a.cmp(b) } else { one.cmp(two) }
+    if !fs.uses_places() { return a.cmp(b) }
+    let one: u64 = fs.keys[a.to_u64()]
+    let two: u64 = fs.keys[b.to_u64()]
+    if one == 0 && two == 0 { a.cmp(b) } else { one.cmp(two) }
 }
 
 /// The order of two shapes at the same place: that of their first points that differ, by y and then x.

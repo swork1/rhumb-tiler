@@ -22,8 +22,8 @@ pub struct BadCommand {
     pub problem: str,
 }
 
-/// Sets the commands. Call this after `sort`. The metadata then describes what the commands give back, and
-/// not the input.
+/// Sets the commands. Call this after adding features. The metadata then describes what the commands give back,
+/// and not the input.
 pub fn Features.change_with(mut fs: Features, move commands: Commands) {
     fs.commands = move commands
     if !fs.runs_commands() { return }

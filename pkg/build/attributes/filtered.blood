@@ -36,8 +36,8 @@ fn Features.filter_at(fs: Features, z: u8) -> Filtered {
     if fs.steady is .Some(f) { return f.clone() }
     let names: Vec<Vec<Option<u64>>> = fs.filter_names()
     let hidden: Vec<u64> = []
-    for rank in 0..fs.items.len() {
-        let head: Head = fs.head(fs.items[rank].at)
+    for rank in 0..fs.starts.len() {
+        let head: Head = fs.head(fs.starts[rank])
         let place: u64 = fs.places[head.layer.to_u64()].to_u64()
         out.left_out.push(!fs.passes(head, z, names[place], fs.layers[place].name, mut hidden))
         for name in hidden { if names[place][name] is .Some(number) { out.hidden.push(Hidden { rank: rank.to_u32(), number }) } }

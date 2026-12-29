@@ -31,7 +31,24 @@ pub struct ZoomTiles {
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles needs { std.tasks.Tasks } {
     let grids: Grids = features.grids_at(z, range.max)
     features.forget_input_order()
+    features.forget_unused(range, z)
     if features.commands.before is .Some(_) { cut_features(features, z, grids) } else { place_on(mut features, range, z, grids) }
+}
+
+/// Releases `keys` and `lowest` once no remaining zoom thins features and no option reads them.
+priv fn Features.forget_unused(mut fs: Features, range: ZoomRange, z: u8) {
+    if fs.thins_at(z) || fs.commands.before is .Some(_) || fs.depth.most is .Some(_) || fs.uses_places() || fs.rules.combines() || fs.style.arrangement.merges { return }
+    let freed: bool = false
+    if fs.keys.len() > 0 {
+        fs.keys = []
+        freed = true
+    }
+    if fs.lowest.len() > 0 && (fs.filter is .None || fs.steady is .Some(_)) {
+        if fs.has_zooms { fs.thinned_missing = fs.missing(range).thinned_out }
+        fs.lowest = []
+        freed = true
+    }
+    if freed && fs.starts.len() > MANY_FEATURES { let _ = std.mem.trim_heap() }
 }
 
 /// From about here on, features take most of the memory.
@@ -39,11 +56,13 @@ const MANY_FEATURES: u64 = 1_000_000
 
 /// The same on these grids.
 fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> ZoomTiles needs { std.tasks.Tasks } {
-    let placements = Placements.for_features(features.items.len())
+    let count: u64 = features.starts.len()
+    let compact: bool = features.only_points && grids.drawn <= 14 && features.grid.only is .None && features.grid.share == .Part
+    let placements: Placements = if features.only_points { Placements.for_points(count, compact) } else { Placements.for_features(count) }
     let stairs: bool = features.style.stairs && z < range.max
     let tolerance: Option<f64> = features.tolerance.at(z, range)
     // Most features are in one tile. Growing these lists would hold them twice for a moment.
-    let most: u64 = features.items.len() + features.items.len() / 4
+    let most: u64 = count + count / 4
     let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.style.arrangement.merges || features.depth.most is .Some(_))
     looks.strays = features.gaps.wanted
     if looks.wanted { looks.seen.reserve(most) }
@@ -67,13 +86,13 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     let ahead = LinesAhead.new(features, z, thins)
     if thins { for l in polygons.undrawn { if !features.starts_itself(l.rank) { p.thinner.look(l) } } }
     polygons.undrawn = []
-    for i in 0..features.items.len() {
+    for i in 0..count {
         let rank: u32 = i.to_u32()
-        if p.inner.leaves_out(features.items[i].key) && features.is_thinned(rank, z) {
+        if thins && p.inner.leaves_out(features.keys[i]) && features.is_thinned(rank, z) {
             p.thinner.thinned_out += 1
             continue
         }
-        let head: Head = features.head(features.items[i].at)
+        let head: Head = features.head(features.starts[i])
         p.latest.clear()
         if head.kind() == .Polygon {
             while next_polygon < from_polygons.len() && from_polygons[next_polygon].rank == rank {
@@ -97,7 +116,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     if ahead.goes_on { goes_on = true }
     placements.sort()
     // Lists that grew left holes behind, which would stay with the program. With few features they are small.
-    if features.items.len() > MANY_FEATURES { let _ = std.mem.trim_heap() }
+    if count > MANY_FEATURES { let _ = std.mem.trim_heap() }
     if thins { p.thinner.finish(mut placements, mut features, z) }
     looks.sort()
     features.find_gaps(looks, z)
@@ -114,10 +133,10 @@ priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<
     let cores: u64 = std.tasks.Tasks.width()
     // Few enough that what they are cut to stays small, but enough that no core has to wait for long.
     let points: u64 = std.num.min(cores * POINTS_FOR_EACH, POINTS_AT_ONCE)
-    let most: u64 = if cores == 1 { 1 } else { std.num.clamp(points * features.items.len() / std.num.max(features.polygon_points, 1), cores * 2, 4096) }
+    let most: u64 = if cores == 1 { 1 } else { std.num.clamp(points * features.starts.len() / std.num.max(features.polygon_points, 1), cores * 2, 4096) }
     let batch: Vec<ToCut> = []
-    for rank in 0..if features.polygon_points == 0 { 0 } else { features.items.len() } {
-        let head: Head = features.head(features.items[rank].at)
+    for rank in 0..if features.polygon_points == 0 { 0 } else { features.starts.len() } {
+        let head: Head = features.head(features.starts[rank])
         if head.kind() != .Polygon || z > head.zooms.max { continue }
         let layer: u32 = features.places[head.layer.to_u64()]
         let over: bool = z < head.zooms.min || filtered.leaves_out(rank)
@@ -158,7 +177,7 @@ priv fn place_batch(mut polygons: Polygons, features: Features, mut batch: Vec<T
 }
 
 /// Where the feature at `rank` is packed.
-fn Features.at(fs: Features, rank: u32) -> u64 { fs.items[rank.to_u64()].at }
+fn Features.at(fs: Features, rank: u32) -> u64 { fs.starts[rank.to_u64()] }
 
 /// Adds a placement for each of `spots`, which are those of the feature at `rank`.
 fn place_all(mut out: Vec<Placement>, spots: Vec<geo.Spot>, rank: u32, layer: u32, detail: u8) {
@@ -285,7 +304,7 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
     let place: u64 = first.layer.to_u64()
     let layer = mvt.Layer.new(features.layers[place].name, 1u32 << t.grids.drawn)
     // Never a rank, so the first placement starts a feature.
-    let rank: u64 = features.items.len()
+    let rank: u64 = features.starts.len()
     let kind: mvt.GeometryType = .Point
     let capped: bool = false
     let combined: Vec<Combined> = []

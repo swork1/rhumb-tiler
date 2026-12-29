@@ -150,6 +150,6 @@ test "features without an id get their number in the input" {
     let fs = Features.new(move rules, .Degrees, 0)
     let given: Vec<Option<u64>> = [.None, .Some(7), .None]
     for id in given { fs.add(feature(id, []), "t") }
-    let ids: Vec<Option<u64>> = [fs.head(item.at).id for item in fs.items]
+    let ids: Vec<Option<u64>> = [fs.head(at).id for at in fs.starts]
     assert ids == [.Some(1), .Some(7), .Some(3)]
 }

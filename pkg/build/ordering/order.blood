@@ -27,15 +27,15 @@ priv fn Features.sort_items(mut fs: Features) {
         return
     }
     let starts: Vec<u64> = fs.number_items()
-    fs.came = [item.at.to_u32() for item in fs.items]
+    fs.came = [i.to_u32() for i in fs.starts]
     if !fs.has_small() {
-        for item in mut fs.items { item.at = starts[item.at] }
+        for at in mut fs.starts { at = starts[at] }
         return
     }
     let packed = std.bytes.Bytes.with_capacity(fs.packed.len())
-    for item in mut fs.items {
-        let number: u64 = item.at
-        item.at = packed.len()
+    for at in mut fs.starts {
+        let number: u64 = at
+        at = packed.len()
         packed.push_bytes(fs.packed.view_of()[starts[number]..starts[number + 1]])
     }
     fs.packed = packed
@@ -44,17 +44,26 @@ priv fn Features.sort_items(mut fs: Features) {
 /// Puts items in geographic order, each with its number instead of where it is packed. Returns where every
 /// number is packed, and then where the last one ends.
 fn Features.number_items(mut fs: Features) -> Vec<u64> {
-    let starts: Vec<u64> = [item.at for item in fs.items]
+    let n: u64 = fs.starts.len()
+    let starts: Vec<u64> = std.mem.take(mut fs.starts)
     starts.push(fs.packed.len())
-    for i in 0..fs.items.len() { fs.items[i].at = i }
-    fs.items.sort_unstable_by { (a: Item, b: Item) -> std.Ordering => if a.key != b.key { a.key.cmp(b.key) } else { a.at.cmp(b.at) } }
+    let keys: Vec<u64> = std.mem.take(mut fs.keys)
+    let order: Vec<u64> = [i for i in 0..n]
+    order.sort_unstable_by { (a: u64, b: u64) -> std.Ordering => if keys[a] != keys[b] { keys[a].cmp(keys[b]) } else { a.cmp(b) } }
+    fs.keys = [keys[i] for i in order]
+    fs.starts = move order
     starts
+}
+
+/// Whether any option asks for where features come in the input.
+fn Features.needs_input_order(fs: Features) -> bool {
+    fs.order == .Input || fs.style.labels || fs.has_groups() || fs.commands.before is .Some(_) || fs.depth.most is .Some(_)
 }
 
 /// Forgets where features come in the input if no option asks for it, because that takes much memory with many
 /// features. Call it once all options are set.
 fn Features.forget_input_order(mut fs: Features) {
-    if fs.order != .Input && !fs.style.labels && !fs.has_groups() && fs.commands.before is .None && fs.depth.most is .None { fs.came = [] }
+    if !fs.needs_input_order() { fs.came = [] }
 }
 
 /// Where the feature at `rank` comes in the input.

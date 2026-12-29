@@ -167,5 +167,6 @@ priv fn Features.add_arrival(mut fs: Features, f: Arrival, numbers: Renumbered, 
             if fs.style.labels { fs.note_label(f.label) }
         }
     }
-    fs.items.push(Item { key: f.key, at })
+    fs.keys.push(f.key)
+    fs.starts.push(at)
 }
