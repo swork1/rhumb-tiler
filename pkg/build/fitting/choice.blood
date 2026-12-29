@@ -33,6 +33,9 @@ struct Choice {
     samples: Samples,
     /// How many layers have a feature that the tile looked at.
     layers: u64,
+    /// Polygons and lines redrawn for this tile, packed from the end of `ZoomTiles`'s own.
+    polygons: Drawings,
+    lines: Drawings,
 }
 
 /// Which feature stands for the one at `rank`: itself, or the one it is merged into.
@@ -99,22 +102,14 @@ priv struct Chooser {
 }
 
 /// Lets features go as far as `squeeze` says. `placements` are all that `tile` would draw. What it draws
-/// in another way is packed after the rest. Once it has more than there is `room` for, no more are added.
-fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squeeze: Squeeze, room: Room, features: Features) -> Choice needs { std.tasks.Tasks } {
+/// in another way is packed into tile-local buffers after the rest. Once it has more than there is `room` for, no more are added.
+fn ZoomTiles.choose(t: ZoomTiles, tile: u64, placements: Vec<Placement>, squeeze: Squeeze, room: Room, features: Features) -> Choice needs { std.tasks.Tasks } {
     let c: Chooser = t.go_through(tile, placements, squeeze, room, features)
     let drawn: Vec<(Placement, u32)> = []
-    c.redraw_polygons(mut t.polygons, features, mut drawn)
-    c.redraw_lines(mut t.lines, t.polygons.edges, features, mut drawn)
-    t.chosen(move c, placements, move drawn, features)
+    let polygons: Drawings = c.redraw_polygons(t.polygons, features, mut drawn)
+    let lines: Drawings = c.redraw_lines(t.lines, t.polygons.edges, features, mut drawn)
+    t.chosen(move c, placements, move drawn, move polygons, move lines, features)
 }
-
-/// The same if nothing in the tile has to be drawn in another way, which several cores can do at the same time.
-fn ZoomTiles.choose_drawn(t: ZoomTiles, tile: u64, placements: Vec<Placement>, squeeze: Squeeze, room: Room, features: Features) -> Choice {
-    provide { std.tasks.Tasks.Deterministic } { t.chosen(t.go_through(tile, placements, squeeze, room, features), placements, [], features) }
-}
-
-/// Whether `choose_drawn` can be used: polygons can change when others go, and lines can be merged.
-fn Features.keeps_shapes(fs: Features, z: u8) -> bool { fs.polygon_points == 0 && (fs.only_points || !fs.shrink_at(z).merges()) }
 
 /// Goes through the features of a tile and finds what happens to each.
 priv fn ZoomTiles.go_through(t: ZoomTiles, tile: u64, placements: Vec<Placement>, squeeze: Squeeze, room: Room, features: Features) -> Chooser needs { std.tasks.Tasks } {
@@ -179,14 +174,14 @@ priv fn ZoomTiles.go_through(t: ZoomTiles, tile: u64, placements: Vec<Placement>
 }
 
 /// What comes of that. `drawn` has what is drawn in another way.
-priv fn ZoomTiles.chosen(t: ZoomTiles, move c: Chooser, placements: Vec<Placement>, move drawn: Vec<(Placement, u32)>, features: Features) -> Choice {
+priv fn ZoomTiles.chosen(t: ZoomTiles, move c: Chooser, placements: Vec<Placement>, move drawn: Vec<(Placement, u32)>, move polygons: Drawings, move lines: Drawings, features: Features) -> Choice {
     c.fates.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.rank.cmp(b.rank) }
     for p in placements {
         if c.drawn_by(p.rank) is .Some(into) { drawn.push((Placement { rank: into, at: t.place_in_cluster(c.clusters, p), ..p }, p.rank)) }
     }
     drawn.sort_by { (a: (Placement, u32), b: (Placement, u32)) -> std.Ordering => compare_drawn(a, b, features) }
     features.count_sequences(mut c.taken)
-    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), clustered: c.clustered, clusters: c.clusters.clone(), densities: c.densities.found.clone(), spaced_out: c.spaced_out, thinned_out: c.thinned_out, taken: c.taken.clone(), joined: c.joined, absent: c.absent.clone(), tiny: c.tiny.count, hollow: c.hollow, tally: c.tally.clone(), samples: c.samples.clone(), layers: count_true(c.seen) }
+    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), clustered: c.clustered, clusters: c.clusters.clone(), densities: c.densities.found.clone(), spaced_out: c.spaced_out, thinned_out: c.thinned_out, taken: c.taken.clone(), joined: c.joined, absent: c.absent.clone(), tiny: c.tiny.count, hollow: c.hollow, tally: c.tally.clone(), samples: c.samples.clone(), layers: count_true(c.seen), polygons: move polygons, lines: move lines }
 }
 
 /// By layer, then in the order to draw, then a feature before those that are merged into it.
@@ -327,33 +322,35 @@ priv fn ZoomTiles.place_in_cluster(t: ZoomTiles, clusters: Vec<Cluster>, p: Plac
 
 /// Draws the polygons that others are merged into, tiny ones, and those that shared a node with one that
 /// goes. The rest can stay as they were.
-priv fn Chooser.redraw_polygons(mut c: Chooser, mut polygons: Polygons, features: Features, mut out: Vec<(Placement, u32)>) needs { std.tasks.Tasks } {
+priv fn Chooser.redraw_polygons(mut c: Chooser, polygons: Polygons, features: Features, mut out: Vec<(Placement, u32)>) -> Drawings needs { std.tasks.Tasks } {
+    let packed: Drawings = Drawings.new()
     if features.style.shares_borders {
-        let drawn: Vec<Option<Placement>> = polygons.drawn_together(mut c.parts, features)
+        let drawn: Vec<Option<Placement>> = polygons.drawn_together(mut c.parts, features, mut packed, polygons.packed.end())
         for d in drawn { if d is .Some(p) { out.push((p, p.rank)) } }
-        return
+        return packed
     }
     // Where polygons that go crossed the edges of the tile, there are no nodes any more.
     let left: EdgeNodes = polygons.edges.without(c.tile, c.absent)
-    std.mem.swap(mut polygons.edges, mut left)
     let changed: Vec<Part> = []
     for part in mut c.parts {
-        if !part.reduced && !part.merged && !(part.waits && part.loses_node(left, polygons.edges)) {
+        if !part.reduced && !part.merged && !(part.waits && part.loses_node(polygons.edges, left)) {
             c.fates.push(Fate { rank: part.rank, into: part.rank })
         } else {
             changed.push(part.taken())
         }
     }
     let drawn: Vec<Placement> = []
-    polygons.draw_all(changed, features, mut drawn)
+    polygons.draw_into(changed, left, features, mut packed, mut drawn)
     for p in drawn { out.push((p, p.rank)) }
-    std.mem.swap(mut polygons.edges, mut left)
+    packed
 }
 
 /// Draws the lines that others are merged into. If nothing is left of those once they are simplified, they do
 /// not count, unlike a line on its own.
-priv fn Chooser.redraw_lines(mut c: Chooser, mut lines: Lines, edges: EdgeNodes, features: Features, mut out: Vec<(Placement, u32)>) {
-    if c.lines.len() == 0 { return }
+priv fn Chooser.redraw_lines(mut c: Chooser, lines: Lines, edges: EdgeNodes, features: Features, mut out: Vec<(Placement, u32)>) -> Drawings {
+    if c.lines.len() == 0 { return Drawings.new() }
+    let scratch: Lines = lines.another(features.grid.share)
+    let base: u64 = lines.packed.end()
     let left: EdgeNodes = edges.without(c.tile, c.absent)
     for merged in c.lines {
         if merged.others.len() == 0 {
@@ -361,10 +358,11 @@ priv fn Chooser.redraw_lines(mut c: Chooser, mut lines: Lines, edges: EdgeNodes,
             c.fates.push(Fate { rank: merged.rank, into: merged.rank })
             continue
         }
-        if lines.merge(tile_id(lines.z, c.tile), merged.rank, merged.others, left, features) is .Some(at) {
-            out.push((Placement { tile: c.tile, rank: merged.rank, layer: merged.layer, at }, merged.rank))
+        if scratch.merge(lines.raw, tile_id(lines.z, c.tile), merged.rank, merged.others, left, features) is .Some(at) {
+            out.push((Placement { tile: c.tile, rank: merged.rank, layer: merged.layer, at: base + at }, merged.rank))
         }
     }
+    scratch.packed
 }
 
 /// The feature that draws the placements of the one at `rank`, if any does.

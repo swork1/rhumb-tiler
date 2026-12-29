@@ -37,7 +37,7 @@ fn Features.drawn_kind(fs: Features, head: Head) -> mvt.GeometryType {
 fn Polygons.place_labels(mut p: Polygons, part: Part, features: Features, mut out: Vec<Placement>) -> bool {
     if too_small(part.rings.view_of(), p.z, p.detail) || repair.area(part.rings.view_of()) <= 0.0 { return false }
     // Only points in line with the ones around them go.
-    let rings: Vec<repair.Ring> = p.simplified_rings(part.rings, part, features, 0.0, false)
+    let rings: Vec<repair.Ring> = p.simplified_rings(part.rings, part, p.edges, features, 0.0, false)
     for i in 0..rings.len() { if rings[i].points.len() > 0 { rings[i].points.push(rings[i].points[0]) } }
     let labels: Vec<geo.WorldPoint> = LabelShape.new(rings).labels_in(part.tile, features.label_of(part.rank))
     if labels.len() == 0 { return false }

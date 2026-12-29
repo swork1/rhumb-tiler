@@ -93,3 +93,26 @@ test "small polygons in a tile that is too large are re-cut on demand, also when
     let (tiny_stored, tiny_drawn, tiny_kept, tiny_reduced) = fit_small_polygons(mixed.view_of(), .DropInTile, .Always, Limits { features: .Some(6), ..FREE })?
     assert tiny_stored == 0 && tiny_drawn > 0 && tiny_drawn <= 6 && tiny_reduced.dropped > 0 && tiny_kept > 0 && tiny_reduced.tiny < 0
 }
+
+test "draw_ahead draws polygon tiles needing choice identically to draw_from" {
+    let inputs: Vec<geojson.InputFeature> = [square_at(0.0, 0.0, 45.0), square_at(45.0, 0.0, 45.0), square_at(0.0, 45.0, 45.0)]
+    let squeeze = Squeeze { after: std.u64.MAX, gamma: 0.0 }
+    let cases: Vec<(Shrink, bool, bool)> = [(Shrink.MergeSmallest, false, false), (Shrink.DropInZoom, false, true), (Shrink.MergeDensest, true, false)]
+    for (shrink, shares_borders, keeps_nodes) in cases {
+        let fs = Features.new(AttributeRules.new(), .Degrees, 0)
+        for f in inputs { fs.add(f, "t") }
+        fs.style.shrink = shrink
+        fs.style.shares_borders = shares_borders
+        fs.style.keeps_nodes = keeps_nodes
+        fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+        fs.sort(.Input)
+        let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
+        let ahead: Option<Tile> = tiles.draw_ahead(0, fs, squeeze, ANY_ROOM)
+        assert ahead is .Some(_)
+        let .Some(ahead_tile) = ahead else { return }
+        let next: u64 = 0
+        let placements: Vec<Placement> = tiles.placements.take_tile(mut next, fs)
+        let from_tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.draw_from(tiles.placements.tile(0), placements, fs, squeeze, ANY_ROOM, false) })
+        assert ahead_tile.encode(fs).view_of().to_vec() == from_tile.encode(fs).view_of().to_vec()
+    }
+}

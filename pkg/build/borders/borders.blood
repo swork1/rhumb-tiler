@@ -2,20 +2,29 @@
 /// takes all polygons that a layer of a tile draws.
 namespace build
 
-/// Draws `parts` in order, those of each layer of a tile together. Returns a placement, if anything is left, for each.
-fn Polygons.drawn_together(mut p: Polygons, mut parts: Vec<Part>, features: Features) -> Vec<Option<Placement>> needs { std.tasks.Tasks } {
+/// Draws `parts` in order, those of each layer of a tile together, packing into `packed` with `base`.
+/// Returns a placement, if anything is left, for each.
+fn Polygons.drawn_together(p: Polygons, mut parts: Vec<Part>, features: Features, mut packed: Drawings, base: u64) -> Vec<Option<Placement>> needs { std.tasks.Tasks } {
     let out: Vec<Option<Placement>> = []
     for g in grouped(mut parts) {
         let some: [Part] = parts.view_of()[g.from..g.to]
-        let drawn: Vec<Option<Vec<Vec<geo.TilePoint>>>> = p.rings_of_all(p.simplified_group(some, features).view_of(), features)
-        for i in 0..some.len() { out.push(p.pack(some[i], drawn[i])) }
+        let drawn: Vec<Option<Vec<Vec<geo.TilePoint>>>> = p.rings_of_all(p.simplified_group(some, features).view_of(), p.edges, features)
+        for i in 0..some.len() { out.push(pack_polygon(mut packed, base, some[i], drawn[i])) }
     }
     out
 }
 
 /// The same on all cores.
 fn Polygons.all_together(mut p: Polygons, mut parts: Vec<Part>, features: Features) -> Vec<Option<Placement>> needs { std.tasks.Tasks } {
-    if std.tasks.Tasks.width() == 1 { return p.drawn_together(mut parts, features) }
+    if std.tasks.Tasks.width() == 1 {
+        let out: Vec<Option<Placement>> = []
+        for g in grouped(mut parts) {
+            let some: [Part] = parts.view_of()[g.from..g.to]
+            let drawn: Vec<Option<Vec<Vec<geo.TilePoint>>>> = p.rings_of_all(p.simplified_group(some, features).view_of(), p.edges, features)
+            for i in 0..some.len() { out.push(p.pack(some[i], drawn[i])) }
+        }
+        return out
+    }
     let groups: Vec<PartGroup> = grouped(mut parts)
     let all: [Part] = parts.view_of()
     let out: Vec<Option<Placement>> = []
@@ -31,7 +40,7 @@ fn Polygons.all_together(mut p: Polygons, mut parts: Vec<Part>, features: Featur
 }
 
 priv fn Polygons.rings_of_groups(p: Polygons, parts: [Part], groups: [PartGroup], features: Features) -> Vec<Vec<Option<Vec<Vec<geo.TilePoint>>>>> needs { std.tasks.Tasks } {
-    std.tasks.par_map_dynamic(groups, 1, { g => [p.drawn_rings(part, features) for part in p.simplified_group(parts[g.from..g.to], features)] })
+    std.tasks.par_map_dynamic(groups, 1, { g => [p.drawn_rings(part, p.edges, features) for part in p.simplified_group(parts[g.from..g.to], features)] })
 }
 
 /// Where the parts of one layer of one tile are.

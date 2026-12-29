@@ -85,9 +85,6 @@ fn Drawings.append(mut d: Drawings, more: Drawings) -> u64 {
     at
 }
 
-/// Takes out the drawings from `at` on.
-fn Drawings.go_back(mut d: Drawings, at: u64) { d.packed.truncate(at) }
-
 /// Adds the drawing packed at `at` to the latest feature of `layer`.
 fn Drawings.read(d: Drawings, at: u64, mut layer: mvt.Layer) {
     let packed: [u8] = d.packed.view_of()
