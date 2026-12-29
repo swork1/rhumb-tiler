@@ -6,7 +6,7 @@ A command-line program that turns map data into vector tiles: a map cut into sma
 
 It takes the same options as [Tippecanoe](https://github.com/felt/tippecanoe) 2.79.0 and makes the same tiles, apart from [a few chosen differences](tests/compat/). Tippecanoe's own tests check this.
 
-> **Pre-alpha.** Points, lines and polygons work.
+> **Alpha.** Every Tippecanoe option works. There are no downloads yet, it runs on Linux and Windows (x86-64) only, and the Rhumb Tile format may still change.
 
 <table>
   <tr>
