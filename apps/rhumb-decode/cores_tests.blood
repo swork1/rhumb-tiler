@@ -104,18 +104,18 @@ fn write_altered_metadata(sql: str) needs { std.sys.Fs } fails { bsqlite.Error, 
     let _ = db.exec(sql)?
 }
 
-/// Runs `rhumb-decode` on `/t.mbtiles` with `args`, returning stdout and any stop status.
-fn run_capture(args: [str]) -> (str, Option<u8>) needs { std.sys.Fs, std.tasks.Tasks } fails { std.Malformed } {
+/// Runs `rhumb-decode` on `path` with `args`, returning stdout, stderr, and any stop status.
+fn run_capture(path: str, args: [str]) -> (str, str, Option<u8>) needs { std.sys.Fs, std.tasks.Tasks } fails { std.Malformed } {
     provide { std.sys.Stdio.Capture } {
         let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(a)) for a in args]
-        words.push(std.bytes.Bytes.from_vec(std.bytes.of_str("/t.mbtiles")))
+        words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(path)))
         let status: Option<u8> = .None
         try {
             let o: Options = parse_options(words)?
             let p = Printer.new(o)
             run(o, mut p)?
         } catch { command.Stop { status: s, .. } => { status = .Some(s) } }
-        (std.sys.Stdio.Capture.stdout_text()?, status)
+        (std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?, status)
     }
 }
 
@@ -124,17 +124,44 @@ test "lines and stats modes skip broken metadata, while nested mode fails" {
         provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
             write_altered_metadata(sql)?
 
-            let (lines_out, lines_status) = run_capture(["-c"])?
+            let (lines_out, _, lines_status) = run_capture("/t.mbtiles", ["-c"])?
             assert lines_status is .None
             assert lines_out == "{ \"type\": \"Feature\", \"id\": 7, \"tippecanoe\": { \"layer\": \"a\\\"b\", \"minzoom\": 1, \"maxzoom\": 1 }, \"properties\": { \"k\": \"x\\u000a\" }, \"geometry\": { \"type\": \"Point\", \"coordinates\": [ 90.000000, 66.513260 ] } }\n"
 
-            let (stats_out, stats_status) = run_capture(["-S"])?
+            let (stats_out, _, stats_status) = run_capture("/t.mbtiles", ["-S"])?
             assert stats_status is .None
             assert stats_out.starts_with("[\n{ \"zoom\": 1, \"x\": 1, \"y\": 0, \"bytes\": ")
             assert stats_out.ends_with(", \"compressed\": false, \"layers\": { \"a\\\"b\": { \"points\": 1, \"lines\": 0, \"polygons\": 0, \"extent\": 100 } } }\n]\n")
 
-            let (_, nested_status) = run_capture([])?
+            let (_, _, nested_status) = run_capture("/t.mbtiles", [])?
             assert nested_status == .Some(command.BAD_DATABASE)
+        }
+    }
+}
+
+test "folder tilesets still read metadata in lines and stats modes" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("/dir/1/1")?
+        std.sys.Fs.write("/dir/1/1/0.pbf", tile_of(.Point, [[(50, 50)]]).into_vec())?
+
+        let (lines_out, lines_err, lines_status) = run_capture("/dir", ["-c"])?
+        assert lines_status is .None
+        assert lines_err == "/dir: Warning: there is no metadata.json\n"
+        assert lines_out == "{ \"type\": \"Feature\", \"id\": 7, \"tippecanoe\": { \"layer\": \"a\\\"b\", \"minzoom\": 1, \"maxzoom\": 1 }, \"properties\": { \"k\": \"x\\u000a\" }, \"geometry\": { \"type\": \"Point\", \"coordinates\": [ 90.000000, 66.513260 ] } }\n"
+
+        let (stats_out, stats_err, stats_status) = run_capture("/dir", ["-S"])?
+        assert stats_status is .None
+        assert stats_err == "/dir: Warning: there is no metadata.json\n"
+        assert stats_out.starts_with("[\n{ \"zoom\": 1, \"x\": 1, \"y\": 0, \"bytes\": ")
+        assert stats_out.ends_with(", \"compressed\": false, \"layers\": { \"a\\\"b\": { \"points\": 1, \"lines\": 0, \"polygons\": 0, \"extent\": 100 } } }\n]\n")
+
+        for bad in ["{\"name\": ", "[1]"] {
+            std.sys.Fs.write("/dir/metadata.json", [b for b in std.bytes.of_str(bad)])?
+            for flag in ["-c", "-S"] {
+                let (out, _, status) = run_capture("/dir", [flag.clone()])?
+                assert status == .Some(command.BAD_JSON)
+                assert out == ""
+            }
         }
     }
 }
