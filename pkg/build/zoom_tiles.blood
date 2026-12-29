@@ -223,11 +223,11 @@ fn ZoomTiles.draw_from(t: ZoomTiles, number: u64, placements: Vec<Placement>, fe
 }
 
 /// Draws the tile whose first run is `run`, while other cores draw others.
-fn ZoomTiles.draw_ahead(t: ZoomTiles, run: u64, features: Features, squeeze: Squeeze, room: Room) -> Option<Tile> {
+fn ZoomTiles.draw_ahead(t: ZoomTiles, run: u64, features: Features, squeeze: Squeeze, room: Room) -> Tile {
     let number: u64 = t.placements.tile(run)
     let next: u64 = run
     let placements: Vec<Placement> = t.placements.take_tile(mut next, features)
-    provide { std.tasks.Tasks.Deterministic } { .Some(t.draw_from(number, placements, features, squeeze, room, false)) }
+    provide { std.tasks.Tasks.Deterministic } { t.draw_from(number, placements, features, squeeze, room, false) }
 }
 
 /// Whether all features stay in a tile, for sure.
