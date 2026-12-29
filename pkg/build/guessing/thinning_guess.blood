@@ -35,11 +35,11 @@ fn Features.fullest_counts(fs: Features) -> Vec<u64> {
     let fullest: Vec<u64> = Vec.filled(geo.MAX_ZOOM.to_u64() + 1, 0)
     // The first feature of the tile that each zoom is in. Features of a tile are next to each other.
     let first: Vec<u64> = Vec.filled(fullest.len(), 0)
-    let count: u64 = fs.items.len()
+    let count: u64 = fs.keys.len()
     fullest[0] = count
     for i in 1..=count {
         let z: u64 = geo.MAX_ZOOM.to_u64()
-        while z > 0 && (i == count || (fs.items[i - 1].key ^ fs.items[i].key) >> (64 - 2 * z) != 0) {
+        while z > 0 && (i == count || (fs.keys[i - 1] ^ fs.keys[i]) >> (64 - 2 * z) != 0) {
             fullest[z] = std.num.max(fullest[z], i - first[z])
             first[z] = i
             z -= 1
@@ -55,9 +55,9 @@ priv fn Features.fullest_spaced_out(fs: Features) -> Vec<u64> {
         let most: u64 = 0
         let count: u64 = 0
         let spacing = Spacing.new(fs.style.gamma, z)
-        for i in 0..fs.items.len() {
-            let key: u64 = fs.items[i].key
-            if z > 0 && i > 0 && (fs.items[i - 1].key ^ key) >> (64 - 2 * z) != 0 {
+        for i in 0..fs.keys.len() {
+            let key: u64 = fs.keys[i]
+            if z > 0 && i > 0 && (fs.keys[i - 1] ^ key) >> (64 - 2 * z) != 0 {
                 count = 0
                 spacing = Spacing.new(fs.style.gamma, z)
             }

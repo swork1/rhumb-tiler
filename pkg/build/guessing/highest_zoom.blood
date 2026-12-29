@@ -44,7 +44,7 @@ pub fn Features.guess_highest_zoom(fs: Features, detail: geo.Detail, with_rate: 
         zoom = fs.keep_apart(std.num.max(0.0, zoom_for(feet(apart.mean - 1.5 * apart.deviation()) / 2.0, detail)), apart, detail)
         if with_rate {
             let spaced: f64 = rate_for(apart.deviation())
-            zoom += zooms_for_copies((fs.items.len() - 1) / apart.count, spaced)
+            zoom += zooms_for_copies((fs.starts.len() - 1) / apart.count, spaced)
             rate = .Some(spaced)
         }
     }
@@ -81,7 +81,7 @@ pub fn Features.end_at(mut fs: Features, detail: geo.Detail, maxzoom: u8) { fs.d
 /// The steps from each feature to the next.
 priv fn Features.steps_between(fs: Features) -> Steps {
     let steps = Steps.new()
-    for i in 1..fs.items.len() { steps.add(fs.items[i - 1].key, fs.items[i].key) }
+    for i in 1..fs.keys.len() { steps.add(fs.keys[i - 1], fs.keys[i]) }
     steps
 }
 
@@ -90,8 +90,8 @@ priv fn Features.steps_within(fs: Features) -> Steps {
     let steps = Steps.new()
     let shape = Shape.new()
     let keys: Vec<u64> = []
-    for item in fs.items {
-        let head: Head = fs.head(item.at)
+    for at in fs.starts {
+        let head: Head = fs.head(at)
         if head.flags & ONE_POSITION != 0 { continue }
         shape.read(fs, head)
         keys.clear()
@@ -142,8 +142,8 @@ priv fn Features.fewer_tiles(fs: Features, zoom: u8) -> u8 {
 priv fn Features.polygon_area(fs: Features) -> f64 {
     let area: f64 = 0.0
     let rings: Vec<repair.Ring> = []
-    for item in fs.items {
-        let head: Head = fs.head(item.at)
+    for at in fs.starts {
+        let head: Head = fs.head(at)
         if head.kind() != .Polygon { continue }
         fs.read_polygons(head, mut rings)
         area += repair.area(rings.view_of())

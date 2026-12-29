@@ -2,7 +2,8 @@ namespace build
 
 test "low zooms keep the features that are farthest from the one before" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 3)
-    fs.items = [Item { key: k, at: 0 } for k in [100u64, 1_000, 1_100, 5_000, 5_100, 5_200]]
+    fs.keys = [100u64, 1_000, 1_100, 5_000, 5_100, 5_200]
+    fs.starts = Vec.filled(6, 0)
     fs.style.denser = 100
     fs.lowest = Vec.filled(6, 0)
     let all: Vec<u64> = [i for i in 0..6]

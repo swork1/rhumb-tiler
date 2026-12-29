@@ -28,9 +28,9 @@ fn Features.cut_raw(fs: Features, z: u8, holds: bool, strays: bool, filtered: Fi
     let points: Vec<geo.WorldPoint> = []
     let spots: Vec<geo.Spot> = []
     let placements: Vec<Placement> = []
-    for i in 0..fs.items.len() {
+    for i in 0..fs.starts.len() {
         let rank: u32 = i.to_u32()
-        let head: Head = fs.head(fs.items[i].at)
+        let head: Head = fs.head(fs.starts[i])
         if z > head.zooms.max { continue }
         let save: bool = holds && !(respect_min && (z < head.zooms.min || filtered.leaves_out(i)))
         let reached: bool = false

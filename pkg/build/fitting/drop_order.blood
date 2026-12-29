@@ -15,7 +15,7 @@ fn Features.score(fs: Features, rank: u32) -> u64 {
 fn Features.drop_order(fs: Features, rank: u32) -> u64 {
     let place: u64 = rank.to_u64()
     let zoom: u64 = if fs.lowest.len() > 0 { std.num.min((fs.lowest[place] & ZOOM).to_u64(), 31) } else { 0 }
-    let spread: u64 = fs.items[place].key.reverse_bits() & ((1u64 << ZOOM_SHIFT) - 1)
+    let spread: u64 = fs.keys[place].reverse_bits() & ((1u64 << ZOOM_SHIFT) - 1)
     std.u64.MAX - ((zoom << ZOOM_SHIFT) | spread)
 }
 

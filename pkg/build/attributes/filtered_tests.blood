@@ -91,8 +91,8 @@ test "dropping left-out properties keeps the same tiles and statistics" {
     let dropped = filtered_with_text(values, "[\">\",\"a\",0]", range, true)?
     assert dropped.packed.len() < kept.packed.len()
     let left_out: u64 = 0
-    for item in dropped.items {
-        let head: Head = dropped.head(item.at)
+    for at in dropped.starts {
+        let head: Head = dropped.head(at)
         if head.flags & LEFT_OUT != 0 {
             assert head.properties == head.geometry
             left_out += 1
@@ -119,8 +119,8 @@ test "dropping left-out properties keeps the same tiles and statistics" {
 test "a filter with $$zoom does not drop properties early" {
     let range = ZoomRange { min: 0, max: 1 }
     let fs = filtered_with_text([1, 2], "[\"==\",\"$$zoom\",1]", range, true)?
-    for item in fs.items {
-        let head: Head = fs.head(item.at)
+    for at in fs.starts {
+        let head: Head = fs.head(at)
         assert head.flags & LEFT_OUT == 0 && head.properties < head.geometry
     }
     assert count_at(mut fs, range, 0) == 0

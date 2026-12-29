@@ -13,6 +13,8 @@ const SPENT: u64 = 32
 /// input, its size, and the feature.
 struct Batch {
     pieces: Vec<std.bytes.Bytes> = [],
+    /// Packed feature payload bytes in this batch, excluding per-feature framing varints.
+    bytes: u64 = 0,
     /// The key of the feature that comes next, or nothing at the end. Then where the rest of it is.
     key: Option<u64> = .None,
     piece: u64 = 0,
@@ -20,7 +22,7 @@ struct Batch {
 }
 
 /// Whether features take so few bytes on average that sorting them is worth it.
-fn Features.has_small(fs: Features) -> bool { fs.packed.len() <= 256 * fs.items.len() }
+fn Features.has_small(fs: Features) -> bool { fs.packed.len() <= 256 * fs.starts.len() }
 
 /// Ends the batch if it is full. Call this after adding a feature.
 @inline
@@ -32,20 +34,24 @@ fn Features.end_batch(mut fs: Features) {
     let b = Batch {}
     let piece = std.bytes.Bytes.with_capacity(PIECE)
     let before: u64 = 0
-    for item in fs.items {
-        let feature: [u8] = fs.packed.view_of()[starts[item.at]..starts[item.at + 1]]
+    for i in 0..fs.starts.len() {
+        let key: u64 = fs.keys[i]
+        let at: u64 = fs.starts[i]
+        let feature: [u8] = fs.packed.view_of()[starts[at]..starts[at + 1]]
         if piece.len() + feature.len() > PIECE && piece.len() > 0 { b.pieces.push(std.mem.replace(mut piece, std.bytes.Bytes.with_capacity(PIECE))) }
-        mvt.push_varint(mut piece, item.key - before)
-        mvt.push_varint(mut piece, fs.batched + item.at)
+        mvt.push_varint(mut piece, key - before)
+        mvt.push_varint(mut piece, fs.batched + at)
         mvt.push_varint(mut piece, feature.len())
         piece.push_bytes(feature)
-        before = item.key
+        b.bytes += feature.len()
+        before = key
     }
     b.pieces.push(move piece)
     b.read_key(0)
     fs.batches.push(move b)
-    fs.batched += fs.items.len()
-    fs.items.clear()
+    fs.batched += fs.starts.len()
+    fs.keys.clear()
+    fs.starts.clear()
     fs.packed.clear()
 }
 
@@ -53,10 +59,12 @@ fn Features.end_batch(mut fs: Features) {
 fn Features.merge_batches(mut fs: Features) {
     let batches: Vec<Batch> = std.mem.take(mut fs.batches)
     let size: u64 = 0
-    for b in batches { for piece in b.pieces { size += piece.len() } }
+    for b in batches { size += b.bytes }
+    let keep_came: bool = fs.needs_input_order()
     fs.packed = std.bytes.Bytes.with_capacity(size)
-    fs.items = Vec.with_capacity(fs.batched)
-    fs.came = Vec.with_capacity(fs.batched)
+    fs.keys = Vec.with_capacity(fs.batched)
+    fs.starts = Vec.with_capacity(fs.batched)
+    fs.came = if keep_came { Vec.with_capacity(fs.batched) } else { [] }
     fs.batched = 0
     let spent: u64 = 0
     loop {
@@ -68,8 +76,10 @@ fn Features.merge_batches(mut fs: Features) {
             first = .Some((key, i))
         }
         let .Some((key, i)) = first else { break }
-        fs.items.push(Item { key, at: fs.packed.len() })
-        fs.came.push(batches[i].take(mut fs.packed, key, mut spent).to_u32())
+        fs.keys.push(key)
+        fs.starts.push(fs.packed.len())
+        let came: u64 = batches[i].take(mut fs.packed, key, mut spent)
+        if keep_came { fs.came.push(came.to_u32()) }
         if spent == SPENT {
             let _ = std.mem.trim_heap()
             spent = 0

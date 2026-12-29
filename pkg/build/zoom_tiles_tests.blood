@@ -267,3 +267,37 @@ test "a WebMeters polygon with a far-away corner still builds a tile" {
         assert tiles[0].layers[0].drawn.len() == 1
     }
 }
+
+test "keys and lowest are cleared at base zoom while missing stays accurate" {
+    let range = ZoomRange { min: 0, max: 2 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    for i in 0..20u64 { fs.add(pt(i.to_f64() * 0.1, 0.0), "t") }
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 2, rate: 2.5 }, range)
+    let _ = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 0) })
+    assert fs.keys.len() == 20 && fs.lowest.len() == 20
+    let _ = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 1) })
+    assert fs.keys.len() == 20 && fs.lowest.len() == 20
+    let base = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
+    assert fs.keys.len() == 0 && fs.lowest.len() == 0
+    let tile = (provide { std.tasks.Tasks.Deterministic } { base.next(fs) })
+    assert tile is .Some(_)
+    let m: Missing = fs.missing(range)
+    assert m.thinned_out == 0 && m.out_of_range == 0
+
+    // With per-feature maxzoom below base zoom, missing still reports features thinned out at every zoom they could be at.
+    let limited = Features.new(AttributeRules.new(), .Degrees, 2)
+    for i in 0..20u64 {
+        let f: geojson.InputFeature = pt(i.to_f64() * 0.1, 0.0)
+        f.settings.maxzoom = .Some(0)
+        limited.add(f, "t")
+    }
+    limited.sort(.Geographic)
+    limited.thin(Thinning { base: 2, rate: 2.5 }, range)
+    let _ = (provide { std.tasks.Tasks.Deterministic } { place_features(mut limited, range, 0) })
+    let expected: u64 = limited.missing(range).thinned_out
+    assert expected > 0
+    let _ = (provide { std.tasks.Tasks.Deterministic } { place_features(mut limited, range, 2) })
+    assert limited.keys.len() == 0 && limited.lowest.len() == 0
+    assert limited.missing(range).thinned_out == expected
+}

@@ -41,3 +41,35 @@ test "tiles, layers and repeated places of many features come out as one sort gi
     let (found, all) = placed(features)
     assert found == all
 }
+
+test "compact point placements round-trip detail 14 bounds and fall back at detail 15" {
+    let corners: [geo.TilePoint; 3] = [
+        geo.TilePoint { x: -16320, y: 32704 },
+        geo.TilePoint { x: 32704, y: -16320 },
+        geo.TilePoint { x: 0, y: 16384 },
+    ]
+    let p = Placements.for_points(corners.len(), true)
+    assert p.compact
+    for i in 0..corners.len() { p.add([in_tile(1, 0, i.to_u32(), pack_point(corners[i]))]) }
+    p.sort()
+    assert p.points.len() == corners.len() && p.list.len() == 0
+    let fs = Features.new(AttributeRules.new(), .Degrees, 0)
+    let next: u64 = 0
+    let got: Vec<Placement> = p.take_tile(mut next, fs)
+    assert got.len() == corners.len()
+    for i in 0..corners.len() { assert unpack_point(got[i].at) == corners[i] }
+
+    let fs14 = Features.new(AttributeRules.new(), .Degrees, 0)
+    fs14.draw_with(geo.Detail { below: 14, last: 14 }, 255, 0)
+    fs14.add(pt(-179.9, 0.0), "t")
+    fs14.sort(.Geographic)
+    let z14 = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs14, ZoomRange { min: 0, max: 0 }, 0) })
+    assert z14.placements.compact && z14.placements.points.len() > 0 && z14.placements.list.len() == 0
+
+    let fs15 = Features.new(AttributeRules.new(), .Degrees, 0)
+    fs15.draw_with(geo.Detail { below: 15, last: 15 }, 255, 0)
+    fs15.add(pt(-179.9, 0.0), "t")
+    fs15.sort(.Geographic)
+    let z15 = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs15, ZoomRange { min: 0, max: 0 }, 0) })
+    assert !z15.placements.compact && z15.placements.points.len() == 0 && z15.placements.list.len() > 0
+}

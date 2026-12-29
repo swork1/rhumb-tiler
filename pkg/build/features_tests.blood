@@ -66,7 +66,7 @@ test "positions come back as they were, across parts" {
     fs.keep_exact()
     fs.add(f, "t")
     let points: Vec<geo.WorldPoint> = []
-    fs.read_points(fs.head(fs.items[0].at), mut points)
+    fs.read_points(fs.head(fs.starts[0]), mut points)
     assert points.len() == 3
     assert points[0] == geo.project(-400.0, 95.0)
     assert points[1] == geo.project(400.0, -95.0)

@@ -229,7 +229,8 @@ fn Thinner.finish(mut t: Thinner, mut placements: Placements, mut features: Feat
     let progress = Progress.new()
     // The latest feature that is drawn although it is thinned out.
     let first: Option<u32> = .None
-    for run in mut placements.runs {
+    for r in 0..placements.runs.len() {
+        let run: Run = placements.runs[r]
         if run.group() != group {
             t.settle(mut looked, mut progress, group, std.u32.MAX)
             group = run.group()
@@ -238,21 +239,21 @@ fn Thinner.finish(mut t: Thinner, mut placements: Placements, mut features: Feat
         }
         let kept: u64 = run.from
         for i in run.from..run.from + run.count.to_u64() {
-            let p: Stored = placements.list[i]
-            t.settle(mut looked, mut progress, group, p.rank)
-            let thinned: bool = features.is_thinned(p.rank, z)
-            if thinned && first != .Some(p.rank) {
+            let rank: u32 = placements.rank_at(i)
+            t.settle(mut looked, mut progress, group, rank)
+            let thinned: bool = features.is_thinned(rank, z)
+            if thinned && first != .Some(rank) {
                 if progress.drops() { continue }
-                first = .Some(p.rank)
-                features.mark_shown(p.rank)
+                first = .Some(rank)
+                features.mark_shown(rank)
                 t.thinned_out -= 1
             }
-            if !features.is_line(p.rank) { progress.drawn = true }
-            if !features.starts_itself(p.rank) { progress.let_through = true }
-            placements.list[kept] = p
+            if !features.is_line(rank) { progress.drawn = true }
+            if !features.starts_itself(rank) { progress.let_through = true }
+            placements.copy_entry(kept, i)
             kept += 1
         }
-        run.count = (kept - run.from).to_u32()
+        placements.runs[r].count = (kept - run.from).to_u32()
     }
     t.settle(mut looked, mut progress, group, std.u32.MAX)
     placements.runs.retain({ run => run.count > 0 })

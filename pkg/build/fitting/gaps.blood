@@ -33,26 +33,27 @@ fn Gaps.find(g: Gaps, z: u8, tile: u64, rank: u32) -> Option<u64> {
 
 /// The gap of every feature in the whole world.
 fn Features.world_gaps(fs: Features) -> Vec<u64> {
-    let gaps: Vec<u64> = Vec.with_capacity(fs.items.len())
+    let gaps: Vec<u64> = Vec.with_capacity(fs.starts.len())
     let shape = Shape.new()
     let before: u64 = 0
-    for item in fs.items {
-        if item.key == before {
+    for i in 0..fs.starts.len() {
+        let key: u64 = fs.keys[i]
+        if key == before {
             gaps.push(0)
             continue
         }
-        shape.read(fs, fs.head(item.at))
+        shape.read(fs, fs.head(fs.starts[i]))
         gaps.push(shape.gap_from(before, fs.grid.curve))
-        before = item.key
+        before = key
     }
     gaps
 }
 
 /// Whether tiles can get some features without others at the same place. Single points always stay together.
 fn Features.can_part(fs: Features) -> bool {
-    for i in 1..fs.items.len() {
-        if fs.items[i].key != fs.items[i - 1].key { continue }
-        for at in [i - 1, i] { if fs.head(fs.items[at].at).flags & ONE_POSITION == 0 { return true } }
+    for i in 1..fs.starts.len() {
+        if fs.keys[i] != fs.keys[i - 1] { continue }
+        for at in [i - 1, i] { if fs.head(fs.starts[at]).flags & ONE_POSITION == 0 { return true } }
     }
     false
 }
@@ -78,17 +79,18 @@ priv fn Features.gaps_at(fs: Features, looks: Looks, z: u8) -> Vec<Gap> {
             tile = seen.tile
             before = 0
         }
-        let item: Item = fs.items[seen.rank.to_u64()]
-        if fs.measures[seen.rank.to_u64()] == 0 {
+        let rank: u64 = seen.rank.to_u64()
+        let key: u64 = fs.keys[rank]
+        if fs.measures[rank] == 0 {
             let parent: geo.TileId = tile_id(z, tile).parent()
             if fs.gaps.find(z - 1, tile_key(parent), seen.rank) is .Some(squared) {
                 out.push(Gap { tile, rank: seen.rank, squared })
-            } else if item.key != before {
-                shape.read_in(fs, fs.head(item.at), parent)
+            } else if key != before {
+                shape.read_in(fs, fs.head(fs.starts[rank]), parent)
                 out.push(Gap { tile, rank: seen.rank, squared: shape.gap_from(before, fs.grid.curve) })
             }
         }
-        before = item.key
+        before = key
     }
     out
 }

@@ -51,21 +51,21 @@ pub fn Features.thin(mut fs: Features, thinning: Thinning, range: ZoomRange) {
     let counter = Counter.new(thinning, range.max)
     if counter.intervals.len() == 0 { return }
     let holes = Holes.new(fs.style.hole_density, range.max)
-    fs.lowest.reserve(fs.items.len())
+    fs.lowest.reserve(fs.starts.len())
     if fs.style.denser == 0 && !fs.has_zooms && fs.line_points == 0 && fs.polygon_points == 0 {
-        for item in fs.items { fs.lowest.push(holes.fill(counter.next(), item.key)) }
+        for key in fs.keys { fs.lowest.push(holes.fill(counter.next(), key)) }
         return
     }
     let denser: Vec<u64> = []
-    for rank in 0..fs.items.len() {
-        let head: Head = fs.head(fs.items[rank].at)
+    for rank in 0..fs.starts.len() {
+        let head: Head = fs.head(fs.starts[rank])
         let lowest: u8 = 0
         if !fs.thins_kind(head.kind()) {
             lowest = LINE
-        } else if fs.is_denser(fs.items[rank].key) {
+        } else if fs.is_denser(fs.keys[rank]) {
             denser.push(rank)
         } else {
-            lowest = holes.fill(counter.next(), fs.items[rank].key)
+            lowest = holes.fill(counter.next(), fs.keys[rank])
         }
         if head.flags & HAS_MIN != 0 { lowest |= OWN }
         fs.lowest.push(lowest)
@@ -140,11 +140,11 @@ pub struct Missing {
 
 /// Counts the features that no zoom drew. Call it after `place_features` for every zoom in `range`.
 pub fn Features.missing(fs: Features, range: ZoomRange) -> Missing {
-    let missing = Missing { thinned_out: 0, out_of_range: 0 }
+    let missing = Missing { thinned_out: fs.thinned_missing, out_of_range: 0 }
     if fs.lowest.len() == 0 && !fs.has_zooms { return missing }
     let names: Vec<Vec<Option<u64>>> = fs.filter_names()
-    for rank in 0..fs.items.len() {
-        let zooms: ZoomRange = if fs.has_zooms { fs.head(fs.items[rank].at).zooms } else { range }
+    for rank in 0..fs.starts.len() {
+        let zooms: ZoomRange = if fs.has_zooms { fs.head(fs.starts[rank]).zooms } else { range }
         let highest: u8 = std.num.min(zooms.max, range.max)
         if std.num.max(zooms.min, range.min) > highest {
             missing.out_of_range += 1
@@ -160,7 +160,7 @@ pub fn Features.missing(fs: Features, range: ZoomRange) -> Missing {
 priv fn Features.only_thinned(fs: Features, rank: u64, zooms: ZoomRange, names: Vec<Vec<Option<u64>>>) -> bool {
     if fs.filter is .None { return is_above(fs.lowest[rank], zooms.max) }
     if fs.steady is .Some(f) { return !f.leaves_out(rank) && is_above(fs.lowest[rank], zooms.max) }
-    let head: Head = fs.head(fs.items[rank].at)
+    let head: Head = fs.head(fs.starts[rank])
     let place: u64 = fs.places[head.layer.to_u64()].to_u64()
     let hidden: Vec<u64> = []
     let thinned: bool = false

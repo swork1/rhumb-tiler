@@ -39,7 +39,7 @@ priv fn Features.tiles_with_thinned(fs: Features, looks: Looks, z: u8) -> Vec<u6
     let out: Vec<u64> = []
     for s in looks.seen {
         if s.stray || fs.lowest[s.rank.to_u64()] & ZOOM <= z || filtered.leaves_out(s.rank.to_u64()) { continue }
-        if fs.head(fs.items[s.rank.to_u64()].at).zooms.min >= z { continue }
+        if fs.head(fs.starts[s.rank.to_u64()]).zooms.min >= z { continue }
         if out.len() == 0 || out[out.len() - 1] != s.tile { out.push(s.tile) }
     }
     out
@@ -52,9 +52,9 @@ fn Bulk.is_below(b: Bulk, tile: geo.TileId, features: Features, most: u64) -> bo
         // This is not compressed, so only its length counts.
         let total: u64 = 0
         let shape = Shape.new()
-        for rank in 0..features.items.len() {
+        for rank in 0..features.starts.len() {
             packed.clear()
-            b.push_feature(mut packed, features, rank.to_u32(), shape.parts_of(features, features.head(features.items[rank].at)))
+            b.push_feature(mut packed, features, rank.to_u32(), shape.parts_of(features, features.head(features.starts[rank])))
             total += packed.len()
             if total >= most { return false }
         }
@@ -75,8 +75,8 @@ fn Bulk.is_below(b: Bulk, tile: geo.TileId, features: Features, most: u64) -> bo
 
 /// Packs what goes to a tile with the feature at `rank`, of which its parent holds `parts`.
 priv fn Bulk.push_feature(b: Bulk, mut out: std.bytes.Bytes, features: Features, rank: u32, parts: Vec<repair.Ring>) {
-    let item: Item = features.items[rank.to_u64()]
-    let head: Head = features.head(item.at)
+    let place: u64 = rank.to_u64()
+    let head: Head = features.head(features.starts[place])
     let kind: mvt.GeometryType = head.kind()
     out.push_byte(mvt.geometry_code(kind).to_u8())
     mvt.push_varint(mut out, (head.layer.to_u64() << 8) | 32)
@@ -90,7 +90,7 @@ priv fn Bulk.push_feature(b: Bulk, mut out: std.bytes.Bytes, features: Features,
     }
     out.push_byte(0)
     if features.goes_by_places() {
-        mvt.push_varint(mut out, item.key)
+        mvt.push_varint(mut out, features.keys[place])
         // Tippecanoe works this out in the first tile.
         mvt.push_varint(mut out, if b.z == features.grid.top() { 0 } else { b.gaps[rank.to_u64()] })
     }
@@ -127,9 +127,9 @@ priv fn push_step(mut out: std.bytes.Bytes, starts: bool, at: geo.WorldPoint, mu
 /// Where the first feature in the input starts.
 priv fn Features.first_place(fs: Features) -> geo.WorldPoint {
     let shape = Shape.new()
-    for rank in 0..fs.items.len() {
+    for rank in 0..fs.starts.len() {
         if fs.came[rank] != 0 { continue }
-        for part in shape.parts_of(fs, fs.head(fs.items[rank].at)) { if part.points.len() > 0 { return part.points[0] } }
+        for part in shape.parts_of(fs, fs.head(fs.starts[rank])) { if part.points.len() > 0 { return part.points[0] } }
     }
     geo.WorldPoint { x: 0, y: 0 }
 }

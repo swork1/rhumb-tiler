@@ -9,8 +9,10 @@ namespace build
 
 pub struct Features {
     packed: std.bytes.Bytes = std.bytes.Bytes.new(),
-    /// The features in geographic order, once sorted.
-    items: Vec<Item> = [],
+    /// The place of each feature in geographic order, once sorted. Cleared once no zoom needs it.
+    keys: Vec<u64> = [],
+    /// Where each feature is packed in `packed`, once sorted.
+    starts: Vec<u64> = [],
     /// Features before those in `items`, until all are sorted, and how many. A batch ends at `batch` bytes.
     batches: Vec<Batch> = [],
     batched: u64 = 0,
@@ -23,6 +25,8 @@ pub struct Features {
     sizes: Vec<i64> = [],
     /// The lowest zoom that keeps each item. Empty when nothing is thinned out.
     lowest: Vec<u8> = [],
+    /// Features thinned out at every zoom they could be at, saved when `lowest` is cleared early.
+    thinned_missing: u64 = 0,
     drop_rate: f64 = 1.0,
     measures: Vec<u64> = [],
     gaps: Gaps = Gaps.new(),
@@ -66,13 +70,6 @@ pub struct Features {
     dropped: Option<Vec<bool>> = .None,
     /// The layers of what commands gave back.
     returned: Vec<LayerBuild> = [],
-}
-
-/// Where a feature is packed, and its place in geographic order.
-@derive(Copy)
-struct Item {
-    key: u64,
-    at: u64,
 }
 
 pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxzoom: u8) -> Features {
@@ -222,7 +219,7 @@ pub enum TinyMode {
 /// Whether there are no features.
 pub fn Features.is_empty(fs: Features) -> bool { fs.len() == 0 }
 
-pub fn Features.len(fs: Features) -> u64 { fs.batched + fs.items.len() }
+pub fn Features.len(fs: Features) -> u64 { fs.batched + fs.starts.len() }
 
 fn kind_code(kind: mvt.GeometryType) -> u8 {
     match kind {

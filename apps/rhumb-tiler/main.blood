@@ -22,8 +22,8 @@ fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Clock, std.sys.Env,
     o.output.check()?
     let chosen: Option<filter.Filter> = o.filter.read(o.letters_file)?
     let features = read_features(o, move chosen)?
-    features.sort(o.order)
     features.change_with(build.Commands { before: o.prefilter.clone(), after: o.postfilter.clone() })
+    features.sort(o.order)
     if o.guess_from is .Some(least) { guess_maxzoom(mut o, mut features, least)? }
     if o.cluster_below_highest { features.style.clustering.end = o.maxzoom }
     if o.root()? is .Some(root) { features.keep_to(root) }

@@ -17,6 +17,9 @@ struct Placement {
 
 struct Placements {
     list: Vec<Stored> = [],
+    /// Point placements when coordinates fit in `i16`. Empty when `list` is used.
+    points: Vec<CompactPoint> = [],
+    compact: bool = false,
     /// Sorted by tile, then by layer, then in geographic order, once `sort` has been called.
     runs: Vec<Run> = [],
     /// Those in other tiles than the features around them, until then.
@@ -29,6 +32,14 @@ struct Stored {
     rank: u32,
     high: u32,
     low: u32,
+}
+
+/// A point placement without what its run has, when local coordinates fit in `i16`.
+@derive(Copy)
+struct CompactPoint {
+    rank: u32,
+    x: i16,
+    y: i16,
 }
 
 /// Placements next to each other in one layer of one tile.
@@ -47,6 +58,16 @@ fn Run.group(r: Run) -> Group { Group { tile: r.tile, layer: r.layer } }
 /// moment. Room that nothing uses takes no memory.
 fn Placements.for_features(count: u64) -> Placements { Placements { list: Vec.with_capacity(count + count / 4), apart: Vec.with_capacity(count / 4) } }
 
+/// With room for this many point features, most of which fall inside a single tile. Uses 8-byte entries when
+/// `compact` is true.
+fn Placements.for_points(count: u64, compact: bool) -> Placements {
+    if compact {
+        Placements { points: Vec.with_capacity(count + count / 8), compact: true, apart: Vec.with_capacity(count / 16) }
+    } else {
+        Placements { list: Vec.with_capacity(count + count / 8), apart: Vec.with_capacity(count / 16) }
+    }
+}
+
 /// Adds all that one feature draws. Features have to come in geographic order.
 fn Placements.add(mut p: Placements, feature: Vec<Placement>) {
     if feature.len() == 0 { return }
@@ -64,33 +85,58 @@ priv fn Placements.push(mut p: Placements, new: Placement) {
     let last: u64 = p.runs.len()
     if last > 0 && p.runs[last - 1].tile == new.tile && p.runs[last - 1].layer == new.layer && p.runs[last - 1].count < std.u32.MAX {
         p.runs[last - 1].count += 1
-        p.list.push(new.stored())
+        p.push_entry(new)
     } else {
         p.start_run(new)
     }
 }
 
 priv fn Placements.start_run(mut p: Placements, new: Placement) {
-    p.runs.push(Run { tile: new.tile, layer: new.layer, count: 1, from: p.list.len() })
-    p.list.push(new.stored())
+    let from: u64 = if p.compact { p.points.len() } else { p.list.len() }
+    p.runs.push(Run { tile: new.tile, layer: new.layer, count: 1, from })
+    p.push_entry(new)
+}
+
+@inline
+priv fn Placements.push_entry(mut p: Placements, new: Placement) {
+    if p.compact { p.points.push(new.compact()) } else { p.list.push(new.stored()) }
 }
 
 @inline
 priv fn Placement.stored(p: Placement) -> Stored { Stored { rank: p.rank, high: (p.at >> 32).to_u32(), low: (p.at & 0xffffffff).to_u32() } }
 
+@inline
+priv fn Placement.compact(p: Placement) -> CompactPoint {
+    CompactPoint { rank: p.rank, x: (p.at >> 32).to_u32().to_i32().to_i16(), y: (p.at & 0xffffffff).to_u32().to_i32().to_i16() }
+}
+
+@inline
+priv fn CompactPoint.at(c: CompactPoint) -> u64 { pack_point(geo.TilePoint { x: c.x.to_i32(), y: c.y.to_i32() }) }
+
+@inline
+fn Placements.rank_at(p: Placements, at: u64) -> u32 { if p.compact { p.points[at].rank } else { p.list[at].rank } }
+
+@inline
+fn Placements.copy_entry(mut p: Placements, to: u64, from: u64) {
+    if p.compact { p.points[to] = p.points[from] } else { p.list[to] = p.list[from] }
+}
+
 fn Placements.sort(mut p: Placements) {
     let apart: Vec<Placement> = std.mem.take(mut p.apart)
     apart.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.group().compare(b.group()).then(a.rank.cmp(b.rank)) }
-    p.list.reserve(apart.len())
+    if p.compact { p.points.reserve(apart.len()) } else { p.list.reserve(apart.len()) }
     // The first one never goes on with the run before it, which has other places in the order.
     for i in 0..apart.len() { if i == 0 { p.start_run(apart[i]) } else { p.push(apart[i]) } }
     p.runs.sort_unstable_by { (a: Run, b: Run) -> std.Ordering => a.group().compare(b.group()).then(a.from.cmp(b.from)) }
     let mixed: Vec<Stored> = []
+    let mixed_points: Vec<CompactPoint> = []
     let first: u64 = 0
     while first < p.runs.len() {
         let end: u64 = first + 1
         while end < p.runs.len() && p.runs[end].group() == p.runs[first].group() { end += 1 }
-        if end > first + 1 { p.put_in_order(first, end, mut mixed) }
+        if end > first + 1 {
+            if p.compact { p.put_points_in_order(first, end, mut mixed_points) } else { p.put_in_order(first, end, mut mixed) }
+        }
         first = end
     }
 }
@@ -105,6 +151,21 @@ priv fn Placements.put_in_order(mut p: Placements, first: u64, end: u64, mut mix
         let r: Run = p.runs[i]
         for at in r.from..r.from + r.count.to_u64() {
             p.list[at] = mixed[next]
+            next += 1
+        }
+    }
+}
+
+/// The same for compact point placements.
+priv fn Placements.put_points_in_order(mut p: Placements, first: u64, end: u64, mut mixed: Vec<CompactPoint>) {
+    mixed.clear()
+    for r in p.runs.view_of()[first..end] { for c in p.points.view_of()[r.from..r.from + r.count.to_u64()] { mixed.push(c) } }
+    mixed.sort_by_key(|c| c.rank)
+    let next: u64 = 0
+    for i in first..end {
+        let r: Run = p.runs[i]
+        for at in r.from..r.from + r.count.to_u64() {
+            p.points[at] = mixed[next]
             next += 1
         }
     }
@@ -126,8 +187,14 @@ fn Placements.take_tile(p: Placements, mut next: u64, features: Features) -> Vec
     let out: Vec<Placement> = []
     for run in first..next {
         let r: Run = p.runs[run]
-        for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] {
-            out.push(Placement { tile: r.tile, layer: r.layer, rank: s.rank, at: (s.high.to_u64() << 32) | s.low.to_u64() })
+        if p.compact {
+            for c in p.points.view_of()[r.from..r.from + r.count.to_u64()] {
+                out.push(Placement { tile: r.tile, layer: r.layer, rank: c.rank, at: c.at() })
+            }
+        } else {
+            for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] {
+                out.push(Placement { tile: r.tile, layer: r.layer, rank: s.rank, at: (s.high.to_u64() << 32) | s.low.to_u64() })
+            }
         }
     }
     if features.order == .Input {

@@ -20,7 +20,7 @@ fn boxed_text(f: geojson.InputFeature) -> str {
     let fs = boxed(10, [f.clone()])
     if fs.is_empty() { return "nothing" }
     let shape = Shape.new()
-    shape.read(fs, fs.head(fs.items[0].at))
+    shape.read(fs, fs.head(fs.starts[0]))
     "${shape.points.len()} in ${summary.bounds_text(bounds_of(fs).bounds)}"
 }
 

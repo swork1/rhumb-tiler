@@ -11,18 +11,19 @@ fn Features.remade(mut fs: Features, tiles: ZoomTiles, tile: u64) -> Features ne
     let order: Vec<u64> = [i for i in 0..returned.features.len()]
     order.sort_by_key(|i| returned.marks[i].sequence)
     let arrivals = Arrivals.new()
-    let kept: Vec<(u64, u32, Item)> = []
+    let kept: Vec<(u64, u32, u64, u64)> = []
     for i in order {
         let f: geojson.InputFeature = returned.features[i]
         let placed: Placed = placed_again(f.geometry, fs.projection, fs.grid)
         if placed.is_empty() { continue }
         arrivals.push_placed(made, geojson.InputFeature { settings: geojson.Settings { layer: f.settings.layer.clone(), ..geojson.Settings.none() }, ..f.clone() }, NO_LAYER, placed)
-        kept.push((i, kept.len().to_u32(), Item { key: returned.marks[i].index, at: 0 }))
+        kept.push((i, kept.len().to_u32(), returned.marks[i].index, 0))
     }
     made.add_all(arrivals)
-    for i in 0..kept.len() { kept[i].2.at = made.items[i].at }
+    for i in 0..kept.len() { kept[i].3 = made.starts[i] }
     kept.sort_by_key(|k| k.0)
-    made.items = [k.2 for k in kept]
+    made.keys = [k.2 for k in kept]
+    made.starts = [k.3 for k in kept]
     made.came = [k.1 for k in kept]
     let marks: Vec<Marks> = [returned.marks[k.0] for k in kept]
     made.dropped = .Some([m.dropped for m in marks])

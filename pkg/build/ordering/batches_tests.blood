@@ -1,7 +1,7 @@
 namespace build
 
 /// Points in a few places, so that many have the same key, with a batch for every `batch` bytes.
-fn in_batches(batch: u64) -> Features {
+fn in_batches(batch: u64, order: DrawOrder) -> Features {
     let fs = Features.new(AttributeRules.new(), .Degrees, 14)
     fs.batch = batch
     for i in 0..300u64 {
@@ -10,16 +10,26 @@ fn in_batches(batch: u64) -> Features {
         fs.add(f, "t")
         assert fs.len() == i + 1
     }
-    fs.sort(.Input)
+    fs.sort(order)
     fs
 }
 
 test "features sorted in batches come out as if sorted at once" {
-    let whole: Features = in_batches(BATCH)
-    let merged: Features = in_batches(500)
-    assert merged.batched == 0 && merged.items.len() == 300
+    let whole: Features = in_batches(BATCH, .Input)
+    let merged: Features = in_batches(500, .Input)
+    assert merged.batched == 0 && merged.starts.len() == 300
     assert merged.packed.view_of() == whole.packed.view_of()
-    assert [i.key for i in merged.items] == [i.key for i in whole.items]
-    assert [i.at for i in merged.items] == [i.at for i in whole.items]
+    assert merged.keys == whole.keys
+    assert merged.starts == whole.starts
     assert merged.came == whole.came
+}
+
+test "batch merge reserves exact payload bytes and skips came for geographic order" {
+    let whole: Features = in_batches(BATCH, .Geographic)
+    let merged: Features = in_batches(500, .Geographic)
+    assert merged.batched == 0 && merged.starts.len() == 300
+    assert merged.packed.view_of() == whole.packed.view_of()
+    assert merged.packed.cap() == merged.packed.len()
+    assert merged.came.len() == 0 && merged.came.cap() == 0
+    assert merged.keys == whole.keys && merged.starts == whole.starts
 }
