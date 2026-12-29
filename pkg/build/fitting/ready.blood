@@ -1,5 +1,5 @@
-/// Making the first try of the next few tiles before `fit_next` asks for it. They are drawn in order, and then encoded
-/// and compressed on all cores.
+/// Making the first try of the next few tiles on all cores, before `fit_next` asks for it. Tiles that draw some shapes in
+/// another way are drawn in order first.
 namespace build
 
 /// The first try of a tile, and its data unless it has none or too many features.
@@ -18,36 +18,46 @@ fn ZoomFit.get_ready(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feature
     let cores: u64 = std.tasks.Tasks.width()
     if f.ready.len() > 0 || cores == 1 || features.runs_commands() { return }
     let done: u64 = tiles.done
-    let bytes: u64 = 0
-    let drawn: Vec<Tile> = []
-    while drawn.len() < cores * READY_FOR_EACH && bytes < READY_BYTES && tiles.done < tiles.placements.end() {
-        let next: u64 = tiles.done
-        tiles.placements.pass_tile(mut next)
-        let id: geo.TileId = tile_id(f.z, tiles.placements.tile(tiles.done))
+    // The first run of each, and how many placements all have.
+    let turns: Vec<u64> = []
+    let count: u64 = 0
+    while turns.len() < cores * READY_FOR_EACH && count * f.bytes_each < READY_BYTES && tiles.done < tiles.placements.end() {
+        let first: u64 = tiles.done
+        tiles.placements.pass_tile(mut tiles.done)
         // That one is finished already.
-        if !f.has_done(id, tiles.grids) {
-            let tile: Tile = f.draw(id, tiles.grids, mut tiles, mut features, f.after, false)
-            for l in tile.layers { bytes += l.drawn.byte_count() }
-            drawn.push(tile)
-        }
-        tiles.done = next
+        if f.has_done(tile_id(f.z, tiles.placements.tile(first)), tiles.grids) { continue }
+        turns.push(first)
+        for run in first..tiles.done { count += tiles.placements.runs[run].count.to_u64() }
     }
     tiles.done = done
-    let data: Vec<Vec<u8>> = first_data(drawn.view_of(), features, f.limits.compress)
+    let (after, room, compress): (Squeeze, Room, bool) = (f.after, f.room(), f.limits.compress)
+    let made: Vec<Option<Ready>> = std.tasks.par_map_dynamic(turns.view_of(), 1, { run => tiles.draw_ahead(run, features, after, room).map({ move tile => ready(move tile, features, compress) }) })
+    let drawn: Vec<Tile> = []
+    for i in 0..turns.len() {
+        if made[i] is .None { drawn.push(f.draw(tile_id(f.z, tiles.placements.tile(turns[i])), tiles.grids, mut tiles, mut features, after, false)) }
+    }
+    tiles.done = done
+    let data: Vec<Vec<u8>> = std.tasks.par_map_dynamic(drawn.view_of(), 4, { tile => first_data(tile, features, compress) })
+    let bytes: u64 = 0
     // The next one comes last, where it is quick to take.
-    while drawn.len() > 0 { f.ready.push(Ready { tile: drawn.pop() ?? break, data: data.pop() ?? [] }) }
+    while made.len() > 0 {
+        let one: Ready = (made.pop() ?? break) ?? Ready { tile: drawn.pop() ?? break, data: data.pop() ?? [] }
+        for l in one.tile.layers { bytes += l.drawn.byte_count() }
+        f.ready.push(move one)
+    }
+    if count > 0 { f.bytes_each = bytes / count + 1 }
 }
 
-priv fn first_data(tiles: [Tile], features: Features, compress: bool) -> Vec<Vec<u8>> needs { std.tasks.Tasks } {
-    std.tasks.par_map_dynamic(tiles, 4, { tile =>
-        if tile.len() == 0 || tile.has_too_many() {
-            []
-        } else {
-            let encoded: std.bytes.Bytes = tile.encode(features)
-            let packer = mvt.Packer.new()
-            if compress { packer.pack(encoded.view_of()) } else { encoded.view_of().to_vec() }
-        }
-    })
+priv fn ready(move tile: Tile, features: Features, compress: bool) -> Ready {
+    let data: Vec<u8> = first_data(tile, features, compress)
+    Ready { tile: move tile, data }
+}
+
+priv fn first_data(tile: Tile, features: Features, compress: bool) -> Vec<u8> {
+    if tile.len() == 0 || tile.has_too_many() { return [] }
+    let encoded: std.bytes.Bytes = tile.encode(features)
+    let packer = mvt.Packer.new()
+    if compress { packer.pack(encoded.view_of()) } else { encoded.view_of().to_vec() }
 }
 
 /// The first try of a tile, if it is ready.

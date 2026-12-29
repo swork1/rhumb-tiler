@@ -30,6 +30,8 @@ pub struct ZoomFit {
     done_before: Option<DoneTile>,
     /// First tries of the next tiles, the very next one last.
     ready: Vec<Ready>,
+    /// About how many bytes tiles take for each placement, from the latest ones that were made ready.
+    bytes_each: u64,
 }
 
 /// A finished tile, and where it began to drop features.
@@ -42,7 +44,7 @@ priv struct DoneTile {
 
 /// For zoom `z`, one of those in `range`.
 pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
-    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none(), packer: mvt.Packer.new(), done_before: .None, ready: [] }
+    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none(), packer: mvt.Packer.new(), done_before: .None, ready: [], bytes_each: 64 }
 }
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
