@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Everything to run before finishing a change: guardrails, then Blood's checks, lints, and tests.
+# What to run before finishing every change: guardrails, then Blood's checks, lints, and tests.
+# If a program's output or the guardrails changed, AGENTS.md says what else to run.
 # Usage: scripts/check.sh
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"

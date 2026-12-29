@@ -92,7 +92,7 @@ For a [Rhumb Tile](https://github.com/swork1/rhumb-tile) map, end it in `.rhumb`
 | [docs/](docs/) | More about [Rhumb Tile maps](docs/rhumb-tile-maps.md) |
 | [scripts/](scripts/) | Setup, checks and tests |
 
-[ARCHITECTURE.md](ARCHITECTURE.md) shows how the parts fit together. This runs every check:
+[ARCHITECTURE.md](ARCHITECTURE.md) shows how the parts fit together. This runs the checks that do not need Tippecanoe:
 
 ```sh
 scripts/check.sh

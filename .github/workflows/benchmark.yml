@@ -1,6 +1,7 @@
 name: Benchmark
 
-# Times our programs against Tippecanoe, and puts tables in the run's summary. Every test runs both programs in turn on
+# Times our programs against Tippecanoe, and puts tables in the run's summary. One group times Rhumb Tile maps next to
+# PMTiles instead, because Tippecanoe does not make those. Every test runs both things in turn on
 # one machine, but the groups have a machine each, so compare the ratios of two groups, not their times.
 # Runs only by hand, never on a pull request. To judge a change, use time-a-change.yml instead,
 # which times it against main on the same machine.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Merges open pull requests into main, oldest first, and deletes their branches.
-# One that conflicts or fails a check gets a comment, once per commit, and does not hold up the rest.
+# One that conflicts or fails a check gets a comment, once per problem and commit, and does not hold up the rest.
 # Comments use COMMENT_TOKEN, the maintainer's, because Stitch acts on comments from people.
 #
 # Usage: scripts/merge-queue.sh [--dry-run]

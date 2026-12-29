@@ -2,7 +2,7 @@
 /// rings whose place in the flattened list is the sum of all positions' coordinates modulo the
 /// number of positions. Before that, each ring is closed, given at least four points, turned the
 /// way its role needs, and rotated to start at a point far from the rest: furthest from the
-/// rounded average of its points, then furthest from that one. If tiles drop the densest features, it
+/// rounded average of its points, then furthest from that one. If tiles drop or merge the densest features, it
 /// takes the middle of the polygon instead.
 namespace build
 
