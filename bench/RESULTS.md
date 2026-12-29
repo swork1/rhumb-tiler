@@ -23,4 +23,4 @@ Time and memory for each speed test, next to Tippecanoe 2.79.0. The data is made
 
 Measured on 2026-12-28 at commit 0ed46b4, in [this run](https://github.com/swork1/rhumb-tiler/actions/runs/52440444879), which also lists the options and checks the tiles from both programs against each other. Where it says "differs only as chosen", the tiles differ in ways we chose.
 
-To repeat a test, use [compare.sh](compare.sh) on Linux or WSL2, because Tippecanoe does not run on Windows. When these numbers change, update the chart in [assets/speed.svg](../assets/speed.svg) too.
+To repeat a test, use [compare.sh](compare.sh) on Linux or WSL2, because Tippecanoe does not run on Windows. When these numbers change, update the picture in [assets/speed.svg](../assets/speed.svg) and the table in the [README](../README.md) too.
