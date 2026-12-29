@@ -1,5 +1,26 @@
 namespace mbtiles
 
+/// What `sql` finds, as rows of text with `|` between the values.
+fn rows_of(mut db: bsqlite.Database, sql: str) -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let out: Vec<str> = []
+    let found = db.query(sql)?
+    for i in 0..found.len() {
+        let row: str = ""
+        for value in found.rows[i].vals {
+            let text: str = match value {
+                .Null => "null",
+                .Int(n) => "$n",
+                .Real(r) => "$r",
+                .Text(t) => std.text.from_utf8_lossy(t.view_of()),
+                .Blob(b) => "${b.len()} bytes",
+            }
+            row = if row == "" { text } else { "$row|$text" }
+        }
+        out.push(row)
+    }
+    out
+}
+
 fn write_two(finish: bool) needs { std.sys.Fs } fails { bsqlite.Error, AlreadyThere } {
     let w = Writer.create("/t.mbtiles")?
     defer Writer.close(move w)
