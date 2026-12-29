@@ -36,10 +36,12 @@ priv enum Layout {
 pub linear struct Reader {
     db: bsqlite.Database,
     layout: Layout,
+    /// Finds a tile. Kept, because reading the SQL takes longer than finding a small tile.
+    lookups: Vec<bsqlite.Statement>,
 }
 
 pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { bsqlite.Error } {
-    let r = Reader { db: bsqlite.Database.open(path)?, layout: .Single }
+    let r = Reader { db: bsqlite.Database.open(path)?, layout: .Single, lookups: [] }
     errdefer Reader.close(move r)
     let view: Option<bsqlite.OwnedVal> = r.first("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'tiles'", [])?
     if view is .Some(.Text(sql)) { r.layout = layout_of(std.text.from_utf8_lossy(sql.view_of())) }
@@ -69,25 +71,38 @@ pub fn Reader.places(mut r: Reader) -> Vec<Place> needs { std.sys.Fs } fails { b
 
 /// The data of a tile, or nothing if the file does not have it.
 pub fn Reader.tile(mut r: Reader, at: Place) -> Option<Vec<u8>> needs { std.sys.Fs } fails { bsqlite.Error } {
+    if r.lookups.len() == 0 { r.prepare_lookups()? }
     let zoom = bsqlite.OwnedVal.Int(at.z.to_i64())
-    let place: Vec<bsqlite.OwnedVal> = [zoom.clone(), bsqlite.OwnedVal.Int(at.x.to_i64()), bsqlite.OwnedVal.Int(tms_row(at.z, at.y).to_i64())]
-    // One query with another inside it takes bsqlite a hundred times as long.
-    let data: Option<bsqlite.OwnedVal> = match r.layout {
-        .Single => r.first("SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)?,
-        .Images => {
-            let id = r.first("SELECT tile_id FROM map WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)? ?? return .None
-            r.first("SELECT tile_data FROM images WHERE zoom_level = ? AND tile_id = ?", [move zoom, move id])?
-        }
-        .Shallow => {
-            let id = r.first("SELECT tile_data_id FROM tiles_shallow WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", place)? ?? return .None
-            r.first("SELECT tile_data FROM tiles_data WHERE tile_data_id = ?", [move id])?
-        }
+    let data: Option<bsqlite.OwnedVal> = r.found(0, [zoom.clone(), bsqlite.OwnedVal.Int(at.x.to_i64()), bsqlite.OwnedVal.Int(tms_row(at.z, at.y).to_i64())])?
+    if r.layout != .Single {
+        let id = move data ?? return .None
+        let of_zoom: Vec<bsqlite.OwnedVal> = if r.layout == .Images { [move zoom, move id] } else { [move id] }
+        data = r.found(1, of_zoom)?
     }
     match move data {
         .Some(.Blob(bytes)) | .Some(.Text(bytes)) => .Some(move bytes),
         .Some(_) => fail bsqlite.Error.Mismatch,
         .None => .None,
     }
+}
+
+/// One query with another inside it takes bsqlite a hundred times as long as two.
+priv fn Reader.prepare_lookups(mut r: Reader) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let place: str = "zoom_level = ? AND tile_column = ? AND tile_row = ?"
+    let queries: Vec<str> = match r.layout {
+        .Single => ["SELECT tile_data FROM tiles WHERE $place"],
+        .Images => ["SELECT tile_id FROM map WHERE $place", "SELECT tile_data FROM images WHERE zoom_level = ? AND tile_id = ?"],
+        .Shallow => ["SELECT tile_data_id FROM tiles_shallow WHERE $place", "SELECT tile_data FROM tiles_data WHERE tile_data_id = ?"],
+    }
+    for sql in queries { r.lookups.push(r.db.prepare(sql)?) }
+}
+
+/// The first column of the first row that a lookup finds.
+priv fn Reader.found(mut r: Reader, lookup: u64, values: [bsqlite.OwnedVal]) -> Option<bsqlite.OwnedVal> needs { std.sys.Fs } fails { bsqlite.Error } {
+    for i in 0..values.len() { r.lookups[lookup].bind(i.to_u32() + 1, values[i])? }
+    let value: Option<bsqlite.OwnedVal> = if r.lookups[lookup].step(mut r.db)? == .Row { .Some(r.lookups[lookup].column(0)?.to_owned()) } else { .None }
+    r.lookups[lookup].reset(mut r.db)?
+    value
 }
 
 /// The first column of the first row that a query finds.
@@ -113,7 +128,8 @@ priv fn text_of(value: bsqlite.OwnedVal) -> str fails { bsqlite.Error, std.Malfo
 }
 
 pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
-    let Reader { db, .. } = move r
+    let Reader { db, lookups, .. } = move r
+    for s in move lookups { finish(move s, mut db) }
     bsqlite.Database.close(move db)
 }
 
