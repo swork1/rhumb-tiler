@@ -143,7 +143,6 @@ pub fn Features.add_all(mut fs: Features, arrivals: Arrivals) {
 
 /// Adds one feature with its packed `properties` and `geometry`.
 priv fn Features.add_arrival(mut fs: Features, f: Arrival, numbers: Renumbered, properties: [u8], geometry: [u8]) {
-    let at: u64 = fs.packed.len()
     let id: Option<u64> = if f.id is .None && fs.rules.numbered { .Some(fs.len() + 1) } else { f.id }
     if f.minzoom is .Some(_) || f.maxzoom is .Some(_) { fs.has_zooms = true }
     if !f.simple { fs.only_points = false }
@@ -151,12 +150,13 @@ priv fn Features.add_arrival(mut fs: Features, f: Arrival, numbers: Renumbered, 
     let renumbered = std.bytes.Bytes.new()
     if !numbers.same { numbers.push(mut renumbered, properties) }
     let kept: [u8] = if numbers.same { properties } else { renumbered.view_of() }
-    fs.pack_head(f, 0, id, numbers.layer, kept.len())
+    let at: u64 = fs.packed.prepare(MAX_HEAD + kept.len() + geometry.len())
+    fs.pack_head(at, f, 0, id, numbers.layer, kept.len())
     fs.packed.push_bytes(kept)
     if fs.filters_once() && !fs.passes_now(at, numbers.layer) {
         // No zoom shows it, so nothing asks for what it has.
-        fs.packed.truncate(at)
-        fs.pack_head(f, LEFT_OUT, id, numbers.layer, 0)
+        fs.packed.truncate_to(at)
+        fs.pack_head(at, f, LEFT_OUT, id, numbers.layer, 0)
     }
     fs.packed.push_bytes(geometry)
     match f.kind {

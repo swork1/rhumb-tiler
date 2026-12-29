@@ -101,3 +101,111 @@ fn Drawings.read(d: Drawings, at: u64, mut layer: mvt.Layer) {
         }
     }
 }
+
+/// Default size of each slab of packed features (4 MiB).
+const SLAB: u64 = 4_194_304
+const OFFSET_BITS: u64 = 32
+const OFFSET_MASK: u64 = 0xFFFF_FFFF
+
+/// Maximum bytes a packed feature header can take (flags, id, layer, minzoom, maxzoom, property size).
+const MAX_HEAD: u64 = 33
+
+@inline
+fn pack_at(slab: u64, offset: u64) -> u64 { (slab << OFFSET_BITS) | offset }
+
+@inline
+fn slab_of(at: u64) -> u64 { at >> OFFSET_BITS }
+
+@inline
+fn offset_of(at: u64) -> u64 { at & OFFSET_MASK }
+
+/// Packed features stored across fixed-size byte slabs, keeping each feature contiguous in one slab.
+struct Slabs {
+    slabs: Vec<std.bytes.Bytes> = [],
+    total: u64 = 0,
+    slab_size: u64 = SLAB,
+}
+
+fn Slabs.new() -> Slabs { Slabs {} }
+
+fn Slabs.with_size(slab_size: u64) -> Slabs { Slabs { slab_size } }
+
+fn Slabs.len(s: Slabs) -> u64 { s.total }
+
+fn Slabs.slab_count(s: Slabs) -> u64 { s.slabs.len() }
+
+fn Slabs.slab(s: Slabs, index: u64) -> [u8] { s.slabs[index].view_of() }
+
+/// Ensures the current slab has space for `need` bytes, starting a new slab when full or oversized.
+/// Returns the packed handle where the next feature starts.
+fn Slabs.prepare(mut s: Slabs, need: u64) -> u64 {
+    if s.slabs.len() == 0 {
+        s.slabs.push(if need > s.slab_size { std.bytes.Bytes.with_capacity(need) } else { std.bytes.Bytes.new() })
+        return pack_at(0, 0)
+    }
+    let last: u64 = s.slabs.len() - 1
+    let used: u64 = s.slabs[last].len()
+    if used > 0 && used + need > s.slab_size {
+        s.slabs.push(std.bytes.Bytes.with_capacity(std.num.max(s.slab_size, need)))
+        return pack_at(last + 1, 0)
+    }
+    pack_at(last, used)
+}
+
+fn Slabs.push_byte(mut s: Slabs, byte: u8) {
+    let last: u64 = s.slabs.len() - 1
+    s.slabs[last].push_byte(byte)
+    s.total += 1
+}
+
+fn Slabs.push_bytes(mut s: Slabs, bytes: [u8]) {
+    let last: u64 = s.slabs.len() - 1
+    s.slabs[last].push_bytes(bytes)
+    s.total += bytes.len()
+}
+
+fn Slabs.push_varint(mut s: Slabs, value: u64) {
+    let last: u64 = s.slabs.len() - 1
+    let before: u64 = s.slabs[last].len()
+    mvt.push_varint(mut s.slabs[last], value)
+    s.total += s.slabs[last].len() - before
+}
+
+fn Slabs.set(mut s: Slabs, at: u64, byte: u8) { s.slabs[slab_of(at)].set(offset_of(at), byte) }
+
+fn Slabs.truncate_to(mut s: Slabs, at: u64) {
+    let index: u64 = slab_of(at)
+    let offset: u64 = offset_of(at)
+    let dropped: u64 = s.slabs[index].len() - offset
+    s.slabs[index].truncate(offset)
+    s.total -= dropped
+}
+
+/// Appends one complete packed feature, keeping it contiguous in a single slab, and returns its handle.
+fn Slabs.push_feature(mut s: Slabs, bytes: [u8]) -> u64 {
+    let at: u64 = s.prepare(bytes.len())
+    s.push_bytes(bytes)
+    at
+}
+
+/// The packed bytes of feature `number`, given where each feature starts in insertion order.
+fn Slabs.feature(s: Slabs, starts: [u64], number: u64) -> [u8] {
+    let at: u64 = starts[number]
+    let index: u64 = slab_of(at)
+    let from: u64 = offset_of(at)
+    let slab: [u8] = s.slabs[index].view_of()
+    let to: u64 = if number + 1 < starts.len() && slab_of(starts[number + 1]) == index { offset_of(starts[number + 1]) } else { slab.len() }
+    slab[from..to]
+}
+
+fn Slabs.clear(mut s: Slabs) {
+    s.slabs = []
+    s.total = 0
+}
+
+/// Whether two slab stores hold the exact same slabs and bytes.
+fn Slabs.equals(a: Slabs, b: Slabs) -> bool {
+    if a.total != b.total || a.slabs.len() != b.slabs.len() { return false }
+    for i in 0..a.slabs.len() { if a.slabs[i].view_of() != b.slabs[i].view_of() { return false } }
+    true
+}

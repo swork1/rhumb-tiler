@@ -8,7 +8,7 @@
 namespace build
 
 pub struct Features {
-    packed: std.bytes.Bytes = std.bytes.Bytes.new(),
+    packed: Slabs = Slabs.new(),
     /// The features in geographic order, once sorted.
     items: Vec<Item> = [],
     /// Features before those in `items`, until all are sorted, and how many. A batch ends at `batch` bytes.
@@ -112,11 +112,14 @@ pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     fs.add_all(one)
 }
 
+/// The slab holding the feature that `head` starts.
+fn Features.slab_of(fs: Features, head: Head) -> [u8] { fs.packed.slab(head.slab.to_u64()) }
+
 /// Replaces `out` with the lines of the feature that `head` starts, with nodes marked. If nodes are kept,
 /// the lines are tidied up.
 fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
     out.clear()
-    let packed: [u8] = fs.packed.view_of()
+    let packed: [u8] = fs.slab_of(head)
     let next: u64 = head.geometry
     let one: bool = head.flags & ONE_POSITION != 0
     let unit: i64 = fs.grid.unit()
@@ -152,7 +155,7 @@ fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
 fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
     out.clear()
     let next: u64 = head.geometry
-    read_rings(fs.packed.view_of(), mut next, fs.grid.unit(), mut out)
+    read_rings(fs.slab_of(head), mut next, fs.grid.unit(), mut out)
 }
 
 /// Cuts the rings of the polygon that `head` starts to the tiles of zoom `z`.
@@ -169,7 +172,7 @@ fn Features.polygon_cuts(fs: Features, head: Head, z: u8, strays: bool) -> Vec<r
 fn Features.read_points(fs: Features, head: Head, mut out: Vec<geo.WorldPoint>) {
     out.clear()
     if head.flags & KIND != kind_code(.Point) { return }
-    let packed: [u8] = fs.packed.view_of()
+    let packed: [u8] = fs.slab_of(head)
     let next: u64 = head.geometry
     let last: geo.WorldPoint = ORIGIN
     if head.flags & ONE_POSITION != 0 {
@@ -184,12 +187,13 @@ fn Features.read_points(fs: Features, head: Head, mut out: Vec<geo.WorldPoint>) 
 /// `hidden`. Returns its kind.
 fn Features.start_in(fs: Features, mut layer: mvt.Layer, at: u64, hidden: [Hidden]) -> mvt.GeometryType {
     let head: Head = fs.head(at)
+    let packed: [u8] = fs.slab_of(head)
     let kind: mvt.GeometryType = fs.drawn_kind(head)
     layer.start_feature(head.id, kind)
     let next: u64 = head.properties
     while next < head.geometry {
-        let p: PackedProperty = fs.read_property(mut next)
-        if p.shows(hidden) { layer.add_property(p.number, fs.packed.view_of()[p.value.from..p.value.to]) }
+        let p: PackedProperty = fs.read_property(head, mut next)
+        if p.shows(hidden) { layer.add_property(p.number, packed[p.value.from..p.value.to]) }
     }
     kind
 }
@@ -201,9 +205,9 @@ struct PackedProperty {
     value: mvt.Span,
 }
 
-/// Reads the property at `next`, and goes past it.
-fn Features.read_property(fs: Features, mut next: u64) -> PackedProperty {
-    let packed: [u8] = fs.packed.view_of()
+/// Reads the property at `next` inside the slab of `head`, and goes past it.
+fn Features.read_property(fs: Features, head: Head, mut next: u64) -> PackedProperty {
+    let packed: [u8] = fs.slab_of(head)
     let number: u64 = mvt.read_varint(packed, mut next)
     let length: u64 = mvt.read_varint(packed, mut next)
     let from: u64 = next

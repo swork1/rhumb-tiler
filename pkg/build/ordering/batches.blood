@@ -33,7 +33,7 @@ fn Features.end_batch(mut fs: Features) {
     let piece = std.bytes.Bytes.with_capacity(PIECE)
     let before: u64 = 0
     for item in fs.items {
-        let feature: [u8] = fs.packed.view_of()[starts[item.at]..starts[item.at + 1]]
+        let feature: [u8] = fs.packed.feature(starts.view_of(), item.at)
         if piece.len() + feature.len() > PIECE && piece.len() > 0 { b.pieces.push(std.mem.replace(mut piece, std.bytes.Bytes.with_capacity(PIECE))) }
         mvt.push_varint(mut piece, item.key - before)
         mvt.push_varint(mut piece, fs.batched + item.at)
@@ -52,9 +52,7 @@ fn Features.end_batch(mut fs: Features) {
 /// Replaces the features with those of all batches.
 fn Features.merge_batches(mut fs: Features) {
     let batches: Vec<Batch> = std.mem.take(mut fs.batches)
-    let size: u64 = 0
-    for b in batches { for piece in b.pieces { size += piece.len() } }
-    fs.packed = std.bytes.Bytes.with_capacity(size)
+    fs.packed = Slabs.with_size(fs.packed.slab_size)
     fs.items = Vec.with_capacity(fs.batched)
     fs.came = Vec.with_capacity(fs.batched)
     fs.batched = 0
@@ -68,8 +66,9 @@ fn Features.merge_batches(mut fs: Features) {
             first = .Some((key, i))
         }
         let .Some((key, i)) = first else { break }
-        fs.items.push(Item { key, at: fs.packed.len() })
-        fs.came.push(batches[i].take(mut fs.packed, key, mut spent).to_u32())
+        let (at, number) = batches[i].take(mut fs.packed, key, mut spent)
+        fs.items.push(Item { key, at })
+        fs.came.push(number.to_u32())
         if spent == SPENT {
             let _ = std.mem.trim_heap()
             spent = 0
@@ -77,13 +76,13 @@ fn Features.merge_batches(mut fs: Features) {
     }
 }
 
-/// Adds the next feature, which has this key, to `out`. Returns its number.
-priv fn Batch.take(mut b: Batch, mut out: std.bytes.Bytes, key: u64, mut spent: u64) -> u64 {
+/// Adds the next feature, which has this key, to `out`. Returns its handle and number.
+priv fn Batch.take(mut b: Batch, mut out: Slabs, key: u64, mut spent: u64) -> (u64, u64) {
     let packed: [u8] = b.pieces[b.piece].view_of()
     let next: u64 = b.at
     let number: u64 = mvt.read_varint(packed, mut next)
     let size: u64 = mvt.read_varint(packed, mut next)
-    out.push_bytes(packed[next..next + size])
+    let at: u64 = out.push_feature(packed[next..next + size])
     b.at = next + size
     if b.at == packed.len() {
         b.pieces[b.piece] = std.bytes.Bytes.new()
@@ -92,7 +91,7 @@ priv fn Batch.take(mut b: Batch, mut out: std.bytes.Bytes, key: u64, mut spent: 
         spent += 1
     }
     b.read_key(key)
-    number
+    (at, number)
 }
 
 /// Reads the key of the next feature, which comes after `before`.

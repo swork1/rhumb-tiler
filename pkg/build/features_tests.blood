@@ -87,3 +87,90 @@ test "a small point takes a few dozen bytes" {
     let fs = packed([feature(.Some(1), ["id", "class", "rank", "population"])])
     assert fs.packed.len() < 32
 }
+
+/// Builds a wide-attribute feature at `(lon, lat)` with an attribute value of `payload` bytes.
+priv fn wide_feature(id: u64, lon: f64, lat: f64, payload: u64) -> geojson.InputFeature {
+    let text = std.bytes.Bytes.with_capacity(payload)
+    for j in 0..payload { text.push_byte((65 + (id + j) % 26).to_u8()) }
+    geojson.InputFeature {
+        id: .Some(id),
+        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon, lat }]], outers: [] },
+        properties: [
+            geojson.Property { key: "rank", value: .Some(.Int((id % 5).to_i64())), written: .None },
+            geojson.Property { key: "payload", value: .Some(.String(std.text.from_utf8_lossy(text.view_of()))), written: .None },
+        ],
+        text_id: .None,
+        settings: geojson.Settings.none(),
+    }
+}
+
+/// Packs `features` with `slab_size`, sorts, and returns the encoded zoom-0 tile.
+priv fn tile_with_slabs(features: [geojson.InputFeature], slab_size: u64) -> (Features, std.bytes.Bytes) fails { NotFound } {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 0)
+    fs.packed = Slabs.with_size(slab_size)
+    for f in features { fs.add(f, "t") }
+    fs.sort(.Geographic)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0) })
+    let tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
+    let encoded: std.bytes.Bytes = tile.encode(fs)
+    (move fs, move encoded)
+}
+
+test "wide-attribute features span slabs with byte-identical tiles" {
+    let features: Vec<geojson.InputFeature> = []
+    for i in 0..20u64 { features.push(wide_feature(i + 1, 10.0 + (i * 7 % 11).to_f64(), 20.0 + (i % 5).to_f64(), 350)) }
+    let (single, single_tile) = tile_with_slabs(features, SLAB)?
+    let (split, split_tile) = tile_with_slabs(features, 800)?
+    assert !split.has_small()
+    assert single.packed.slab_count() == 1
+    assert split.packed.slab_count() > 5
+    assert split.packed.len() == single.packed.len()
+    assert std.bytes.cmp(split_tile.view_of(), single_tile.view_of()) == .Equal
+}
+
+test "oversized features get dedicated slabs with byte-identical tiles" {
+    let features: Vec<geojson.InputFeature> = [
+        wide_feature(1, 1.0, 1.0, 40),
+        wide_feature(2, 2.0, 2.0, 600),
+        wide_feature(3, 3.0, 3.0, 40),
+    ]
+    let (single, single_tile) = tile_with_slabs(features, SLAB)?
+    let (split, split_tile) = tile_with_slabs(features, 256)?
+    assert split.packed.slab_count() == 3
+    let big_slab: u64 = 0
+    for item in split.items {
+        let head: Head = split.head(item.at)
+        if head.id == .Some(2) {
+            big_slab = slab_of(item.at)
+            assert offset_of(item.at) == 0
+        }
+    }
+    assert big_slab == 1
+    for item in split.items {
+        let head: Head = split.head(item.at)
+        if head.id != .Some(2) { assert slab_of(item.at) != big_slab }
+    }
+    assert std.bytes.cmp(split_tile.view_of(), single_tile.view_of()) == .Equal
+}
+
+priv fn combined_with_slabs(slab_size: u64) -> std.bytes.Bytes fails { NotFound } {
+    let rules = AttributeRules.new()
+    rules.methods = [
+        combine.Rule { name: "rank", method: .Sum },
+        combine.Rule { name: "payload", method: .Comma },
+    ]
+    let fs = Features.new(move rules, .Degrees, 0)
+    fs.packed = Slabs.with_size(slab_size)
+    for i in 0..8u64 { fs.add(wide_feature(i + 1, 10.0 + i.to_f64(), 20.0, 200), "t") }
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 1, rate: 10.0 }, ZoomRange { min: 0, max: 0 })
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0) })
+    let tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
+    tile.encode(fs)
+}
+
+test "combining attributes works across different slabs" {
+    let single_tile: std.bytes.Bytes = combined_with_slabs(SLAB)?
+    let split_tile: std.bytes.Bytes = combined_with_slabs(300)?
+    assert std.bytes.cmp(split_tile.view_of(), single_tile.view_of()) == .Equal
+}

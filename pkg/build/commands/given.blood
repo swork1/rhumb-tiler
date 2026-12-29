@@ -91,12 +91,12 @@ fn Features.extent_of(fs: Features, rank: u32) -> i64 {
 }
 
 priv fn Features.push_properties(fs: Features, mut out: std.bytes.Bytes, head: Head, hidden: [Hidden]) {
-    let packed: [u8] = fs.packed.view_of()
+    let packed: [u8] = fs.slab_of(head)
     let names: [str] = fs.layers[fs.places[head.layer.to_u64()].to_u64()].names.view_of()
     let first: bool = true
     let next: u64 = head.properties
     while next < head.geometry {
-        let p: PackedProperty = fs.read_property(mut next)
+        let p: PackedProperty = fs.read_property(head, mut next)
         if p.shows(hidden) { geojson.push_attribute(mut out, std.bytes.of_str(names[p.number]), mvt.stored_value(packed, p.value), packed, mut first) }
     }
 }

@@ -128,7 +128,7 @@ test "the attribute that holds the id is left out where it is one" {
 /// The ID that a feature with these members gets.
 fn id_with(rules: AttributeRules, members: str) -> Option<u64> fails { geojson.Broken } {
     let fs = packed_with(rules, feature_text(members))?
-    let packed: [u8] = fs.packed.view_of()
+    let packed: [u8] = fs.packed.slab(0)
     let next: u64 = 1
     if packed[0] & HAS_ID != 0 { .Some(mvt.read_varint(packed, mut next)) } else { .None }
 }

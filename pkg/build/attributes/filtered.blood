@@ -58,16 +58,17 @@ fn Features.passes(fs: Features, head: Head, z: u8, names: Vec<Option<u64>>, lay
     hidden.clear()
     let .Some(f) = fs.filter else { return true }
     if head.flags & LEFT_OUT != 0 { return false }
+    let packed: [u8] = fs.slab_of(head)
     let found: Vec<filter.Attribute> = [filter.stand_in(name, head.id, head.kind(), z) for name in f.names]
     let seen: Vec<bool> = Vec.filled(names.len(), false)
     let next: u64 = head.properties
     while next < head.geometry {
-        let p: PackedProperty = fs.read_property(mut next)
+        let p: PackedProperty = fs.read_property(head, mut next)
         for i in 0..names.len() {
             // The first one with the name counts.
             if names[i] == .Some(p.number) && !seen[i] {
                 seen[i] = true
-                found[i] = filter.stored_attribute(fs.packed.view_of(), mvt.stored_value(fs.packed.view_of(), p.value))
+                found[i] = filter.stored_attribute(packed, mvt.stored_value(packed, p.value))
             }
         }
     }

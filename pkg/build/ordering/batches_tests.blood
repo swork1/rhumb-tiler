@@ -18,7 +18,7 @@ test "features sorted in batches come out as if sorted at once" {
     let whole: Features = in_batches(BATCH)
     let merged: Features = in_batches(500)
     assert merged.batched == 0 && merged.items.len() == 300
-    assert merged.packed.view_of() == whole.packed.view_of()
+    assert merged.packed.equals(whole.packed)
     assert [i.key for i in merged.items] == [i.key for i in whole.items]
     assert [i.at for i in merged.items] == [i.at for i in whole.items]
     assert merged.came == whole.came

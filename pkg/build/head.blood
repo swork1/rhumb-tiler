@@ -9,7 +9,9 @@ struct Head {
     layer: u32,
     /// The zooms that may draw it.
     zooms: ZoomRange,
-    /// Where its properties start, and where its geometry does.
+    /// Which slab holds this feature.
+    slab: u32,
+    /// Where its properties start, and where its geometry does, inside that slab.
     properties: u64,
     geometry: u64,
 }
@@ -38,9 +40,11 @@ fn Head.kind(h: Head) -> mvt.GeometryType {
 
 /// Reads the head of the feature packed at `at`.
 fn Features.head(fs: Features, at: u64) -> Head {
-    let packed: [u8] = fs.packed.view_of()
-    let flags: u8 = packed[at]
-    let next: u64 = at + 1
+    let slab: u64 = slab_of(at)
+    let packed: [u8] = fs.packed.slab(slab)
+    let offset: u64 = offset_of(at)
+    let flags: u8 = packed[offset]
+    let next: u64 = offset + 1
     let id: Option<u64> = if flags & HAS_ID != 0 { .Some(mvt.read_varint(packed, mut next)) } else { .None }
     let layer: u64 = if flags & HAS_LAYER != 0 { mvt.read_varint(packed, mut next) } else { 0 }
     let zooms = ZoomRange { min: 0, max: std.u8.MAX }
@@ -53,21 +57,20 @@ fn Features.head(fs: Features, at: u64) -> Head {
         next += 1
     }
     let size: u64 = mvt.read_varint(packed, mut next)
-    Head { flags, id, layer: layer.to_u32(), zooms, properties: next, geometry: next + size }
+    Head { flags, id, layer: layer.to_u32(), zooms, slab: slab.to_u32(), properties: next, geometry: next + size }
 }
 
-/// Packs the head of a feature whose properties take `size` bytes.
-fn Features.pack_head(mut fs: Features, f: Arrival, more: u8, id: Option<u64>, layer: u32, size: u64) {
-    let at: u64 = fs.packed.len()
+/// Packs the head of a feature whose properties take `size` bytes, at `at` in the current slab.
+fn Features.pack_head(mut fs: Features, at: u64, f: Arrival, more: u8, id: Option<u64>, layer: u32, size: u64) {
     let flags: u8 = kind_code(f.kind) | (if f.one { ONE_POSITION } else { 0 }) | more
     fs.packed.push_byte(0)
     if id is .Some(n) {
         flags |= HAS_ID
-        mvt.push_varint(mut fs.packed, n)
+        fs.packed.push_varint(n)
     }
     if layer != 0 {
         flags |= HAS_LAYER
-        mvt.push_varint(mut fs.packed, layer.to_u64())
+        fs.packed.push_varint(layer.to_u64())
     }
     if f.minzoom is .Some(z) {
         flags |= HAS_MIN
@@ -77,6 +80,6 @@ fn Features.pack_head(mut fs: Features, f: Arrival, more: u8, id: Option<u64>, l
         flags |= HAS_MAX
         fs.packed.push_byte(z)
     }
-    mvt.push_varint(mut fs.packed, size)
+    fs.packed.push_varint(size)
     fs.packed.set(at, flags)
 }

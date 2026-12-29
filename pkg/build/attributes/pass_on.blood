@@ -85,16 +85,22 @@ fn ZoomTiles.start(t: ZoomTiles, mut layer: mvt.Layer, tile: Tile, rank: u32, pl
 
 /// The same for the values that `givers` pass on, and the attribute `mark` if there is one.
 priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers: [Fate], mark: Option<u64>, filtered: Filtered, mut combined: Vec<Combined>, mut late: u64) -> mvt.GeometryType {
-    let packed: [u8] = fs.packed.view_of()
     let head: Head = fs.head(fs.at(rank))
+    let own_packed: [u8] = fs.slab_of(head)
+    let values = std.bytes.Bytes.new()
     let own: Vec<PackedProperty> = []
     let next: u64 = head.properties
     while next < head.geometry {
-        let p: PackedProperty = fs.read_property(mut next)
-        if p.shows(filtered.hidden_from(rank)) { own.push(p) }
+        let p: PackedProperty = fs.read_property(head, mut next)
+        if p.shows(filtered.hidden_from(rank)) {
+            let from: u64 = values.len()
+            values.push_bytes(own_packed[p.value.from..p.value.to])
+            own.push(PackedProperty { number: p.number, value: mvt.Span { from, to: values.len() } })
+        }
     }
     let totals: Vec<combine.Total> = []
-    for giver in givers { fs.add_values(fs.head(fs.at(giver.rank)), filtered.hidden_from(giver.rank), own, mut totals) }
+    for giver in givers { fs.add_values(fs.head(fs.at(giver.rank)), filtered.hidden_from(giver.rank), own, mut values, mut totals) }
+    let packed: [u8] = values.view_of()
     // As in Tippecanoe, an attribute that gets a value goes last, but not in what a command gave back.
     if !fs.is_remade() { own.retain({ p => totals.find_index({ t => t.number == p.number }) is .None }) }
     late = totals.len()
@@ -102,7 +108,7 @@ priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, g
     layer.start_feature(head.id, kind)
     for p in own {
         if totals.find_index({ t => t.number == p.number }) is .Some(i) {
-            fs.add_total(mut layer, head, totals[i], mut combined)
+            fs.add_total(mut layer, head, totals[i], packed, mut combined)
         } else {
             layer.add_property(p.number, packed[p.value.from..p.value.to])
         }
@@ -111,13 +117,12 @@ priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, g
         add_mark(mut layer, number, .Bool(true), mut combined)
         late += 1
     }
-    for total in totals { if own.find_index({ p => p.number == total.number }) is .None { fs.add_total(mut layer, head, total, mut combined) } }
+    for total in totals { if own.find_index({ p => p.number == total.number }) is .None { fs.add_total(mut layer, head, total, packed, mut combined) } }
     kind
 }
 
 /// Adds what `total` comes to as an attribute of the feature that `head` starts.
-priv fn Features.add_total(fs: Features, mut layer: mvt.Layer, head: Head, total: combine.Total, mut combined: Vec<Combined>) {
-    let packed: [u8] = fs.packed.view_of()
+priv fn Features.add_total(fs: Features, mut layer: mvt.Layer, head: Head, total: combine.Total, packed: [u8], mut combined: Vec<Combined>) {
     let outcome: combine.Outcome = total.outcome()
     if outcome is .One(at) {
         layer.add_property(total.number, packed[at.from..at.to])
@@ -159,17 +164,23 @@ priv fn Features.is_new(fs: Features, head: Head, number: u64) -> bool {
 }
 
 /// Adds the values of the feature that `giver` starts to `totals`. A total starts with the value in `own`.
-priv fn Features.add_values(fs: Features, giver: Head, hidden: [Hidden], own: Vec<PackedProperty>, mut totals: Vec<combine.Total>) {
-    let packed: [u8] = fs.packed.view_of()
+priv fn Features.add_values(fs: Features, giver: Head, hidden: [Hidden], own: Vec<PackedProperty>, mut values: std.bytes.Bytes, mut totals: Vec<combine.Total>) {
+    let packed: [u8] = fs.slab_of(giver)
     let layer: LayerBuild = fs.layers[fs.places[giver.layer.to_u64()].to_u64()]
     let next: u64 = giver.properties
     while next < giver.geometry {
-        let p: PackedProperty = fs.read_property(mut next)
+        let p: PackedProperty = fs.read_property(giver, mut next)
         if !p.shows(hidden) { continue }
         if layer.uses[p.number].method is .Some(method) {
-            add_value(p.number, p, method, packed, own, mut totals)
+            let from: u64 = values.len()
+            values.push_bytes(packed[p.value.from..p.value.to])
+            let copied = PackedProperty { number: p.number, value: mvt.Span { from, to: values.len() } }
+            add_value(p.number, copied, method, values.view_of(), own, mut totals)
         } else if p.number < layer.numeric_numbers.len() && layer.numeric_numbers[p.number].len() > 0 && combine.is_numeric(packed, p.value) {
-            for i in 0..combine.NUMERIC.len() { add_value(layer.numeric_numbers[p.number][i], p, combine.NUMERIC[i].1, packed, own, mut totals) }
+            let from: u64 = values.len()
+            values.push_bytes(packed[p.value.from..p.value.to])
+            let copied = PackedProperty { number: p.number, value: mvt.Span { from, to: values.len() } }
+            for i in 0..combine.NUMERIC.len() { add_value(layer.numeric_numbers[p.number][i], copied, combine.NUMERIC[i].1, values.view_of(), own, mut totals) }
         }
     }
 }

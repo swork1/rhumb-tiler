@@ -96,12 +96,13 @@ priv fn Bulk.push_feature(b: Bulk, mut out: std.bytes.Bytes, features: Features,
     }
     let extent: i64 = features.extent_of(rank)
     if extent != 0 { mvt.push_varint(mut out, mvt.zigzag(extent)) }
+    let packed: [u8] = features.slab_of(head)
     let next: u64 = head.properties
     while next < head.geometry {
-        let p: PackedProperty = features.read_property(mut next)
+        let p: PackedProperty = features.read_property(head, mut next)
         // Tippecanoe has the places of the name and the value in a list of all of them.
         mvt.push_varint(mut out, p.number * 32)
-        mvt.push_varint(mut out, place_in_list(features.packed.view_of()[p.value.from..p.value.to], features.packed.len()))
+        mvt.push_varint(mut out, place_in_list(packed[p.value.from..p.value.to], features.packed.len()))
     }
     out.push_byte(if features.lowest.len() > 0 { features.lowest[rank.to_u64()] & ZOOM } else { 0 })
 }

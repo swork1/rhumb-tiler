@@ -22,7 +22,7 @@ pub fn Features.sort(mut fs: Features, order: DrawOrder) {
 /// much faster when they are next to each other. With big ones that makes no difference, but takes much memory.
 priv fn Features.sort_items(mut fs: Features) {
     if fs.batches.len() > 0 {
-        fs.end_batch()
+        if fs.items.len() > 0 { fs.end_batch() }
         fs.merge_batches()
         return
     }
@@ -32,20 +32,18 @@ priv fn Features.sort_items(mut fs: Features) {
         for item in mut fs.items { item.at = starts[item.at] }
         return
     }
-    let packed = std.bytes.Bytes.with_capacity(fs.packed.len())
+    let packed = Slabs.with_size(fs.packed.slab_size)
     for item in mut fs.items {
         let number: u64 = item.at
-        item.at = packed.len()
-        packed.push_bytes(fs.packed.view_of()[starts[number]..starts[number + 1]])
+        item.at = packed.push_feature(fs.packed.feature(starts.view_of(), number))
     }
     fs.packed = packed
 }
 
 /// Puts items in geographic order, each with its number instead of where it is packed. Returns where every
-/// number is packed, and then where the last one ends.
+/// number is packed.
 fn Features.number_items(mut fs: Features) -> Vec<u64> {
     let starts: Vec<u64> = [item.at for item in fs.items]
-    starts.push(fs.packed.len())
     for i in 0..fs.items.len() { fs.items[i].at = i }
     fs.items.sort_unstable_by { (a: Item, b: Item) -> std.Ordering => if a.key != b.key { a.key.cmp(b.key) } else { a.at.cmp(b.at) } }
     starts
