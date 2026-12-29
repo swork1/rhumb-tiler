@@ -112,8 +112,9 @@ priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<
     let z: u8 = polygons.z
     let goes_on: bool = false
     let cores: u64 = std.tasks.Tasks.width()
-    // Few enough that what they are cut to stays small next to the features.
-    let most: u64 = if cores == 1 { 1 } else { std.num.clamp(POINTS_AT_ONCE * features.items.len() / std.num.max(features.polygon_points, 1), cores * 2, 4096) }
+    // Few enough that what they are cut to stays small, but enough that no core has to wait for long.
+    let points: u64 = std.num.min(cores * POINTS_FOR_EACH, POINTS_AT_ONCE)
+    let most: u64 = if cores == 1 { 1 } else { std.num.clamp(points * features.items.len() / std.num.max(features.polygon_points, 1), cores * 2, 4096) }
     let batch: Vec<ToCut> = []
     for rank in 0..if features.polygon_points == 0 { 0 } else { features.items.len() } {
         let head: Head = features.head(features.items[rank].at)
@@ -130,7 +131,8 @@ priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<
     goes_on
 }
 
-/// About how many points of polygons are cut before their parts are drawn.
+/// About how many points of polygons are cut before their parts are drawn: this many for each core, up to a limit.
+const POINTS_FOR_EACH: u64 = 250_000
 const POINTS_AT_ONCE: u64 = 2_000_000
 
 /// Cuts the polygons in `batch` on all cores, and places them in order. Leaves it empty.
