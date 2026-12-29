@@ -16,11 +16,11 @@ It takes the same options as [Tippecanoe](https://github.com/felt/tippecanoe) 2.
   </tr>
 </table>
 
-## Speed
+## Speed and memory
 
-<img src="assets/speed.svg" width="760" alt="Bar chart of 16 speed tests against Tippecanoe 2.79.0. Rhumb Tiler is faster in all of them, from 2.8 times as fast for turning tiles back into GeoJSON to 10.7 times for points from a CSV file.">
+<img src="assets/speed.svg" width="860" alt="Two bar charts of 16 speed tests against Tippecanoe 2.79.0. Rhumb Tiler is faster in all of them, from 2.8 times as fast for very large coastlines to 13.1 times for points at one zoom level. It uses less memory in 13 of them, and more for points from a CSV file, for roads down to zoom 17, and for turning tiles back into GeoJSON.">
 
-The data is made up, and both programs ran on the same GitHub machine for each test. [All results](bench/RESULTS.md) has the memory used too, and how to repeat a test.
+The data is made up, and both programs ran on the same GitHub machine for each test. [All results](bench/RESULTS.md) has the same numbers in a table, and how to repeat a test.
 
 ## Make a map file
 
