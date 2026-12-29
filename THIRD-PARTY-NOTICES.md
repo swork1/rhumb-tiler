@@ -5,9 +5,14 @@
 The programs are built with the packages of [rhumb-tile](https://github.com/swork1/rhumb-tile), which are fetched, not
 copied. Its [notices](https://github.com/swork1/rhumb-tile/blob/main/THIRD-PARTY-NOTICES.md) credit the code that they follow.
 
+## Blood
+
+The programs are built with the standard library of [Blood](https://github.com/anomalyco/blood) and its `bsqlite` package,
+which reads and writes SQLite files. They are fetched, not copied, and have the [MIT license](https://github.com/anomalyco/blood/blob/v0.0.24/LICENSE).
+
 ## Grisu2 double formatting
 
-`pkg/mvt/number_text.blood` implements Grisu2 digit generation following Florian Loitsch's
+`pkg/mvt/text/number_text.blood` implements Grisu2 digit generation following Florian Loitsch's
 Grisu algorithm as published by Milo Yip in his dtoa-benchmark (`src/milo/dtoa_milo.h`), so that
 the numbers written in tileset metadata match Tippecanoe's JSON output. The cached powers of ten
 are generated from the definition of `10^p` rather than copied.
@@ -116,7 +121,7 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 how many to try to keep, and which ones the others are merged into. So tiles keep the same features.
 The code is written anew.
 
-Where tiles drop the densest features, `pkg/build/placing/middle.blood` finds the middle of a polygon as
+Where tiles drop or merge the densest features, `pkg/build/placing/middle.blood` finds the middle of a polygon as
 Tippecanoe does, which follows the center of mass in Turf. `pkg/build/labeling/` starts from the same
 center, and follows Tippecanoe's steps for finding a better place for a label and repeating it.
 

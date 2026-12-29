@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Times our programs against Tippecanoe on large made-up data, with bench/compare/. See its options with --help.
+# Times our programs against Tippecanoe on made-up data, with bench/compare/. Its request.blood explains the options.
 # With --before COMMIT, it times them against the ones of an older commit instead, such as origin/main.
 # This needs Linux, because Tippecanoe does. On Windows, use WSL2.
 # Usage: bench/compare.sh [--size small|medium|large] [--runs N] [--save] [--summary FILE] [--rhumb] [--before COMMIT] [TEST...]
