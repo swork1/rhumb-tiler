@@ -301,3 +301,78 @@ test "keys and lowest are cleared at base zoom while missing stays accurate" {
     assert limited.keys.len() == 0 && limited.lowest.len() == 0
     assert limited.missing(range).thinned_out == expected
 }
+
+fn line_feature(x0: f64, y0: f64, x1: f64, y1: f64) -> geojson.InputFeature {
+    geojson.InputFeature {
+        id: .None,
+        geometry: geojson.Geometry { kind: .LineString, parts: [[geojson.LonLat { lon: x0, lat: y0 }, geojson.LonLat { lon: x1, lat: y1 }]], outers: [] },
+        properties: [],
+        text_id: .None,
+        settings: geojson.Settings.none(),
+    }
+}
+
+fn square_feature(lon: f64, lat: f64, size: f64) -> geojson.InputFeature {
+    geojson.InputFeature {
+        id: .None,
+        geometry: geojson.Geometry {
+            kind: .Polygon,
+            parts: [[
+                geojson.LonLat { lon, lat },
+                geojson.LonLat { lon: lon + size, lat },
+                geojson.LonLat { lon: lon + size, lat: lat + size },
+                geojson.LonLat { lon, lat: lat + size },
+                geojson.LonLat { lon, lat },
+            ]],
+            outers: [true],
+        },
+        properties: [],
+        text_id: .None,
+        settings: geojson.Settings.none(),
+    }
+}
+
+test "keys stay alive at base zoom when shape thinning and a zoom filter are both active" {
+    let range = ZoomRange { min: 0, max: 1 }
+    for thinned in [Thinned { lines: true, polygons: false }, Thinned { lines: false, polygons: true }, Thinned { lines: true, polygons: true }] {
+        let fs = Features.new(AttributeRules.new(), .Degrees, 1)
+        fs.style.thinned = thinned
+        fs.filter_by(filter.parse(std.bytes.of_str("{\"*\":[ \">=\", \"$$zoom\", 0 ]}"))?)
+        fs.add(line_feature(0.0, 0.0, 1.0, 1.0), "t")
+        fs.add(square_feature(2.0, 0.0, 1.0), "t")
+        fs.sort(.Geographic)
+        fs.thin(Thinning { base: 1, rate: 2.5 }, range)
+        let base = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 1) })
+        assert fs.keys.len() == 2 && fs.lowest.len() == 2
+        let tile = (provide { std.tasks.Tasks.Deterministic } { base.next(fs) }) ?? fail NotFound {}
+        assert tile.layers.len() == 1 && tile.layers[0].drawn.len() == 2
+        let m: Missing = fs.missing(range)
+        assert m.thinned_out == 0 && m.out_of_range == 0
+    }
+}
+
+test "keys still clear at base zoom when shape thinning has no zoom filter or only points thin" {
+    let range = ZoomRange { min: 0, max: 1 }
+
+    // Shape thinning without a zoom-dependent filter clears both lowest and keys at base zoom.
+    let lines = Features.new(AttributeRules.new(), .Degrees, 1)
+    lines.style.thinned = Thinned { lines: true, polygons: false }
+    lines.add(line_feature(0.0, 0.0, 1.0, 1.0), "t")
+    lines.sort(.Geographic)
+    lines.thin(Thinning { base: 1, rate: 2.5 }, range)
+    let base_lines = (provide { std.tasks.Tasks.Deterministic } { place_features(mut lines, range, 1) })
+    assert lines.keys.len() == 0 && lines.lowest.len() == 0
+    let line_tile = (provide { std.tasks.Tasks.Deterministic } { base_lines.next(lines) }) ?? fail NotFound {}
+    assert line_tile.layers.len() == 1 && line_tile.layers[0].drawn.len() == 1
+
+    // Points-only thinning with a zoom-dependent filter keeps lowest for missing, but still clears keys.
+    let points = Features.new(AttributeRules.new(), .Degrees, 1)
+    points.filter_by(filter.parse(std.bytes.of_str("{\"*\":[ \">=\", \"$$zoom\", 0 ]}"))?)
+    points.add(pt(0.0, 0.0), "t")
+    points.sort(.Geographic)
+    points.thin(Thinning { base: 1, rate: 2.5 }, range)
+    let base_points = (provide { std.tasks.Tasks.Deterministic } { place_features(mut points, range, 1) })
+    assert points.keys.len() == 0 && points.lowest.len() == 1
+    let point_tile = (provide { std.tasks.Tasks.Deterministic } { base_points.next(points) }) ?? fail NotFound {}
+    assert point_tile.layers.len() == 1 && point_tile.layers[0].drawn.len() == 1
+}
