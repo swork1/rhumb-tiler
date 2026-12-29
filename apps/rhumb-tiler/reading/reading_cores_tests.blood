@@ -44,6 +44,11 @@ test "GeoJSON is read the same on all cores, whatever its form" {
     let names: str = ""
     let list: str = "{\"type\":\"FeatureCollection\",\"features\":["
     let bare: str = ""
+    // The type first, so that a line may be a feature: one in each, two in each, one over two lines, and all in one line.
+    let lines: str = list.clone()
+    let pairs: str = ""
+    let broken: str = ""
+    let long: str = list.clone()
     for i in 0..300 {
         // Names that come up late and in another order, other layers, and the type last.
         let properties: str = if i % 7 == 3 { "\"z$i\":true,\"a\":$i" } else if i % 5 == 0 { "\"b\":\"${i * i}\",\"a\":null" } else { "\"a\":$i.5,\"b\":[$i]" }
@@ -51,8 +56,13 @@ test "GeoJSON is read the same on all cores, whatever its form" {
         names = "$names{\"type\":\"Feature\",\"id\":$i,${point_of(i, properties)}$layer}\n"
         list = "$list${if i > 0 { "," } else { "" }}\n  {${point_of(i, properties)}, \"type\" : \"Feature\"}"
         bare = "$bare{\"type\":\"Point\",\"coordinates\":[$i,1]}\n"
+        let first: str = "{\"type\":\"Feature\",${point_of(i, properties)}$layer}"
+        lines = "$lines${if i > 0 { " , \r\n" } else { "" }}$first"
+        pairs = "$pairs$first${if i % 2 == 0 { "," } else { "\n" }}"
+        broken = "$broken{\"type\":\"Feature\",\"tippecanoe\":{\"minzoom\":0}\n,${point_of(i, properties)}}\n"
+        long = "$long${if i > 0 { "," } else { "" }}$first"
     }
-    let texts: Vec<str> = [names, "$list]}", bare]
+    let texts: Vec<str> = [names, "$list]}", bare, "$lines\r\n]}", pairs, broken, "$long]\n}\n"]
     let ways: Vec<Vec<str>> = [[], ["-ai"], ["-X", "-y", "a", "-pi"], ["-j", "{\"*\":[\">\",\"a\",100]}"]]
     let one: Vec<str> = provide { std.tasks.Tasks.Deterministic } { outcomes("/in.json", texts, ways)? }
     let all: Vec<str> = provide { std.tasks.PoolTasks } { outcomes("/in.json", texts, ways)? }
