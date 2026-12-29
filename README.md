@@ -6,7 +6,7 @@ A command-line program that turns map data into vector tiles: a map cut into sma
 
 It takes the same options as [Tippecanoe](https://github.com/felt/tippecanoe) 2.79.0 and makes the same tiles, apart from [a few chosen differences](tests/compat/). Tippecanoe's own tests check this.
 
-> **Pre-alpha.** Points, lines and polygons work.
+> **Alpha.** It takes every Tippecanoe option, but refuses a few rare values, such as a gamma below 0, and `--check-polygons` does nothing. There are no downloads yet, it runs on Linux and Windows (x86-64) only, and the Rhumb Tile format may still change.
 
 <table>
   <tr>
@@ -52,7 +52,7 @@ There are no downloads yet, so build it first. This works on Linux and on Window
 
 | System | What it needs | Where to run it |
 | --- | --- | --- |
-| Linux | Git, glibc 2.27 or newer, `gcc` or `libc6-dev`, and Clang 16 or newer with `lld`. On Debian and Ubuntu, `setup-blood.sh` gets Clang and `lld` by itself. | Any terminal |
+| Linux | Git, `curl`, glibc 2.27 or newer, `gcc` or `libc6-dev`, and Clang 16 or newer with `lld`. On Debian and Ubuntu, `setup-blood.sh` gets Clang and `lld` by itself. | Any terminal |
 | Windows | [Git](https://git-scm.com/downloads/win), [LLVM](https://github.com/llvm/llvm-project/releases)'s Clang 16 or newer with `lld`, and the [Visual Studio C++ tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with a Windows SDK. | Git Bash, which comes with Git |
 
 The [Blood](https://blood-lang.org/) compiler calls its Windows version experimental. `setup-blood.sh` downloads that compiler, and the rest is the same on both:
