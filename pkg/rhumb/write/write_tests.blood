@@ -118,3 +118,68 @@ test "an empty map comes out the same on one core and on all" {
     assert one.len() > 40
     assert one == all
 }
+
+/// Runs `map_bytes` and formats the `rhumb.Unfit` error, or `"fine"` if it succeeded.
+fn map_error(details: rhumb.Details, tiles: [(geo.TileId, Vec<u8>)]) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    try {
+        let _ = map_bytes(details, tiles)?
+        "fine"
+    } catch {
+        rhumb.Unfit { at: .Some(at), why } => "${at.z}/${at.x}/${at.y} $why"
+        rhumb.Unfit { why, .. } => why
+        _ => ?
+    }
+}
+
+test "damaged tiles in a multi-piece batch report the same tile on one core and on all" {
+    let tiles: Vec<(geo.TileId, Vec<u8>)> = []
+    let i: u64 = 0
+    for z in 0..5 {
+        for x in 0..1 << z {
+            for y in 0..1 << z {
+                let at = geo.TileId { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() }
+                let bad: bool = (z == 3 && x == 2 && y == 1) || (z == 4 && x == 7 && y == 5)
+                tiles.push((at, if bad { [9] } else { rich_tile(i) }))
+                i += 1
+            }
+        }
+    }
+    let one: str = provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } { map_error(rhumb.Details {}, tiles.view_of())? }
+    let all: str = provide { std.sys.MemFs, std.tasks.PoolTasks } { map_error(rhumb.Details {}, tiles.view_of())? }
+    assert one == "3/2/1 it is damaged"
+    assert one == all
+}
+
+test "lookahead discards skipped pieces and matches direct reads" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let w = Writer.create("/skip.rhumb", rhumb.Details {})?
+        defer Writer.close(move w)
+        let i: u64 = 0
+        for z in 0..4 {
+            for x in 0..1 << z {
+                for y in 0..1 << z {
+                    w.add_tile(geo.TileId { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() }, rich_tile(i).view_of())?
+                    i += 1
+                }
+            }
+        }
+        w.waiting.flush()?
+        w.tiles.sort_by_key(|t| rhumb.place_of(t.at).key())
+        let places: Vec<rhumb_tile.Place> = [rhumb.place_of(t.at) for t in w.tiles]
+        let keys: Vec<u64> = [p.key() for p in places]
+        let maker = start_map(rhumb_tile_writer.Settings.whole(0, 3), places)?
+        let ahead = PiecesAhead.for_count(maker, keys)
+        let ats_ahead: Vec<Option<geo.TileId>> = Vec.filled(maker.len(), .None)
+        let ats_direct: Vec<Option<geo.TileId>> = Vec.filled(maker.len(), .None)
+        assert maker.len() > 6
+        for number in [0u64, 5, maker.len() - 1] {
+            let need = maker.needs(number)
+            let .Ok(got) = ahead.take(w, keys, rhumb.Details {}, number, need, mut ats_ahead) else { assert false; break }
+            let .Ok(want) = read_work(w, keys, rhumb.Details {}, number, need, mut ats_direct) else { assert false; break }
+            assert got.bytes == want.bytes
+            assert got.tiles.len() == want.tiles.len()
+            assert ats_ahead[number] == ats_direct[number]
+        }
+        ahead.clear()
+    }
+}
