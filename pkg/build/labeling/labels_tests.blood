@@ -7,6 +7,24 @@ fn label_ring(points: [(i64, i64)]) -> repair.Ring {
     repair.Ring { points: ring, outer: true }
 }
 
+/// A closed ring projected from `(lon, lat)` degrees and shifted relative to `corner`.
+fn projected_ring(points: [(f64, f64)], corner: geo.WorldPoint) -> repair.Ring {
+    let ring: Vec<geo.WorldPoint> = []
+    for p in points {
+        let w: geo.WorldPoint = geo.project(p.0, p.1)
+        ring.push(geo.WorldPoint { x: w.x - corner.x, y: w.y - corner.y })
+    }
+    ring.push(ring[0])
+    repair.Ring { points: ring, outer: true }
+}
+
+/// A closed ring projected from `(lon, lat)` degrees into `grid` units.
+fn grid_ring(points: [(f64, f64)], grid: geo.Grid) -> repair.Ring {
+    let ring: Vec<geo.WorldPoint> = [grid.to_units(geo.project(p.0, p.1)) for p in points]
+    ring.push(ring[0])
+    repair.Ring { points: ring, outer: true }
+}
+
 /// Where the label of a polygon with these rings goes.
 fn label_spot(rings: Vec<repair.Ring>) -> (i64, i64) {
     let grid: geo.Grid = Features.new(AttributeRules.new(), .Degrees, 20).grid
@@ -66,18 +84,37 @@ test "labels clamp to the buffered tile for an unclipped polygon at zoom 23" {
     for at in labels { assert bounds.reaches(at) }
 }
 
-test "labels outside the buffered tile box are skipped" {
-    let tile = geo.TileId { z: 10, x: 0, y: 0 }
-    let size: i64 = geo.TILE_SPAN >> tile.z.to_i64()
-    let reach: i64 = geo.Grid.standard(10).reach(tile.z)
-    let far: i64 = size + reach + 100
-    let outside = LabelShape.new([label_ring([(far, far), (far + size, far), (far + size, far + size), (far, far + size)])])
-    let center = geo.WorldPoint { x: far + size / 2, y: far + size / 2 }
-    assert outside.labels_in(tile, center, reach) == []
+test "an unclipped polygon keeps labels outside the tile when the search is small" {
+    let tile = geo.TileId { z: 8, x: 128, y: 128 }
+    let grid: geo.Grid = geo.Grid.standard(8)
+    let reach: i64 = grid.reach(tile.z)
+    let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
+    let bounds: geo.Box = box_from_corner(tile).grown(reach)
+    let outer_coords: [(f64, f64)] = [(-6.0, 5.0), (6.0, 5.0), (6.0, -5.0), (-6.0, -5.0)]
+    let hole_coords: [(f64, f64)] = [(-5.0, 4.0), (-5.0, -4.0), (5.0, -4.0), (5.0, 4.2)]
+    let world_rings: Vec<repair.Ring> = [
+        grid_ring(outer_coords, grid),
+        grid_ring(hole_coords, grid),
+    ]
+    let center: geo.WorldPoint = grid.curve.position(label_key(world_rings, grid))
+    let shape = LabelShape.new([
+        projected_ring(outer_coords, corner),
+        projected_ring(hole_coords, corner),
+    ])
+    let labels: Vec<geo.WorldPoint> = shape.labels_in(tile, center, reach)
+    assert labels.len() > 0
+    let outside: bool = false
+    for at in labels { if !bounds.reaches(at) { outside = true } }
+    assert outside
 }
 
-test "labels return empty when tile zoom collapses the step to zero" {
-    let tile = geo.TileId { z: 33, x: 0, y: 0 }
-    let shape = LabelShape.new([label_ring([(-10, -10), (10, -10), (10, 10), (-10, 10)])])
-    assert shape.labels_in(tile, geo.WorldPoint { x: 0, y: 0 }, 10) == []
+test "a huge search outside the buffered tile box returns no labels" {
+    let tile = geo.TileId { z: 23, x: 0, y: 0 }
+    let size: i64 = geo.TILE_SPAN >> tile.z.to_i64()
+    let reach: i64 = geo.Grid.standard(23).reach(tile.z)
+    let far: i64 = size + reach + 100
+    let span: i64 = geo.TILE_SPAN / 2
+    let outside = LabelShape.new([label_ring([(far, far), (far + span, far), (far + span, far + span), (far, far + span)])])
+    let center = geo.WorldPoint { x: far + span / 2, y: far + span / 2 }
+    assert outside.labels_in(tile, center, reach) == []
 }

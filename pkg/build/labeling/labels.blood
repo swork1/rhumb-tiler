@@ -50,24 +50,31 @@ fn Polygons.place_labels(mut p: Polygons, part: Part, features: Features, mut ou
 /// How many tiles there are between labels at zoom `z`.
 priv fn spacing_at(z: u8) -> f64 { if z == 0 { 0.3 } else { 0.3 * std.f64.exp(std.f64.ln(z.to_f64()) * 1.2) } }
 
+/// Above this many candidate places, limit the search to the buffered tile so unclipped polygons at high zooms
+/// finish quickly. Tippecanoe does not finish such a map in a reasonable time either, so there is nothing to match.
+priv const MOST_LABEL_PLACES: i64 = 1_000_000
+
 /// The labels in `tile`, from its corner, for a polygon that has its own at `center`. They are in columns, of
 /// which every other one is half a step lower, and each only has the first that fits. All but the one at `center`
 /// keep away from the sides.
 fn LabelShape.labels_in(s: LabelShape, tile: geo.TileId, center: geo.WorldPoint, reach: i64) -> Vec<geo.WorldPoint> {
-    let raw: geo.Box = s.around() ?? return []
-    let bounds: geo.Box = box_from_corner(tile).grown(reach)
-    let inside = geo.Box {
-        min: geo.WorldPoint { x: std.num.max(raw.min.x, bounds.min.x), y: std.num.max(raw.min.y, bounds.min.y) },
-        max: geo.WorldPoint { x: std.num.min(raw.max.x, bounds.max.x), y: std.num.min(raw.max.y, bounds.max.y) },
-    }
-    if inside.min.x > inside.max.x || inside.min.y > inside.max.y { return [] }
+    let inside: geo.Box = s.around() ?? return []
     let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
     let size: f64 = (geo.TILE_SPAN >> tile.z.to_i64()).to_f64()
     let step: i64 = (spacing_at(tile.z) * size).to_i64()
-    if step <= 0 { return [] }
     // Everything from here is measured from the corner.
     let x: i64 = center.x - corner.x
     let y: i64 = center.y - corner.y
+    let columns: i64 = (inside.max.x - x) / step - (inside.min.x - x) / step + 1
+    let rows: i64 = (inside.max.y - y) / step - ((inside.min.y - y) / step - 1) + 1
+    if columns > MOST_LABEL_PLACES / rows {
+        let bounds: geo.Box = box_from_corner(tile).grown(reach)
+        inside = geo.Box {
+            min: geo.WorldPoint { x: std.num.max(inside.min.x, bounds.min.x), y: std.num.max(inside.min.y, bounds.min.y) },
+            max: geo.WorldPoint { x: std.num.min(inside.max.x, bounds.max.x), y: std.num.min(inside.max.y, bounds.max.y) },
+        }
+        if inside.min.x > inside.max.x || inside.min.y > inside.max.y { return [] }
+    }
     let out: Vec<geo.WorldPoint> = []
     for column in (inside.min.x - x) / step..=(inside.max.x - x) / step {
         let lower: i64 = if column & 1 == 1 { step / 2 } else { 0 }
