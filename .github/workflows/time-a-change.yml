@@ -50,7 +50,7 @@ jobs:
           git clone -q "$REPO_URL" .
           git checkout -q --detach "$SHA"
           git fetch -q origin "$BEFORE"
-          git tag before FETCH_HEAD
+          echo "OLDER=$(git rev-parse --short FETCH_HEAD)" >>"$GITHUB_ENV"
       - name: Build both and time them
         env:
           TESTS: ${{ inputs.tests }}
@@ -65,4 +65,4 @@ jobs:
             export BLOOD_THREADS=$CORES
             printf 'Cores used: %s\n\n' "$CORES" >>"$GITHUB_STEP_SUMMARY"
           fi
-          bench/compare.sh "${options[@]}" --before before $TESTS
+          bench/compare.sh "${options[@]}" --before "$OLDER" $TESTS
