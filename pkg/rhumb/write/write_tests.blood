@@ -118,3 +118,42 @@ test "an empty map comes out the same on one core and on all" {
     assert one.len() > 40
     assert one == all
 }
+
+/// Runs `map_bytes` and formats the `rhumb.Unfit` error, or `"fine"` if it succeeded.
+fn map_error(details: rhumb.Details, tiles: [(geo.TileId, Vec<u8>)]) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    try {
+        let _ = map_bytes(details, tiles)?
+        "fine"
+    } catch {
+        rhumb.Unfit { at: .Some(at), why } => "${at.z}/${at.x}/${at.y} $why"
+        rhumb.Unfit { why, .. } => why
+        _ => ?
+    }
+}
+
+test "damaged tiles in a multi-piece batch report the same tile on one core and on all" {
+    let tiles: Vec<(geo.TileId, Vec<u8>)> = []
+    let i: u64 = 0
+    for z in 0..5 {
+        for x in 0..1 << z {
+            for y in 0..1 << z {
+                let at = geo.TileId { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() }
+                let bad: bool = (z == 3 && x == 2 && y == 1) || (z == 4 && x == 7 && y == 5)
+                tiles.push((at, if bad { [9] } else { rich_tile(i) }))
+                i += 1
+            }
+        }
+    }
+    let one: str = provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } { map_error(rhumb.Details {}, tiles.view_of())? }
+    let all: str = provide { std.sys.MemFs, std.tasks.PoolTasks } { map_error(rhumb.Details {}, tiles.view_of())? }
+    assert one == "3/2/1 it is damaged"
+    assert one == all
+}
+
+test "a map with pieces that need no tiles comes out the same on one core and on all" {
+    let tiles: Vec<(geo.TileId, Vec<u8>)> = [(geo.TileId { z: 2, x: 1, y: 1 }, rich_tile(1))]
+    let one: Vec<u8> = provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } { map_bytes(rhumb.Details {}, tiles.view_of())? }
+    let all: Vec<u8> = provide { std.sys.MemFs, std.tasks.PoolTasks } { map_bytes(rhumb.Details {}, tiles.view_of())? }
+    assert one.len() > 40
+    assert one == all
+}

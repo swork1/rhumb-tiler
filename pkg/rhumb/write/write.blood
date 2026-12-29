@@ -63,8 +63,9 @@ pub fn Writer.finish(mut w: Writer, about: rhumb.About) needs { std.sys.Fs, std.
     let maker = start_map(settings, places)?
     let details: rhumb.Details = w.details.clone()
     let ats: Vec<Option<geo.TileId>> = Vec.filled(maker.len(), .None)
+    let count_ahead = PiecesAhead.for_count(maker, keys)
     let counted: Result<(), TakeError> = maker.count_all(
-        { (number: u64, places: Vec<rhumb_tile.Place>) -> Result<rhumb_tile_writer.PieceWork, TakeError> => read_work(w, keys, details, number, places, mut ats) }
+        { (number: u64, places: Vec<rhumb_tile.Place>) -> Result<rhumb_tile_writer.PieceWork, TakeError> => count_ahead.take(w, details, number, places, mut ats) }
     ) catch {
         rhumb_tile_writer.Failed { number, why } => fail rhumb.Unfit { at: piece_at(number, ats), why }
     }
@@ -76,8 +77,9 @@ pub fn Writer.finish(mut w: Writer, about: rhumb.About) needs { std.sys.Fs, std.
     let pieces = spool.Spool.create("${w.path}$PIECES")?
     defer spool.Spool.close(move pieces)
     let parts: Vec<Piece> = []
+    let pack_ahead = PiecesAhead.for_pack(maker, keys)
     let packed: Result<(), TakeError> = maker.pack_all(
-        { (number: u64, places: Vec<rhumb_tile.Place>) -> Result<rhumb_tile_writer.PieceWork, TakeError> => read_work(w, keys, details, number, places, mut ats) },
+        { (number: u64, places: Vec<rhumb_tile.Place>) -> Result<rhumb_tile_writer.PieceWork, TakeError> => pack_ahead.take(w, details, number, places, mut ats) },
         { (_number: u64, piece: rhumb_tile_writer.PackedPiece) -> Result<(), TakeError> => {
             let drawing = pieces.push(piece.drawing.view_of()) catch { e => return .Err(TakeError.Io(e)) }
             let other = pieces.push(piece.other.view_of()) catch { e => return .Err(TakeError.Io(e)) }
@@ -102,28 +104,9 @@ pub fn Writer.finish(mut w: Writer, about: rhumb.About) needs { std.sys.Fs, std.
 }
 
 /// Why a piece could not be read or turned into tiles.
-priv enum TakeError {
+enum TakeError {
     Io(std.sys.IoError),
     Map(rhumb.Unfit),
-}
-
-/// Reads the tiles that a piece needs from the waiting file, and turns them into Rhumb tiles with their own words.
-/// `keys` are those of the places of all tiles, and `ats` keeps the last tile read for each piece, for an error.
-priv fn read_work(w: Writer, keys: Vec<u64>, details: rhumb.Details, number: u64, places: Vec<rhumb_tile.Place>, mut ats: Vec<Option<geo.TileId>>) -> Result<rhumb_tile_writer.PieceWork, TakeError> needs { std.sys.Fs } {
-    let words = rhumb_tile.Words.new()
-    let tiles: Vec<rhumb_tile.Tile> = []
-    let bytes: u64 = 0
-    for place in places {
-        let i: u64 = keys.binary_search(place.key()) catch { NotFound => continue }
-        let at = w.tiles[i].at
-        ats[number] = .Some(at)
-        let data = std.bytes.Bytes.new()
-        w.waiting.read(w.tiles[i].part, mut data) catch { e => return .Err(TakeError.Io(e)) }
-        bytes += data.len()
-        let tile = rhumb.read_tile(data.view_of(), at, details, mut words) catch { e => return .Err(TakeError.Map(e)) }
-        tiles.push(tile)
-    }
-    .Ok(rhumb_tile_writer.PieceWork { words, tiles, bytes })
 }
 
 /// The last tile read for a piece, for an error.
