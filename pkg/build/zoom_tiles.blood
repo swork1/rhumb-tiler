@@ -133,24 +133,22 @@ priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<
 /// About how many points of polygons are cut before their parts are drawn.
 const POINTS_AT_ONCE: u64 = 2_000_000
 
-/// A line or polygon to cut.
-@derive(Copy)
-struct ToCut { head: Head, rank: u32, layer: u32, over: bool }
-
 /// Cuts the polygons in `batch` on all cores, and places them in order. Leaves it empty.
 priv fn place_batch(mut polygons: Polygons, features: Features, mut batch: Vec<ToCut>, mut out: Vec<Placement>, mut looks: Looks) -> bool needs { std.tasks.Tasks } {
     let z: u8 = polygons.z
-    let strays: bool = looks.strays
     let goes_on: bool = false
-    let all: Vec<Vec<repair.Cut>> = if batch.len() < 2 {
-        [features.polygon_cuts(c.head, z, strays) for c in batch]
-    } else {
-        std.tasks.par_map_dynamic(batch.view_of(), if batch.len() > 512 { 8 } else { 1 }, { c => features.polygon_cuts(c.head, z, strays) })
-    }
     let ready: Vec<Part> = []
-    for i in 0..batch.len() {
-        let c: ToCut = batch[i]
-        if polygons.place(features, std.mem.take(mut all[i]), mut out, mut looks, c.rank, c.layer, c.over, mut ready) && z < c.head.zooms.max { goes_on = true }
+    let i: u64 = 0
+    let all: Vec<SomeCuts> = features.cut_all(batch, polygons, looks)
+    for some in mut all {
+        let from: u64 = 0
+        for count in some.counts {
+            let c: ToCut = batch[i]
+            let to: u64 = from + count.to_u64()
+            if polygons.place(features, mut some.parts[from..to], mut out, mut looks, c.rank, c.layer, c.over, mut ready) && z < c.head.zooms.max { goes_on = true }
+            from = to
+            i += 1
+        }
     }
     polygons.draw_all(ready, features, mut out)
     batch.clear()
