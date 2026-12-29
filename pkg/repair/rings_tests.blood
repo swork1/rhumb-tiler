@@ -43,3 +43,9 @@ test "a ring can get a point where it crosses a side of the tile proper" {
 test "a ring without area is kept" {
     assert cut([at(10, 10), at(20, 10), at(10, 10)], geo.TileId { z: 0, x: 0, y: 0 }) == [at(10, 10), at(20, 10)]
 }
+
+test "a ring spanning many worlds finds its far point without overflow" {
+    let span: i64 = 13 * geo.TILE_SPAN
+    let ring: Vec<geo.WorldPoint> = [at(0, 0), at(span, 0), at(span, 100), at(0, 100)]
+    assert fixed(ring, true) == [at(span, 100), at(0, 100), at(0, 0), at(span, 0), at(span, 100)]
+}

@@ -180,12 +180,13 @@ pub fn turned(ring: Vec<geo.WorldPoint>, reverse: bool) -> Vec<geo.WorldPoint> {
 /// with the division rounded toward zero. Ties go to the point that sorts first from the bottom.
 fn furthest(ring: [geo.WorldPoint], count: u64, from: geo.WorldPoint) -> u64 {
     let best: u64 = 0
-    let best_d2: i64 = 0
+    let best_d2: Wide = Wide.zero()
     for a in 0..count {
         let xd: i64 = (ring[a].x - from.x) / 16
         let yd: i64 = (ring[a].y - from.y) / 16
-        let d2: i64 = xd * xd + yd * yd
-        if d2 > best_d2 || (d2 == best_d2 && earlier(ring[a], ring[best])) {
+        let d2: Wide = Wide.mul(xd, xd).add(Wide.mul(yd, yd))
+        let cmp: i32 = magnitude_cmp(d2, best_d2)
+        if cmp > 0 || (cmp == 0 && earlier(ring[a], ring[best])) {
             best = a
             best_d2 = d2
         }
