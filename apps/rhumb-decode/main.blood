@@ -8,7 +8,7 @@ const BATCH: u64 = 65_536
 const LARGEST_TILE: u64 = 262_144_000
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         try {
             let o: Options = parse_options(std.os.args_bytes())?
             let p = Printer.new(o)
@@ -21,7 +21,7 @@ pub fn main() -> u8 {
     }
 }
 
-fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     if tileset.kind_of(o.file)? is .Some(kind) {
         let reader = tileset.Reader.open(o.file, kind)?
         defer tileset.Reader.close(move reader)
@@ -65,7 +65,7 @@ priv fn decode_one(o: Options, mut p: Printer, mut reader: tileset.Reader, wante
 }
 
 /// Writes every tile between the lowest and highest zoom, after the metadata.
-priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let metadata: tileset.Metadata = reader.metadata()?
     for note in metadata.notes { std.sys.Stdio.eprintln("${o.file.to_str_lossy()}: $note") }
     match o.shape {
@@ -73,17 +73,37 @@ priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader) needs
         .Stats => p.text.push_str("[\n"),
         .Lines => {}
     }
-    let first: bool = true
+    let crew = Crew.new(o)
+    let tiles: Vec<(geo.TileId, Vec<u8>)> = []
+    let bytes: u64 = 0
+    let problem: Option<command.Stop> = .None
     let places: Vec<geo.TileId> = reader.tiles()?
     for i in 0..places.len() {
         let at: geo.TileId = places[i]
         if at.z < o.minzoom || at.z > o.maxzoom { continue }
+        let stored: Option<Vec<u8>> = reader.data(i) catch {
+            stop => {
+                problem = .Some(stop)
+                break
+            }
+        }
         // The tileset names this tile but has no data for it.
-        let data: Vec<u8> = reader.data(i)? ?? continue
-        if !first && o.shape != .Lines { p.text.push_str(",\n") }
-        first = false
-        p.push_tile(o, at, data)?
-        if p.text.len() >= BATCH { write_out(mut p)? }
+        let data: Vec<u8> = stored ?? continue
+        bytes += data.len()
+        tiles.push((at, move data))
+        if crew.is_busy(tiles.len(), bytes) {
+            crew.work(o, std.mem.take(mut tiles))
+            crew.take(o, mut p)?
+            bytes = 0
+        }
+    }
+    if tiles.len() > 0 {
+        crew.work(o, move tiles)
+        crew.take(o, mut p)?
+    }
+    if problem is .Some(stop) {
+        write_out(mut p)?
+        fail command.Stop { status: stop.status, message: stop.message.clone() }
     }
     p.text.push_str(match o.shape {
         .Nested => "] }\n",
@@ -107,7 +127,7 @@ fn push_metadata(mut out: std.bytes.Bytes, rows: [mbtiles.Entry], hidden: [std.b
     out.push_str("\n}, \"features\": [\n")
 }
 
-priv fn write_out(mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
+fn write_out(mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
     std.sys.Stdio.write_out(p.text.view_of()) catch {
         std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_WRITE, message: "$path: ${kind.message()}" }
     }
