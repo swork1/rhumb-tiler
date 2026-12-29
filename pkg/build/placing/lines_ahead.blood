@@ -112,7 +112,7 @@ priv fn place_some(like: Lines, some: [ToCut], a: LinesAhead, seen: Looks, featu
     for c in some {
         // A tile can look at a line that no tile holds a part of.
         if out.lines.cut(features, c.head) && like.z < c.head.zooms.max { out.goes_on = true }
-        out.lines.note(mut out.seen, c.rank)
+        if seen.strays || c.head.flags & LEFT_OUT == 0 { out.lines.note(mut out.seen, c.rank) }
         if c.over { continue }
         out.lines.place(mut out.placements, c.rank, c.layer, edges, features)
         if a.saves { out.lines.save(c.rank) }

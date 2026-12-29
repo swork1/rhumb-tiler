@@ -62,46 +62,46 @@ fn Renumbered.push(r: Renumbered, mut out: std.bytes.Bytes, properties: [u8]) {
     }
 }
 
-/// Packs the properties to keep after those in `g.properties`, and counts them in the statistics of `layer`.
-/// Returns the feature's ID if a property holds it.
-fn Gathered.pack_properties(mut g: Gathered, fs: Features, properties: Vec<geojson.Property>, layer: u64) -> Option<u64> {
+/// Packs the properties to keep after those in `g.properties` when `pack` is true, and always counts them in the
+/// statistics of `layer`. Returns the feature's ID if a property holds it.
+fn Gathered.pack_properties(mut g: Gathered, fs: Features, properties: Vec<geojson.Property>, layer: u64, pack: bool) -> Option<u64> {
     let id: Option<u64> = .None
     let set: Vec<geojson.Property> = fs.rules.set.clone()
     // Where each value to set goes. Those for new attributes come last.
     let places: Vec<u64> = [place_of(properties, s.key) for s in set]
     for i in 0..properties.len() {
         let s: u64 = places.index_of(i) ?? set.len()
-        g.pack_attribute(fs, if s < set.len() { set[s] } else { properties[i] }, i, layer, mut id)
+        g.pack_attribute(fs, if s < set.len() { set[s] } else { properties[i] }, i, layer, pack, mut id)
     }
     let next: u64 = properties.len()
     for s in 0..set.len() {
         if places[s] < properties.len() { continue }
-        g.pack_attribute(fs, set[s], next, layer, mut id)
+        g.pack_attribute(fs, set[s], next, layer, pack, mut id)
         next += 1
     }
     id
 }
 
 /// Where the property called `key` is, or the number of properties if there is none.
-priv fn place_of(properties: Vec<geojson.Property>, key: str) -> u64 {
+fn place_of(properties: Vec<geojson.Property>, key: str) -> u64 {
     for i in 0..properties.len() { if properties[i].key == key { return i } }
     properties.len()
 }
 
-/// Packs one property, unless it is left out or holds the feature's ID. It is at `place` in the feature.
-priv fn Gathered.pack_attribute(mut g: Gathered, fs: Features, property: geojson.Property, place: u64, layer: u64, mut id: Option<u64>) {
+/// Packs one property when `pack` is true, unless it is left out or holds the feature's ID. It is at `place` in the feature.
+priv fn Gathered.pack_attribute(mut g: Gathered, fs: Features, property: geojson.Property, place: u64, layer: u64, pack: bool, mut id: Option<u64>) {
     let number: u64 = g.number_of(fs, layer, property.key, place)
     let use: Use = g.layers[layer].uses[number]
     if !use.wanted && !use.holds_id { return }
     if property.value is .None && use.kind is .None {
         // A null counts only where it gets a type. Otherwise, only a filter sees it.
-        if use.wanted && fs.filter is .Some(_) { g.pack_null(number) }
+        if pack && use.wanted && fs.filter is .Some(_) { g.pack_null(number) }
         return
     }
     if use.kind is .None && !use.holds_id && !fs.rules.single && property.written is .None {
         if property.value is .Some(value) {
             g.layers[layer].attributes[number].add(value)
-            g.pack_property(number, value, fs.rules.longest_text)
+            if pack { g.pack_property(number, value, fs.rules.longest_text) }
         }
         return
     }
@@ -117,7 +117,7 @@ priv fn Gathered.pack_attribute(mut g: Gathered, fs: Features, property: geojson
     }
     if !use.wanted { return }
     g.layers[layer].attributes[number].add_written(w.value, w.text)
-    g.pack_property(number, w.value, fs.rules.longest_text)
+    if pack { g.pack_property(number, w.value, fs.rules.longest_text) }
 }
 
 priv fn Gathered.pack_property(mut g: Gathered, number: u64, value: mvt.Value, longest: u64) {

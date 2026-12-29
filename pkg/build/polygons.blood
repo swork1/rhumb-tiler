@@ -71,24 +71,25 @@ fn Polygons.simplifies(p: Polygons) -> bool { p.tolerance is .Some(_) && !p.stai
 fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64()).to_f64() }
 
 /// Places a polygon that is cut to the tiles of the zoom. Parts to draw go to `ready`, or wait for `finish`, unless it
-/// should only `look` at where the polygon reaches. Labels get their placements now.
+/// should only look at where the polygon reaches. Labels get their placements now.
 /// Returns whether any tile holds a part of it, even if too small to draw.
-fn Polygons.place(mut p: Polygons, features: Features, mut parts: [InTile], mut out: Vec<Placement>, mut looks: Looks, rank: u32, layer: u32, look: bool, mut ready: Vec<Part>) -> bool {
+fn Polygons.place(mut p: Polygons, features: Features, mut parts: [InTile], mut out: Vec<Placement>, mut looks: Looks, c: ToCut, mut ready: Vec<Part>) -> bool {
     let reached: bool = false
+    let left_out: bool = c.head.flags & LEFT_OUT != 0
     // Cutting it again later is quick.
     let alone: bool = parts.len() == 1
     for i in 0..parts.len() {
         if parts[i].cut.reached { reached = true }
         let tile: u64 = tile_key(parts[i].cut.tile)
-        looks.add_cut(parts[i].cut, rank)
-        if look || parts[i].cut.stray { continue }
-        let part = Part { tile: parts[i].cut.tile, rank, layer, rings: std.mem.take(mut parts[i].cut.rings), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
+        if looks.strays || !left_out { looks.add_cut(parts[i].cut, c.rank) }
+        if c.over || parts[i].cut.stray { continue }
+        let part = Part { tile: parts[i].cut.tile, rank: c.rank, layer: c.layer, rings: std.mem.take(mut parts[i].cut.rings), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
         if features.style.labels {
-            if p.place_labels(part, features, mut out) && features.style.keeps_nodes && p.border_tolerance is .Some(_) { p.edges.add(parts[i].cut.tile, rank, parts[i].cut.crossings.view_of()) }
+            if p.place_labels(part, features, mut out) && features.style.keeps_nodes && p.border_tolerance is .Some(_) { p.edges.add(parts[i].cut.tile, c.rank, parts[i].cut.crossings.view_of()) }
             continue
         }
         if looks.wanted && !alone && part.rings.len() > 0 {
-            p.raw.start(tile, rank, part.rings.len())
+            p.raw.start(tile, c.rank, part.rings.len())
             for ring in part.rings { p.raw.add(ring.points.view_of(), ring.outer) }
         }
         if p.reduces {
@@ -102,7 +103,7 @@ fn Polygons.place(mut p: Polygons, features: Features, mut parts: [InTile], mut 
             continue
         }
         if features.style.keeps_nodes && p.border_tolerance is .Some(_) {
-            p.edges.add(parts[i].cut.tile, rank, parts[i].cut.crossings.view_of())
+            p.edges.add(parts[i].cut.tile, c.rank, parts[i].cut.crossings.view_of())
             part.waits = part.simplify && part.may_share(parts[i].cut.crossings.view_of())
         }
         if part.waits || features.style.shares_borders {

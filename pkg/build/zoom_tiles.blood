@@ -57,12 +57,13 @@ const MANY_FEATURES: u64 = 1_000_000
 /// The same on these grids.
 fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> ZoomTiles needs { std.tasks.Tasks } {
     let count: u64 = features.starts.len()
+    let active: u64 = if features.filters_once() && !features.gaps.wanted { features.active } else { count }
     let compact: bool = features.only_points && grids.drawn <= 14 && features.grid.only is .None && features.grid.share == .Part
-    let placements: Placements = if features.only_points { Placements.for_points(count, compact) } else { Placements.for_features(count) }
+    let placements: Placements = if features.only_points { Placements.for_points(active, compact) } else { Placements.for_features(active) }
     let stairs: bool = features.style.stairs && z < range.max
     let tolerance: Option<f64> = features.tolerance.at(z, range)
     // Most features are in one tile. Growing these lists would hold them twice for a moment.
-    let most: u64 = count + count / 4
+    let most: u64 = active + active / 4
     let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.style.arrangement.merges || features.depth.most is .Some(_))
     looks.strays = features.gaps.wanted
     if looks.wanted { looks.seen.reserve(most) }
@@ -167,7 +168,7 @@ priv fn place_batch(mut polygons: Polygons, features: Features, mut batch: Vec<T
         for count in some.counts {
             let c: ToCut = batch[i]
             let to: u64 = from + count.to_u64()
-            if polygons.place(features, mut some.parts[from..to], mut out, mut looks, c.rank, c.layer, c.over, mut ready) && z < c.head.zooms.max { goes_on = true }
+            if polygons.place(features, mut some.parts[from..to], mut out, mut looks, c, mut ready) && z < c.head.zooms.max { goes_on = true }
             from = to
             i += 1
         }

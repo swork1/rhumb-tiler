@@ -28,6 +28,9 @@ struct Arrival {
     one: bool,
     simple: bool,
     points: u64,
+    /// Whether a steady filter already checked this feature, and whether it left it out.
+    checked: bool,
+    left_out: bool,
     /// Where its properties and its geometry end.
     properties: u64,
     geometry: u64,
@@ -63,12 +66,21 @@ fn Arrivals.push_placed(mut a: Arrivals, fs: Features, f: geojson.InputFeature, 
             points += part.len()
         }
     }
-    let number: u64 = a.gathered.numbers.find(mut a.gathered.layers, match f.settings.layer {
+    let layer_name: str = match f.settings.layer {
         .Some(name) => name,
         .None => layer,
-    })
+    }
+    let number: u64 = a.gathered.numbers.find(mut a.gathered.layers, layer_name)
     a.gathered.layers[number].kinds.add(kind)
-    let id: Option<u64> = if fs.style.shows_index { a.gathered.pack_properties(fs, with_index(f.properties, key), number) } else { a.gathered.pack_properties(fs, f.properties, number) }
+    let checked: bool = false
+    let left_out: bool = false
+    if fs.filters_once() {
+        if fs.passes_input(layer_name, kind, f.id, f.text_id, f.properties, key) is .Some(keeps) {
+            checked = true
+            left_out = !keeps
+        }
+    }
+    let id: Option<u64> = if fs.style.shows_index { a.gathered.pack_properties(fs, with_index(f.properties, key), number, !left_out) } else { a.gathered.pack_properties(fs, f.properties, number, !left_out) }
     if id is .None { id = f.id }
     if id is .None && fs.rules.text_ids { id = f.text_id }
     a.list.push(Arrival {
@@ -82,6 +94,8 @@ fn Arrivals.push_placed(mut a: Arrivals, fs: Features, f: geojson.InputFeature, 
         one,
         simple: one && kind == .Point && geo.is_on_map(placed.parts[0][0]),
         points,
+        checked,
+        left_out,
         properties: a.gathered.properties.len(),
         geometry: a.geometry.len(),
     })
@@ -147,16 +161,23 @@ priv fn Features.add_arrival(mut fs: Features, f: Arrival, numbers: Renumbered, 
     let id: Option<u64> = if f.id is .None && fs.rules.numbered { .Some(fs.len() + 1) } else { f.id }
     if f.minzoom is .Some(_) || f.maxzoom is .Some(_) { fs.has_zooms = true }
     if !f.simple { fs.only_points = false }
-    // New numbers can take more or fewer bytes.
-    let renumbered = std.bytes.Bytes.new()
-    if !numbers.same { numbers.push(mut renumbered, properties) }
-    let kept: [u8] = if numbers.same { properties } else { renumbered.view_of() }
-    fs.pack_head(f, 0, id, numbers.layer, kept.len())
-    fs.packed.push_bytes(kept)
-    if fs.filters_once() && !fs.passes_now(at, numbers.layer) {
-        // No zoom shows it, so nothing asks for what it has.
-        fs.packed.truncate(at)
+    if f.left_out {
+        // Already rejected by a steady filter in the worker; write LEFT_OUT directly.
         fs.pack_head(f, LEFT_OUT, id, numbers.layer, 0)
+    } else {
+        // New numbers can take more or fewer bytes.
+        let renumbered = std.bytes.Bytes.new()
+        if !numbers.same { numbers.push(mut renumbered, properties) }
+        let kept: [u8] = if numbers.same { properties } else { renumbered.view_of() }
+        fs.pack_head(f, 0, id, numbers.layer, kept.len())
+        fs.packed.push_bytes(kept)
+        if !f.checked && fs.filters_once() && !fs.passes_now(at, numbers.layer) {
+            // No zoom shows it, so nothing asks for what it has.
+            fs.packed.truncate(at)
+            fs.pack_head(f, LEFT_OUT, id, numbers.layer, 0)
+        } else {
+            fs.active += 1
+        }
     }
     fs.packed.push_bytes(geometry)
     match f.kind {

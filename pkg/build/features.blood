@@ -42,6 +42,8 @@ pub struct Features {
     steady: Option<Filtered> = .None,
     /// Whether features that it leaves out lose their properties as they come in.
     drops_left_out: bool = false,
+    /// How many features are not permanently left out by a steady filter.
+    active: u64 = 0,
     tolerance: Tolerance = Tolerance { below: .None, last: .None },
     /// Where lines meet, once they are simplified without losing those places.
     nodes: Option<simplify.Nodes> = .None,

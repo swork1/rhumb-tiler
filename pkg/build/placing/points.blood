@@ -18,6 +18,12 @@ struct PointPlacer {
 /// Fills `latest` with what the zoom draws of the points that `head` starts, or nothing if it is `over` them. Returns
 /// whether the next zoom can have any to draw.
 fn PointPlacer.place(mut p: PointPlacer, features: Features, head: Head, rank: u32, layer: u32, over: bool, mut looks: Looks) -> bool {
+    if head.flags & LEFT_OUT != 0 && !looks.strays {
+        if p.z >= head.zooms.max { return false }
+        features.read_points(head, mut p.points)
+        features.spots(p.points.view_of(), p.z, mut p.spots)
+        return p.spots.len() > 0
+    }
     features.read_points(head, mut p.points)
     features.spots(p.points.view_of(), p.z, mut p.spots)
     place_all(mut p.latest, p.spots, rank, layer, p.detail)

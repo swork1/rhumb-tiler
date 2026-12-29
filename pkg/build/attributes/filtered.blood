@@ -104,3 +104,124 @@ fn Features.passes_now(fs: Features, at: u64, number: u32) -> bool {
     let hidden: Vec<u64> = []
     fs.passes(fs.head(at), 0, [fs.layers[number.to_u64()].numbers.get_cloned(name) for name in f.names], fs.layers[number.to_u64()].name, mut hidden)
 }
+
+/// Whether a steady filter keeps an input feature before its properties are packed. Returns nothing if the
+/// feature's ID depends on its input number (`--generate-ids` with `$$id`), which workers do not know yet.
+fn Features.passes_input(fs: Features, layer: str, kind: mvt.GeometryType, id: Option<u64>, text_id: Option<u64>, properties: Vec<geojson.Property>, key: u64) -> Option<bool> {
+    let .Some(f) = fs.filter else { return .Some(true) }
+    let effective_id: Option<u64> = id
+    if fs.rules.id_from is .Some(_) && f.names.contains("$$id") {
+        if fs.input_id(properties, key) is .Some(n) { effective_id = .Some(n) }
+    }
+    if effective_id is .None && fs.rules.text_ids { effective_id = text_id }
+    if effective_id is .None && fs.rules.numbered && f.names.contains("$$id") { return .None }
+    let found: Vec<filter.Attribute> = [filter.stand_in(name, effective_id, kind, 0) for name in f.names]
+    let seen: Vec<bool> = Vec.filled(f.names.len(), false)
+    fs.collect_input_attributes(f, properties, key, mut found, mut seen)
+    let hidden: Vec<u64> = []
+    .Some(f.keeps(layer, found, mut hidden))
+}
+
+/// Finds the feature ID from `id_from` among the effective properties of an input feature.
+priv fn Features.input_id(fs: Features, properties: Vec<geojson.Property>, key: u64) -> Option<u64> {
+    let .Some(id_key) = fs.rules.id_from else { return .None }
+    let use: Use = fs.rules.use_of(id_key)
+    let all: Vec<geojson.Property> = if fs.style.shows_index { with_index(properties, key) } else { properties }
+    let set: Vec<geojson.Property> = fs.rules.set
+    let places: Vec<u64> = [place_of(all, s.key) for s in set]
+    for i in 0..all.len() {
+        let s: u64 = places.index_of(i) ?? set.len()
+        let p: geojson.Property = if s < set.len() { set[s] } else { all[i] }
+        if p.key == id_key {
+            if fs.property_as_id(p, use) is .Some(n) { return .Some(n) }
+        }
+    }
+    for s in 0..set.len() {
+        if places[s] < all.len() || set[s].key != id_key { continue }
+        if fs.property_as_id(set[s], use) is .Some(n) { return .Some(n) }
+    }
+    .None
+}
+
+/// Extracts an ID from `property` if `use.holds_id` accepts it, matching `Gathered.pack_attribute`.
+priv fn Features.property_as_id(fs: Features, property: geojson.Property, use: Use) -> Option<u64> {
+    if property.value is .None && use.kind is .None { return .None }
+    let w: Written = match property.value {
+        .Some(value) => if property.written is .Some(text) { Written { value: value.clone(), text: text.clone() } } else { as_written(value) },
+        .None => as_written(.String("null")),
+    }
+    if use.kind is .Some(kind) { w = convert(w.text, kind) }
+    if fs.rules.single { w = w.shortened() }
+    w.as_id(fs.rules.text_ids)
+}
+
+/// Fills `found` with the first kept value for each attribute named by `f`.
+priv fn Features.collect_input_attributes(fs: Features, f: filter.Filter, properties: Vec<geojson.Property>, key: u64, mut found: Vec<filter.Attribute>, mut seen: Vec<bool>) {
+    if !fs.style.shows_index && fs.rules.set.len() == 0 {
+        for p in properties { fs.note_input_attribute(f, p, mut found, mut seen) }
+        return
+    }
+    let all: Vec<geojson.Property> = if fs.style.shows_index { with_index(properties, key) } else { properties }
+    let set: Vec<geojson.Property> = fs.rules.set
+    let places: Vec<u64> = [place_of(all, s.key) for s in set]
+    for i in 0..all.len() {
+        let s: u64 = places.index_of(i) ?? set.len()
+        fs.note_input_attribute(f, if s < set.len() { set[s] } else { all[i] }, mut found, mut seen)
+    }
+    for s in 0..set.len() {
+        if places[s] < all.len() { continue }
+        fs.note_input_attribute(f, set[s], mut found, mut seen)
+    }
+}
+
+/// Records one property in `found` if the filter names it, it has not been seen yet, and it would be packed.
+priv fn Features.note_input_attribute(fs: Features, f: filter.Filter, property: geojson.Property, mut found: Vec<filter.Attribute>, mut seen: Vec<bool>) {
+    let .Some(idx) = f.find_name(property.key) else { return }
+    if seen[idx] { return }
+    let use: Use = fs.rules.use_of(property.key)
+    if !use.wanted && !use.holds_id { return }
+    if property.value is .None && use.kind is .None {
+        if use.wanted {
+            seen[idx] = true
+            found[idx] = .Null
+        }
+        return
+    }
+    if use.kind is .None && !use.holds_id && !fs.rules.single && property.written is .None {
+        if property.value is .Some(value) {
+            seen[idx] = true
+            found[idx] = value_attribute(value, fs.rules.longest_text)
+        }
+        return
+    }
+    let w: Written = match property.value {
+        .Some(value) => if property.written is .Some(text) { Written { value: value.clone(), text: text.clone() } } else { as_written(value) },
+        .None => as_written(.String("null")),
+    }
+    if use.kind is .Some(kind) { w = convert(w.text, kind) }
+    if fs.rules.single { w = w.shortened() }
+    if use.holds_id && w.as_id(fs.rules.text_ids) is .Some(_) { return }
+    if !use.wanted { return }
+    seen[idx] = true
+    found[idx] = value_attribute(w.value, fs.rules.longest_text)
+}
+
+/// What a filter sees of a packed `mvt.Value`, with text cut to `longest`.
+priv fn value_attribute(value: mvt.Value, longest: u64) -> filter.Attribute {
+    match value {
+        .String(s) => {
+            if s.len() > longest {
+                let end: u64 = std.text.floor_char_boundary(s, longest)
+                .Text(s[0..end].clone())
+            } else {
+                .Text(s.clone())
+            }
+        }
+        .Int(i) => .Int(i),
+        .Uint(u) => .Uint(u),
+        .Sint(i) => .Int(i),
+        .Float(f) => .Number(f.to_f64()),
+        .Double(d) => .Number(d),
+        .Bool(b) => .Bool(b),
+    }
+}

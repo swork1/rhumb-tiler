@@ -128,3 +128,109 @@ test "a filter with $$zoom does not drop properties early" {
     let tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
     assert tile.len() == 2 && has(tile.encode(fs), "note")
 }
+
+/// A point, line, or polygon feature with `a` and `note` properties for filter placement tests.
+priv fn mixed_feature(kind: mvt.GeometryType, i: u64, value: i64) -> geojson.InputFeature {
+    let x: f64 = 10.0 + i.to_f64()
+    let f = match kind {
+        .Point => pt(x, 20.0),
+        .LineString => line(i, [(x, 20.0), (x + 1.0, 21.0)]),
+        .Polygon => geojson.InputFeature {
+            id: .Some(i),
+            text_id: .None,
+            geometry: geojson.Geometry { kind: .Polygon, parts: [square(x, 20.0, x + 1.0, 21.0)], outers: [true] },
+            properties: [],
+            settings: geojson.Settings.none(),
+        },
+    }
+    f.id = .Some(i)
+    f.properties.push(geojson.Property { key: "a", value: .Some(.Int(value)), written: .None })
+    f.properties.push(geojson.Property { key: "note", value: .Some(.String("property-value-$i")), written: .None })
+    f
+}
+
+test "worker steady filter skips packing left-out properties and tracks active count" {
+    let range = ZoomRange { min: 0, max: 1 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, range.max)
+    fs.filter_by(filter.parse(std.bytes.of_str("{\"t\":[\">\",\"a\",3]}"))?)
+    fs.drop_left_out()
+    let arrivals = Arrivals.new()
+    arrivals.push(fs, mixed_feature(.Point, 0, 1), "t")
+    arrivals.push(fs, mixed_feature(.Point, 1, 3), "t")
+    assert arrivals.gathered.properties.len() == 0
+    assert arrivals.list.len() == 2 && arrivals.list[0].left_out && arrivals.list[1].left_out
+    arrivals.push(fs, mixed_feature(.Point, 2, 5), "t")
+    assert arrivals.gathered.properties.len() > 0
+    assert !arrivals.list[2].left_out && arrivals.list[2].checked
+    fs.add_all(arrivals)
+    fs.sort(.Geographic)
+    assert fs.len() == 3 && fs.active == 1
+    let control = filtered_with_text([1, 3, 5], "[\">\",\"a\",3]", range, false)?
+    let (got_z0, _) = encoded_tiles(mut fs, range, 0)
+    let (want_z0, _) = encoded_tiles(mut control, range, 0)
+    assert got_z0 == want_z0
+    let (got_z1, got_fullest) = encoded_tiles(mut fs, range, 1)
+    let (want_z1, want_fullest) = encoded_tiles(mut control, range, 1)
+    assert got_z1 == want_z1
+    assert summary.json(summarize(fs, got_fullest, range)) == summary.json(summarize(control, want_fullest, range))
+}
+
+test "active-only looks omits left-out points, lines, and polygons unless gaps are wanted" {
+    let range = ZoomRange { min: 0, max: 1 }
+    let kinds: [mvt.GeometryType; 6] = [.Point, .Point, .LineString, .LineString, .Polygon, .Polygon]
+    let vals: [i64; 6] = [1, 5, 2, 6, 3, 7]
+    let kept = Features.new(AttributeRules.new(), .Degrees, range.max)
+    let dropped = Features.new(AttributeRules.new(), .Degrees, range.max)
+    kept.style.shrink = .DropDensest
+    dropped.style.shrink = .DropDensest
+    kept.filter_by(filter.parse(std.bytes.of_str("{\"t\":[\">\",\"a\",3]}"))?)
+    dropped.filter_by(filter.parse(std.bytes.of_str("{\"t\":[\">\",\"a\",3]}"))?)
+    dropped.drop_left_out()
+    for i in 0..kinds.len() {
+        kept.add(mixed_feature(kinds[i], i, vals[i]), "t")
+        dropped.add(mixed_feature(kinds[i], i, vals[i]), "t")
+    }
+    kept.sort(.Geographic)
+    dropped.sort(.Geographic)
+    assert dropped.active == 3
+    let tiles_dropped = (provide { std.tasks.Tasks.Deterministic } { place_features(mut dropped, range, 0) })
+    assert tiles_dropped.looks.wanted && !tiles_dropped.looks.strays
+    assert tiles_dropped.looks.seen.len() == 3
+    for s in tiles_dropped.looks.seen { assert dropped.head(dropped.starts[s.rank.to_u64()]).flags & LEFT_OUT == 0 }
+    let tiles_kept = (provide { std.tasks.Tasks.Deterministic } { place_features(mut kept, range, 0) })
+    assert tiles_kept.looks.seen.len() == 6
+    let (kept_z1, kept_fullest) = encoded_tiles(mut kept, range, 1)
+    let (dropped_z1, dropped_fullest) = encoded_tiles(mut dropped, range, 1)
+    assert dropped_z1 == kept_z1
+    assert dropped.missing(range).thinned_out == kept.missing(range).thinned_out
+    assert dropped.missing(range).out_of_range == kept.missing(range).out_of_range
+    assert summary.json(summarize(dropped, dropped_fullest, range)) == summary.json(summarize(kept, kept_fullest, range))
+}
+
+test "generate-ids with $$id steady filter matches full retention" {
+    let range = ZoomRange { min: 0, max: 0 }
+    let kept_rules = AttributeRules.new()
+    kept_rules.numbered = true
+    let dropped_rules = AttributeRules.new()
+    dropped_rules.numbered = true
+    let kept = Features.new(move kept_rules, .Degrees, range.max)
+    let dropped = Features.new(move dropped_rules, .Degrees, range.max)
+    kept.filter_by(filter.parse(std.bytes.of_str("{\"t\":[\">\",\"$$id\",2]}"))?)
+    dropped.filter_by(filter.parse(std.bytes.of_str("{\"t\":[\">\",\"$$id\",2]}"))?)
+    dropped.drop_left_out()
+    for i in 0..4u64 {
+        let f1 = pt(10.0 + i.to_f64(), 20.0)
+        f1.properties.push(geojson.Property { key: "note", value: .Some(.String("v$i")), written: .None })
+        let f2 = pt(10.0 + i.to_f64(), 20.0)
+        f2.properties.push(geojson.Property { key: "note", value: .Some(.String("v$i")), written: .None })
+        kept.add(f1, "t")
+        dropped.add(f2, "t")
+    }
+    kept.sort(.Geographic)
+    dropped.sort(.Geographic)
+    assert dropped.active == 2
+    let (kept_z0, kept_fullest) = encoded_tiles(mut kept, range, 0)
+    let (dropped_z0, dropped_fullest) = encoded_tiles(mut dropped, range, 0)
+    assert dropped_z0 == kept_z0
+    assert summary.json(summarize(dropped, dropped_fullest, range)) == summary.json(summarize(kept, kept_fullest, range))
+}
