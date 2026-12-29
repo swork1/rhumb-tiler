@@ -17,7 +17,7 @@ fn label_key(rings: Vec<repair.Ring>, grid: geo.Grid) -> u64 {
         area = std.f64.trunc(shape.areas[i])
     }
     if area <= 0.0 || shape.rings[biggest].len() < 2 { return 0 }
-    grid.curve.key(grid.from_units(shape.anchor(shape.rings[biggest], std.f64.sqrt(area / std.f64.PI) / 5.0)))
+    grid.curve.key(grid.from_units(shape.anchor(shape.rings[biggest], std.f64.sqrt(area / std.f64.PI) / 5.0, grid)))
 }
 
 /// The best place so far.
@@ -34,9 +34,9 @@ priv fn Anchor.offer(mut a: Anchor, shape: LabelShape, at: geo.WorldPoint) {
 }
 
 /// The place for the label if its `ring` is the biggest, and `enough` is the room it should have.
-priv fn LabelShape.anchor(s: LabelShape, ring: Vec<geo.WorldPoint>, enough: f64) -> geo.WorldPoint {
+priv fn LabelShape.anchor(s: LabelShape, ring: Vec<geo.WorldPoint>, enough: f64, grid: geo.Grid) -> geo.WorldPoint {
     let average: geo.WorldPoint = whole_average(ring)
-    let center: geo.WorldPoint = center_of_mass(ring.view_of(), average)
+    let center: geo.WorldPoint = center_of_mass(ring.view_of(), average, grid)
     let best = Anchor { at: center, room: s.room(center) }
     if best.room >= enough { return best.at }
     let tries: Vec<Halfway> = s.gaps(2.0 * enough)
