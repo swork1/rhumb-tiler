@@ -69,6 +69,32 @@ test "distances are as coarse as Tippecanoe's" {
     assert left_at(1, [(0, 0), (-8, 1), (40, 0)], 8.0624, []) == "0,0 -8,1 40,0"
 }
 
+/// The points of a closed polygon ring that stay, as text. The ring ends by repeating its first
+/// point.
+fn ring_left_of(points: [(i64, i64)], tolerance: f64, retain: u64, shared: bool, fixed: [u64]) -> str {
+    let unit: i64 = 1 << 20
+    let ring: Vec<geo.WorldPoint> = []
+    for (x, y) in points { ring.push(geo.WorldPoint { x: x * unit, y: y * unit }) }
+    let kept: Vec<bool> = Vec.filled(ring.len(), false)
+    for i in fixed { kept[i] = true }
+    let s = Simplifier.new(.Distance)
+    s.polygon(ring.view_of(), tolerance * unit.to_f64(), retain, shared, mut kept)
+    let text: str = ""
+    for i in 0..ring.len() {
+        let (x, y) = points[i]
+        if kept[i] { text = "$text$x,$y " }
+    }
+    std.text.trim_end(text).clone()
+}
+
+test "a point that has to stay uses up a point a ring keeps regardless of distance" {
+    let ring: [(i64, i64)] = [(0, 0), (100, 0), (100, 100), (0, 100), (0, 0)]
+    assert ring_left_of(ring, 80.0, 4, false, []) == "0,0 100,0 100,100 0,0"
+    assert ring_left_of(ring, 80.0, 4, true, [3]) == "0,0 100,0 0,100 0,0"
+    // With shared nodes, the closing point counts against the count too.
+    assert ring_left_of(ring, 80.0, 4, true, []) == "0,0 100,100 0,0"
+}
+
 test "wide coordinates up to 1 << 48 simplify and measure without overflowing" {
     let span: i64 = 1 << 34
     let far: i64 = 1 << 48
