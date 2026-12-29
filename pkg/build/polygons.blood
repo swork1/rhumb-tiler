@@ -240,13 +240,8 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
     false
 }
 
-/// Simplifies, rounds and repairs a part, and packs what is left to draw, if anything. If tiles merge
-/// features that are the same, one with nothing left gets a placement too, as for lines.
-fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Placement> {
-    p.pack(part, p.drawn_rings(part, p.edges, features))
-}
-
-/// The same without packing it, which other cores can do at the same time.
+/// Simplifies, rounds and repairs a part without packing it, which other cores can do at the same time.
+/// If tiles merge features that are the same, one with nothing left gets an empty drawing too, as for lines.
 fn Polygons.drawn_rings(p: Polygons, part: Part, edges: EdgeNodes, features: Features) -> Option<Vec<Vec<geo.TilePoint>>> {
     if p.whole { return p.drawn_whole(part, features.style.arrangement.merges) }
     let unit: f64 = unit_at(p.z, p.drawn_detail)

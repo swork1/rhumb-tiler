@@ -16,15 +16,6 @@ fn Polygons.drawn_together(p: Polygons, mut parts: Vec<Part>, features: Features
 
 /// The same on all cores.
 fn Polygons.all_together(mut p: Polygons, mut parts: Vec<Part>, features: Features) -> Vec<Option<Placement>> needs { std.tasks.Tasks } {
-    if std.tasks.Tasks.width() == 1 {
-        let out: Vec<Option<Placement>> = []
-        for g in grouped(mut parts) {
-            let some: [Part] = parts.view_of()[g.from..g.to]
-            let drawn: Vec<Option<Vec<Vec<geo.TilePoint>>>> = p.rings_of_all(p.simplified_group(some, features).view_of(), p.edges, features)
-            for i in 0..some.len() { out.push(p.pack(some[i], drawn[i])) }
-        }
-        return out
-    }
     let groups: Vec<PartGroup> = grouped(mut parts)
     let all: [Part] = parts.view_of()
     let out: Vec<Option<Placement>> = []

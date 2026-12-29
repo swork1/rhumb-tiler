@@ -180,20 +180,25 @@ fn merge_chunks(src: [Placement], chunk_len: u64) -> Vec<Placement> {
     out
 }
 
-/// Moves the run-compressed entries into `p.apart` and releases `list`, `points`, and `runs`.
-priv fn Placements.fold_into_apart(mut p: Placements, in_runs: u64) {
-    p.apart.reserve(in_runs)
-    for r in p.runs.view_of() {
-        if p.compact {
-            for c in p.points.view_of()[r.from..r.from + r.count.to_u64()] {
-                p.apart.push(Placement { tile: r.tile, layer: r.layer, rank: c.rank, at: c.at() })
-            }
-        } else {
-            for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] {
-                p.apart.push(Placement { tile: r.tile, layer: r.layer, rank: s.rank, at: (s.high.to_u64() << 32) | s.low.to_u64() })
-            }
+/// Appends the placements in `r` to `out`.
+priv fn Placements.unpack_run(p: Placements, r: Run, mut out: Vec<Placement>) {
+    if p.compact {
+        for c in p.points.view_of()[r.from..r.from + r.count.to_u64()] {
+            out.push(Placement { tile: r.tile, layer: r.layer, rank: c.rank, at: c.at() })
+        }
+    } else {
+        for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] {
+            out.push(Placement { tile: r.tile, layer: r.layer, rank: s.rank, at: (s.high.to_u64() << 32) | s.low.to_u64() })
         }
     }
+}
+
+/// Moves the run-compressed entries into `p.apart` and releases `list`, `points`, and `runs`.
+priv fn Placements.fold_into_apart(mut p: Placements, in_runs: u64) {
+    let apart: Vec<Placement> = std.mem.take(mut p.apart)
+    apart.reserve(in_runs)
+    for r in p.runs.view_of() { p.unpack_run(r, mut apart) }
+    p.apart = apart
     p.list = []
     p.points = []
     p.runs = []
@@ -220,37 +225,26 @@ fn Placements.sort(mut p: Placements) needs { std.tasks.Tasks } {
         let end: u64 = first + 1
         while end < p.runs.len() && p.runs[end].group() == p.runs[first].group() { end += 1 }
         if end > first + 1 {
-            if p.compact { p.put_points_in_order(first, end, mut mixed_points) } else { p.put_in_order(first, end, mut mixed) }
+            let group: [Run] = p.runs.view_of()[first..end]
+            if p.compact {
+                put_in_order(group, mut p.points, mut mixed_points, |c| c.rank)
+            } else {
+                put_in_order(group, mut p.list, mut mixed, |s| s.rank)
+            }
         }
         first = end
     }
 }
 
-/// Puts what the runs from `first` to `end` hold in geographic order. `mixed` is scratch space.
-priv fn Placements.put_in_order(mut p: Placements, first: u64, end: u64, mut mixed: Vec<Stored>) {
+/// Puts what `runs` hold in `entries` in geographic order. `mixed` is scratch space.
+priv fn put_in_order<T: std.Clone>(runs: [Run], mut entries: Vec<T>, mut mixed: Vec<T>, rank: (T) -> u32) {
     mixed.clear()
-    for r in p.runs.view_of()[first..end] { for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] { mixed.push(s) } }
-    mixed.sort_by_key(|s| s.rank)
+    for r in runs { for e in entries.view_of()[r.from..r.from + r.count.to_u64()] { mixed.push(e.clone()) } }
+    mixed.sort_by_key(rank)
     let next: u64 = 0
-    for i in first..end {
-        let r: Run = p.runs[i]
+    for r in runs {
         for at in r.from..r.from + r.count.to_u64() {
-            p.list[at] = mixed[next]
-            next += 1
-        }
-    }
-}
-
-/// The same for compact point placements.
-priv fn Placements.put_points_in_order(mut p: Placements, first: u64, end: u64, mut mixed: Vec<CompactPoint>) {
-    mixed.clear()
-    for r in p.runs.view_of()[first..end] { for c in p.points.view_of()[r.from..r.from + r.count.to_u64()] { mixed.push(c) } }
-    mixed.sort_by_key(|c| c.rank)
-    let next: u64 = 0
-    for i in first..end {
-        let r: Run = p.runs[i]
-        for at in r.from..r.from + r.count.to_u64() {
-            p.points[at] = mixed[next]
+            entries[at] = mixed[next].clone()
             next += 1
         }
     }
@@ -319,18 +313,7 @@ fn Placements.take_tile(p: Placements, mut next: u64, features: Features) -> Vec
     if p.flat {
         for x in p.apart.view_of()[first..next] { out.push(x) }
     } else {
-        for run in first..next {
-            let r: Run = p.runs[run]
-            if p.compact {
-                for c in p.points.view_of()[r.from..r.from + r.count.to_u64()] {
-                    out.push(Placement { tile: r.tile, layer: r.layer, rank: c.rank, at: c.at() })
-                }
-            } else {
-                for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] {
-                    out.push(Placement { tile: r.tile, layer: r.layer, rank: s.rank, at: (s.high.to_u64() << 32) | s.low.to_u64() })
-                }
-            }
-        }
+        for r in p.runs.view_of()[first..next] { p.unpack_run(r, mut out) }
     }
     if features.order == .Input {
         out.sort_by { (a: Placement, b: Placement) -> std.Ordering =>
