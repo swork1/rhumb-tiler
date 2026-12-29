@@ -2,8 +2,8 @@ name: Benchmark
 
 # Times our programs against Tippecanoe, and puts tables in the run's summary. Every test runs both programs in turn on
 # one machine, but the groups have a machine each, so compare the ratios of two groups, not their times.
-# Runs only by hand, never on a pull request: these machines are shared, so times vary too much
-# to judge a change by. For that, run bench/compare.sh on your own machine.
+# Runs only by hand, never on a pull request. To judge a change, use time-a-change.yml instead,
+# which times it against main on the same machine.
 
 on:
   workflow_dispatch:

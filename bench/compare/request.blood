@@ -1,12 +1,13 @@
 /// What to time, from the command line.
 namespace bench_compare
 
-pub const USAGE: str = "usage: bench/compare.sh [--size small|medium|large] [--runs N] [--save] [--summary FILE] [--rhumb] [TEST...]
+pub const USAGE: str = "usage: bench/compare.sh [--size small|medium|large] [--runs N] [--save] [--summary FILE] [--rhumb] [--before COMMIT] [TEST...]
   --size     small takes seconds per test, medium is for speed work, large is for releases
   --runs     timed runs per program; the fastest one counts (default 3)
   --save     keep these results as the baseline that later runs on this machine are checked against
   --summary  add the results to FILE as a Markdown table
   --rhumb    time making Rhumb Tile maps next to PMTiles, without Tippecanoe or the baseline
+  --before   time the programs of COMMIT next to the ones here, without Tippecanoe or the baseline. With --rhumb, both make Rhumb Tile maps
   TEST       names from the table in bench/compare/trials.blood (default: all)
 "
 
@@ -16,6 +17,7 @@ pub struct Request {
     pub save: bool,
     pub summary: Option<str>,
     pub rhumb: bool,
+    pub before: Option<str>,
     pub tests: Vec<SpeedTest>,
 }
 
@@ -24,7 +26,7 @@ pub struct Usage {
 }
 
 pub fn parse_request(args: [str]) -> Request fails { Usage } {
-    let request = Request { size: .Small, runs: 3, save: false, summary: .None, rhumb: false, tests: [] }
+    let request = Request { size: .Small, runs: 3, save: false, summary: .None, rhumb: false, before: .None, tests: [] }
     let all = speed_tests()
     let i: u64 = 0
     while i < args.len() {
@@ -40,6 +42,10 @@ pub fn parse_request(args: [str]) -> Request fails { Usage } {
                 request.runs = std.num.parse_u64(value(args, i)?) ?? 0
                 if request.runs == 0 { fail Usage { problem: "--runs must be at least 1" } }
             }
+            "--before" => {
+                i += 1
+                request.before = .Some(value(args, i)?)
+            }
             "--summary" => {
                 i += 1
                 request.summary = .Some(value(args, i)?)
@@ -52,6 +58,7 @@ pub fn parse_request(args: [str]) -> Request fails { Usage } {
         i += 1
     }
     if request.tests.len() == 0 { request.tests = move all }
+    if request.before is .Some(_) && request.save { fail Usage { problem: "--before and --save cannot be used together" } }
     if request.rhumb {
         if request.save { fail Usage { problem: "--rhumb and --save cannot be used together" } }
         // It does not make tiles.

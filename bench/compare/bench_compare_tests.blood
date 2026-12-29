@@ -19,12 +19,18 @@ test "without names every test runs, at small, three times" {
     assert r.tests.len() == speed_tests().len()
 }
 
+test "a change can be timed for Rhumb Tile maps too" {
+    let r = parse_request(["--before", "main", "--rhumb", "csv"])?
+    assert r.before == .Some("main") && r.rhumb
+}
+
 test "options that make no sense are refused" {
     assert problem(["--size", "huge"]) == "unknown size: huge"
     assert problem(["--size"]) == "--size needs a value"
     assert problem(["--runs", "0"]) == "--runs must be at least 1"
     assert problem(["--runs", "x"]) == "--runs must be at least 1"
     assert problem(["--rhumb", "--save"]) == "--rhumb and --save cannot be used together"
+    assert problem(["--before", "main", "--save"]) == "--before and --save cannot be used together"
     assert problem(["--rhumb", "decode"]) == "decode makes no map"
     assert problem(["--fast"]) == "unknown test: --fast"
 }
@@ -110,6 +116,16 @@ test "Rhumb Tile maps get a table of their own" {
     let lines = maps_markdown([RhumbMap { trial: speed_tests()[3].clone(), pmtiles: OURS, rhumb: THEIRS }], at).lines()
     assert lines[2] == "| csv | 10.0 s | 2.5 s | 2,346 MB | 1,000 MB | 12.0 MB |"
     assert lines[8] == "- **csv:** 150,000 points, `-z8 -pk -pf`"
+}
+
+test "a change gets a table with how unsteady the times were" {
+    let runs = [OURS, Taken { seconds: 3.0, ..OURS }, Taken { seconds: 2.75, ..OURS }]
+    assert decimals(spread(runs), 2) == "0.10"
+    let request = parse_request(["--before", "main", "csv"])?
+    let change = Change { trial: request.tests[0].clone(), before: THEIRS, after: OURS, unsteady: spread(runs), same_bytes: false }
+    let lines = changes_markdown([change], request, "main", "abc", "CPU, 4 threads").lines()
+    assert lines[2] == "| csv | 10.00 s | 2.50 s | -75.0% | 10.0% | 2,346 MB | 1,000 MB | -57.4% | same tiles, other bytes |"
+    assert percent(2.0, 3.0) == "+50.0%"
 }
 
 test "a check without compression is only for tests that limit the size of tiles" {

@@ -17,7 +17,7 @@ fn make_maps(request: Request) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, st
     let made: Vec<RhumbMap> = []
     std.sys.Stdio.write_out("${heading()}\n")?
     for trial in request.tests {
-        let files = files_of(made_input(trial, request.size)?)?
+        let files = files_of(made_input(trial, request.size, upstream("tippecanoe"))?)?
         let program: str = "$CACHE/bin/${trial.program.ours()}"
         let (pmtiles, rhumb) = (trial.clone(), trial.clone())
         pmtiles.out = "out.pmtiles"
@@ -29,7 +29,8 @@ fn make_maps(request: Request) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, st
             rhumb_runs.push(timed(program, rhumb, files, RHUMB_AT)?)
         }
         let map = RhumbMap { trial: trial.clone(), pmtiles: fastest(pmtiles_runs), rhumb: fastest(rhumb_runs) }
-        let same: bool = features("$PMTILES_AT/${pmtiles.out}")? == features("$RHUMB_AT/${rhumb.out}")?
+        let decoder: str = "$CACHE/bin/rhumb-decode"
+        let same: bool = features(decoder, "$PMTILES_AT/${pmtiles.out}")? == features(decoder, "$RHUMB_AT/${rhumb.out}")?
         let note: str = if same { "${decimals(map.rhumb.seconds / map.pmtiles.seconds, 2)}x the time of PMTiles" } else { "WRONG OUTPUT" }
         std.sys.Stdio.write_out("${row(trial.name, "rhumb", map.rhumb, note)}\n")?
         if same { made.push(move map) } else { problems.push("${trial.name}: the tiles in the Rhumb Tile map differ from those in PMTiles") }
@@ -40,8 +41,8 @@ fn make_maps(request: Request) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, st
 }
 
 /// A digest of every feature in a tileset, with its layer and zoom.
-priv fn features(tileset: str) -> str needs { std.sys.Process } fails { std.sys.IoError, Stop } {
-    quiet("/bin/bash", ["-o", "pipefail", "-c", "\"$0\" -c \"$1\" | sha256sum", "$CACHE/bin/rhumb-decode", tileset.clone()])?
+fn features(decoder: str, tileset: str) -> str needs { std.sys.Process } fails { std.sys.IoError, Stop } {
+    quiet("/bin/bash", ["-o", "pipefail", "-c", "\"$0\" -c \"$1\" | sha256sum", decoder.clone(), tileset.clone()])?
 }
 
 fn maps_markdown(maps: [RhumbMap], at: Setting) -> str {
