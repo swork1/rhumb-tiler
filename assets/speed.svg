@@ -1,59 +1,111 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" role="img" aria-labelledby="t d">
-<title id="t">How many times as fast as Tippecanoe 2.79.0</title>
-<desc id="d">One bar for each of 16 speed tests, from 2.8 to 13.1 times as fast. bench/RESULTS.md has the same numbers as a table.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 604" role="img" aria-labelledby="t d">
+<title id="t">Speed and memory next to Tippecanoe 2.79.0</title>
+<desc id="d">Two bar charts of 16 speed tests: from 2.8 to 13.1 times as fast, and less memory in 13 of them. bench/RESULTS.md has the same numbers as a table.</desc>
 <style>
-text{font:13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1f2328}.h{font-size:16px;font-weight:600}.m{fill:#59636e}.v{font-weight:600}.b{fill:#2a78d6}.o{stroke:#59636e;stroke-dasharray:3 3}
-@media (prefers-color-scheme:dark){text{fill:#f0f6fc}.m{fill:#9198a1}.b{fill:#3987e5}.o{stroke:#9198a1}}
+text{font:13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1f2328}.h{font-size:15px;font-weight:600}.s{font-size:11px}.m{fill:#59636e}.v{font-weight:600}.b{fill:#2a78d6}.g{fill:#a4acb5}.o{stroke:#59636e;stroke-dasharray:3 3}
+@media (prefers-color-scheme:dark){text{fill:#f0f6fc}.m{fill:#9198a1}.b{fill:#3987e5}.g{fill:#6e7681}.o{stroke:#9198a1}}
 </style>
-<text class="h" x="0" y="18">How many times as fast as Tippecanoe 2.79.0</text>
-<text class="m" x="0" y="38">Our time and Tippecanoe's are at the end of each bar. Longer is better.</text>
-<text x="0" y="81">4 million points, one zoom level</text>
-<path class="b" d="M270 68h323.7a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-323.7z"/>
-<text class="v" x="605.7" y="81">13.1×</text><text class="m" x="645.7" y="81">5.3 s, not 70 s</text>
-<text x="0" y="107">7.5 million points from a CSV file</text>
-<path class="b" d="M270 94h308.8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-308.8z"/>
-<text class="v" x="590.8" y="107">12.5×</text><text class="m" x="630.8" y="107">11 s, not 140 s</text>
-<text x="0" y="133">4 million points</text>
-<path class="b" d="M270 120h290.7a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-290.7z"/>
-<text class="v" x="572.7" y="133">11.8×</text><text class="m" x="612.7" y="133">7.2 s, not 84 s</text>
-<text x="0" y="159">750,000 roads in one GeoJSON file</text>
-<path class="b" d="M270 146h224.5a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-224.5z"/>
-<text class="v" x="506.5" y="159">9.1×</text><text class="m" x="546.5" y="159">12 s, not 108 s</text>
-<text x="0" y="185">1.25 million roads, one on each line</text>
-<path class="b" d="M270 172h188.4a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-188.4z"/>
-<text class="v" x="470.4" y="185">7.7×</text><text class="m" x="510.4" y="185">20 s, not 153 s</text>
-<text x="0" y="211">1.25 million features, many attributes</text>
-<path class="b" d="M270 198h139.5a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-139.5z"/>
-<text class="v" x="421.5" y="211">5.7×</text><text class="m" x="461.5" y="211">21 s, not 122 s</text>
-<text x="0" y="237">3 million points, joined into clusters</text>
-<path class="b" d="M270 224h136.1a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-136.1z"/>
-<text class="v" x="418.1" y="237">5.6×</text><text class="m" x="458.1" y="237">14 s, not 81 s</text>
-<text x="0" y="263">200,000 roads in 500 files</text>
-<path class="b" d="M270 250h124.1a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-124.1z"/>
-<text class="v" x="406.1" y="263">5.1×</text><text class="m" x="446.1" y="263">12 s, not 61 s</text>
-<text x="0" y="289">40,000 roads, down to zoom 17</text>
-<path class="b" d="M270 276h121.3a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-121.3z"/>
-<text class="v" x="403.3" y="289">5.0×</text><text class="m" x="443.3" y="289">12 s, not 62 s</text>
-<text x="0" y="315">Tiles of 3 million roads, copied</text>
-<path class="b" d="M270 302h119a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-119z"/>
-<text class="v" x="401" y="315">4.9×</text><text class="m" x="441" y="315">3.8 s, not 19 s</text>
-<text x="0" y="341">9,000 long tracks</text>
-<path class="b" d="M270 328h115.7a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-115.7z"/>
-<text class="v" x="397.7" y="341">4.8×</text><text class="m" x="437.7" y="341">18 s, not 87 s</text>
-<text x="0" y="367">4 million buildings, tiles under 100 KB</text>
-<path class="b" d="M270 354h105.4a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-105.4z"/>
-<text class="v" x="387.4" y="367">4.4×</text><text class="m" x="427.4" y="367">30 s, not 133 s</text>
-<text x="0" y="393">600,000 buildings, down to zoom 14</text>
-<path class="b" d="M270 380h97.6a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-97.6z"/>
-<text class="v" x="379.6" y="393">4.1×</text><text class="m" x="419.6" y="393">11 s, not 43 s</text>
-<text x="0" y="419">300,000 land parcels that share borders</text>
-<path class="b" d="M270 406h87.6a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-87.6z"/>
-<text class="v" x="369.6" y="419">3.7×</text><text class="m" x="409.6" y="419">30 s, not 111 s</text>
-<text x="0" y="445">Tiles of 600,000 roads back to GeoJSON</text>
-<path class="b" d="M270 432h75.1a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-75.1z"/>
-<text class="v" x="357.1" y="445">3.2×</text><text class="m" x="397.1" y="445">9.6 s, not 30 s</text>
-<text x="0" y="471">900 very large coastlines</text>
-<path class="b" d="M270 458h66.8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-66.8z"/>
-<text class="v" x="348.8" y="471">2.8×</text><text class="m" x="388.8" y="471">50 s, not 141 s</text>
-<path class="o" d="M295 60V494"/><text class="m" x="301" y="56">same speed</text>
+<text class="h" x="252" y="16">Times as fast as Tippecanoe</text>
+<text class="m" x="252" y="35">Longer is better</text>
+<text class="h" x="606" y="16">Peak memory</text>
+<text class="m" x="606" y="35">Shorter is better</text>
+<rect class="b" x="606" y="49" width="10" height="10" rx="2"/><text class="s" x="621" y="58">Rhumb Tiler</text>
+<rect class="g" x="698" y="49" width="10" height="10" rx="2"/><text class="s" x="713" y="58">Tippecanoe</text>
+<text x="0" y="101">4 million points, one zoom level</text>
+<path class="b" d="M252 90h177a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-177z"/>
+<text class="v" x="439" y="101">13.1×</text><text class="m" x="478" y="101">5.3 s, not 70 s</text>
+<path class="b" d="M606 86h16.3a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-16.3z"/>
+<path class="g" d="M606 98h54.2a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-54.2z"/>
+<text class="s" x="631.3" y="95">300 MB</text><text class="s m" x="669.2" y="107">888 MB</text>
+<text x="0" y="133">7.5 million points from a CSV file</text>
+<path class="b" d="M252 122h168.8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-168.8z"/>
+<text class="v" x="430.8" y="133">12.5×</text><text class="m" x="469.8" y="133">11 s, not 140 s</text>
+<path class="b" d="M606 118h38a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-38z"/>
+<path class="g" d="M606 130h33.6a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-33.6z"/>
+<text class="s" x="653" y="127">636 MB</text><text class="s m" x="648.6" y="139">568 MB</text>
+<text x="0" y="165">4 million points</text>
+<path class="b" d="M252 154h158.8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-158.8z"/>
+<text class="v" x="420.8" y="165">11.8×</text><text class="m" x="459.8" y="165">7.2 s, not 84 s</text>
+<path class="b" d="M606 150h16.7a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-16.7z"/>
+<path class="g" d="M606 162h54.2a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-54.2z"/>
+<text class="s" x="631.7" y="159">305 MB</text><text class="s m" x="669.2" y="171">887 MB</text>
+<text x="0" y="197">750,000 roads in one GeoJSON file</text>
+<path class="b" d="M252 186h122.5a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-122.5z"/>
+<text class="v" x="384.5" y="197">9.1×</text><text class="m" x="423.5" y="197">12 s, not 108 s</text>
+<path class="b" d="M606 182h22.7a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-22.7z"/>
+<path class="g" d="M606 194h32.2a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-32.2z"/>
+<text class="s" x="637.7" y="191">398 MB</text><text class="s m" x="647.2" y="203">546 MB</text>
+<text x="0" y="229">1.25 million roads, one on each line</text>
+<path class="b" d="M252 218h102.7a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-102.7z"/>
+<text class="v" x="364.7" y="229">7.7×</text><text class="m" x="403.7" y="229">20 s, not 153 s</text>
+<path class="b" d="M606 214h32.8a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-32.8z"/>
+<path class="g" d="M606 226h181a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-181z"/>
+<text class="s" x="647.8" y="223">556 MB</text><text class="s m" x="796" y="235">2,855 MB</text>
+<text x="0" y="261">1.25 million features, many attributes</text>
+<path class="b" d="M252 250h75.8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-75.8z"/>
+<text class="v" x="337.8" y="261">5.7×</text><text class="m" x="376.8" y="261">21 s, not 122 s</text>
+<path class="b" d="M606 246h61.8a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-61.8z"/>
+<path class="g" d="M606 258h179.1a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-179.1z"/>
+<text class="s" x="676.8" y="255">1,006 MB</text><text class="s m" x="794.1" y="267">2,825 MB</text>
+<text x="0" y="293">3 million points, joined into clusters</text>
+<path class="b" d="M252 282h73.9a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-73.9z"/>
+<text class="v" x="335.9" y="293">5.6×</text><text class="m" x="374.9" y="293">14 s, not 81 s</text>
+<path class="b" d="M606 278h29.3a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-29.3z"/>
+<path class="g" d="M606 290h39.3a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-39.3z"/>
+<text class="s" x="644.3" y="287">501 MB</text><text class="s m" x="654.3" y="299">657 MB</text>
+<text x="0" y="325">200,000 roads in 500 files</text>
+<path class="b" d="M252 314h67.4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-67.4z"/>
+<text class="v" x="329.4" y="325">5.1×</text><text class="m" x="368.4" y="325">12 s, not 61 s</text>
+<path class="b" d="M606 310h11.7a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-11.7z"/>
+<path class="g" d="M606 322h12a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-12z"/>
+<text class="s" x="626.7" y="319">228 MB</text><text class="s m" x="627" y="331">233 MB</text>
+<text x="0" y="357">40,000 roads, down to zoom 17</text>
+<path class="b" d="M252 346h65.8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-65.8z"/>
+<text class="v" x="327.8" y="357">5.0×</text><text class="m" x="366.8" y="357">12 s, not 62 s</text>
+<path class="b" d="M606 342h7.1a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-7.1z"/>
+<path class="g" d="M606 354h6.1a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-6.1z"/>
+<text class="s" x="622.1" y="351">157 MB</text><text class="s m" x="621.1" y="363">141 MB</text>
+<text x="0" y="389">Tiles of 3 million roads, copied</text>
+<path class="b" d="M252 378h64.6a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-64.6z"/>
+<text class="v" x="326.6" y="389">4.9×</text><text class="m" x="365.6" y="389">3.8 s, not 19 s</text>
+<path class="b" d="M606 374h2.3a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-2.3z"/>
+<path class="g" d="M606 386h10a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-10z"/>
+<text class="s" x="617.3" y="383">83 MB</text><text class="s m" x="625" y="395">202 MB</text>
+<text x="0" y="421">9,000 long tracks</text>
+<path class="b" d="M252 410h62.8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-62.8z"/>
+<text class="v" x="324.8" y="421">4.8×</text><text class="m" x="363.8" y="421">18 s, not 87 s</text>
+<path class="b" d="M606 406h10.6a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-10.6z"/>
+<path class="g" d="M606 418h63.4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-63.4z"/>
+<text class="s" x="625.6" y="415">211 MB</text><text class="s m" x="678.4" y="427">1,030 MB</text>
+<text x="0" y="453">4 million buildings, tiles under 100 KB</text>
+<path class="b" d="M252 442h57.1a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-57.1z"/>
+<text class="v" x="319.1" y="453">4.4×</text><text class="m" x="358.1" y="453">30 s, not 133 s</text>
+<path class="b" d="M606 438h39.4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-39.4z"/>
+<path class="g" d="M606 450h78a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-78z"/>
+<text class="s" x="654.4" y="447">658 MB</text><text class="s m" x="693" y="459">1,257 MB</text>
+<text x="0" y="485">600,000 buildings, down to zoom 14</text>
+<path class="b" d="M252 474h52.8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-52.8z"/>
+<text class="v" x="314.8" y="485">4.1×</text><text class="m" x="353.8" y="485">11 s, not 43 s</text>
+<path class="b" d="M606 470h8.4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-8.4z"/>
+<path class="g" d="M606 482h12a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-12z"/>
+<text class="s" x="623.4" y="479">177 MB</text><text class="s m" x="627" y="491">233 MB</text>
+<text x="0" y="517">300,000 land parcels that share borders</text>
+<path class="b" d="M252 506h47.3a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-47.3z"/>
+<text class="v" x="309.3" y="517">3.7×</text><text class="m" x="348.3" y="517">30 s, not 111 s</text>
+<path class="b" d="M606 502h22.4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-22.4z"/>
+<path class="g" d="M606 514h50.4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-50.4z"/>
+<text class="s" x="637.4" y="511">394 MB</text><text class="s m" x="665.4" y="523">828 MB</text>
+<text x="0" y="549">Tiles of 600,000 roads back to GeoJSON</text>
+<path class="b" d="M252 538h40.4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-40.4z"/>
+<text class="v" x="302.4" y="549">3.2×</text><text class="m" x="341.4" y="549">9.6 s, not 30 s</text>
+<path class="b" d="M606 534h2a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-2z"/>
+<path class="g" d="M606 546h0a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-0z"/>
+<text class="s" x="617" y="543">78 MB</text><text class="s m" x="613.5" y="555">23 MB</text>
+<text x="0" y="581">900 very large coastlines</text>
+<path class="b" d="M252 570h35.9a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-35.9z"/>
+<text class="v" x="297.9" y="581">2.8×</text><text class="m" x="336.9" y="581">50 s, not 141 s</text>
+<path class="b" d="M606 566h9.6a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-9.6z"/>
+<path class="g" d="M606 578h29.3a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-29.3z"/>
+<text class="s" x="624.6" y="575">196 MB</text><text class="s m" x="644.3" y="587">501 MB</text>
+<path class="o" d="M265.7 64V600"/><text class="s m" x="270.7" y="72">same speed</text>
 </svg>
