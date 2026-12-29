@@ -39,10 +39,45 @@ test "a polygon without any area has no place for a label" {
 test "labels repeat over a big polygon, but not in a small one" {
     let tile = geo.TileId { z: 1, x: 0, y: 0 }
     let half: i64 = geo.TILE_SPAN / 2
+    let reach: i64 = geo.Grid.standard(1).reach(tile.z)
     let center = geo.WorldPoint { x: half / 2, y: half / 2 }
     let big = LabelShape.new([label_ring([(0, 0), (half, 0), (half, half), (0, half)])])
     let small = LabelShape.new([label_ring([(half / 2 - 9, half / 2 - 9), (half / 2 + 9, half / 2 - 9), (half / 2 + 9, half / 2 + 9), (half / 2 - 9, half / 2 + 9)])])
     // Steps are 0.3 tiles wide, so that columns are at 0.2, 0.5 and 0.8.
-    assert big.labels_in(tile, center).len() == 3
-    assert small.labels_in(tile, center) == [center]
+    assert big.labels_in(tile, center, reach).len() == 3
+    assert small.labels_in(tile, center, reach) == [center]
+}
+
+test "labels clamp to the buffered tile for an unclipped polygon at zoom 23" {
+    let tile = geo.TileId { z: 23, x: 1 << 22, y: 1 << 22 }
+    let size: i64 = geo.TILE_SPAN >> tile.z.to_i64()
+    let reach: i64 = geo.Grid.standard(23).reach(tile.z)
+    let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
+    let center = geo.WorldPoint { x: corner.x + size / 2, y: corner.y + size / 2 }
+    let bounds: geo.Box = box_from_corner(tile).grown(reach)
+    let world = LabelShape.new([label_ring([
+        (-corner.x, -corner.y),
+        (geo.TILE_SPAN - corner.x, -corner.y),
+        (geo.TILE_SPAN - corner.x, geo.TILE_SPAN - corner.y),
+        (-corner.x, geo.TILE_SPAN - corner.y),
+    ])])
+    let labels: Vec<geo.WorldPoint> = world.labels_in(tile, center, reach)
+    assert labels == [geo.WorldPoint { x: size / 2, y: size / 2 }]
+    for at in labels { assert bounds.reaches(at) }
+}
+
+test "labels outside the buffered tile box are skipped" {
+    let tile = geo.TileId { z: 10, x: 0, y: 0 }
+    let size: i64 = geo.TILE_SPAN >> tile.z.to_i64()
+    let reach: i64 = geo.Grid.standard(10).reach(tile.z)
+    let far: i64 = size + reach + 100
+    let outside = LabelShape.new([label_ring([(far, far), (far + size, far), (far + size, far + size), (far, far + size)])])
+    let center = geo.WorldPoint { x: far + size / 2, y: far + size / 2 }
+    assert outside.labels_in(tile, center, reach) == []
+}
+
+test "labels return empty when tile zoom collapses the step to zero" {
+    let tile = geo.TileId { z: 33, x: 0, y: 0 }
+    let shape = LabelShape.new([label_ring([(-10, -10), (10, -10), (10, 10), (-10, 10)])])
+    assert shape.labels_in(tile, geo.WorldPoint { x: 0, y: 0 }, 10) == []
 }

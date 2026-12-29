@@ -39,7 +39,7 @@ fn Polygons.place_labels(mut p: Polygons, part: Part, features: Features, mut ou
     // Only points in line with the ones around them go.
     let rings: Vec<repair.Ring> = p.simplified_rings(part.rings, part, features, 0.0, false)
     for i in 0..rings.len() { if rings[i].points.len() > 0 { rings[i].points.push(rings[i].points[0]) } }
-    let labels: Vec<geo.WorldPoint> = LabelShape.new(rings).labels_in(part.tile, features.label_of(part.rank))
+    let labels: Vec<geo.WorldPoint> = LabelShape.new(rings).labels_in(part.tile, features.label_of(part.rank), features.grid.reach(part.tile.z))
     if labels.len() == 0 { return false }
     let tile: u64 = tile_key(part.tile)
     p.raw.add_points(labels, tile, part.rank)
@@ -53,11 +53,18 @@ priv fn spacing_at(z: u8) -> f64 { if z == 0 { 0.3 } else { 0.3 * std.f64.exp(st
 /// The labels in `tile`, from its corner, for a polygon that has its own at `center`. They are in columns, of
 /// which every other one is half a step lower, and each only has the first that fits. All but the one at `center`
 /// keep away from the sides.
-fn LabelShape.labels_in(s: LabelShape, tile: geo.TileId, center: geo.WorldPoint) -> Vec<geo.WorldPoint> {
-    let inside: geo.Box = s.around() ?? return []
+fn LabelShape.labels_in(s: LabelShape, tile: geo.TileId, center: geo.WorldPoint, reach: i64) -> Vec<geo.WorldPoint> {
+    let raw: geo.Box = s.around() ?? return []
+    let bounds: geo.Box = box_from_corner(tile).grown(reach)
+    let inside = geo.Box {
+        min: geo.WorldPoint { x: std.num.max(raw.min.x, bounds.min.x), y: std.num.max(raw.min.y, bounds.min.y) },
+        max: geo.WorldPoint { x: std.num.min(raw.max.x, bounds.max.x), y: std.num.min(raw.max.y, bounds.max.y) },
+    }
+    if inside.min.x > inside.max.x || inside.min.y > inside.max.y { return [] }
     let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
     let size: f64 = (geo.TILE_SPAN >> tile.z.to_i64()).to_f64()
     let step: i64 = (spacing_at(tile.z) * size).to_i64()
+    if step <= 0 { return [] }
     // Everything from here is measured from the corner.
     let x: i64 = center.x - corner.x
     let y: i64 = center.y - corner.y
