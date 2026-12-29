@@ -107,9 +107,7 @@ test "draw_ahead draws polygon tiles needing choice identically to draw_from" {
         fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
         fs.sort(.Input)
         let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
-        let ahead: Option<Tile> = tiles.draw_ahead(0, fs, squeeze, ANY_ROOM)
-        assert ahead is .Some(_)
-        let .Some(ahead_tile) = ahead else { return }
+        let ahead_tile: Tile = tiles.draw_ahead(0, fs, squeeze, ANY_ROOM)
         let next: u64 = 0
         let placements: Vec<Placement> = tiles.placements.take_tile(mut next, fs)
         let from_tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.draw_from(tiles.placements.tile(0), placements, fs, squeeze, ANY_ROOM, false) })

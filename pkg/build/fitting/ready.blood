@@ -1,5 +1,4 @@
-/// Making the first try of the next few tiles on all cores, before `fit_next` asks for it. Tiles that draw some shapes in
-/// another way are drawn in order first.
+/// Making the first try of the next few tiles on all cores, before `fit_next` asks for it.
 namespace build
 
 /// The first try of a tile, and its data unless it has none or too many features.
@@ -32,17 +31,11 @@ fn ZoomFit.get_ready(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feature
     tiles.done = done
     if turns.len() <= 1 { return }
     let (after, room, compress): (Squeeze, Room, bool) = (f.after, f.room(), f.limits.compress)
-    let made: Vec<Option<Ready>> = std.tasks.par_map_dynamic(turns.view_of(), 1, { run => tiles.draw_ahead(run, features, after, room).map({ move tile => ready(move tile, features, compress) }) })
-    let drawn: Vec<Tile> = []
-    for i in 0..turns.len() {
-        if made[i] is .None { drawn.push(f.draw(tile_id(f.z, tiles.placements.tile(turns[i])), tiles.grids, mut tiles, mut features, after, false)) }
-    }
-    tiles.done = done
-    let data: Vec<Vec<u8>> = std.tasks.par_map_dynamic(drawn.view_of(), 4, { tile => first_data(tile, features, compress) })
+    let made: Vec<Ready> = std.tasks.par_map_dynamic(turns.view_of(), 1, { run => ready(tiles.draw_ahead(run, features, after, room), features, compress) })
     let bytes: u64 = 0
     // The next one comes last, where it is quick to take.
     while made.len() > 0 {
-        let one: Ready = (made.pop() ?? break) ?? Ready { tile: drawn.pop() ?? break, data: data.pop() ?? [] }
+        let one: Ready = made.pop() ?? break
         for l in one.tile.layers { bytes += l.drawn.byte_count() }
         f.ready.push(move one)
     }
@@ -50,15 +43,11 @@ fn ZoomFit.get_ready(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feature
 }
 
 priv fn ready(move tile: Tile, features: Features, compress: bool) -> Ready {
-    let data: Vec<u8> = first_data(tile, features, compress)
-    Ready { tile: move tile, data }
-}
-
-priv fn first_data(tile: Tile, features: Features, compress: bool) -> Vec<u8> {
-    if tile.len() == 0 || tile.has_too_many() { return [] }
+    if tile.len() == 0 || tile.has_too_many() { return Ready { tile: move tile, data: [] } }
     let encoded: std.bytes.Bytes = tile.encode(features)
     let packer = mvt.Packer.new()
-    if compress { packer.pack(encoded.view_of()) } else { encoded.view_of().to_vec() }
+    let data: Vec<u8> = if compress { packer.pack(encoded.view_of()) } else { encoded.view_of().to_vec() }
+    Ready { tile: move tile, data }
 }
 
 /// The first try of a tile, if it is ready.
