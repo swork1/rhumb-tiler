@@ -111,3 +111,20 @@ test "a point that has to stay uses up a point a ring keeps regardless of distan
     // With shared nodes, the closing point counts against the count too.
     assert ring_left_of(ring, 80.0, 4, true, []) == "0,0 100,100 0,0"
 }
+
+test "wide coordinates up to 1 << 48 simplify and measure without overflowing" {
+    let span: i64 = 1 << 34
+    let far: i64 = 1 << 48
+    assert distance(geo.WorldPoint { x: 0, y: 10 }, geo.WorldPoint { x: -span, y: 0 }, geo.WorldPoint { x: span, y: 0 }) == 10.0
+    assert distance(geo.WorldPoint { x: 0, y: 25 }, geo.WorldPoint { x: -far, y: 0 }, geo.WorldPoint { x: far, y: 0 }) == 25.0
+    assert left_at(span, [(-1, 0), (0, 0), (1, 0)], 0.5, []) == "-1,0 1,0"
+    assert left_at(span, [(-1, 0), (0, 1), (1, 0)], 0.5, []) == "-1,0 0,1 1,0"
+    let line: [geo.WorldPoint; 3] = [geo.WorldPoint { x: -far, y: 0 }, geo.WorldPoint { x: 0, y: 10 }, geo.WorldPoint { x: far, y: 0 }]
+    let s = Simplifier.new(.Distance)
+    let dropped: Vec<bool> = Vec.filled(3, false)
+    s.run(line, 10.0, mut dropped)
+    assert dropped == [true, false, true]
+    let kept: Vec<bool> = Vec.filled(3, false)
+    s.run(line, 9.0, mut kept)
+    assert kept == [true, true, true]
+}
