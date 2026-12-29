@@ -130,7 +130,7 @@ priv fn Answers.asked_by(a: Answers, data: [u8], stored: mvt.StoredLayer, featur
         return match stored.values[value] {
             .Text(s) => .Some((std.text.from_utf8_lossy(data[s.from..s.to]), bsqlite.OwnedVal.Text(data[s.from..s.to].to_vec()))),
             .Int(i) => .Some(("$i", .Int(i))),
-            .Uint(u) => .Some(("$u", bsqlite.OwnedVal.text("$u"))),
+            .Uint(u) => .Some(("$u", if u <= std.i64.MAX.to_u64() { .Int(u.to_i64()) } else { bsqlite.OwnedVal.text("$u") })),
             .Number(n) => if whole_in(n) is .Some(i) { .Some(("$i", .Int(i))) } else { .Some((mvt.Value.Double(n).text(), .Real(n))) },
             .Null | .Bool(_) => .None,
         }
