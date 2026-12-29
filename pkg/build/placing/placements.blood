@@ -22,8 +22,10 @@ struct Placements {
     compact: bool = false,
     /// Sorted by tile, then by layer, then in geographic order, once `sort` has been called.
     runs: Vec<Run> = [],
-    /// Those in other tiles than the features around them, until then.
+    /// Those in other tiles than the features around them, until `sort`. When `flat` is true after
+    /// `sort`, holds all placements in sorted order instead of `list`/`points` and `runs`.
     apart: Vec<Placement> = [],
+    flat: bool = false,
 }
 
 /// A placement without what its run has. `high` and `low` are the halves of `at`.
@@ -114,16 +116,99 @@ priv fn Placement.compact(p: Placement) -> CompactPoint {
 priv fn CompactPoint.at(c: CompactPoint) -> u64 { pack_point(geo.TilePoint { x: c.x.to_i32(), y: c.y.to_i32() }) }
 
 @inline
-fn Placements.rank_at(p: Placements, at: u64) -> u32 { if p.compact { p.points[at].rank } else { p.list[at].rank } }
+priv fn Placements.rank_at(p: Placements, at: u64) -> u32 { if p.compact { p.points[at].rank } else { p.list[at].rank } }
 
 @inline
-fn Placements.copy_entry(mut p: Placements, to: u64, from: u64) {
+priv fn Placements.copy_entry(mut p: Placements, to: u64, from: u64) {
     if p.compact { p.points[to] = p.points[from] } else { p.list[to] = p.list[from] }
 }
 
-fn Placements.sort(mut p: Placements) {
+@inline
+fn Placement.compare(a: Placement, b: Placement) -> std.Ordering { a.group().compare(b.group()).then(a.rank.cmp(b.rank)) }
+
+const PAR_SORT_MIN: u64 = 4_096
+const PAR_SORT_MAX_CHUNKS: u64 = 16
+
+/// Sorts placements by tile, layer, and rank. Uses parallel chunk sorting and deterministic merging when large.
+priv fn sort_placements(mut list: Vec<Placement>) needs { std.tasks.Tasks } {
+    let cores: u64 = std.tasks.Tasks.width()
+    let n: u64 = list.len()
+    if cores <= 1 || n < PAR_SORT_MIN {
+        list.sort_by { (a: Placement, b: Placement) -> std.Ordering => Placement.compare(a, b) }
+        return
+    }
+    let chunks: u64 = std.num.min(cores, PAR_SORT_MAX_CHUNKS)
+    let chunk_len: u64 = (n + chunks - 1) / chunks
+    std.tasks.par_for_chunks_mut(mut list.view_of_mut(), chunk_len, { _, mut chunk =>
+        chunk.sort_by { (a: Placement, b: Placement) -> std.Ordering => Placement.compare(a, b) }
+    })
+    list = merge_chunks(list.view_of(), chunk_len)
+}
+
+/// Deterministically merges sorted contiguous chunks of `src`, breaking ties in favor of earlier chunks.
+fn merge_chunks(src: [Placement], chunk_len: u64) -> Vec<Placement> {
+    let n: u64 = src.len()
+    let count: u64 = (n + chunk_len - 1) / chunk_len
+    if count <= 1 { return src.to_vec() }
+    let starts: Vec<u64> = [i * chunk_len for i in 0..count]
+    let ends: Vec<u64> = [std.num.min((i + 1) * chunk_len, n) for i in 0..count]
+    let out: Vec<Placement> = Vec.with_capacity(n)
+    while starts.len() > 1 {
+        let best: u64 = 0
+        let best_val: Placement = src[starts[0]]
+        for i in 1..starts.len() {
+            let cand: Placement = src[starts[i]]
+            if Placement.compare(cand, best_val) == .Less {
+                best = i
+                best_val = cand
+            }
+        }
+        out.push(best_val)
+        starts[best] += 1
+        if starts[best] == ends[best] {
+            for j in best + 1..starts.len() {
+                starts[j - 1] = starts[j]
+                ends[j - 1] = ends[j]
+            }
+            starts.truncate(starts.len() - 1)
+            ends.truncate(ends.len() - 1)
+        }
+    }
+    if starts.len() == 1 {
+        for x in src[starts[0]..ends[0]] { out.push(x) }
+    }
+    out
+}
+
+/// Moves the run-compressed entries into `p.apart` and releases `list`, `points`, and `runs`.
+priv fn Placements.fold_into_apart(mut p: Placements, in_runs: u64) {
+    p.apart.reserve(in_runs)
+    for r in p.runs.view_of() {
+        if p.compact {
+            for c in p.points.view_of()[r.from..r.from + r.count.to_u64()] {
+                p.apart.push(Placement { tile: r.tile, layer: r.layer, rank: c.rank, at: c.at() })
+            }
+        } else {
+            for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] {
+                p.apart.push(Placement { tile: r.tile, layer: r.layer, rank: s.rank, at: (s.high.to_u64() << 32) | s.low.to_u64() })
+            }
+        }
+    }
+    p.list = []
+    p.points = []
+    p.runs = []
+    p.flat = true
+}
+
+fn Placements.sort(mut p: Placements) needs { std.tasks.Tasks } {
+    let in_runs: u64 = if p.compact { p.points.len() } else { p.list.len() }
+    if p.apart.len() > in_runs {
+        p.fold_into_apart(in_runs)
+        sort_placements(mut p.apart)
+        return
+    }
     let apart: Vec<Placement> = std.mem.take(mut p.apart)
-    apart.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.group().compare(b.group()).then(a.rank.cmp(b.rank)) }
+    apart.sort_by { (a: Placement, b: Placement) -> std.Ordering => Placement.compare(a, b) }
     if p.compact { p.points.reserve(apart.len()) } else { p.list.reserve(apart.len()) }
     // The first one never goes on with the run before it, which has other places in the order.
     for i in 0..apart.len() { if i == 0 { p.start_run(apart[i]) } else { p.push(apart[i]) } }
@@ -171,29 +256,79 @@ priv fn Placements.put_points_in_order(mut p: Placements, first: u64, end: u64, 
     }
 }
 
-/// How many runs there are, which is where the last tile ends.
-fn Placements.end(p: Placements) -> u64 { p.runs.len() }
+/// Where the last tile ends (number of runs, or number of placements in flat mode).
+fn Placements.end(p: Placements) -> u64 { if p.flat { p.apart.len() } else { p.runs.len() } }
 
-/// The tile of a run.
-fn Placements.tile(p: Placements, run: u64) -> u64 { p.runs[run].tile }
+/// The tile at cursor `at`.
+fn Placements.tile(p: Placements, at: u64) -> u64 { if p.flat { p.apart[at].tile } else { p.runs[at].tile } }
 
-/// The first run of this tile, or of the one after it if this one draws nothing.
-fn Placements.find(p: Placements, tile: u64) -> u64 { p.runs.view_of().partition_point(|r: Run| -> bool { r.tile < tile }) }
+/// The tile and layer at cursor `at`.
+fn Placements.group_at(p: Placements, at: u64) -> Group { if p.flat { p.apart[at].group() } else { p.runs[at].group() } }
 
-/// Everything in the tile whose first run is `next`, by layer and in the order it is drawn. Goes past it.
+/// The first cursor of this tile, or of the one after it if this one draws nothing.
+fn Placements.find(p: Placements, tile: u64) -> u64 {
+    if p.flat {
+        p.apart.view_of().partition_point(|x: Placement| -> bool { x.tile < tile })
+    } else {
+        p.runs.view_of().partition_point(|r: Run| -> bool { r.tile < tile })
+    }
+}
+
+/// How many placements lie between cursors `first` and `end`.
+fn Placements.count_between(p: Placements, first: u64, end: u64) -> u64 {
+    if p.flat { return end - first }
+    let total: u64 = 0
+    for run in first..end { total += p.runs[run].count.to_u64() }
+    total
+}
+
+/// Keeps only the placements for which `keep(group, rank)` is true, in sorted order.
+fn Placements.retain(mut p: Placements, keep: (Group, u32) -> bool) {
+    if p.flat {
+        let kept: u64 = 0
+        for i in 0..p.apart.len() {
+            let x: Placement = p.apart[i]
+            if keep(x.group(), x.rank) {
+                p.apart[kept] = x
+                kept += 1
+            }
+        }
+        p.apart.truncate(kept)
+        return
+    }
+    for r in 0..p.runs.len() {
+        let run: Run = p.runs[r]
+        let group: Group = run.group()
+        let kept: u64 = run.from
+        for i in run.from..run.from + run.count.to_u64() {
+            if keep(group, p.rank_at(i)) {
+                p.copy_entry(kept, i)
+                kept += 1
+            }
+        }
+        p.runs[r].count = (kept - run.from).to_u32()
+    }
+    p.runs.retain({ run => run.count > 0 })
+}
+
+/// Everything in the tile starting at `next`, by layer and in the order it is drawn. Goes past it.
 fn Placements.take_tile(p: Placements, mut next: u64, features: Features) -> Vec<Placement> {
     let first: u64 = next
     p.pass_tile(mut next)
-    let out: Vec<Placement> = []
-    for run in first..next {
-        let r: Run = p.runs[run]
-        if p.compact {
-            for c in p.points.view_of()[r.from..r.from + r.count.to_u64()] {
-                out.push(Placement { tile: r.tile, layer: r.layer, rank: c.rank, at: c.at() })
-            }
-        } else {
-            for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] {
-                out.push(Placement { tile: r.tile, layer: r.layer, rank: s.rank, at: (s.high.to_u64() << 32) | s.low.to_u64() })
+    let out: Vec<Placement> = Vec.with_capacity(p.count_between(first, next))
+    if p.flat {
+        for x in p.apart.view_of()[first..next] { out.push(x) }
+    } else {
+        for run in first..next {
+            let r: Run = p.runs[run]
+            if p.compact {
+                for c in p.points.view_of()[r.from..r.from + r.count.to_u64()] {
+                    out.push(Placement { tile: r.tile, layer: r.layer, rank: c.rank, at: c.at() })
+                }
+            } else {
+                for s in p.list.view_of()[r.from..r.from + r.count.to_u64()] {
+                    out.push(Placement { tile: r.tile, layer: r.layer, rank: s.rank, at: (s.high.to_u64() << 32) | s.low.to_u64() })
+                }
             }
         }
     }
@@ -205,8 +340,9 @@ fn Placements.take_tile(p: Placements, mut next: u64, features: Features) -> Vec
     out
 }
 
-/// Goes past the tile whose first run is `next`.
+/// Goes past the tile starting at `next`.
 fn Placements.pass_tile(p: Placements, mut next: u64) {
     let tile: u64 = p.tile(next)
-    while next < p.runs.len() && p.tile(next) == tile { next += 1 }
+    let end: u64 = p.end()
+    while next < end && p.tile(next) == tile { next += 1 }
 }

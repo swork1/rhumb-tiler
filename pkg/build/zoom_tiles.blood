@@ -114,6 +114,7 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
         placements.add(p.latest)
     }
     if ahead.goes_on { goes_on = true }
+    ahead.finish()
     placements.sort()
     // Lists that grew left holes behind, which would stay with the program. With few features they are small.
     if count > MANY_FEATURES { let _ = std.mem.trim_heap() }
