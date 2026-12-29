@@ -3,24 +3,26 @@ namespace bench_compare
 
 const GENERATOR: str = ".cache/bin/bench-data"
 
-/// Writes the test's input once and reuses it until the generator changes. Returns its path.
-pub fn made_input(trial: SpeedTest, size: Size) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Stop } {
+/// Writes the test's input once and reuses it until the generator changes. `tiler` makes the tiles, if it needs some. Returns the path.
+pub fn made_input(trial: SpeedTest, size: Size, tiler: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Stop } {
     let count: str = "${trial.count(size)}"
     let data: str = "$WORK/data"
     let version: str = version_of(std.sys.Fs.read(GENERATOR)?.view_of())
-    let path: str = "$data/$version/$count-${trial.input}"
+    let maker = tiler.split("/")
+    let name: str = if trial.input.ends_with(".mbtiles") { "$count-${maker[maker.len() - 1]}-${trial.input}" } else { "$count-${trial.input}" }
+    let path: str = "$data/$version/$name"
     if std.sys.Fs.exists(path)? { return path }
     std.sys.Fs.make_dir_all("$data/$version")?
     for old in std.sys.Fs.list(data)? {
         if old.name != version { std.sys.Fs.remove_tree("$data/${old.name}")? }
     }
     // It gets its real name only once it is whole.
-    let part: str = "$data/$version/part-$count-${trial.input}"
+    let part: str = "$data/$version/part-$name"
     if std.sys.Fs.exists(part)? { std.sys.Fs.remove_tree(part)? }
     if trial.input.ends_with(".mbtiles") {
         let source: str = "$part.ndjson"
         let _ = quiet(GENERATOR, [trial.kind.clone(), count.clone(), source.clone()])?
-        let _ = quiet(upstream("tippecanoe"), ["-q", "-f", "-z10", "-P", "--drop-densest-as-needed", "-l", trial.kind.clone(), "-o", part.clone(), source.clone()])?
+        let _ = quiet(tiler, ["-q", "-f", "-z10", "-P", "--drop-densest-as-needed", "-l", trial.kind.clone(), "-o", part.clone(), source.clone()])?
         std.sys.Fs.remove(source)?
     } else if trial.files is .Some(files) {
         let _ = quiet(GENERATOR, [trial.kind.clone(), count.clone(), part.clone(), "$files"])?

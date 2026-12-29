@@ -8,7 +8,7 @@ Read only what the task needs.
 
 - **Where code goes:** [ARCHITECTURE.md](ARCHITECTURE.md). Read it before adding a file or package.
 - **Writing Blood:** the [Blood skill](https://github.com/anomalyco/blood/blob/v0.0.24/skills/blood/SKILL.md), [style guide](https://github.com/anomalyco/blood/blob/v0.0.24/docs/style.md), and [compiler errors and fixes](https://github.com/anomalyco/blood/blob/v0.0.24/skills/blood/references/traps.md). Offline: `blood guide`.
-- **Commands:** `scripts/setup-blood.sh` installs the compiler as `.cache/bin/blood`. `scripts/check.sh` runs every check. `scripts/compat.sh` runs Tippecanoe's tests against our programs. `bench/compare.sh` times them on large made-up data, and [benchmark.yml](.github/workflows/benchmark.yml) runs it on GitHub, only by hand.
+- **Commands:** `scripts/setup-blood.sh` installs the compiler as `.cache/bin/blood`. `scripts/check.sh` runs every check. `scripts/compat.sh` runs Tippecanoe's tests against our programs. `bench/compare.sh` times them on large made-up data, and [benchmark.yml](.github/workflows/benchmark.yml) runs it on GitHub, only by hand. To time a change against `main`, run [time-a-change.yml](.github/workflows/time-a-change.yml) on its branch, or `bench/compare.sh --before origin/main`.
 - **Finding code:** `blood map` and `blood show`. Do not write file or function lists into docs.
 - **Merging:** [pull-requests.yml](.github/workflows/pull-requests.yml).
 
@@ -46,7 +46,7 @@ Read only what the task needs.
 - Work from Tippecanoe's documentation, command-line behavior, test output, and source code. Do not copy or translate its source; choose the method that suits Blood.
 - If code closely follows someone else's code or algorithm, credit it in `THIRD-PARTY-NOTICES.md` in the same pull request.
 - Correct output comes before speed: a benchmark counts only when the compatibility tests pass for the same options.
-- Measure before optimizing with `bench/compare.sh --size medium`, and keep only changes that measure faster. `--save` your baseline first.
+- Measure a change against `main` with `time-a-change.yml`, and keep only changes that measure faster by more than the times are unsteady.
 - **No Python.** Write tools in Blood, or in Bash when they are small. The guardrails check this.
 - Keep one way to do each thing. When you replace something, delete the old version in the same pull request.
 - Keep changes small, and keep `main` working.

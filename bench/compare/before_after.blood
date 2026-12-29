@@ -1,0 +1,90 @@
+/// Timing a change: the programs from before it next to the ones from after it, on the same machine. Tippecanoe is not needed.
+namespace bench_compare
+
+pub struct Change {
+    pub trial: SpeedTest,
+    pub before: Taken,
+    pub after: Taken,
+    /// How far the middle run was from the fastest one, on the side where that was more. A smaller change than this may be chance.
+    pub unsteady: f64,
+    pub same_bytes: bool,
+}
+
+/// Where `bench/compare.sh` checks out and builds the older programs.
+const OLDER: str = ".cache/before"
+const BEFORE_AT: str = "$WORK/out/before"
+const AFTER_AT: str = "$WORK/out/after"
+
+/// Runs the tests and shows them as they finish. Returns what is wrong.
+fn time_change(request: Request, before: str) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed, Stop } {
+    let problems: Vec<str> = []
+    let changes: Vec<Change> = []
+    std.sys.Stdio.write_out("${heading()}\n")?
+    for chosen in request.tests {
+        let trial = chosen.clone()
+        if request.rhumb { trial.out = "out.rhumb" }
+        let files = files_of(made_input(trial, request.size, "$OLDER/.cache/bin/rhumb-tiler")?)?
+        let older: str = "$OLDER/.cache/bin/${trial.program.ours()}"
+        let newer: str = "$CACHE/bin/${trial.program.ours()}"
+        let older_runs: Vec<Taken> = []
+        let newer_runs: Vec<Taken> = []
+        for i in 0..request.runs {
+            // They take turns at going first, so that neither gains from its place.
+            if i % 2 == 0 { older_runs.push(timed(older, trial, files, BEFORE_AT)?) }
+            newer_runs.push(timed(newer, trial, files, AFTER_AT)?)
+            if i % 2 == 1 { older_runs.push(timed(older, trial, files, BEFORE_AT)?) }
+        }
+        let (one, two): (str, str) = ("$BEFORE_AT/${trial.out}", "$AFTER_AT/${trial.out}")
+        let same: bool = same_bytes(one, two)?
+        let change = Change { trial: trial.clone(), before: fastest(older_runs), after: fastest(newer_runs), unsteady: std.num.max(spread(older_runs), spread(newer_runs)), same_bytes: same }
+        std.sys.Stdio.write_out("${row(trial.name, "before", change.before, "")}\n")?
+        // The older decoder reads both, so a mistake in the newer one cannot hide a difference.
+        if !same && (trial.program is .Decode || features("$OLDER/.cache/bin/rhumb-decode", one)? != features("$OLDER/.cache/bin/rhumb-decode", two)?) {
+            std.sys.Stdio.write_out("${row(trial.name, "after", change.after, "OTHER OUTPUT")}\n")?
+            problems.push("${trial.name}: the output is not the same as before")
+            continue
+        }
+        std.sys.Stdio.write_out("${row(trial.name, "after", change.after, "${percent(change.before.seconds, change.after.seconds)} time, unsteady by ${decimals(change.unsteady * 100.0, 1)}%")}\n")?
+        changes.push(move change)
+    }
+    if std.sys.Fs.exists("$WORK/out")? { std.sys.Fs.remove_tree("$WORK/out")? }
+    if request.summary is .Some(file) && changes.len() > 0 {
+        let after = quiet("git", ["rev-parse", "--short", "HEAD"])?
+        add_to(file, changes_markdown(changes, request, before, after, machine()?))?
+    }
+    problems
+}
+
+/// How far the middle run was from the fastest, as a part of the fastest.
+fn spread(runs: [Taken]) -> f64 {
+    let times = [(r.seconds * 1e9).to_u64() for r in runs]
+    times.sort()
+    times[times.len() / 2].to_f64() / times[0].to_f64() - 1.0
+}
+
+/// How much more or less it is now, such as `-12.5%`.
+fn percent(before: f64, after: f64) -> str {
+    let change: f64 = (after / before - 1.0) * 100.0
+    "${if change > 0.0 { "+" } else { "" }}${decimals(change, 1)}%"
+}
+
+fn changes_markdown(changes: [Change], request: Request, before: str, after: str, machine: str) -> str {
+    let lines: Vec<str> = [
+        "| Test | Time before | Time after | Change | Unsteady by | Memory before | Memory after | Change | Output |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for c in changes {
+        let time: str = "${decimals(c.before.seconds, 2)} s | ${decimals(c.after.seconds, 2)} s | ${percent(c.before.seconds, c.after.seconds)} | ${decimals(c.unsteady * 100.0, 1)}%"
+        let memory: str = "${megabytes(c.before)} | ${megabytes(c.after)} | ${percent(c.before.memory, c.after.memory)}"
+        lines.push("| ${c.trial.name} | $time | $memory | ${if c.same_bytes { "same bytes" } else { "same tiles, other bytes" }} |")
+    }
+    lines.append_move([
+        "",
+        "- **Versions:** before $before, after $after",
+        "- **Machine:** $machine",
+        "- **Method:** both versions ran in turn on the same made-up data with the same options, ${request.runs} times each. The fastest run counts. \"Unsteady by\" is how much slower the middle run was: a smaller change than that may be chance.",
+    ])
+    for c in changes { lines.push(about_test(c.trial, request.size)) }
+    lines.push("")
+    std.text.join(lines, "\n")
+}

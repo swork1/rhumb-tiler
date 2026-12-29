@@ -1,4 +1,4 @@
-/// Times our programs against Tippecanoe on large made-up data. With `--rhumb`, see `make_maps` instead.
+/// Times our programs against Tippecanoe on large made-up data. With `--rhumb`, see `make_maps` instead, and with `--before`, `time_change`.
 ///
 /// Each test runs both programs in turn, on the same input with the same options. A time counts only if both
 /// made the same tiles, or if they differ only as `judge` allows. Until a program of ours exists, only Tippecanoe's numbers are shown.
@@ -8,7 +8,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         try {
             let request = parse_request(std.os.args())?
-            let problems = if request.rhumb { make_maps(request)? } else { compare(request)? }
+            let problems = if request.before is .Some(before) { time_change(request, before)? } else if request.rhumb { make_maps(request)? } else { compare(request)? }
             for p in problems { std.sys.Stdio.write_out("FAIL $p\n")? }
             if problems.len() > 0 { 1 } else { 0 }
         } catch {
@@ -38,7 +38,7 @@ priv fn compare(request: Request) -> Vec<str> needs { std.sys.Clock, std.sys.Fs,
     let compared: Vec<Compared> = []
     std.sys.Stdio.write_out("${heading()}\n")?
     for trial in request.tests {
-        let files = files_of(made_input(trial, request.size)?)?
+        let files = files_of(made_input(trial, request.size, upstream("tippecanoe"))?)?
         let their_program: str = upstream(trial.program.theirs())
         let our_program: str = "$CACHE/bin/${trial.program.ours()}"
         let ready: bool = std.sys.Fs.exists("apps/${trial.program.ours()}/package.blood")?
@@ -87,13 +87,6 @@ fn fastest(runs: [Taken]) -> Taken {
 }
 
 fn setting(request: Request) -> Setting needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, Stop } {
-    let cpu: str = "unknown CPU"
-    for line in std.sys.Fs.read_text("/proc/cpuinfo")?.lines() {
-        if line.starts_with("model name") {
-            cpu = line.split(":")[1].trim()
-            break
-        }
-    }
     let version = quiet(upstream("tippecanoe"), ["--version"])?.lines()
     Setting {
         size: request.size,
@@ -101,8 +94,19 @@ fn setting(request: Request) -> Setting needs { std.sys.Fs, std.sys.Process } fa
         date: quiet("date", ["-u", "+%Y-%m-%d"])?,
         ours: quiet("git", ["rev-parse", "--short", "HEAD"])?,
         theirs: version[0].replace("tippecanoe ", ""),
-        machine: "$cpu, ${quiet("nproc", [])?} threads",
+        machine: machine()?,
     }
+}
+
+fn machine() -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed, Stop } {
+    let cpu: str = "unknown CPU"
+    for line in std.sys.Fs.read_text("/proc/cpuinfo")?.lines() {
+        if line.starts_with("model name") {
+            cpu = line.split(":")[1].trim()
+            break
+        }
+    }
+    "$cpu, ${quiet("nproc", [])?} threads"
 }
 
 /// Writes at the end of a file, which may not exist yet.
