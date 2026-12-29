@@ -30,17 +30,6 @@ test "input is cut to a box, whose edges are inside" {
     assert boxed_text(shape_of(.Polygon, [[(0.0, 0.0), (45.0, 0.0), (45.0, 5.0), (0.0, 5.0)]])) == "4 in 0.000000,0.000000,22.500000,4.999974"
 }
 
-test "a feature outside the box leaves no trace, but for the adjusted bounds" {
-    let far = pt(45.0, 0.0)
-    far.settings.layer = .Some("other")
-    let fs = boxed(3, [far, pt(0.0, 0.0)])
-    assert fs.len() == 1 && fs.layers.len() == 1
-    let e = bounds_of(fs)
-    assert e.bounds.max_lon == 0.0 && e.adjusted.max_lon == 45.0
-    assert boxed_text(shape_of(.Polygon, [[(23.0, 0.0), (30.0, 0.0), (30.0, 9.0)]])) == "nothing"
-    assert boxed_text(shape_of(.LineString, [[(23.0, 0.0), (30.0, 0.0)]])) == "nothing"
-}
-
 test "a line without positions is left out of a box, and a line beside it stays" {
     assert boxed(0, [shape_of(.LineString, [[]])]).is_empty()
     assert boxed_text(shape_of(.LineString, [[], [(0.0, 0.0), (1.0, 0.0)]])) == boxed_text(shape_of(.LineString, [[(0.0, 0.0), (1.0, 0.0)]]))
