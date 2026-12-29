@@ -66,10 +66,12 @@ priv fn decode_one(o: Options, mut p: Printer, mut reader: tileset.Reader, wante
 
 /// Writes every tile between the lowest and highest zoom, after the metadata.
 priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
-    let metadata: tileset.Metadata = reader.metadata()?
-    for note in metadata.notes { std.sys.Stdio.eprintln("${o.file.to_str_lossy()}: $note") }
     match o.shape {
-        .Nested => push_metadata(mut p.text, metadata.rows, o.hidden_rows),
+        .Nested => {
+            let metadata: tileset.Metadata = reader.metadata()?
+            for note in metadata.notes { std.sys.Stdio.eprintln("${o.file.to_str_lossy()}: $note") }
+            push_metadata(mut p.text, metadata.rows, o.hidden_rows)
+        }
         .Stats => p.text.push_str("[\n"),
         .Lines => {}
     }
