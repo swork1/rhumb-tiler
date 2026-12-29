@@ -64,6 +64,26 @@ test "numbers find numbers, whatever they are stored as" {
     assert answers(sql, ["-x", "key"], [.Int(3), .Double(3.0), .Float(0.5), .Sint(-1), .Bool(true)])? == ["7 k=3 v=three", "7 k=3 v=three", "7 k=0.5 v=half", "7 k=-1 v=less", "7 k=true"]
 }
 
+test "unsigned integers match numeric columns, expressions, views, and text boundaries" {
+    let max_i64: u64 = std.i64.MAX.to_u64()
+    let over_i64: u64 = max_i64 + 1
+    let untyped: [str] = [
+        "CREATE TABLE t (key, v)",
+        "INSERT INTO t VALUES (0, 'zero'), (1, 'one'), (42, 'forty-two'), (9223372036854775807, 'max'), ('9223372036854775808', 'over')",
+    ]
+    assert answers(untyped, ["-x", "key"], [.Uint(0), .Uint(1), .Int(1), .Uint(max_i64), .Uint(over_i64)])? == [
+        "7 k=0 v=zero",
+        "7 k=1 v=one",
+        "7 k=1 v=one",
+        "7 k=9223372036854775807 v=max",
+        "7 k=9223372036854775808 v=over",
+    ]
+    assert answers(untyped, ["-x", "key", "-i"], [.Uint(1), .Uint(42), .Uint(99)])? == ["7 k=1 v=one", "7 k=42 v=forty-two"]
+    assert answers(untyped, ["-X", "-y", "v", "--join-table-expression", "key + 0"], [.Uint(42)])? == ["7 v=forty-two"]
+    let view: [str] = ["CREATE TABLE u (key, v)", "INSERT INTO u VALUES (1, 'one'), (42, 'forty-two')", "CREATE VIEW t AS SELECT * FROM u"]
+    assert answers(view, ["-X", "-y", "v", "-i"], [.Uint(42), .Uint(99)])? == ["7 v=forty-two"]
+}
+
 test "a column can say the id, if it can be one" {
     let sql: [str] = ["CREATE TABLE t (key, n)", "INSERT INTO t VALUES ('a', 12), ('b', '13'), ('c', -1), ('d', NULL)"]
     assert answers(sql, ["-x", "key", "--use-attribute-for-id=n"], [.String("a"), .String("b"), .String("c"), .String("d")])? == ["12 k=a", "13 k=b", "7 k=c n=-1", "7 k=d"]
