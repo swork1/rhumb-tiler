@@ -21,3 +21,59 @@ test "a ring that needs no sweep comes out as from one" {
     }
     assert plain_ones > 1000
 }
+
+priv fn circle_ring(n: u64, radius: f64) -> Vec<At> {
+    let ring: Vec<At> = []
+    let step: f64 = 6.283185307179586 / n.to_f64()
+    for i in 0..n {
+        let angle: f64 = step * i.to_f64()
+        ring.push(At { x: (radius * std.f64.cos(angle)).to_i64() * 16, y: (radius * std.f64.sin(angle)).to_i64() * 16 })
+    }
+    ring
+}
+
+test "a valid 300-vertex ring uses plain" {
+    let ring: Vec<At> = circle_ring(300, 10000.0)
+    let .Some(found) = plain(ring.view_of()) else {
+        assert false
+        return
+    }
+    assert found.len() == 300
+    let outline = Outline.new()
+    outline.add(ring.view_of())
+    assert drawn_by(move outline, 1) == .Some([found])
+}
+
+test "a self-crossing 300-vertex ring falls back to sweep" {
+    let ring: Vec<At> = circle_ring(300, 10000.0)
+    ring.swap(10, 11)
+    assert plain(ring.view_of()) == .None
+}
+
+test "randomized rings over 200 vertices match drawn_by" {
+    let seed: u64 = 7
+    let plain_ones: u64 = 0
+    for round in 0u64..24 {
+        let n: u64 = 200 + (round * 17) % 401
+        let ring: Vec<At> = []
+        let step: f64 = 6.283185307179586 / n.to_f64()
+        for i in 0..n {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+            let jitter: f64 = ((seed >> 33) % 3000).to_f64()
+            let r: f64 = 8000.0 + jitter
+            let angle: f64 = step * i.to_f64()
+            let at = At { x: (r * std.f64.cos(angle)).to_i64() * 16, y: (r * std.f64.sin(angle)).to_i64() * 16 }
+            if round % 3 == 1 && i > 0 && i % 20 == 0 {
+                ring.push(At { x: at.x, y: ring[ring.len() - 1].y })
+            }
+            ring.push(at)
+        }
+        if round % 4 == 3 { ring.swap(5, 6) }
+        let .Some(found) = plain(ring.view_of()) else { continue }
+        plain_ones += 1
+        let outline = Outline.new()
+        outline.add(ring.view_of())
+        assert drawn_by(move outline, 1) == .Some([found])
+    }
+    assert plain_ones >= 10
+}

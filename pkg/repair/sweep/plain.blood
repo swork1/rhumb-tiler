@@ -1,25 +1,65 @@
-/// Polygons that need no sweep: a single ring whose edges stay clear of each other. Most are like that, and few
-/// have many points.
+/// Polygons that need no sweep: a single ring whose edges stay clear of each other.
 namespace repair
 
-/// Checking every edge against every other is only worth it up to about this many.
-const FEW: u64 = 200
+/// An edge of the ring together with its original corner index.
+@derive(Copy)
+priv struct Span {
+    edge: Edge,
+    index: u64,
+}
 
 /// What a sweep would make of `ring`: its corners, from the last high point it comes to. `None` if that takes a
 /// sweep to find out.
 fn plain(ring: [At]) -> Option<Vec<At>> {
     let corners: Vec<At> = corners_of(ring)
     let n: u64 = corners.len()
-    if n == 0 || n > FEW || !goes_around_outside(corners.view_of()) { return .None }
-    let edges: Vec<Edge> = [edge_between(corners[i], corners[if i + 1 == n { 0 } else { i + 1 }]) for i in 0..n]
-    for i in 0..n {
-        for j in i + 1..n {
-            let shared: Option<At> = if j == i + 1 { .Some(corners[j]) } else if i == 0 && j == n - 1 { .Some(corners[0]) } else { .None }
-            if !stay_apart(edges[i], edges[j], shared) { return .None }
-        }
-    }
+    if n == 0 || !goes_around_outside(corners.view_of()) { return .None }
+    if !edges_stay_apart(corners.view_of()) { return .None }
     let start: u64 = last_high_point(corners.view_of())
-    .Some([corners[(start + i) % n] for i in 0..n])
+    let out: Vec<At> = Vec.with_capacity(n)
+    for i in 0..n { out.push(corners[(start + i) % n]) }
+    .Some(out)
+}
+
+/// Whether every edge of `corners` stays clear of every other, checked by a south-to-north active-edge sweep.
+priv fn edges_stay_apart(corners: [At]) -> bool {
+    let n: u64 = corners.len()
+    let spans: Vec<Span> = Vec.with_capacity(n)
+    for i in 0..n {
+        spans.push(Span { edge: edge_between(corners[i], corners[if i + 1 == n { 0 } else { i + 1 }]), index: i })
+    }
+    spans.sort_unstable_by { (a: Span, b: Span) -> std.Ordering => b.edge.from.y.cmp(a.edge.from.y) }
+    let active: Vec<Span> = []
+    for span in spans {
+        let span_west: i64 = span.edge.west()
+        let span_east: i64 = span.edge.east()
+        let k: u64 = 0
+        while k < active.len() {
+            let other: Span = active[k]
+            if other.edge.to.y > span.edge.from.y {
+                let last: u64 = active.len() - 1
+                if k < last { active[k] = active[last] }
+                active.truncate(last)
+                continue
+            }
+            if other.edge.east() >= span_west && span_east >= other.edge.west() {
+                if !stay_apart(other.edge, span.edge, shared_corner(corners, other.index, span.index)) { return false }
+            }
+            k += 1
+        }
+        active.push(span)
+    }
+    true
+}
+
+/// The corner shared by two edges of a ring, if they are neighbours.
+@inline
+priv fn shared_corner(corners: [At], a: u64, b: u64) -> Option<At> {
+    let n: u64 = corners.len()
+    if b == a + 1 { .Some(corners[b]) }
+    else if a == b + 1 { .Some(corners[a]) }
+    else if (a == 0 && b == n - 1) || (b == 0 && a == n - 1) { .Some(corners[0]) }
+    else { .None }
 }
 
 priv fn edge_between(a: At, b: At) -> Edge { if a.y >= b.y { Edge.new(a, b) } else { Edge.new(b, a) } }
