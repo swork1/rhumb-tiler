@@ -20,19 +20,13 @@ pub struct Nodes {
 pub struct NodeSearch {
     once: Bits,
     again: Bits,
-    passes: Vec<Pass>,
+    /// How many places came up more than once, or a few less.
+    repeated: u64,
+    passes: Passes,
     /// Places in other copies of the world, with the same place in the usual one.
     copies: std.Map<u64, u64>,
     /// Nodes that do not depend on passes.
     forced: Vec<u64>,
-}
-
-/// One line going through a place that may be a node.
-@derive(Copy)
-priv struct Pass {
-    place: u64,
-    /// Stands for the places before and after, in either order.
-    way: u64,
 }
 
 /// Stands for what is before the start of a line and after its end.
@@ -40,14 +34,14 @@ const NOWHERE: u64 = 0x5851f42d4c957f2d
 
 /// Starts looking in lines that have `points` points together.
 pub fn NodeSearch.new(points: u64) -> NodeSearch {
-    NodeSearch { once: Bits.new(points * 8), again: Bits.new(points * 8), passes: [], copies: std.Map.new(), forced: [] }
+    NodeSearch { once: Bits.new(points * 8), again: Bits.new(points * 8), repeated: 0, passes: Passes.none(), copies: std.Map.new(), forced: [] }
 }
 
 /// The first round. Call it for every line and ring, and only then `visit`. No point repeats the one before.
 pub fn NodeSearch.count(mut s: NodeSearch, line: [geo.WorldPoint]) {
     for p in line {
         let mixed: u64 = mix(place_of(p))
-        if !s.once.add(mixed) { let _ = s.again.add(mixed) }
+        if !s.once.add(mixed) && s.again.add(mixed) { s.repeated += 1 }
     }
 }
 
@@ -55,34 +49,32 @@ pub fn NodeSearch.count(mut s: NodeSearch, line: [geo.WorldPoint]) {
 /// first, which is not repeated.
 pub fn NodeSearch.visit(mut s: NodeSearch, line: [geo.WorldPoint], ring: bool) {
     if line.len() == 0 { return }
+    if s.passes.slots.is_empty() {
+        s.passes = Passes.new(s.repeated)
+        // Only the first round needs these.
+        s.once = Bits.new(0)
+    }
     let last: u64 = line.len() - 1
     let before: u64 = if ring { mix(place_of(line[last])) } else { NOWHERE }
     for i in 0..line.len() {
         let mixed: u64 = mix(place_of(line[i]))
         if s.again.has(mixed) {
             let after: u64 = if i < last { mix(place_of(line[i + 1])) } else if ring { mix(place_of(line[0])) } else { NOWHERE }
-            s.pass(line[i], before.wrapping_add(after))
+            s.pass(line[i], mixed, before.wrapping_add(after))
         }
         before = mixed
     }
 }
 
-priv fn NodeSearch.pass(mut s: NodeSearch, at: geo.WorldPoint, way: u64) {
+priv fn NodeSearch.pass(mut s: NodeSearch, at: geo.WorldPoint, mixed: u64, way: u64) {
     let place: u64 = place_of(at)
     if place != wrapped(at) { s.copies.insert(place, wrapped(at)) }
-    s.passes.push(Pass { place, way })
+    s.passes.add(place, mixed, way)
 }
 
 pub fn NodeSearch.finish(move s: NodeSearch) -> Nodes {
-    s.passes.sort_by_key(|p| p.place)
-    let places: Vec<u64> = []
-    let first: u64 = 0
-    for i in 0..s.passes.len() {
-        let p: Pass = s.passes[i]
-        if p.place != s.passes[first].place { first = i }
-        if p.way == s.passes[first].way { continue }
-        if places.len() == 0 || places[places.len() - 1] != p.place { places.push(p.place) }
-    }
+    let places: Vec<u64> = s.passes.meetings()
+    s.passes = Passes.none()
     if s.copies.len() > 0 { places = [s.copies.get_cloned(place) ?? place for place in places] }
     places.append_move(move s.forced)
     places.sort_unstable_by(|a, b| a.cmp(b))

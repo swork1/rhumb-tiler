@@ -1,0 +1,63 @@
+/// The ways in which lines go through each place, for as much as `NodeSearch` has to know: the first way, and whether
+/// there was another one. That takes the same room however many lines go through.
+namespace simplify
+
+struct Passes {
+    /// Each place is at the first free slot from where its number points to.
+    slots: Vec<Pass>,
+    used: u64 = 0,
+}
+
+/// A place that lines go through.
+@derive(Copy)
+priv struct Pass {
+    place: u64,
+    /// Stands for the places before and after, in either order, or is `DIFFERENT` or `FREE`.
+    way: u64,
+}
+
+/// There were several ways.
+const DIFFERENT: u64 = std.u64.MAX - 1
+/// Nothing is here yet.
+const FREE: u64 = std.u64.MAX
+
+/// Before it is known how many there are.
+fn Passes.none() -> Passes { Passes { slots: [] } }
+
+/// With room for about `places` places. More are fine.
+fn Passes.new(places: u64) -> Passes {
+    Passes { slots: Vec.filled(places + places / 2 + 16, Pass { place: 0, way: FREE }) }
+}
+
+/// Notes that a line goes through `place`, which is `mixed` as `mix` gives it.
+fn Passes.add(mut p: Passes, place: u64, mixed: u64, way: u64) {
+    let new: u64 = std.num.min(way, DIFFERENT - 1)
+    let i: u64 = p.slot_of(place, mixed)
+    let known: u64 = p.slots[i].way
+    if known == FREE {
+        p.slots[i] = Pass { place, way: new }
+        p.used += 1
+        if p.used > p.slots.len() / 8 * 7 { p.grow() }
+    } else if known != new {
+        p.slots[i].way = DIFFERENT
+    }
+}
+
+/// Where `place` is or would be.
+priv fn Passes.slot_of(p: Passes, place: u64, mixed: u64) -> u64 {
+    let i: u64 = (mixed >> 32) * p.slots.len() >> 32
+    while p.slots[i].way != FREE && p.slots[i].place != place { i = if i + 1 == p.slots.len() { 0 } else { i + 1 } }
+    i
+}
+
+priv fn Passes.grow(mut p: Passes) {
+    let old: Vec<Pass> = std.mem.replace(mut p.slots, Vec.filled(p.slots.len() * 2, Pass { place: 0, way: FREE }))
+    for one in old {
+        if one.way == FREE { continue }
+        let i: u64 = p.slot_of(one.place, mix(one.place))
+        p.slots[i] = one
+    }
+}
+
+/// The places with different ways, in no order.
+fn Passes.meetings(p: Passes) -> Vec<u64> { [one.place for one in p.slots if one.way == DIFFERENT] }
