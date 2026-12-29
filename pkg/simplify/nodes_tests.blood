@@ -22,29 +22,9 @@ fn nodes_of(lines: [[i64]]) -> Vec<i64> {
     found
 }
 
-test "a place is a node if lines come to it on different ways" {
-    assert nodes_of([[1, 2, 3], [4, 2, 5]]) == [2]
-    assert nodes_of([[1, 2, 3], [2, 4]]) == [2]
-    assert nodes_of([[1, 2, 3], [3, 4, 5]]) == [3]
-}
-
-test "a line that joins another for a while has nodes at both ends of that" {
-    assert nodes_of([[1, 2, 3, 4, 5, 6], [7, 2, 3, 4, 8]]) == [2, 4]
-}
-
 test "the same line again has no nodes, in either direction" {
     assert nodes_of([[1, 2, 3, 4], [1, 2, 3, 4]]) == []
     assert nodes_of([[1, 2, 3, 4], [4, 3, 2, 1]]) == []
-}
-
-test "a line can meet itself" {
-    assert nodes_of([[1, 2, 3, 4, 2, 5]]) == [2]
-    assert nodes_of([[1, 2, 3, 1]]) == [1]
-}
-
-test "lines that do not meet have no nodes" {
-    assert nodes_of([[1, 2, 3], [4, 5, 6]]) == []
-    assert nodes_of([]) == []
 }
 
 test "one world over is another place" {

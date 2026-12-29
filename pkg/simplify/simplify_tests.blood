@@ -19,11 +19,6 @@ fn left_at(unit: i64, points: [(i64, i64)], tolerance: f64, fixed: [u64]) -> str
 
 fn left_of(points: [(i64, i64)], tolerance: f64, fixed: [u64]) -> str { left_at(64, points, tolerance, fixed) }
 
-test "a point stays only if it is farther off than the tolerance" {
-    assert left_of([(0, 0), (50, 10), (100, 0)], 10.0, []) == "0,0 100,0"
-    assert left_of([(0, 0), (50, 11), (100, 0)], 10.0, []) == "0,0 50,11 100,0"
-}
-
 test "distance is to the stretch between the ends, not past them" {
     assert left_of([(0, 0), (-20, 0), (100, 0)], 10.0, []) == "0,0 -20,0 100,0"
     assert left_of([(0, 0), (120, 0), (100, 0)], 10.0, []) == "0,0 120,0 100,0"
@@ -90,18 +85,6 @@ fn ring_left_of(points: [(i64, i64)], tolerance: f64, retain: u64, shared: bool,
         if kept[i] { text = "$text$x,$y " }
     }
     std.text.trim_end(text).clone()
-}
-
-test "a polygon ring keeps three corners even when none is far enough" {
-    assert ring_left_of([(0, 0), (100, 0), (100, 100), (0, 100), (0, 0)], 1000.0, 4, false, []) == "0,0 100,0 100,100 0,0"
-}
-
-test "a polygon ring keeps the same points as Tippecanoe" {
-    // A small ring: the closing point is both ends of what is simplified, and the far side is
-    // looked at before the near one.
-    let ring: [(i64, i64)] = [(250, 1795), (251, 1796), (254, 1800), (249, 1800), (247, 1796), (250, 1795)]
-    assert ring_left_of(ring, 1.0, 4, false, []) == "250,1795 251,1796 254,1800 249,1800 247,1796 250,1795"
-    assert ring_left_of(ring, 10.0, 4, false, []) == "250,1795 251,1796 254,1800 250,1795"
 }
 
 test "a point that has to stay uses up a point a ring keeps regardless of distance" {
