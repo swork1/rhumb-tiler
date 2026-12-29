@@ -60,3 +60,49 @@ test "non-finite number attributes are written as JSON null" {
     let parsed = try std.json.Doc.parse_bytes(out.view_of())
     assert parsed.is_ok()
 }
+
+@derive(Copy)
+priv struct RawPlaces {}
+
+impl Places for RawPlaces {
+    fn push_place(mut p: RawPlaces, mut out: std.bytes.Bytes, s: mvt.Step) {
+        out.push_str("${s.x}, ${s.y}")
+    }
+}
+
+fn line_text(steps: [mvt.Step]) -> str {
+    let out = std.bytes.Bytes.new()
+    let places = RawPlaces {}
+    push_geometry(mut out, 2, steps, mut places)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "push_lines formats LineString, MultiLineString, and edge cases" {
+    // Zero .Move actions -> LineString.
+    assert line_text([]) == " \"type\": \"LineString\", \"coordinates\": [ ]"
+    assert line_text([mvt.Step { action: .Line, x: 1, y: 2 }, mvt.Step { action: .Line, x: 3, y: 4 }]) == " \"type\": \"LineString\", \"coordinates\": [ [ 1, 2 ], [ 3, 4 ] ]"
+    // One .Move action -> LineString.
+    assert line_text([mvt.Step { action: .Move, x: 1, y: 2 }, mvt.Step { action: .Line, x: 3, y: 4 }]) == " \"type\": \"LineString\", \"coordinates\": [ [ 1, 2 ], [ 3, 4 ] ]"
+    // Non-.Move leading step with one .Move -> LineString.
+    assert line_text([mvt.Step { action: .Line, x: 0, y: 0 }, mvt.Step { action: .Move, x: 1, y: 2 }, mvt.Step { action: .Line, x: 3, y: 4 }]) == " \"type\": \"LineString\", \"coordinates\": [ [ 0, 0 ], [ 1, 2 ], [ 3, 4 ] ]"
+    // Standard MultiLineString with two and three parts.
+    assert line_text([
+        mvt.Step { action: .Move, x: 1, y: 2 },
+        mvt.Step { action: .Line, x: 3, y: 4 },
+        mvt.Step { action: .Move, x: 5, y: 6 },
+        mvt.Step { action: .Line, x: 7, y: 8 },
+    ]) == " \"type\": \"MultiLineString\", \"coordinates\": [ [ [ 1, 2 ], [ 3, 4 ] ], [ [ 5, 6 ], [ 7, 8 ] ] ]"
+    assert line_text([
+        mvt.Step { action: .Move, x: 1, y: 2 },
+        mvt.Step { action: .Move, x: 3, y: 4 },
+        mvt.Step { action: .Move, x: 5, y: 6 },
+    ]) == " \"type\": \"MultiLineString\", \"coordinates\": [ [ [ 1, 2 ] ], [ [ 3, 4 ] ], [ [ 5, 6 ] ] ]"
+    // Non-.Move leading step with two .Move actions -> first part starts at index 0.
+    assert line_text([
+        mvt.Step { action: .Line, x: 0, y: 0 },
+        mvt.Step { action: .Move, x: 1, y: 2 },
+        mvt.Step { action: .Line, x: 3, y: 4 },
+        mvt.Step { action: .Move, x: 5, y: 6 },
+        mvt.Step { action: .Line, x: 7, y: 8 },
+    ]) == " \"type\": \"MultiLineString\", \"coordinates\": [ [ [ 0, 0 ], [ 1, 2 ], [ 3, 4 ] ], [ [ 5, 6 ], [ 7, 8 ] ] ]"
+}

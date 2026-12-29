@@ -26,7 +26,7 @@ pub fn Printer.push_tile(mut p: Printer, o: Options, at: geo.TileId, data: [u8])
     }
     let tile: [u8] = if packed { unpacked.view_of() } else { data }
     try {
-        let layers: Vec<mvt.StoredLayer> = mvt.read_layers(tile)?
+        let layers: Vec<mvt.StoredLayer> = mvt.read_layers_without_encoded(tile)?
         if o.shape == .Stats { p.push_stats(tile, layers, at, data.len(), packed)? } else { p.push_layers(o, tile, layers, at, packed)? }
     } catch {
         mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile $name" }
