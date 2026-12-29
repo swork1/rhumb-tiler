@@ -25,12 +25,27 @@ struct Before {
 }
 
 /// Takes the next piece of text like `feed`, but only fills `found`. Call `read` for each of those, and then `settle`. If
-/// this returns false or `read` returns nothing, call `read_again` instead.
+/// this returns false or `read` returns nothing, call `find_again`, and if that returns false too, `read_again`.
 pub fn Stream.find(mut s: Stream, piece: [u8]) -> bool {
     s.text.push_bytes(piece)
     s.before = Before { at: s.at, line: s.line, open: s.open.clone(), skipped: s.skipped, any_feature: s.any_feature }
+    s.look()
+}
+
+/// Looks through the same piece once more without counting on a feature for each line, now and from here on. Returns
+/// false if that was not counted on.
+pub fn Stream.find_again(mut s: Stream) -> bool {
+    if !s.by_line { return false }
+    s.by_line = false
+    s.go_back()
+    s.look()
+}
+
+/// Fills `found`. Returns false if anything is out of the ordinary.
+priv fn Stream.look(mut s: Stream) -> bool {
     s.found.clear()
     s.finds = true
+    s.last_line = false
     let nothing: Vec<InputFeature> = []
     let usual: bool = try {
         s.advance(false, mut nothing)?
@@ -40,6 +55,26 @@ pub fn Stream.find(mut s: Stream, piece: [u8]) -> bool {
     }
     s.finds = false
     usual
+}
+
+/// Takes the rest of the line as a feature, which is a lot faster than counting brackets. Whoever reads it finds out
+/// whether it is one: if it is a whole value, it ends where counting would have ended it. Returns false when it cannot be.
+fn Stream.take_line(mut s: Stream) -> bool {
+    if !s.by_line || s.last_line { return false }
+    let text: [u8] = s.text.view_of()
+    let end: u64 = std.bytes.find_byte(text, s.at, text.len, '\n')
+    let more: bool = end < text.len
+    while end > s.at && (text[end - 1] == ',' || text[end - 1] == ' ' || text[end - 1] == '\r') { end -= 1 }
+    if !more || text[end - 1] != '}' {
+        // Every feature in a long line would look for its end again.
+        s.last_line = true
+        return false
+    }
+    s.found.push(Passage { from: s.at, to: end, line: s.line, bare: false, whole: true })
+    s.at = end
+    s.note_feature()
+    s.value_done(true)
+    true
 }
 
 /// The features of a passage. What is left out goes into `notes`.
@@ -64,15 +99,19 @@ pub fn Stream.settle(mut s: Stream, notes: [Note]) {
 
 /// Reads the piece that `find` took one feature at a time.
 pub fn Stream.read_again<S: Sink>(mut s: Stream, mut out: S) fails { Broken } {
-    let before: Before = std.mem.take(mut s.before)
-    s.at = before.at
-    s.line = before.line
-    s.open = before.open.clone()
-    s.skipped = before.skipped
-    s.any_feature = before.any_feature
+    s.go_back()
     s.found.clear()
     s.advance(false, mut out)?
     s.forget()
+}
+
+/// Goes back to where the piece began.
+priv fn Stream.go_back(mut s: Stream) {
+    s.at = s.before.at
+    s.line = s.before.line
+    s.open = s.before.open.clone()
+    s.skipped = s.before.skipped
+    s.any_feature = s.before.any_feature
 }
 
 /// Notes where the object is that was just closed.

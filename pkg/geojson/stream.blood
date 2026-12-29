@@ -82,6 +82,9 @@ pub struct Stream {
     pub notes: Vec<Note> = [],
     /// Whether to note where features are instead of reading them. Then where they are, and where that began.
     finds: bool = false,
+    /// Whether each line may be taken for a feature then, and whether that is over for the text there is.
+    by_line: bool = true,
+    last_line: bool = false,
     pub found: Vec<Passage> = [],
     before: Before = Before {},
 }
@@ -190,6 +193,7 @@ priv fn Stream.begin_value(mut s: Stream, c: u8, last: bool) -> bool fails { Bro
     let n: u64 = s.open.len()
     if c == '{' || c == '[' {
         let content: bool = n > 0 && (s.open[n - 1].key == .Content || s.open[n - 1].key == .Geometry)
+        if s.finds && !content && s.starts_feature() && s.take_line() { return true }
         if content || s.starts_feature() {
             s.skipped = Skipped { start: s.at, line: s.line, feature: !content, depth: 1, quoted: false, escaped: false }
         } else {

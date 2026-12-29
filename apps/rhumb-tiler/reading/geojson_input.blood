@@ -18,9 +18,9 @@ fn read_geojson(input: Input, path: str, mut features: build.Features) needs { s
     let ahead: bool = std.tasks.Tasks.width() > 1
     while reader.read_text()? {
         if ahead {
-            if reader.stream.find(reader.text.view_of()) {
-                if add_found(mut reader.stream, input.layer, mut features) { continue }
-            }
+            let usual: bool = reader.stream.find(reader.text.view_of()) && add_found(mut reader.stream, input.layer, mut features)
+            if !usual { usual = reader.stream.find_again() && add_found(mut reader.stream, input.layer, mut features) }
+            if usual { continue }
             ahead = false
             let some: Vec<geojson.InputFeature> = []
             reader.stream.read_again(mut some)?
