@@ -51,14 +51,24 @@ test "the first broken tile is the one to hear about, after all tiles before it"
     assert one[0].split("\n").len() == 265 && one[0].ends_with("|PBF decoding error in tile 6/4/54")
 }
 
-test "Crew caps worker count, clears todo after work, and bounds printer text capacity" {
+test "Crew scales batch bytes with cores, clears todo after work, and bounds printer text capacity" {
+    provide { std.tasks.Tasks.Deterministic, std.sys.Stdio.Capture } {
+        let o: Options = options_of(["-f", "-c"])?
+        let crew = Crew.new(o)
+        assert crew.workers.len() == 1
+        assert crew.most == 1
+        assert crew.most_bytes == LEAST_BYTES
+        assert crew.is_busy(1, 0)
+    }
     provide { std.tasks.PoolTasks, std.sys.Stdio.Capture } {
         let o: Options = options_of(["-f", "-c"])?
         let crew = Crew.new(o)
         let cores: u64 = std.tasks.Tasks.width()
-        assert crew.workers.len() == (if cores <= 1 { 1 } else { cores })
-        assert crew.is_busy(1, MOST_BYTES)
-        assert !crew.is_busy(1, MOST_BYTES - 1) || cores == 1
+        assert crew.workers.len() == (if cores <= 1 { 1 } else { cores * 2 })
+        let expected_bytes: u64 = if cores * BYTES_FOR_EACH > LEAST_BYTES { cores * BYTES_FOR_EACH } else { LEAST_BYTES }
+        assert crew.most_bytes == expected_bytes
+        assert crew.is_busy(1, expected_bytes)
+        assert !crew.is_busy(1, expected_bytes - 1) || cores <= 1
 
         // Build a large line tile whose decoded GeoJSON exceeds KEEP_TEXT.
         let line: Vec<(i32, i32)> = [(i.to_i32() % 100, (i / 100).to_i32() % 100) for i in 0u64..15_000]
