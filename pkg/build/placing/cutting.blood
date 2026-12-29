@@ -1,0 +1,45 @@
+/// Cutting several polygons to their tiles at once on all processor cores.
+namespace build
+
+/// A line or polygon to cut.
+@derive(Copy)
+struct ToCut { head: Head, rank: u32, layer: u32, over: bool }
+
+/// What one tile has of a polygon.
+struct InTile {
+    /// Without its rings if nothing needs them.
+    cut: repair.Cut,
+    /// If tiny polygons are reduced and this is one.
+    speck: Option<repair.Speck>,
+}
+
+/// What some polygons that follow each other are cut to, in one list, because many small lists take a while to give back.
+struct SomeCuts {
+    /// How many tiles each polygon is in.
+    counts: Vec<u32> = [],
+    parts: Vec<InTile> = [],
+}
+
+/// Cuts each of `batch`, for the zoom of `p`. Keeps what `looks` needs too.
+fn Features.cut_all(fs: Features, batch: Vec<ToCut>, p: Polygons, looks: Looks) -> Vec<SomeCuts> needs { std.tasks.Tasks } {
+    let most: u64 = if batch.len() > 512 { 64 } else if batch.len() > 64 { 4 } else { 1 }
+    let groups: Vec<(u64, u64)> = [(i * most, std.num.min((i + 1) * most, batch.len())) for i in 0..(batch.len() + most - 1) / most]
+    if groups.len() < 2 { return [fs.cut_some(batch.view_of()[from..to], p, looks) for (from, to) in groups] }
+    std.tasks.par_map_dynamic(groups.view_of(), 1, { group => fs.cut_some(batch.view_of()[group.0..group.1], p, looks) })
+}
+
+priv fn Features.cut_some(fs: Features, batch: [ToCut], p: Polygons, looks: Looks) -> SomeCuts {
+    let out = SomeCuts {}
+    let finds_specks: bool = p.reduces && !fs.style.labels
+    for c in batch {
+        let cuts: Vec<repair.Cut> = fs.polygon_cuts(c.head, p.z, looks.strays)
+        out.counts.push(cuts.len().to_u32())
+        let keeps: bool = looks.wanted && cuts.len() > 1
+        for cut in move cuts {
+            let speck: Option<repair.Speck> = if finds_specks && !c.over { repair.speck_of(cut.rings.view_of(), p.tiny_side(fs)) } else { .None }
+            if c.over || (speck is .Some(_) && !keeps) { cut.rings = [] }
+            out.parts.push(InTile { cut: move cut, speck })
+        }
+    }
+    out
+}

@@ -34,8 +34,32 @@ fn Looks.add_cut(mut l: Looks, cut: repair.Cut, rank: u32) {
     if cut.stray { l.add_stray(tile_key(cut.tile), rank) } else { l.add(tile_key(cut.tile), rank) }
 }
 
+/// Features come in order, so most of it is sorted by moving runs of them in one tile.
 fn Looks.sort(mut l: Looks) {
-    l.seen.sort_by { (a: Seen, b: Seen) -> std.Ordering => if a.tile != b.tile { a.tile.cmp(b.tile) } else { a.rank.cmp(b.rank) } }
+    let runs: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    for i in 1..l.seen.len() + 1 {
+        if i < l.seen.len() && l.seen[i].tile == l.seen[from].tile && l.seen[i - 1].rank <= l.seen[i].rank { continue }
+        runs.push((from, i))
+        from = i
+    }
+    if runs.len() < 2 { return }
+    if runs.len() < l.seen.len() / 4 {
+        let seen: [Seen] = l.seen.view_of()
+        runs.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => seen[a.0].compare(seen[b.0]) }
+        let sorted: Vec<Seen> = Vec.with_capacity(seen.len())
+        for (start, end) in runs { for i in start..end { sorted.push(seen[i]) } }
+        l.seen = sorted
+        if l.is_sorted() { return }
+    }
+    l.seen.sort_by { (a: Seen, b: Seen) -> std.Ordering => a.compare(b) }
+}
+
+fn Seen.compare(a: Seen, b: Seen) -> std.Ordering { if a.tile != b.tile { a.tile.cmp(b.tile) } else { a.rank.cmp(b.rank) } }
+
+priv fn Looks.is_sorted(l: Looks) -> bool {
+    for i in 1..l.seen.len() { if l.seen[i - 1].compare(l.seen[i]) == .Greater { return false } }
+    true
 }
 
 /// The ranks of the features that `tile` looked at, in order.

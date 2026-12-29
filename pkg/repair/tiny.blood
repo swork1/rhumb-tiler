@@ -108,3 +108,30 @@ priv fn area_at(points: [geo.WorldPoint], scale: f64) -> (f64, bool) {
     }
     (area / 2.0, exact)
 }
+
+/// A polygon that is only one tiny ring.
+@derive(Copy)
+pub struct Speck {
+    area: f64,
+    /// Where its square is, if it gets one.
+    at: geo.WorldPoint,
+}
+
+/// The speck that `rings` are, if they are one. Then `add_speck` does the same as `reduce_tiny`.
+pub fn speck_of(rings: [Ring], pixel: f64) -> Option<Speck> {
+    if rings.len != 1 || rings[0].points.len() == 0 { return .None }
+    let area: f64 = area_of(rings[0].points.view_of())
+    if area <= pixel * pixel { .Some(Speck { area, at: rings[0].points[0] }) } else { .None }
+}
+
+/// Whether it has any area, without which it does not count as reduced.
+pub fn Speck.counts(s: Speck) -> bool { s.area != 0.0 }
+
+/// Adds the speck to the tile's area, and returns the square that this makes, if any.
+pub fn add_speck(s: Speck, pixel: f64, mut accum: f64) -> Option<Ring> {
+    let threshold: f64 = pixel * pixel
+    accum += s.area
+    if s.area <= 0.0 || accum <= threshold { return .None }
+    accum -= threshold
+    .Some(square(s.at, pixel))
+}

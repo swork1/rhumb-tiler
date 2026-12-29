@@ -73,18 +73,18 @@ fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64()).to_f
 /// Places a polygon that is cut to the tiles of the zoom. Parts to draw go to `ready`, or wait for `finish`, unless it
 /// should only `look` at where the polygon reaches. Labels get their placements now.
 /// Returns whether any tile holds a part of it, even if too small to draw.
-fn Polygons.place(mut p: Polygons, features: Features, move cuts: Vec<repair.Cut>, mut out: Vec<Placement>, mut looks: Looks, rank: u32, layer: u32, look: bool, mut ready: Vec<Part>) -> bool {
+fn Polygons.place(mut p: Polygons, features: Features, mut parts: [InTile], mut out: Vec<Placement>, mut looks: Looks, rank: u32, layer: u32, look: bool, mut ready: Vec<Part>) -> bool {
     let reached: bool = false
     // Cutting it again later is quick.
-    let alone: bool = cuts.len() == 1
-    for c in mut cuts {
-        if c.reached { reached = true }
-        let tile: u64 = tile_key(c.tile)
-        looks.add_cut(c, rank)
-        if look || c.stray { continue }
-        let part = Part { tile: c.tile, rank, layer, rings: std.mem.take(mut c.rings), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
+    let alone: bool = parts.len() == 1
+    for i in 0..parts.len() {
+        if parts[i].cut.reached { reached = true }
+        let tile: u64 = tile_key(parts[i].cut.tile)
+        looks.add_cut(parts[i].cut, rank)
+        if look || parts[i].cut.stray { continue }
+        let part = Part { tile: parts[i].cut.tile, rank, layer, rings: std.mem.take(mut parts[i].cut.rings), simplify: p.simplifies(), waits: false, reduced: false, merged: false }
         if features.style.labels {
-            if p.place_labels(part, features, mut out) && features.style.keeps_nodes && p.border_tolerance is .Some(_) { p.edges.add(c.tile, rank, c.crossings.view_of()) }
+            if p.place_labels(part, features, mut out) && features.style.keeps_nodes && p.border_tolerance is .Some(_) { p.edges.add(parts[i].cut.tile, rank, parts[i].cut.crossings.view_of()) }
             continue
         }
         if looks.wanted && !alone && part.rings.len() > 0 {
@@ -93,7 +93,7 @@ fn Polygons.place(mut p: Polygons, features: Features, move cuts: Vec<repair.Cut
         }
         if p.reduces {
             let tiny: Tiny = p.tiny_in(tile)
-            part.reduce(features.style.tiny_size, p.z, p.detail, mut tiny)
+            if parts[i].speck is .Some(speck) { part.become_square(speck, p.tiny_side(features), mut tiny) } else { part.reduce(p.tiny_side(features), mut tiny) }
             p.tiny.insert(tile, tiny)
             if part.reduced { p.tiny_polygons += 1 }
         }
@@ -102,8 +102,8 @@ fn Polygons.place(mut p: Polygons, features: Features, move cuts: Vec<repair.Cut
             continue
         }
         if features.style.keeps_nodes && p.border_tolerance is .Some(_) {
-            p.edges.add(c.tile, rank, c.crossings.view_of())
-            part.waits = part.simplify && part.may_share(c.crossings.view_of())
+            p.edges.add(parts[i].cut.tile, rank, parts[i].cut.crossings.view_of())
+            part.waits = part.simplify && part.may_share(parts[i].cut.crossings.view_of())
         }
         if part.waits || features.style.shares_borders {
             p.waiting.push(part)
@@ -163,6 +163,9 @@ fn Part.taken(mut part: Part) -> Part {
 
 priv fn Part.unseen(part: Part) -> Look { Look { group: Group { tile: tile_key(part.tile), layer: part.layer }, rank: part.rank, thinned: false } }
 
+/// The side of the largest square that is tiny, in world units.
+fn Polygons.tiny_side(p: Polygons, features: Features) -> f64 { unit_at(p.z, p.detail) * features.style.tiny_size.to_f64() }
+
 /// What `tile` holds of a polygon before tiny rings are reduced. It may have no rings.
 fn Polygons.raw_part(p: Polygons, tile: u64, polygon: Candidate, features: Features) -> Part {
     let rings: Vec<repair.Ring> = p.raw.find(tile, polygon.rank)
@@ -176,14 +179,24 @@ fn Polygons.raw_part(p: Polygons, tile: u64, polygon: Candidate, features: Featu
 
 /// Replaces the tiny rings of a part with squares, or with nothing until there are enough of them.
 /// `tiny` is what the tile has of those so far.
-fn Part.reduce(mut part: Part, tiny_size: u32, z: u8, detail: u8, mut tiny: Tiny) {
+fn Part.reduce(mut part: Part, side: f64, mut tiny: Tiny) {
     let area: f64 = tiny.area
-    let reduced = repair.reduce_tiny(part.rings.view_of(), unit_at(z, detail) * tiny_size.to_f64(), mut area)
+    let reduced = repair.reduce_tiny(part.rings.view_of(), side, mut area)
     tiny.area = reduced.accum
     if reduced.reduced { tiny.count += 1 }
     part.simplify = part.simplify && reduced.still
     part.rings = reduced.rings
     part.reduced = reduced.reduced
+}
+
+/// The same for a part that is a speck.
+fn Part.become_square(mut part: Part, speck: repair.Speck, side: f64, mut tiny: Tiny) {
+    let area: f64 = tiny.area
+    part.rings = if repair.add_speck(speck, side, mut area) is .Some(ring) { [ring] } else { [] }
+    tiny.area = area
+    part.simplify = false
+    part.reduced = speck.counts()
+    if part.reduced { tiny.count += 1 }
 }
 
 /// Whether a point other than its own `crossings` is in line with a side of the tile.
