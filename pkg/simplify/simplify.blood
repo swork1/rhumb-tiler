@@ -123,14 +123,16 @@ priv struct Way {
     dx: i64,
     dy: i64,
     /// Its length times half its length, both in the steps of `along`, or 0 for one too short to have any.
-    length: i64,
+    length: f64,
     /// Its steps of 8 each way.
-    steps_x: i64,
-    steps_y: i64,
+    steps_x: f64,
+    steps_y: f64,
 }
 
 priv fn Way.new(start: geo.WorldPoint, end: geo.WorldPoint) -> Way {
-    let w = Way { start, dx: end.x - start.x, dy: end.y - start.y, length: 0, steps_x: (end.x - start.x) / 8, steps_y: (end.y - start.y) / 8 }
+    let dx: i64 = end.x - start.x
+    let dy: i64 = end.y - start.y
+    let w = Way { start, dx, dy, length: 0.0, steps_x: (dx / 8).to_f64(), steps_y: (dy / 8).to_f64() }
     w.length = w.along(w.dx, w.dy)
     w
 }
@@ -139,16 +141,16 @@ priv fn Way.new(start: geo.WorldPoint, end: geo.WorldPoint) -> Way {
 /// counts in steps of 4 world units, and the way itself in steps of 8. That changes which points stay
 /// only at high zooms, where a tile unit is not many times that.
 @inline
-priv fn Way.along(w: Way, x: i64, y: i64) -> i64 { (x / 4) * w.steps_x + (y / 4) * w.steps_y }
+priv fn Way.along(w: Way, x: i64, y: i64) -> f64 { (x / 4).to_f64() * w.steps_x + (y / 4).to_f64() * w.steps_y }
 
 /// The squared distance from `p` to the nearest place on the way.
 @inline
 priv fn Way.squared(w: Way, p: geo.WorldPoint) -> f64 {
     let x: i64 = p.x - w.start.x
     let y: i64 = p.y - w.start.y
-    let along: i64 = w.along(x, y)
+    let along: f64 = w.along(x, y)
     // The place is `part` of the way from the start.
-    let part: f64 = if along <= 0 || w.length == 0 { 0.0 } else if along >= w.length { 1.0 } else { along.to_f64() / w.length.to_f64() }
+    let part: f64 = if along <= 0.0 || w.length == 0.0 { 0.0 } else if along >= w.length { 1.0 } else { along / w.length }
     let across_x: f64 = x.to_f64() - part * w.dx.to_f64()
     let across_y: f64 = y.to_f64() - part * w.dy.to_f64()
     across_x * across_x + across_y * across_y

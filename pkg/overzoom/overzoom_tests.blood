@@ -146,3 +146,17 @@ test "areas that are no polygons stop" {
         assert said == reason
     }
 }
+
+test "overzoom simplifies wide lines with a large buffer without overflowing" {
+    let tile: Vec<u8> = tile_of([
+        Made { id: 1, kind: .LineString, parts: [[(-16000, 0), (0, 0), (16000, 0)]], tags: [] },
+        Made { id: 2, kind: .LineString, parts: [[(-16000, 0), (0, 100), (16000, 0)]], tags: [] },
+    ])
+    let o: Settings = Settings.usual(WHOLE)
+    o.buffer = 1024
+    o.simplification = 1.0
+    let features: Vec<(u64, Vec<(i64, i64)>, u64)> = drawn(move o, [tile])?
+    assert features.len() == 2
+    assert features[0].0 == 1 && features[0].1 == [(-16000, 0), (16000, 0)]
+    assert features[1].0 == 2 && features[1].1 == [(-16000, 0), (0, 100), (16000, 0)]
+}
