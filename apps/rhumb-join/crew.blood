@@ -93,15 +93,23 @@ fn Crew.share_out(mut c: Crew, move stacks: Vec<Stack>) {
 }
 
 fn Worker.work(mut w: Worker, joiner: Joiner, answers: Answers, compress: bool) {
-    for stack in w.todo {
-        let made: Option<std.bytes.Bytes> = joiner.join(stack, answers, mut w.joined) catch {
+    for stack in mut w.todo {
+        let made: Option<Made> = joiner.join(stack, answers, mut w.joined) catch {
             stop => {
                 w.stopped = .Some(stop)
                 return
             }
         }
         let .Some(tile) = made else { continue }
-        w.done.push((stack.at, if compress { w.packer.pack(tile.view_of()) } else { tile.into_vec() }))
+        let data: Vec<u8> = if !compress {
+            tile.bytes.into_vec()
+        } else if tile.unchanged {
+            // Packing it again would only take time.
+            std.mem.take(mut stack.tiles[0])
+        } else {
+            w.packer.pack(tile.bytes.view_of())
+        }
+        w.done.push((stack.at, data))
     }
 }
 
