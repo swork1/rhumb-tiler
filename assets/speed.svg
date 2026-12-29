@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 782" role="img" aria-labelledby="t d">
 <title id="t">Rhumb Tiler vs Tippecanoe 2.79.0 — time and memory</title>
-<desc id="d">16 speed and memory tests against Tippecanoe 2.79.0. Actual time and memory are shown above each multiplier and percentage change. Rhumb Tiler is faster in all 16 tests (2.8 to 13.1 times) and uses less memory in 13.</desc>
+<desc id="d">16 speed and memory tests against Tippecanoe 2.79.0. Actual time and memory are shown above each multiplier and percentage change. Rhumb Tiler is faster in all 16 tests (2.8 to 13.3 times) and uses less memory in 15.</desc>
 <style>
 text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1f2328}
 .s{fill:#fff;stroke:#d1d9e0}
@@ -33,17 +33,17 @@ text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1f2328}
   <text x="66" y="47" font-size="17" font-weight="700">Rhumb Tiler</text>
   <text x="26" y="72" font-size="12" class="d">vs Tippecanoe 2.79.0</text>
   <text x="26" y="198" font-size="14" font-weight="600" class="d">Up to</text>
-  <text x="22" y="262" font-size="66" font-weight="800" letter-spacing="-3" class="a">13.1×</text>
+  <text x="22" y="262" font-size="66" font-weight="800" letter-spacing="-3" class="a">13.3×</text>
   <text x="26" y="290" font-size="15" font-weight="600">as fast as Tippecanoe</text>
   <rect x="26" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="37.4" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="48.8" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="60.2" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="71.6" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="83" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="94.4" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="105.8" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="117.2" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="128.6" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="140" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="151.4" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="162.8" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="174.2" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="185.6" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="197" y="318" width="8.5" height="8.5" rx="2" fill="#3fd19c"/>
   <text x="26" y="348" font-size="13" class="d">Faster in all 16 tests</text>
   <path d="M26 376H206" stroke="#2c4a61"/>
-  <text x="24" y="434" font-size="46" font-weight="800" letter-spacing="-2">13 of 16</text>
+  <text x="24" y="434" font-size="46" font-weight="800" letter-spacing="-2">15 of 16</text>
   <text x="26" y="464" font-size="15" font-weight="600">use less memory</text>
-  <rect x="26" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="37.4" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="48.8" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="60.2" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="71.6" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="83" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="94.4" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="105.8" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="117.2" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="128.6" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="140" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="151.4" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="162.8" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="174.2" y="496" width="8.5" height="8.5" rx="2" fill="#ff8a5c"/><rect x="185.6" y="496" width="8.5" height="8.5" rx="2" fill="#ff8a5c"/><rect x="197" y="496" width="8.5" height="8.5" rx="2" fill="#ff8a5c"/>
-  <text x="26" y="526" font-size="13" class="o">3 still use more</text>
+  <rect x="26" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="37.4" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="48.8" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="60.2" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="71.6" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="83" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="94.4" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="105.8" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="117.2" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="128.6" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="140" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="151.4" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="162.8" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="174.2" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="185.6" y="496" width="8.5" height="8.5" rx="2" fill="#3fd19c"/><rect x="197" y="496" width="8.5" height="8.5" rx="2" fill="#ff8a5c"/>
+  <text x="26" y="526" font-size="13" class="o">1 still uses more</text>
   <text x="26" y="746" font-size="11.5" class="d">Same machine per test.</text>
-  <text x="26" y="762" font-size="11.5" class="d">Made-up data · 2026-12-28</text>
+  <text x="26" y="762" font-size="11.5" class="d">Made-up data · 2026-12-29</text>
 </g>
 <!-- Legend & column headers (non-overlapping!) -->
 <g>
@@ -65,134 +65,134 @@ text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:#1f2328}
 <text x="258" y="97" font-size="11" font-weight="700" letter-spacing="0.6" class="h">POINTS</text>
 <line x1="258" y1="104" x2="1016" y2="104" class="rl"/>
 <text x="258" y="126" font-size="13" font-weight="500">4 million, one zoom level</text>
-<rect x="474" y="118" width="8" height="8" rx="2" class="tr"/><rect x="474" y="118" width="6.1" height="8" rx="2" class="g"/><rect x="484" y="118" width="8" height="8" rx="2" class="tr"/><rect x="494" y="118" width="8" height="8" rx="2" class="tr"/><rect x="504" y="118" width="8" height="8" rx="2" class="tr"/><rect x="514" y="118" width="8" height="8" rx="2" class="tr"/><rect x="524" y="118" width="8" height="8" rx="2" class="tr"/><rect x="534" y="118" width="8" height="8" rx="2" class="tr"/><rect x="544" y="118" width="8" height="8" rx="2" class="tr"/><rect x="554" y="118" width="8" height="8" rx="2" class="tr"/><rect x="564" y="118" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="120" font-size="12.5" font-weight="700">5.3 s<tspan class="m" font-weight="400" font-size="11"> / 69.6 s</tspan></text>
-<text x="584" y="134" font-size="11" font-weight="700" class="gt">13.1× faster</text>
-<rect x="740" y="118" width="8" height="8" rx="2" class="g"/><rect x="750" y="118" width="8" height="8" rx="2" class="tr"/><rect x="760" y="118" width="8" height="8" rx="2" class="tr"/>
-<text x="858" y="120" font-size="12.5" font-weight="700">300 MB<tspan class="m" font-weight="400" font-size="11"> / 888 MB</tspan></text>
-<text x="858" y="134" font-size="11" font-weight="700" class="gt">3.0× less (−66%)</text>
+<rect x="474" y="118" width="8" height="8" rx="2" class="tr"/><rect x="474" y="118" width="6" height="8" rx="2" class="g"/><rect x="484" y="118" width="8" height="8" rx="2" class="tr"/><rect x="494" y="118" width="8" height="8" rx="2" class="tr"/><rect x="504" y="118" width="8" height="8" rx="2" class="tr"/><rect x="514" y="118" width="8" height="8" rx="2" class="tr"/><rect x="524" y="118" width="8" height="8" rx="2" class="tr"/><rect x="534" y="118" width="8" height="8" rx="2" class="tr"/><rect x="544" y="118" width="8" height="8" rx="2" class="tr"/><rect x="554" y="118" width="8" height="8" rx="2" class="tr"/><rect x="564" y="118" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="120" font-size="12.5" font-weight="700">5.2 s<tspan class="m" font-weight="400" font-size="11"> / 69.8 s</tspan></text>
+<text x="584" y="134" font-size="11" font-weight="700" class="gt">13.3× faster</text>
+<rect x="740" y="118" width="8" height="8" rx="2" class="tr"/><rect x="740" y="118" width="7.8" height="8" rx="2" class="g"/><rect x="750" y="118" width="8" height="8" rx="2" class="tr"/><rect x="760" y="118" width="8" height="8" rx="2" class="tr"/>
+<text x="858" y="120" font-size="12.5" font-weight="700">289 MB<tspan class="m" font-weight="400" font-size="11"> / 885 MB</tspan></text>
+<text x="858" y="134" font-size="11" font-weight="700" class="gt">3.1× less (−67%)</text>
 <line x1="258" y1="140" x2="1016" y2="140" class="rl"/>
 <text x="258" y="162" font-size="13" font-weight="500">7.5 million, from CSV</text>
-<rect x="474" y="154" width="8" height="8" rx="2" class="tr"/><rect x="474" y="154" width="6.4" height="8" rx="2" class="g"/><rect x="484" y="154" width="8" height="8" rx="2" class="tr"/><rect x="494" y="154" width="8" height="8" rx="2" class="tr"/><rect x="504" y="154" width="8" height="8" rx="2" class="tr"/><rect x="514" y="154" width="8" height="8" rx="2" class="tr"/><rect x="524" y="154" width="8" height="8" rx="2" class="tr"/><rect x="534" y="154" width="8" height="8" rx="2" class="tr"/><rect x="544" y="154" width="8" height="8" rx="2" class="tr"/><rect x="554" y="154" width="8" height="8" rx="2" class="tr"/><rect x="564" y="154" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="156" font-size="12.5" font-weight="700">11.2 s<tspan class="m" font-weight="400" font-size="11"> / 139.9 s</tspan></text>
-<text x="584" y="170" font-size="11" font-weight="700" class="gt">12.5× faster</text>
-<rect x="740" y="154" width="8" height="8" rx="2" class="w"/><rect x="750" y="154" width="8" height="8" rx="2" class="w"/><rect x="760" y="154" width="8" height="8" rx="2" class="w"/><rect x="770" y="154" width="2.9" height="8" rx="1.4" class="w"/>
-<text x="858" y="156" font-size="12.5" font-weight="700">636 MB<tspan class="m" font-weight="400" font-size="11"> / 568 MB</tspan></text>
-<text x="858" y="170" font-size="11" font-weight="700" class="wt">1.1× more (+12%)</text>
+<rect x="474" y="154" width="8" height="8" rx="2" class="tr"/><rect x="474" y="154" width="6.2" height="8" rx="2" class="g"/><rect x="484" y="154" width="8" height="8" rx="2" class="tr"/><rect x="494" y="154" width="8" height="8" rx="2" class="tr"/><rect x="504" y="154" width="8" height="8" rx="2" class="tr"/><rect x="514" y="154" width="8" height="8" rx="2" class="tr"/><rect x="524" y="154" width="8" height="8" rx="2" class="tr"/><rect x="534" y="154" width="8" height="8" rx="2" class="tr"/><rect x="544" y="154" width="8" height="8" rx="2" class="tr"/><rect x="554" y="154" width="8" height="8" rx="2" class="tr"/><rect x="564" y="154" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="156" font-size="12.5" font-weight="700">11.3 s<tspan class="m" font-weight="400" font-size="11"> / 145.1 s</tspan></text>
+<text x="584" y="170" font-size="11" font-weight="700" class="gt">12.9× faster</text>
+<rect x="740" y="154" width="8" height="8" rx="2" class="g"/><rect x="750" y="154" width="8" height="8" rx="2" class="g"/><rect x="760" y="154" width="8" height="8" rx="2" class="tr"/><rect x="760" y="154" width="6.9" height="8" rx="2" class="g"/>
+<text x="858" y="156" font-size="12.5" font-weight="700">541 MB<tspan class="m" font-weight="400" font-size="11"> / 568 MB</tspan></text>
+<text x="858" y="170" font-size="11" font-weight="700" class="gt">−5% (about the same)</text>
 <line x1="258" y1="176" x2="1016" y2="176" class="rl"/>
 <text x="258" y="198" font-size="13" font-weight="500">4 million</text>
-<rect x="474" y="190" width="8" height="8" rx="2" class="tr"/><rect x="474" y="190" width="6.8" height="8" rx="2" class="g"/><rect x="484" y="190" width="8" height="8" rx="2" class="tr"/><rect x="494" y="190" width="8" height="8" rx="2" class="tr"/><rect x="504" y="190" width="8" height="8" rx="2" class="tr"/><rect x="514" y="190" width="8" height="8" rx="2" class="tr"/><rect x="524" y="190" width="8" height="8" rx="2" class="tr"/><rect x="534" y="190" width="8" height="8" rx="2" class="tr"/><rect x="544" y="190" width="8" height="8" rx="2" class="tr"/><rect x="554" y="190" width="8" height="8" rx="2" class="tr"/><rect x="564" y="190" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="192" font-size="12.5" font-weight="700">7.2 s<tspan class="m" font-weight="400" font-size="11"> / 84.3 s</tspan></text>
-<text x="584" y="206" font-size="11" font-weight="700" class="gt">11.8× faster</text>
-<rect x="740" y="190" width="8" height="8" rx="2" class="g"/><rect x="750" y="190" width="8" height="8" rx="2" class="tr"/><rect x="760" y="190" width="8" height="8" rx="2" class="tr"/>
-<text x="858" y="192" font-size="12.5" font-weight="700">305 MB<tspan class="m" font-weight="400" font-size="11"> / 887 MB</tspan></text>
-<text x="858" y="206" font-size="11" font-weight="700" class="gt">2.9× less (−66%)</text>
+<rect x="474" y="190" width="8" height="8" rx="2" class="tr"/><rect x="474" y="190" width="6.7" height="8" rx="2" class="g"/><rect x="484" y="190" width="8" height="8" rx="2" class="tr"/><rect x="494" y="190" width="8" height="8" rx="2" class="tr"/><rect x="504" y="190" width="8" height="8" rx="2" class="tr"/><rect x="514" y="190" width="8" height="8" rx="2" class="tr"/><rect x="524" y="190" width="8" height="8" rx="2" class="tr"/><rect x="534" y="190" width="8" height="8" rx="2" class="tr"/><rect x="544" y="190" width="8" height="8" rx="2" class="tr"/><rect x="554" y="190" width="8" height="8" rx="2" class="tr"/><rect x="564" y="190" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="192" font-size="12.5" font-weight="700">7.0 s<tspan class="m" font-weight="400" font-size="11"> / 84.4 s</tspan></text>
+<text x="584" y="206" font-size="11" font-weight="700" class="gt">12.0× faster</text>
+<rect x="740" y="190" width="8" height="8" rx="2" class="tr"/><rect x="740" y="190" width="7.8" height="8" rx="2" class="g"/><rect x="750" y="190" width="8" height="8" rx="2" class="tr"/><rect x="760" y="190" width="8" height="8" rx="2" class="tr"/>
+<text x="858" y="192" font-size="12.5" font-weight="700">287 MB<tspan class="m" font-weight="400" font-size="11"> / 888 MB</tspan></text>
+<text x="858" y="206" font-size="11" font-weight="700" class="gt">3.1× less (−68%)</text>
 <line x1="258" y1="212" x2="1016" y2="212" class="rl"/>
 <text x="258" y="234" font-size="13" font-weight="500">3 million, in clusters</text>
-<rect x="474" y="226" width="8" height="8" rx="2" class="g"/><rect x="484" y="226" width="8" height="8" rx="2" class="tr"/><rect x="484" y="226" width="6.3" height="8" rx="2" class="g"/><rect x="494" y="226" width="8" height="8" rx="2" class="tr"/><rect x="504" y="226" width="8" height="8" rx="2" class="tr"/><rect x="514" y="226" width="8" height="8" rx="2" class="tr"/><rect x="524" y="226" width="8" height="8" rx="2" class="tr"/><rect x="534" y="226" width="8" height="8" rx="2" class="tr"/><rect x="544" y="226" width="8" height="8" rx="2" class="tr"/><rect x="554" y="226" width="8" height="8" rx="2" class="tr"/><rect x="564" y="226" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="228" font-size="12.5" font-weight="700">14.5 s<tspan class="m" font-weight="400" font-size="11"> / 81.1 s</tspan></text>
-<text x="584" y="242" font-size="11" font-weight="700" class="gt">5.6× faster</text>
-<rect x="740" y="226" width="8" height="8" rx="2" class="g"/><rect x="750" y="226" width="8" height="8" rx="2" class="g"/><rect x="760" y="226" width="8" height="8" rx="2" class="tr"/><rect x="760" y="226" width="2.3" height="8" rx="1.2" class="g"/>
-<text x="858" y="228" font-size="12.5" font-weight="700">501 MB<tspan class="m" font-weight="400" font-size="11"> / 657 MB</tspan></text>
+<rect x="474" y="226" width="8" height="8" rx="2" class="g"/><rect x="484" y="226" width="8" height="8" rx="2" class="tr"/><rect x="484" y="226" width="6.4" height="8" rx="2" class="g"/><rect x="494" y="226" width="8" height="8" rx="2" class="tr"/><rect x="504" y="226" width="8" height="8" rx="2" class="tr"/><rect x="514" y="226" width="8" height="8" rx="2" class="tr"/><rect x="524" y="226" width="8" height="8" rx="2" class="tr"/><rect x="534" y="226" width="8" height="8" rx="2" class="tr"/><rect x="544" y="226" width="8" height="8" rx="2" class="tr"/><rect x="554" y="226" width="8" height="8" rx="2" class="tr"/><rect x="564" y="226" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="228" font-size="12.5" font-weight="700">14.5 s<tspan class="m" font-weight="400" font-size="11"> / 80.3 s</tspan></text>
+<text x="584" y="242" font-size="11" font-weight="700" class="gt">5.5× faster</text>
+<rect x="740" y="226" width="8" height="8" rx="2" class="g"/><rect x="750" y="226" width="8" height="8" rx="2" class="g"/><rect x="760" y="226" width="8" height="8" rx="2" class="tr"/><rect x="760" y="226" width="2.2" height="8" rx="1.1" class="g"/>
+<text x="858" y="228" font-size="12.5" font-weight="700">498 MB<tspan class="m" font-weight="400" font-size="11"> / 657 MB</tspan></text>
 <text x="858" y="242" font-size="11" font-weight="700" class="gt">1.3× less (−24%)</text>
 <text x="258" y="268" font-size="11" font-weight="700" letter-spacing="0.6" class="h">ROADS AND TRACKS</text>
 <line x1="258" y1="275" x2="1016" y2="275" class="rl"/>
 <text x="258" y="297" font-size="13" font-weight="500">750,000 in one file</text>
 <rect x="474" y="289" width="8" height="8" rx="2" class="g"/><rect x="484" y="289" width="8" height="8" rx="2" class="tr"/><rect x="494" y="289" width="8" height="8" rx="2" class="tr"/><rect x="504" y="289" width="8" height="8" rx="2" class="tr"/><rect x="514" y="289" width="8" height="8" rx="2" class="tr"/><rect x="524" y="289" width="8" height="8" rx="2" class="tr"/><rect x="534" y="289" width="8" height="8" rx="2" class="tr"/><rect x="544" y="289" width="8" height="8" rx="2" class="tr"/><rect x="554" y="289" width="8" height="8" rx="2" class="tr"/><rect x="564" y="289" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="291" font-size="12.5" font-weight="700">11.9 s<tspan class="m" font-weight="400" font-size="11"> / 108.4 s</tspan></text>
+<text x="584" y="291" font-size="12.5" font-weight="700">11.8 s<tspan class="m" font-weight="400" font-size="11"> / 107.7 s</tspan></text>
 <text x="584" y="305" font-size="11" font-weight="700" class="gt">9.1× faster</text>
-<rect x="740" y="289" width="8" height="8" rx="2" class="g"/><rect x="750" y="289" width="8" height="8" rx="2" class="g"/><rect x="760" y="289" width="8" height="8" rx="2" class="tr"/><rect x="760" y="289" width="1.5" height="8" rx="0.7" class="g"/>
-<text x="858" y="291" font-size="12.5" font-weight="700">398 MB<tspan class="m" font-weight="400" font-size="11"> / 546 MB</tspan></text>
-<text x="858" y="305" font-size="11" font-weight="700" class="gt">1.4× less (−27%)</text>
+<rect x="740" y="289" width="8" height="8" rx="2" class="g"/><rect x="750" y="289" width="8" height="8" rx="2" class="g"/><rect x="760" y="289" width="8" height="8" rx="2" class="tr"/><rect x="760" y="289" width="1.8" height="8" rx="0.9" class="g"/>
+<text x="858" y="291" font-size="12.5" font-weight="700">390 MB<tspan class="m" font-weight="400" font-size="11"> / 526 MB</tspan></text>
+<text x="858" y="305" font-size="11" font-weight="700" class="gt">1.3× less (−26%)</text>
 <line x1="258" y1="311" x2="1016" y2="311" class="rl"/>
 <text x="258" y="333" font-size="13" font-weight="500">1.25 million, one per line</text>
 <rect x="474" y="325" width="8" height="8" rx="2" class="g"/><rect x="484" y="325" width="8" height="8" rx="2" class="tr"/><rect x="484" y="325" width="2.4" height="8" rx="1.2" class="g"/><rect x="494" y="325" width="8" height="8" rx="2" class="tr"/><rect x="504" y="325" width="8" height="8" rx="2" class="tr"/><rect x="514" y="325" width="8" height="8" rx="2" class="tr"/><rect x="524" y="325" width="8" height="8" rx="2" class="tr"/><rect x="534" y="325" width="8" height="8" rx="2" class="tr"/><rect x="544" y="325" width="8" height="8" rx="2" class="tr"/><rect x="554" y="325" width="8" height="8" rx="2" class="tr"/><rect x="564" y="325" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="327" font-size="12.5" font-weight="700">19.9 s<tspan class="m" font-weight="400" font-size="11"> / 153.5 s</tspan></text>
+<text x="584" y="327" font-size="12.5" font-weight="700">20.1 s<tspan class="m" font-weight="400" font-size="11"> / 155.4 s</tspan></text>
 <text x="584" y="341" font-size="11" font-weight="700" class="gt">7.7× faster</text>
-<rect x="740" y="325" width="8" height="8" rx="2" class="tr"/><rect x="740" y="325" width="4.7" height="8" rx="2" class="g"/><rect x="750" y="325" width="8" height="8" rx="2" class="tr"/><rect x="760" y="325" width="8" height="8" rx="2" class="tr"/>
-<text x="858" y="327" font-size="12.5" font-weight="700">556 MB<tspan class="m" font-weight="400" font-size="11"> / 2,855 MB</tspan></text>
-<text x="858" y="341" font-size="11" font-weight="700" class="gt">5.1× less (−81%)</text>
+<rect x="740" y="325" width="8" height="8" rx="2" class="tr"/><rect x="740" y="325" width="4.4" height="8" rx="2" class="g"/><rect x="750" y="325" width="8" height="8" rx="2" class="tr"/><rect x="760" y="325" width="8" height="8" rx="2" class="tr"/>
+<text x="858" y="327" font-size="12.5" font-weight="700">524 MB<tspan class="m" font-weight="400" font-size="11"> / 2,855 MB</tspan></text>
+<text x="858" y="341" font-size="11" font-weight="700" class="gt">5.4× less (−82%)</text>
 <line x1="258" y1="347" x2="1016" y2="347" class="rl"/>
 <text x="258" y="369" font-size="13" font-weight="500">200,000 in 500 files</text>
-<rect x="474" y="361" width="8" height="8" rx="2" class="g"/><rect x="484" y="361" width="8" height="8" rx="2" class="tr"/><rect x="484" y="361" width="7.6" height="8" rx="2" class="g"/><rect x="494" y="361" width="8" height="8" rx="2" class="tr"/><rect x="504" y="361" width="8" height="8" rx="2" class="tr"/><rect x="514" y="361" width="8" height="8" rx="2" class="tr"/><rect x="524" y="361" width="8" height="8" rx="2" class="tr"/><rect x="534" y="361" width="8" height="8" rx="2" class="tr"/><rect x="544" y="361" width="8" height="8" rx="2" class="tr"/><rect x="554" y="361" width="8" height="8" rx="2" class="tr"/><rect x="564" y="361" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="363" font-size="12.5" font-weight="700">11.9 s<tspan class="m" font-weight="400" font-size="11"> / 60.9 s</tspan></text>
-<text x="584" y="377" font-size="11" font-weight="700" class="gt">5.1× faster</text>
+<rect x="474" y="361" width="8" height="8" rx="2" class="g"/><rect x="484" y="361" width="8" height="8" rx="2" class="tr"/><rect x="484" y="361" width="7.4" height="8" rx="2" class="g"/><rect x="494" y="361" width="8" height="8" rx="2" class="tr"/><rect x="504" y="361" width="8" height="8" rx="2" class="tr"/><rect x="514" y="361" width="8" height="8" rx="2" class="tr"/><rect x="524" y="361" width="8" height="8" rx="2" class="tr"/><rect x="534" y="361" width="8" height="8" rx="2" class="tr"/><rect x="544" y="361" width="8" height="8" rx="2" class="tr"/><rect x="554" y="361" width="8" height="8" rx="2" class="tr"/><rect x="564" y="361" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="363" font-size="12.5" font-weight="700">11.8 s<tspan class="m" font-weight="400" font-size="11"> / 61.4 s</tspan></text>
+<text x="584" y="377" font-size="11" font-weight="700" class="gt">5.2× faster</text>
 <rect x="740" y="361" width="8" height="8" rx="2" class="g"/><rect x="750" y="361" width="8" height="8" rx="2" class="g"/><rect x="760" y="361" width="8" height="8" rx="2" class="tr"/><rect x="760" y="361" width="7.5" height="8" rx="2" class="g"/>
-<text x="858" y="363" font-size="12.5" font-weight="700">228 MB<tspan class="m" font-weight="400" font-size="11"> / 233 MB</tspan></text>
+<text x="858" y="363" font-size="12.5" font-weight="700">233 MB<tspan class="m" font-weight="400" font-size="11"> / 238 MB</tspan></text>
 <text x="858" y="377" font-size="11" font-weight="700" class="gt">−2% (about the same)</text>
 <line x1="258" y1="383" x2="1016" y2="383" class="rl"/>
 <text x="258" y="405" font-size="13" font-weight="500">40,000, down to zoom 17</text>
 <rect x="474" y="397" width="8" height="8" rx="2" class="g"/><rect x="484" y="397" width="8" height="8" rx="2" class="tr"/><rect x="484" y="397" width="7.9" height="8" rx="2" class="g"/><rect x="494" y="397" width="8" height="8" rx="2" class="tr"/><rect x="504" y="397" width="8" height="8" rx="2" class="tr"/><rect x="514" y="397" width="8" height="8" rx="2" class="tr"/><rect x="524" y="397" width="8" height="8" rx="2" class="tr"/><rect x="534" y="397" width="8" height="8" rx="2" class="tr"/><rect x="544" y="397" width="8" height="8" rx="2" class="tr"/><rect x="554" y="397" width="8" height="8" rx="2" class="tr"/><rect x="564" y="397" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="399" font-size="12.5" font-weight="700">12.4 s<tspan class="m" font-weight="400" font-size="11"> / 62.2 s</tspan></text>
+<text x="584" y="399" font-size="12.5" font-weight="700">12.2 s<tspan class="m" font-weight="400" font-size="11"> / 61.2 s</tspan></text>
 <text x="584" y="413" font-size="11" font-weight="700" class="gt">5.0× faster</text>
-<rect x="740" y="397" width="8" height="8" rx="2" class="w"/><rect x="750" y="397" width="8" height="8" rx="2" class="w"/><rect x="760" y="397" width="8" height="8" rx="2" class="w"/><rect x="770" y="397" width="2.7" height="8" rx="1.4" class="w"/>
-<text x="858" y="399" font-size="12.5" font-weight="700">157 MB<tspan class="m" font-weight="400" font-size="11"> / 141 MB</tspan></text>
-<text x="858" y="413" font-size="11" font-weight="700" class="wt">1.1× more (+11%)</text>
+<rect x="740" y="397" width="8" height="8" rx="2" class="g"/><rect x="750" y="397" width="8" height="8" rx="2" class="g"/><rect x="760" y="397" width="8" height="8" rx="2" class="tr"/><rect x="760" y="397" width="4.3" height="8" rx="2" class="g"/>
+<text x="858" y="399" font-size="12.5" font-weight="700">121 MB<tspan class="m" font-weight="400" font-size="11"> / 143 MB</tspan></text>
+<text x="858" y="413" font-size="11" font-weight="700" class="gt">1.2× less (−15%)</text>
 <line x1="258" y1="419" x2="1016" y2="419" class="rl"/>
 <text x="258" y="441" font-size="13" font-weight="500">9,000 long tracks</text>
-<rect x="474" y="433" width="8" height="8" rx="2" class="g"/><rect x="484" y="433" width="8" height="8" rx="2" class="g"/><rect x="494" y="433" width="8" height="8" rx="2" class="tr"/><rect x="504" y="433" width="8" height="8" rx="2" class="tr"/><rect x="514" y="433" width="8" height="8" rx="2" class="tr"/><rect x="524" y="433" width="8" height="8" rx="2" class="tr"/><rect x="534" y="433" width="8" height="8" rx="2" class="tr"/><rect x="544" y="433" width="8" height="8" rx="2" class="tr"/><rect x="554" y="433" width="8" height="8" rx="2" class="tr"/><rect x="564" y="433" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="435" font-size="12.5" font-weight="700">18.3 s<tspan class="m" font-weight="400" font-size="11"> / 87.4 s</tspan></text>
-<text x="584" y="449" font-size="11" font-weight="700" class="gt">4.8× faster</text>
-<rect x="740" y="433" width="8" height="8" rx="2" class="tr"/><rect x="740" y="433" width="4.9" height="8" rx="2" class="g"/><rect x="750" y="433" width="8" height="8" rx="2" class="tr"/><rect x="760" y="433" width="8" height="8" rx="2" class="tr"/>
-<text x="858" y="435" font-size="12.5" font-weight="700">211 MB<tspan class="m" font-weight="400" font-size="11"> / 1,030 MB</tspan></text>
-<text x="858" y="449" font-size="11" font-weight="700" class="gt">4.9× less (−80%)</text>
+<rect x="474" y="433" width="8" height="8" rx="2" class="g"/><rect x="484" y="433" width="8" height="8" rx="2" class="tr"/><rect x="484" y="433" width="7.5" height="8" rx="2" class="g"/><rect x="494" y="433" width="8" height="8" rx="2" class="tr"/><rect x="504" y="433" width="8" height="8" rx="2" class="tr"/><rect x="514" y="433" width="8" height="8" rx="2" class="tr"/><rect x="524" y="433" width="8" height="8" rx="2" class="tr"/><rect x="534" y="433" width="8" height="8" rx="2" class="tr"/><rect x="544" y="433" width="8" height="8" rx="2" class="tr"/><rect x="554" y="433" width="8" height="8" rx="2" class="tr"/><rect x="564" y="433" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="435" font-size="12.5" font-weight="700">21.2 s<tspan class="m" font-weight="400" font-size="11"> / 109.4 s</tspan></text>
+<text x="584" y="449" font-size="11" font-weight="700" class="gt">5.2× faster</text>
+<rect x="740" y="433" width="8" height="8" rx="2" class="tr"/><rect x="740" y="433" width="5.1" height="8" rx="2" class="g"/><rect x="750" y="433" width="8" height="8" rx="2" class="tr"/><rect x="760" y="433" width="8" height="8" rx="2" class="tr"/>
+<text x="858" y="435" font-size="12.5" font-weight="700">220 MB<tspan class="m" font-weight="400" font-size="11"> / 1,030 MB</tspan></text>
+<text x="858" y="449" font-size="11" font-weight="700" class="gt">4.7× less (−79%)</text>
 <text x="258" y="475" font-size="11" font-weight="700" letter-spacing="0.6" class="h">BUILDINGS, LAND AND COAST</text>
 <line x1="258" y1="482" x2="1016" y2="482" class="rl"/>
 <text x="258" y="504" font-size="13" font-weight="500">4 million, under 100 KB</text>
-<rect x="474" y="496" width="8" height="8" rx="2" class="g"/><rect x="484" y="496" width="8" height="8" rx="2" class="g"/><rect x="494" y="496" width="8" height="8" rx="2" class="tr"/><rect x="494" y="496" width="2.3" height="8" rx="1.1" class="g"/><rect x="504" y="496" width="8" height="8" rx="2" class="tr"/><rect x="514" y="496" width="8" height="8" rx="2" class="tr"/><rect x="524" y="496" width="8" height="8" rx="2" class="tr"/><rect x="534" y="496" width="8" height="8" rx="2" class="tr"/><rect x="544" y="496" width="8" height="8" rx="2" class="tr"/><rect x="554" y="496" width="8" height="8" rx="2" class="tr"/><rect x="564" y="496" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="498" font-size="12.5" font-weight="700">30.3 s<tspan class="m" font-weight="400" font-size="11"> / 132.5 s</tspan></text>
-<text x="584" y="512" font-size="11" font-weight="700" class="gt">4.4× faster</text>
-<rect x="740" y="496" width="8" height="8" rx="2" class="g"/><rect x="750" y="496" width="8" height="8" rx="2" class="tr"/><rect x="750" y="496" width="4.6" height="8" rx="2" class="g"/><rect x="760" y="496" width="8" height="8" rx="2" class="tr"/>
-<text x="858" y="498" font-size="12.5" font-weight="700">658 MB<tspan class="m" font-weight="400" font-size="11"> / 1,257 MB</tspan></text>
-<text x="858" y="512" font-size="11" font-weight="700" class="gt">1.9× less (−48%)</text>
+<rect x="474" y="496" width="8" height="8" rx="2" class="g"/><rect x="484" y="496" width="8" height="8" rx="2" class="tr"/><rect x="484" y="496" width="7.8" height="8" rx="2" class="g"/><rect x="494" y="496" width="8" height="8" rx="2" class="tr"/><rect x="504" y="496" width="8" height="8" rx="2" class="tr"/><rect x="514" y="496" width="8" height="8" rx="2" class="tr"/><rect x="524" y="496" width="8" height="8" rx="2" class="tr"/><rect x="534" y="496" width="8" height="8" rx="2" class="tr"/><rect x="544" y="496" width="8" height="8" rx="2" class="tr"/><rect x="554" y="496" width="8" height="8" rx="2" class="tr"/><rect x="564" y="496" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="498" font-size="12.5" font-weight="700">26.9 s<tspan class="m" font-weight="400" font-size="11"> / 136.1 s</tspan></text>
+<text x="584" y="512" font-size="11" font-weight="700" class="gt">5.1× faster</text>
+<rect x="740" y="496" width="8" height="8" rx="2" class="g"/><rect x="750" y="496" width="8" height="8" rx="2" class="tr"/><rect x="750" y="496" width="5.6" height="8" rx="2" class="g"/><rect x="760" y="496" width="8" height="8" rx="2" class="tr"/>
+<text x="858" y="498" font-size="12.5" font-weight="700">729 MB<tspan class="m" font-weight="400" font-size="11"> / 1,290 MB</tspan></text>
+<text x="858" y="512" font-size="11" font-weight="700" class="gt">1.8× less (−43%)</text>
 <line x1="258" y1="518" x2="1016" y2="518" class="rl"/>
 <text x="258" y="540" font-size="13" font-weight="500">600,000 buildings</text>
-<rect x="474" y="532" width="8" height="8" rx="2" class="g"/><rect x="484" y="532" width="8" height="8" rx="2" class="g"/><rect x="494" y="532" width="8" height="8" rx="2" class="tr"/><rect x="494" y="532" width="3.7" height="8" rx="1.9" class="g"/><rect x="504" y="532" width="8" height="8" rx="2" class="tr"/><rect x="514" y="532" width="8" height="8" rx="2" class="tr"/><rect x="524" y="532" width="8" height="8" rx="2" class="tr"/><rect x="534" y="532" width="8" height="8" rx="2" class="tr"/><rect x="544" y="532" width="8" height="8" rx="2" class="tr"/><rect x="554" y="532" width="8" height="8" rx="2" class="tr"/><rect x="564" y="532" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="534" font-size="12.5" font-weight="700">10.7 s<tspan class="m" font-weight="400" font-size="11"> / 43.4 s</tspan></text>
-<text x="584" y="548" font-size="11" font-weight="700" class="gt">4.1× faster</text>
-<rect x="740" y="532" width="8" height="8" rx="2" class="g"/><rect x="750" y="532" width="8" height="8" rx="2" class="g"/><rect x="760" y="532" width="8" height="8" rx="2" class="tr"/><rect x="760" y="532" width="2.2" height="8" rx="1.1" class="g"/>
-<text x="858" y="534" font-size="12.5" font-weight="700">177 MB<tspan class="m" font-weight="400" font-size="11"> / 233 MB</tspan></text>
-<text x="858" y="548" font-size="11" font-weight="700" class="gt">1.3× less (−24%)</text>
+<rect x="474" y="532" width="8" height="8" rx="2" class="g"/><rect x="484" y="532" width="8" height="8" rx="2" class="g"/><rect x="494" y="532" width="8" height="8" rx="2" class="tr"/><rect x="494" y="532" width="1.9" height="8" rx="1" class="g"/><rect x="504" y="532" width="8" height="8" rx="2" class="tr"/><rect x="514" y="532" width="8" height="8" rx="2" class="tr"/><rect x="524" y="532" width="8" height="8" rx="2" class="tr"/><rect x="534" y="532" width="8" height="8" rx="2" class="tr"/><rect x="544" y="532" width="8" height="8" rx="2" class="tr"/><rect x="554" y="532" width="8" height="8" rx="2" class="tr"/><rect x="564" y="532" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="534" font-size="12.5" font-weight="700">12.6 s<tspan class="m" font-weight="400" font-size="11"> / 55.9 s</tspan></text>
+<text x="584" y="548" font-size="11" font-weight="700" class="gt">4.5× faster</text>
+<rect x="740" y="532" width="8" height="8" rx="2" class="g"/><rect x="750" y="532" width="8" height="8" rx="2" class="tr"/><rect x="750" y="532" width="8" height="8" rx="2" class="g"/><rect x="760" y="532" width="8" height="8" rx="2" class="tr"/>
+<text x="858" y="534" font-size="12.5" font-weight="700">155 MB<tspan class="m" font-weight="400" font-size="11"> / 233 MB</tspan></text>
+<text x="858" y="548" font-size="11" font-weight="700" class="gt">1.5× less (−33%)</text>
 <line x1="258" y1="554" x2="1016" y2="554" class="rl"/>
 <text x="258" y="576" font-size="13" font-weight="500">300,000 land parcels</text>
-<rect x="474" y="568" width="8" height="8" rx="2" class="g"/><rect x="484" y="568" width="8" height="8" rx="2" class="g"/><rect x="494" y="568" width="8" height="8" rx="2" class="tr"/><rect x="494" y="568" width="5.8" height="8" rx="2" class="g"/><rect x="504" y="568" width="8" height="8" rx="2" class="tr"/><rect x="514" y="568" width="8" height="8" rx="2" class="tr"/><rect x="524" y="568" width="8" height="8" rx="2" class="tr"/><rect x="534" y="568" width="8" height="8" rx="2" class="tr"/><rect x="544" y="568" width="8" height="8" rx="2" class="tr"/><rect x="554" y="568" width="8" height="8" rx="2" class="tr"/><rect x="564" y="568" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="570" font-size="12.5" font-weight="700">30.3 s<tspan class="m" font-weight="400" font-size="11"> / 111.1 s</tspan></text>
-<text x="584" y="584" font-size="11" font-weight="700" class="gt">3.7× faster</text>
-<rect x="740" y="568" width="8" height="8" rx="2" class="g"/><rect x="750" y="568" width="8" height="8" rx="2" class="tr"/><rect x="750" y="568" width="3.4" height="8" rx="1.7" class="g"/><rect x="760" y="568" width="8" height="8" rx="2" class="tr"/>
-<text x="858" y="570" font-size="12.5" font-weight="700">394 MB<tspan class="m" font-weight="400" font-size="11"> / 828 MB</tspan></text>
+<rect x="474" y="568" width="8" height="8" rx="2" class="g"/><rect x="484" y="568" width="8" height="8" rx="2" class="g"/><rect x="494" y="568" width="8" height="8" rx="2" class="tr"/><rect x="494" y="568" width="6.4" height="8" rx="2" class="g"/><rect x="504" y="568" width="8" height="8" rx="2" class="tr"/><rect x="514" y="568" width="8" height="8" rx="2" class="tr"/><rect x="524" y="568" width="8" height="8" rx="2" class="tr"/><rect x="534" y="568" width="8" height="8" rx="2" class="tr"/><rect x="544" y="568" width="8" height="8" rx="2" class="tr"/><rect x="554" y="568" width="8" height="8" rx="2" class="tr"/><rect x="564" y="568" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="570" font-size="12.5" font-weight="700">37.9 s<tspan class="m" font-weight="400" font-size="11"> / 135.1 s</tspan></text>
+<text x="584" y="584" font-size="11" font-weight="700" class="gt">3.6× faster</text>
+<rect x="740" y="568" width="8" height="8" rx="2" class="g"/><rect x="750" y="568" width="8" height="8" rx="2" class="tr"/><rect x="750" y="568" width="3.6" height="8" rx="1.8" class="g"/><rect x="760" y="568" width="8" height="8" rx="2" class="tr"/>
+<text x="858" y="570" font-size="12.5" font-weight="700">399 MB<tspan class="m" font-weight="400" font-size="11"> / 828 MB</tspan></text>
 <text x="858" y="584" font-size="11" font-weight="700" class="gt">2.1× less (−52%)</text>
 <line x1="258" y1="590" x2="1016" y2="590" class="rl"/>
 <text x="258" y="612" font-size="13" font-weight="500">900 coastlines</text>
-<rect x="474" y="604" width="8" height="8" rx="2" class="g"/><rect x="484" y="604" width="8" height="8" rx="2" class="g"/><rect x="494" y="604" width="8" height="8" rx="2" class="g"/><rect x="504" y="604" width="8" height="8" rx="2" class="tr"/><rect x="504" y="604" width="4.3" height="8" rx="2" class="g"/><rect x="514" y="604" width="8" height="8" rx="2" class="tr"/><rect x="524" y="604" width="8" height="8" rx="2" class="tr"/><rect x="534" y="604" width="8" height="8" rx="2" class="tr"/><rect x="544" y="604" width="8" height="8" rx="2" class="tr"/><rect x="554" y="604" width="8" height="8" rx="2" class="tr"/><rect x="564" y="604" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="606" font-size="12.5" font-weight="700">49.9 s<tspan class="m" font-weight="400" font-size="11"> / 141.2 s</tspan></text>
+<rect x="474" y="604" width="8" height="8" rx="2" class="g"/><rect x="484" y="604" width="8" height="8" rx="2" class="g"/><rect x="494" y="604" width="8" height="8" rx="2" class="g"/><rect x="504" y="604" width="8" height="8" rx="2" class="tr"/><rect x="504" y="604" width="4.5" height="8" rx="2" class="g"/><rect x="514" y="604" width="8" height="8" rx="2" class="tr"/><rect x="524" y="604" width="8" height="8" rx="2" class="tr"/><rect x="534" y="604" width="8" height="8" rx="2" class="tr"/><rect x="544" y="604" width="8" height="8" rx="2" class="tr"/><rect x="554" y="604" width="8" height="8" rx="2" class="tr"/><rect x="564" y="604" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="606" font-size="12.5" font-weight="700">61.1 s<tspan class="m" font-weight="400" font-size="11"> / 171.3 s</tspan></text>
 <text x="584" y="620" font-size="11" font-weight="700" class="gt">2.8× faster</text>
-<rect x="740" y="604" width="8" height="8" rx="2" class="g"/><rect x="750" y="604" width="8" height="8" rx="2" class="tr"/><rect x="750" y="604" width="1.4" height="8" rx="0.7" class="g"/><rect x="760" y="604" width="8" height="8" rx="2" class="tr"/>
-<text x="858" y="606" font-size="12.5" font-weight="700">196 MB<tspan class="m" font-weight="400" font-size="11"> / 501 MB</tspan></text>
-<text x="858" y="620" font-size="11" font-weight="700" class="gt">2.6× less (−61%)</text>
+<rect x="740" y="604" width="8" height="8" rx="2" class="g"/><rect x="750" y="604" width="8" height="8" rx="2" class="tr"/><rect x="750" y="604" width="1.1" height="8" rx="0.6" class="g"/><rect x="760" y="604" width="8" height="8" rx="2" class="tr"/>
+<text x="858" y="606" font-size="12.5" font-weight="700">190 MB<tspan class="m" font-weight="400" font-size="11"> / 501 MB</tspan></text>
+<text x="858" y="620" font-size="11" font-weight="700" class="gt">2.6× less (−62%)</text>
 <text x="258" y="646" font-size="11" font-weight="700" letter-spacing="0.6" class="h">OTHER WORK</text>
 <line x1="258" y1="653" x2="1016" y2="653" class="rl"/>
 <text x="258" y="675" font-size="13" font-weight="500">Many attributes</text>
 <rect x="474" y="667" width="8" height="8" rx="2" class="g"/><rect x="484" y="667" width="8" height="8" rx="2" class="tr"/><rect x="484" y="667" width="5.9" height="8" rx="2" class="g"/><rect x="494" y="667" width="8" height="8" rx="2" class="tr"/><rect x="504" y="667" width="8" height="8" rx="2" class="tr"/><rect x="514" y="667" width="8" height="8" rx="2" class="tr"/><rect x="524" y="667" width="8" height="8" rx="2" class="tr"/><rect x="534" y="667" width="8" height="8" rx="2" class="tr"/><rect x="544" y="667" width="8" height="8" rx="2" class="tr"/><rect x="554" y="667" width="8" height="8" rx="2" class="tr"/><rect x="564" y="667" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="669" font-size="12.5" font-weight="700">21.3 s<tspan class="m" font-weight="400" font-size="11"> / 122.2 s</tspan></text>
-<text x="584" y="683" font-size="11" font-weight="700" class="gt">5.7× faster</text>
+<text x="584" y="669" font-size="12.5" font-weight="700">21.1 s<tspan class="m" font-weight="400" font-size="11"> / 121.9 s</tspan></text>
+<text x="584" y="683" font-size="11" font-weight="700" class="gt">5.8× faster</text>
 <rect x="740" y="667" width="8" height="8" rx="2" class="g"/><rect x="750" y="667" width="8" height="8" rx="2" class="tr"/><rect x="760" y="667" width="8" height="8" rx="2" class="tr"/>
-<text x="858" y="669" font-size="12.5" font-weight="700">1,006 MB<tspan class="m" font-weight="400" font-size="11"> / 2,825 MB</tspan></text>
+<text x="858" y="669" font-size="12.5" font-weight="700">1,022 MB<tspan class="m" font-weight="400" font-size="11"> / 2,817 MB</tspan></text>
 <text x="858" y="683" font-size="11" font-weight="700" class="gt">2.8× less (−64%)</text>
 <line x1="258" y1="689" x2="1016" y2="689" class="rl"/>
 <text x="258" y="711" font-size="13" font-weight="500">Copying tiles</text>
-<rect x="474" y="703" width="8" height="8" rx="2" class="g"/><rect x="484" y="703" width="8" height="8" rx="2" class="g"/><rect x="494" y="703" width="8" height="8" rx="2" class="tr"/><rect x="504" y="703" width="8" height="8" rx="2" class="tr"/><rect x="514" y="703" width="8" height="8" rx="2" class="tr"/><rect x="524" y="703" width="8" height="8" rx="2" class="tr"/><rect x="534" y="703" width="8" height="8" rx="2" class="tr"/><rect x="544" y="703" width="8" height="8" rx="2" class="tr"/><rect x="554" y="703" width="8" height="8" rx="2" class="tr"/><rect x="564" y="703" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="705" font-size="12.5" font-weight="700">3.8 s<tspan class="m" font-weight="400" font-size="11"> / 18.8 s</tspan></text>
-<text x="584" y="719" font-size="11" font-weight="700" class="gt">4.9× faster</text>
-<rect x="740" y="703" width="8" height="8" rx="2" class="g"/><rect x="750" y="703" width="8" height="8" rx="2" class="tr"/><rect x="750" y="703" width="1.9" height="8" rx="0.9" class="g"/><rect x="760" y="703" width="8" height="8" rx="2" class="tr"/>
-<text x="858" y="705" font-size="12.5" font-weight="700">83 MB<tspan class="m" font-weight="400" font-size="11"> / 202 MB</tspan></text>
-<text x="858" y="719" font-size="11" font-weight="700" class="gt">2.4× less (−59%)</text>
+<rect x="474" y="703" width="8" height="8" rx="2" class="g"/><rect x="484" y="703" width="8" height="8" rx="2" class="tr"/><rect x="484" y="703" width="7.9" height="8" rx="2" class="g"/><rect x="494" y="703" width="8" height="8" rx="2" class="tr"/><rect x="504" y="703" width="8" height="8" rx="2" class="tr"/><rect x="514" y="703" width="8" height="8" rx="2" class="tr"/><rect x="524" y="703" width="8" height="8" rx="2" class="tr"/><rect x="534" y="703" width="8" height="8" rx="2" class="tr"/><rect x="544" y="703" width="8" height="8" rx="2" class="tr"/><rect x="554" y="703" width="8" height="8" rx="2" class="tr"/><rect x="564" y="703" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="705" font-size="12.5" font-weight="700">3.8 s<tspan class="m" font-weight="400" font-size="11"> / 18.9 s</tspan></text>
+<text x="584" y="719" font-size="11" font-weight="700" class="gt">5.0× faster</text>
+<rect x="740" y="703" width="8" height="8" rx="2" class="g"/><rect x="750" y="703" width="8" height="8" rx="2" class="tr"/><rect x="750" y="703" width="1.7" height="8" rx="0.9" class="g"/><rect x="760" y="703" width="8" height="8" rx="2" class="tr"/>
+<text x="858" y="705" font-size="12.5" font-weight="700">82 MB<tspan class="m" font-weight="400" font-size="11"> / 202 MB</tspan></text>
+<text x="858" y="719" font-size="11" font-weight="700" class="gt">2.5× less (−59%)</text>
 <line x1="258" y1="725" x2="1016" y2="725" class="rl"/>
 <text x="258" y="747" font-size="13" font-weight="500">Tiles back to GeoJSON</text>
-<rect x="474" y="739" width="8" height="8" rx="2" class="g"/><rect x="484" y="739" width="8" height="8" rx="2" class="g"/><rect x="494" y="739" width="8" height="8" rx="2" class="g"/><rect x="504" y="739" width="8" height="8" rx="2" class="tr"/><rect x="504" y="739" width="1.3" height="8" rx="0.6" class="g"/><rect x="514" y="739" width="8" height="8" rx="2" class="tr"/><rect x="524" y="739" width="8" height="8" rx="2" class="tr"/><rect x="534" y="739" width="8" height="8" rx="2" class="tr"/><rect x="544" y="739" width="8" height="8" rx="2" class="tr"/><rect x="554" y="739" width="8" height="8" rx="2" class="tr"/><rect x="564" y="739" width="8" height="8" rx="2" class="tr"/>
-<text x="584" y="741" font-size="12.5" font-weight="700">9.6 s<tspan class="m" font-weight="400" font-size="11"> / 30.4 s</tspan></text>
-<text x="584" y="755" font-size="11" font-weight="700" class="gt">3.2× faster</text>
-<rect x="740" y="739" width="8" height="8" rx="2" class="w"/><rect x="750" y="739" width="8" height="8" rx="2" class="w"/><rect x="760" y="739" width="8" height="8" rx="2" class="w"/><rect x="770" y="739" width="8" height="8" rx="2" class="w"/><rect x="780" y="739" width="8" height="8" rx="2" class="w"/><rect x="790" y="739" width="8" height="8" rx="2" class="w"/><rect x="800" y="739" width="8" height="8" rx="2" class="w"/><rect x="810" y="739" width="8" height="8" rx="2" class="w"/><rect x="820" y="739" width="8" height="8" rx="2" class="w"/><rect x="830" y="739" width="8" height="8" rx="2" class="w"/><rect x="840" y="739" width="1.4" height="8" rx="0.7" class="w"/>
-<text x="858" y="741" font-size="12.5" font-weight="700">78 MB<tspan class="m" font-weight="400" font-size="11"> / 23 MB</tspan></text>
-<text x="858" y="755" font-size="11" font-weight="700" class="wt">3.4× more (+239%)</text>
+<rect x="474" y="739" width="8" height="8" rx="2" class="g"/><rect x="484" y="739" width="8" height="8" rx="2" class="g"/><rect x="494" y="739" width="8" height="8" rx="2" class="g"/><rect x="504" y="739" width="8" height="8" rx="2" class="tr"/><rect x="504" y="739" width="1.7" height="8" rx="0.8" class="g"/><rect x="514" y="739" width="8" height="8" rx="2" class="tr"/><rect x="524" y="739" width="8" height="8" rx="2" class="tr"/><rect x="534" y="739" width="8" height="8" rx="2" class="tr"/><rect x="544" y="739" width="8" height="8" rx="2" class="tr"/><rect x="554" y="739" width="8" height="8" rx="2" class="tr"/><rect x="564" y="739" width="8" height="8" rx="2" class="tr"/>
+<text x="584" y="741" font-size="12.5" font-weight="700">9.8 s<tspan class="m" font-weight="400" font-size="11"> / 30.4 s</tspan></text>
+<text x="584" y="755" font-size="11" font-weight="700" class="gt">3.1× faster</text>
+<rect x="740" y="739" width="8" height="8" rx="2" class="w"/><rect x="750" y="739" width="8" height="8" rx="2" class="w"/><rect x="760" y="739" width="8" height="8" rx="2" class="w"/><rect x="770" y="739" width="8" height="8" rx="2" class="w"/><rect x="780" y="739" width="8" height="8" rx="2" class="w"/><rect x="790" y="739" width="8" height="8" rx="2" class="w"/><rect x="800" y="739" width="8" height="8" rx="2" class="w"/><rect x="810" y="739" width="4.5" height="8" rx="2" class="w"/>
+<text x="858" y="741" font-size="12.5" font-weight="700">58 MB<tspan class="m" font-weight="400" font-size="11"> / 23 MB</tspan></text>
+<text x="858" y="755" font-size="11" font-weight="700" class="wt">2.5× more (+152%)</text>
 
 </svg>
