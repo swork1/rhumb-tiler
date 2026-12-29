@@ -2,30 +2,20 @@
 namespace build
 
 /// The center of mass of all rings together, where holes count against the rest. `rings` are closed.
-fn middle(rings: Vec<repair.Ring>) -> geo.WorldPoint {
+fn middle(rings: Vec<repair.Ring>, grid: geo.Grid) -> geo.WorldPoint {
     let x: f64 = 0.0
     let y: f64 = 0.0
     let total: f64 = 0.0
-    let around: Option<geo.Box> = .None
     for ring in rings {
         if ring.points.len() == 0 { continue }
-        geo.widen(mut around, ring.points.view_of())
         let area: f64 = repair.area([ring.clone()])
-        let at: geo.WorldPoint = ring_middle(ring.points.view_of())
+        let at: geo.WorldPoint = ring_middle(ring.points.view_of(), grid)
         x += at.x.to_f64() * area
         y += at.y.to_f64() * area
         total = unsigned(total + area)
     }
     if total == 0.0 { return geo.WorldPoint { x: 0, y: 0 } }
-    let .Some(box) = around else { return geo.WorldPoint { x: 0, y: 0 } }
-    let allowed: geo.Box = box
-    allowed.add(geo.WorldPoint { x: 0, y: 0 })
-    let cx: f64 = x / total
-    let cy: f64 = y / total
-    if !in_box(cx, cy, allowed) {
-        return geo.WorldPoint { x: box.min.x / 2 + box.max.x / 2, y: box.min.y / 2 + box.max.y / 2 }
-    }
-    geo.WorldPoint { x: cx.to_i64(), y: cy.to_i64() }
+    within_limit(x / total, y / total, grid, geo.WorldPoint { x: 0, y: 0 })
 }
 
 /// Tippecanoe adds up areas in an unsigned 64-bit number. That drops fractions, and wraps around below 0, which
@@ -40,10 +30,10 @@ const HALF: f64 = 9223372036854775808.0
 
 /// The center of mass of a closed ring, or the average of its points if it has no area. Measuring from
 /// that average keeps the products small.
-priv fn ring_middle(points: [geo.WorldPoint]) -> geo.WorldPoint { center_of_mass(points, average_of(points)) }
+priv fn ring_middle(points: [geo.WorldPoint], grid: geo.Grid) -> geo.WorldPoint { center_of_mass(points, average_of(points), grid) }
 
 /// The same with this average.
-fn center_of_mass(points: [geo.WorldPoint], average: geo.WorldPoint) -> geo.WorldPoint {
+fn center_of_mass(points: [geo.WorldPoint], average: geo.WorldPoint, grid: geo.Grid) -> geo.WorldPoint {
     let x: f64 = 0.0
     let y: f64 = 0.0
     let twice_area: f64 = 0.0
@@ -59,20 +49,18 @@ fn center_of_mass(points: [geo.WorldPoint], average: geo.WorldPoint) -> geo.Worl
     }
     if twice_area == 0.0 { return average }
     let factor: f64 = 1.0 / (6.0 * (twice_area * 0.5))
-    let cx: f64 = average.x.to_f64() + factor * x
-    let cy: f64 = average.y.to_f64() + factor * y
-    if !in_box(cx, cy, geo.Box.around(points)) { return average }
-    geo.WorldPoint { x: cx.to_i64(), y: cy.to_i64() }
+    within_limit(average.x.to_f64() + factor * x, average.y.to_f64() + factor * y, grid, average)
 }
 
-/// Whether `(cx, cy)` is finite and within one unit of `box`, allowing for rounding.
-priv fn in_box(cx: f64, cy: f64, box: geo.Box) -> bool {
-    cx.is_finite()
-        && cy.is_finite()
-        && cx >= box.min.x.to_f64() - 1.0
-        && cx <= box.max.x.to_f64() + 1.0
-        && cy >= box.min.y.to_f64() - 1.0
-        && cy <= box.max.y.to_f64() + 1.0
+/// `(cx, cy)` as a grid-unit point, or `fallback` if either coordinate is not finite or too large for
+/// `Grid.from_units`. `Grid.from_units` multiplies by `grid.unit()` (`2^shift`), so staying strictly below
+/// `2^63 / unit` keeps both `.to_i64()` and the multiplication inside `i64`.
+priv fn within_limit(cx: f64, cy: f64, grid: geo.Grid, fallback: geo.WorldPoint) -> geo.WorldPoint {
+    let limit: f64 = HALF / grid.unit().to_f64()
+    if cx > -limit && cx < limit && cy > -limit && cy < limit {
+        return geo.WorldPoint { x: cx.to_i64(), y: cy.to_i64() }
+    }
+    fallback
 }
 
 /// What is left of a coordinate where Tippecanoe keeps it, which only has that much room.
