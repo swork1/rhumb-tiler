@@ -14,8 +14,7 @@ Lock {
       name: "rhumb_tile"
       url: "https://github.com/swork1/rhumb-tile"
       version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "4e040b56f689d5e78972b39eb9a33620425b8c9c"
+      commit: "e4aff1c393228c6b90f3ba949b2e2a9f2ff08c8b"
       hash: "blake3:05028f555fdc00e44479effbcfc61e024ed8486cbdc6c833682498e2de590400"
       path: "reader"
     }
@@ -23,11 +22,11 @@ Lock {
       name: "rhumb_tile_writer"
       url: "https://github.com/swork1/rhumb-tile"
       version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "4e040b56f689d5e78972b39eb9a33620425b8c9c"
-      hash: "blake3:c5cafe889a870dee11887815d4635b9fda3e77555f3e68c833531ac3dfe7b17d"
+      commit: "e4aff1c393228c6b90f3ba949b2e2a9f2ff08c8b"
+      hash: "blake3:4bd864558825b7984ed2443d144b65d9bea19204dc6dd6e97bc57bc2e3c37ac6"
       path: "writer"
       deps: ["rhumb_tile"]
+      caps: [.Scheduler]
     }
   ]
 }
