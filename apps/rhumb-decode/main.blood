@@ -25,7 +25,7 @@ fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio, std.tasks.
     if tileset.kind_of(o.file)? is .Some(kind) {
         let reader = tileset.Reader.open(o.file, kind)?
         defer tileset.Reader.close(move reader)
-        if o.tile is .Some(at) { decode_one(o, mut p, mut reader, at)? } else { decode_all(o, mut p, mut reader)? }
+        if o.tile is .Some(at) { decode_one(o, mut p, mut reader, at)? } else { decode_all(o, mut p, mut reader, kind)? }
     } else {
         let at: geo.TileId = o.tile ?? fail command.usage("Must specify zoom/x/y to decode a single pbf file")
         p.push_tile(o, at, single_tile(o.file)?)?
@@ -65,14 +65,13 @@ priv fn decode_one(o: Options, mut p: Printer, mut reader: tileset.Reader, wante
 }
 
 /// Writes every tile between the lowest and highest zoom, after the metadata.
-priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
-    let metadata: tileset.Metadata = reader.metadata()?
-    for note in metadata.notes { std.sys.Stdio.eprintln("${o.file.to_str_lossy()}: $note") }
-    match o.shape {
-        .Nested => push_metadata(mut p.text, metadata.rows, o.hidden_rows),
-        .Stats => p.text.push_str("[\n"),
-        .Lines => {}
+priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader, kind: tileset.Kind) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
+    if o.shape == .Nested || kind != .Mbtiles {
+        let metadata: tileset.Metadata = reader.metadata()?
+        for note in metadata.notes { std.sys.Stdio.eprintln("${o.file.to_str_lossy()}: $note") }
+        if o.shape == .Nested { push_metadata(mut p.text, metadata.rows, o.hidden_rows) }
     }
+    if o.shape == .Stats { p.text.push_str("[\n") }
     let crew = Crew.new(o)
     let tiles: Vec<(geo.TileId, Vec<u8>)> = []
     let bytes: u64 = 0
