@@ -37,6 +37,13 @@ pub struct JoinedTile {
     layers: Vec<mvt.Layer>,
 }
 
+/// A tile that was put together.
+pub struct Made {
+    pub bytes: std.bytes.Bytes,
+    /// Whether that is just what the only version of it had, packed with gzip.
+    pub unchanged: bool,
+}
+
 pub fn Joiner.new(o: Options, move chosen: Option<filter.Filter>, move table: Table) -> Joiner {
     Joiner {
         layer_rules: o.layers.clone(),
@@ -69,13 +76,15 @@ pub fn Joined.add_all(mut a: Joined, more: Joined, room: u64) {
 }
 
 /// Puts one tile together from all its versions. Nothing if no features are left.
-pub fn Joiner.join(j: Joiner, stack: Stack, answers: Answers, mut done: Joined) -> Option<std.bytes.Bytes> fails { command.Stop } {
+pub fn Joiner.join(j: Joiner, stack: Stack, answers: Answers, mut done: Joined) -> Option<Made> fails { command.Stop } {
     let name: str = "${stack.at.z}/${stack.at.x}/${stack.at.y}"
     let tile = JoinedTile { at: stack.at, places: [], layers: [] }
+    let before: Vec<u8> = []
     for data in stack.tiles {
         if mvt.is_packed(data.view_of()) {
             let unpacked: Vec<u8> = mvt.unpack(data.view_of()) catch { mvt.Damaged {} => fail command.Stop { status: command.BAD_GZIP, message: "Couldn't unpack tile $name" } }
             j.add_layers(mut tile, unpacked.view_of(), answers, mut done)?
+            if stack.tiles.len() == 1 && std.bytes.starts_with(data.view_of(), [0x1f, 0x8b]) { before = move unpacked }
         } else {
             j.add_layers(mut tile, data.view_of(), answers, mut done)?
         }
@@ -84,7 +93,9 @@ pub fn Joiner.join(j: Joiner, stack: Stack, answers: Answers, mut done: Joined) 
     for i in 0..tile.layers.len() {
         if tile.layers[i].len() > 0 { mvt.push_layer(mut out, tile.layers[i], done.layers[tile.places[i]].names) }
     }
-    if out.is_empty() { .None } else { .Some(out) }
+    if out.is_empty() { return .None }
+    let unchanged: bool = out.view_of() == before.view_of()
+    .Some(Made { bytes: move out, unchanged })
 }
 
 /// Adds everything in an unpacked tile.

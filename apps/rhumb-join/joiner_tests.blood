@@ -25,7 +25,8 @@ fn joiner_of(args: [str], table: Table) -> Joiner fails { command.Stop } {
 
 /// One tile from these, without a database.
 fn joined(j: Joiner, mut done: Joined, tiles: [Vec<u8>]) -> Option<std.bytes.Bytes> fails { command.Stop } {
-    j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.to_vec() }, Answers {}, mut done)?
+    let made: Option<Made> = j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.to_vec() }, Answers {}, mut done)?
+    if made is .Some(m) { .Some(m.bytes) } else { .None }
 }
 
 test "layers with the same name become one with the finer grid" {
@@ -70,4 +71,21 @@ test "damaged tiles stop" {
     let done = Joined {}
     let tile: Vec<u8> = tile_with("a", 10, 3, "x")
     assert (try joined(j, mut done, [tile[0..tile.len() - 2].to_vec()])) is .Err(_)
+}
+
+test "a tile is unchanged only if it is all there is and nothing about it is new" {
+    let plain: Vec<u8> = tile_with("a", 10, 3, "x")
+    let packed: Vec<u8> = std.compress.gzip.compress(plain)
+    let cases: [([str], Vec<Vec<u8>>, bool); 5] = [
+        ([], [packed.clone()], true),
+        ([], [plain.clone()], false),
+        ([], [packed.clone(), packed.clone()], false),
+        (["-X"], [packed.clone()], false),
+        (["-R", "a:b"], [packed.clone()], false),
+    ]
+    for (args, tiles, unchanged) in cases {
+        let done = Joined {}
+        let .Some(made) = joiner_of(args, Table.new())?.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.clone() }, Answers {}, mut done)? else { fail command.unsupported("nothing is") }
+        assert made.unchanged == unchanged
+    }
 }
