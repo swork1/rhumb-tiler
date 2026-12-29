@@ -7,6 +7,24 @@ fn label_ring(points: [(i64, i64)]) -> repair.Ring {
     repair.Ring { points: ring, outer: true }
 }
 
+/// A closed ring projected from `(lon, lat)` degrees and shifted relative to `corner`.
+fn projected_ring(points: [(f64, f64)], corner: geo.WorldPoint) -> repair.Ring {
+    let ring: Vec<geo.WorldPoint> = []
+    for p in points {
+        let w: geo.WorldPoint = geo.project(p.0, p.1)
+        ring.push(geo.WorldPoint { x: w.x - corner.x, y: w.y - corner.y })
+    }
+    ring.push(ring[0])
+    repair.Ring { points: ring, outer: true }
+}
+
+/// A closed ring projected from `(lon, lat)` degrees into `grid` units.
+fn grid_ring(points: [(f64, f64)], grid: geo.Grid) -> repair.Ring {
+    let ring: Vec<geo.WorldPoint> = [grid.to_units(geo.project(p.0, p.1)) for p in points]
+    ring.push(ring[0])
+    repair.Ring { points: ring, outer: true }
+}
+
 /// Where the label of a polygon with these rings goes.
 fn label_spot(rings: Vec<repair.Ring>) -> (i64, i64) {
     let grid: geo.Grid = Features.new(AttributeRules.new(), .Degrees, 20).grid
@@ -36,6 +54,29 @@ test "a polygon without any area has no place for a label" {
     assert label_key([label_ring([(0, 0), (1000, 0)])], geo.Grid.standard(5)) == 0
 }
 
+/// Plain every-row label search for comparing against `LabelShape.labels_in`.
+fn plain_labels_in(s: LabelShape, tile: geo.TileId, center: geo.WorldPoint) -> Vec<geo.WorldPoint> {
+    let inside: geo.Box = s.around() ?? return []
+    let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
+    let size: f64 = (geo.TILE_SPAN >> tile.z.to_i64()).to_f64()
+    let step: i64 = (spacing_at(tile.z) * size).to_i64()
+    let x: i64 = center.x - corner.x
+    let y: i64 = center.y - corner.y
+    let out: Vec<geo.WorldPoint> = []
+    for column in (inside.min.x - x) / step..=(inside.max.x - x) / step {
+        let lower: i64 = if column & 1 == 1 { step / 2 } else { 0 }
+        for row in (inside.min.y - y) / step - 1..=(inside.max.y - y) / step {
+            let at = geo.WorldPoint { x: x + column * step, y: y + row * step + lower }
+            if at.x < inside.min.x || at.x > inside.max.x || at.y < inside.min.y || at.y > inside.max.y { continue }
+            if (column == 0 && row == 0) || s.room(at) > size / 100.0 {
+                out.push(at)
+                break
+            }
+        }
+    }
+    out
+}
+
 test "labels repeat over a big polygon, but not in a small one" {
     let tile = geo.TileId { z: 1, x: 0, y: 0 }
     let half: i64 = geo.TILE_SPAN / 2
@@ -45,4 +86,65 @@ test "labels repeat over a big polygon, but not in a small one" {
     // Steps are 0.3 tiles wide, so that columns are at 0.2, 0.5 and 0.8.
     assert big.labels_in(tile, center).len() == 3
     assert small.labels_in(tile, center) == [center]
+}
+
+test "an unclipped polygon keeps labels outside the tile" {
+    let tile = geo.TileId { z: 8, x: 128, y: 128 }
+    let grid: geo.Grid = geo.Grid.standard(8)
+    let reach: i64 = grid.reach(tile.z)
+    let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
+    let bounds: geo.Box = box_from_corner(tile).grown(reach)
+    let outer_coords: [(f64, f64)] = [(-6.0, 5.0), (6.0, 5.0), (6.0, -5.0), (-6.0, -5.0)]
+    let hole_coords: [(f64, f64)] = [(-5.0, 4.0), (-5.0, -4.0), (5.0, -4.0), (5.0, 4.2)]
+    let world_rings: Vec<repair.Ring> = [
+        grid_ring(outer_coords, grid),
+        grid_ring(hole_coords, grid),
+    ]
+    let center: geo.WorldPoint = grid.curve.position(label_key(world_rings, grid))
+    let shape = LabelShape.new([
+        projected_ring(outer_coords, corner),
+        projected_ring(hole_coords, corner),
+    ])
+    let labels: Vec<geo.WorldPoint> = shape.labels_in(tile, center)
+    assert labels == plain_labels_in(shape, tile, center)
+    assert labels.len() > 0
+    let outside: bool = false
+    for at in labels { if !bounds.reaches(at) { outside = true } }
+    assert outside
+}
+
+test "edge-crossing label search matches plain row search across shapes" {
+    let tile = geo.TileId { z: 6, x: 32, y: 32 }
+    let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
+    let size: i64 = geo.TILE_SPAN >> tile.z.to_i64()
+
+    // 1. Polygon with a hole, tested with centers inside the polygon and inside the hole (outside the polygon).
+    let holed = LabelShape.new([
+        label_ring([(0, 0), (size * 8, 0), (size * 8, size * 8), (0, size * 8)]),
+        label_ring([(size * 2, size * 2), (size * 2, size * 6), (size * 6, size * 6), (size * 6, size * 2)]),
+    ])
+    let in_ring = geo.WorldPoint { x: corner.x + size, y: corner.y + size }
+    let in_hole = geo.WorldPoint { x: corner.x + size * 4, y: corner.y + size * 4 }
+    let on_edge = geo.WorldPoint { x: corner.x + size * 2, y: corner.y + size * 4 }
+    assert holed.labels_in(tile, in_ring) == plain_labels_in(holed, tile, in_ring)
+    assert holed.labels_in(tile, in_hole) == plain_labels_in(holed, tile, in_hole)
+    assert holed.labels_in(tile, on_edge) == plain_labels_in(holed, tile, on_edge)
+
+    // 2. Comb with several horizontal teeth in the same columns, including a thin first tooth that cannot fit a label.
+    let thin: i64 = size / 200
+    let comb = LabelShape.new([label_ring([
+        (0, 0), (size * 8, 0), (size * 8, thin), (size, thin),
+        (size, size * 2), (size * 8, size * 2), (size * 8, size * 3), (size, size * 3),
+        (size, size * 5), (size * 8, size * 5), (size * 8, size * 6), (size, size * 6),
+        (size, size * 8), (size * 8, size * 8), (size * 8, size * 9), (0, size * 9),
+    ])])
+    let comb_center = geo.WorldPoint { x: corner.x + size * 4, y: corner.y + size * 4 }
+    assert comb.labels_in(tile, comb_center) == plain_labels_in(comb, tile, comb_center)
+
+    // 3. Polygon with slanted edges (like big.json).
+    let slanted_coords: [(f64, f64)] = [(-60.0, -40.0), (50.0, -35.0), (70.0, 45.0), (0.0, 60.0)]
+    let grid: geo.Grid = geo.Grid.standard(6)
+    let slanted_center: geo.WorldPoint = grid.curve.position(label_key([grid_ring(slanted_coords, grid)], grid))
+    let slanted = LabelShape.new([projected_ring(slanted_coords, corner)])
+    assert slanted.labels_in(tile, slanted_center) == plain_labels_in(slanted, tile, slanted_center)
 }
