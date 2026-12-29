@@ -2,13 +2,13 @@
 Package {
     name: "rhumb-decode"
     entry: "rhumb_decode.main"
-    caps: [.Clock, .Env, .Fs, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
     deps: [
         Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "geo", caps: [] },
         Dep { name: "geojson", caps: [] },
         Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
         Dep { name: "mvt", caps: [] },
-        Dep { name: "tileset", caps: [.Clock, .Env, .Fs, .Stdio] },
+        Dep { name: "tileset", caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio] },
     ]
 }

@@ -1,13 +1,14 @@
 /// `rhumb.write`: writes Rhumb Tile maps.
 Package {
     name: "rhumb.write"
-    caps: [.Fs]
+    caps: [.Fs, .Scheduler]
     deps: [
         Dep { name: "geo", caps: [] },
         Dep { name: "rhumb", caps: [] },
-        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", tag: "v0.1.0", path: "reader" }, caps: [] },
-        Dep { name: "rhumb_tile_writer", source: .Git { url: "https://github.com/swork1/rhumb-tile", tag: "v0.1.0", path: "writer" }, caps: [] },
+        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "e4aff1c393228c6b90f3ba949b2e2a9f2ff08c8b", path: "reader" }, caps: [] },
+        Dep { name: "rhumb_tile_writer", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "e4aff1c393228c6b90f3ba949b2e2a9f2ff08c8b", path: "writer" }, caps: [.Scheduler] },
         Dep { name: "spool", caps: [.Fs] },
     ]
+    test_caps: [.Scheduler]
     test_deps: [Dep { name: "mvt", caps: [] }]
 }

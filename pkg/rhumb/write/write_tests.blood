@@ -14,7 +14,7 @@ fn tile_at(x: i32) -> Vec<u8> {
 const ABOUT: rhumb.About = rhumb.About { min_zoom: 0, max_zoom: 1, bounds: rhumb_tile.Bounds { west: -1.0, south: -2.0, east: 3.0, north: 4.0 }, center: rhumb_tile.Center { lon: 1.0, lat: 2.0, zoom: 0.0 }, name: .None, credit: .None }
 
 /// Writes some tiles, and finishes the map or not.
-fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError, rhumb.Unfit } {
+fn write_some(finish: bool) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, rhumb.Unfit } {
     let w = Writer.create("/m.rhumb", rhumb.Details {})?
     defer Writer.close(move w)
     w.add_tile(geo.TileId { z: 1, x: 1, y: 1 }, tile_at(3).view_of())?
@@ -26,7 +26,7 @@ fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError, rhumb.
 }
 
 test "every tile comes back from the map" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         write_some(true)?
         let file: Vec<u8> = std.sys.Fs.read("/m.rhumb")?
         let map = rhumb_tile.Map.open(move file)?
@@ -43,14 +43,14 @@ test "every tile comes back from the map" {
 }
 
 test "there is no map until it is finished" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         write_some(false)?
         assert !std.sys.Fs.exists("/m.rhumb")?
     }
 }
 
 test "a tile that does not fit is named" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         let w = Writer.create("/m.rhumb", rhumb.Details {})?
         defer Writer.close(move w)
         w.add_tile(geo.TileId { z: 1, x: 0, y: 1 }, [9])?
@@ -64,4 +64,57 @@ test "a tile that does not fit is named" {
         }
         assert said == "1/0/1 it is damaged"
     }
+}
+
+/// A tile with a point and a few attributes, one of them in a language.
+fn rich_tile(i: u64) -> Vec<u8> {
+    let layer = mvt.Layer.new("roads", 4096)
+    layer.start_feature(.Some(i), .Point)
+    let keys: Vec<str> = ["kind", "name", "name:de"]
+    let values: Vec<str> = ["road", "Road $i", "Straße $i"]
+    for k in 0..keys.len() {
+        let value = std.bytes.Bytes.new()
+        mvt.push_value(mut value, .String(values[k].clone()))
+        layer.add_property(k, value.view_of())
+    }
+    layer.start_part()
+    layer.add_point(geo.TilePoint { x: (i % 4096).to_i32(), y: (i / 4096 % 4096).to_i32() })
+    let out = std.bytes.Bytes.new()
+    mvt.push_layer(mut out, layer, keys)
+    out.into_vec()
+}
+
+/// Writes a map of `tiles` with `details`, and gives its bytes.
+fn map_bytes(details: rhumb.Details, tiles: [(geo.TileId, Vec<u8>)]) -> Vec<u8> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, rhumb.Unfit } {
+    let w = Writer.create("/m.rhumb", details)?
+    defer Writer.close(move w)
+    for (at, data) in tiles { w.add_tile(at, data.view_of())? }
+    w.finish(rhumb.About { min_zoom: 0, max_zoom: 5, bounds: rhumb_tile.Bounds { west: -1.0, south: -2.0, east: 3.0, north: 4.0 }, center: rhumb_tile.Center { lon: 1.0, lat: 2.0, zoom: 0.0 }, name: .Some("Dots"), credit: .Some("Me") })?
+    std.sys.Fs.read("/m.rhumb")?
+}
+
+test "a map comes out the same on one core and on all" {
+    let tiles: Vec<(geo.TileId, Vec<u8>)> = []
+    let i: u64 = 0
+    for z in 0..6 {
+        for x in 0..1 << z {
+            for y in 0..1 << z {
+                tiles.push((geo.TileId { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() }, rich_tile(i)))
+                i += 1
+            }
+        }
+    }
+    let details = rhumb.Details { later: ["name:de"], languages: ["de"], ..rhumb.Details {} }
+    let one: Vec<u8> = provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } { map_bytes(details, tiles.view_of())? }
+    let all: Vec<u8> = provide { std.sys.MemFs, std.tasks.PoolTasks } { map_bytes(details, tiles.view_of())? }
+    assert one.len() > 20_000
+    assert one == all
+}
+
+test "an empty map comes out the same on one core and on all" {
+    let tiles: Vec<(geo.TileId, Vec<u8>)> = []
+    let one: Vec<u8> = provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } { map_bytes(rhumb.Details {}, tiles.view_of())? }
+    let all: Vec<u8> = provide { std.sys.MemFs, std.tasks.PoolTasks } { map_bytes(rhumb.Details {}, tiles.view_of())? }
+    assert one.len() > 40
+    assert one == all
 }

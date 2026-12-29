@@ -24,7 +24,7 @@ fn sample_rows() -> Vec<mbtiles.Entry> {
 }
 
 /// Writes `tiles` and `sample_rows()` to `output`, then closes the writer.
-fn write_tileset(output: Output, tiles: [(geo.TileId, Vec<u8>)]) needs { std.sys.Fs, std.sys.Stdio } fails { command.Stop } {
+fn write_tileset(output: Output, tiles: [(geo.TileId, Vec<u8>)]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let w = Writer.create(output, false)?
     errdefer Writer.give_up(move w)
     for (id, data) in tiles { w.add_tile(id, data.clone())? }
@@ -40,7 +40,7 @@ fn row_value(rows: [mbtiles.Entry], name: str) -> Option<str> {
 }
 
 test "every format writes tiles, is recognized by kind_of, and reads back" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.Tasks.Deterministic } {
         let a = geo.TileId { z: 0, x: 0, y: 0 }
         let b = geo.TileId { z: 1, x: 0, y: 1 }
         let missing = geo.TileId { z: 1, x: 1, y: 0 }

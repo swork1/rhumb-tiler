@@ -14,7 +14,7 @@ fn tile_at(x: i32) -> Vec<u8> {
 }
 
 /// Makes `/m.rhumb`. It has nothing at zoom 1.
-fn make() needs { std.sys.Fs } fails { std.sys.IoError, rhumb.Unfit } {
+fn make() needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, rhumb.Unfit } {
     let w = rhumb.write.Writer.create("/m.rhumb", rhumb.Details {})?
     defer rhumb.write.Writer.close(move w)
     for i in 0..TILES.len() {
@@ -25,7 +25,7 @@ fn make() needs { std.sys.Fs } fails { std.sys.IoError, rhumb.Unfit } {
 }
 
 test "every tile comes back as it was, in order, and no others" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         make()?
         let r = Reader.open("/m.rhumb")?
         defer Reader.close(move r)
@@ -42,7 +42,7 @@ test "every tile comes back as it was, in order, and no others" {
 }
 
 test "a file that breaks off, or is of another draft, is refused" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         make()?
         let file: Vec<u8> = std.sys.Fs.read("/m.rhumb")?
         let refusals: Vec<str> = []
@@ -94,7 +94,7 @@ fn attributes_of(tile: [u8]) -> Vec<str> fails { mvt.Damaged } {
 }
 
 test "attributes that load later come back after the others, and those of languages last" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         let at = geo.TileId { z: 0, x: 0, y: 0 }
         let w = rhumb.write.Writer.create("/m.rhumb", rhumb.Details { later: ["b"], languages: ["de", "fr"], ..rhumb.Details {} })?
         defer rhumb.write.Writer.close(move w)

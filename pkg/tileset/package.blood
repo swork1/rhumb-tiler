@@ -1,7 +1,7 @@
 /// `tileset`: reads and writes tilesets of every kind: MBTiles, PMTiles, folders, and Rhumb Tile maps.
 Package {
     name: "tileset"
-    caps: [.Clock, .Env, .Fs, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
     deps: [
         Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "folder", caps: [.Fs] },
@@ -13,8 +13,8 @@ Package {
         Dep { name: "pmtiles.write", caps: [.Fs] },
         Dep { name: "rhumb", caps: [] },
         Dep { name: "rhumb.read", caps: [.Fs] },
-        Dep { name: "rhumb.write", caps: [.Fs] },
-        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", tag: "v0.1.0", path: "reader" }, caps: [] },
+        Dep { name: "rhumb.write", caps: [.Fs, .Scheduler] },
+        Dep { name: "rhumb_tile", source: .Git { url: "https://github.com/swork1/rhumb-tile", rev: "e4aff1c393228c6b90f3ba949b2e2a9f2ff08c8b", path: "reader" }, caps: [] },
         Dep { name: "summary", caps: [] },
     ]
 }
