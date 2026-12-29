@@ -225,12 +225,12 @@ fn Lines.save(mut l: Lines, rank: u32) {
     }
 }
 
-/// Draws the feature at `rank` in `tile` together with `others`. Returns where the lines are packed, or
-/// nothing if simplifying leaves none.
-fn Lines.merge(mut l: Lines, tile: geo.TileId, rank: u32, others: Vec<u32>, edges: EdgeNodes, features: Features) -> Option<u64> {
-    let lines: Vec<repair.Ring> = l.raw.find(tile_key(tile), rank)
+/// Draws the feature at `rank` in `tile` together with `others`, reading them from `raw`. Returns where the
+/// lines are packed, or nothing if simplifying leaves none.
+fn Lines.merge(mut l: Lines, raw: RawShapes, tile: geo.TileId, rank: u32, others: Vec<u32>, edges: EdgeNodes, features: Features) -> Option<u64> {
+    let lines: Vec<repair.Ring> = raw.find(tile_key(tile), rank)
     for other in others {
-        let more: Vec<repair.Ring> = l.raw.find(tile_key(tile), other)
+        let more: Vec<repair.Ring> = raw.find(tile_key(tile), other)
         if more.any({ r => l.goes_anywhere(r.points.view_of(), tile) }) { lines.append_move(more) }
     }
     if features.style.keeps_nodes && !l.stairs && l.tolerance is .Some(t) {

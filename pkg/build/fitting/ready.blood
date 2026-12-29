@@ -30,6 +30,7 @@ fn ZoomFit.get_ready(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feature
         for run in first..tiles.done { count += tiles.placements.runs[run].count.to_u64() }
     }
     tiles.done = done
+    if turns.len() <= 1 { return }
     let (after, room, compress): (Squeeze, Room, bool) = (f.after, f.room(), f.limits.compress)
     let made: Vec<Option<Ready>> = std.tasks.par_map_dynamic(turns.view_of(), 1, { run => tiles.draw_ahead(run, features, after, room).map({ move tile => ready(move tile, features, compress) }) })
     let drawn: Vec<Tile> = []

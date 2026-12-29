@@ -122,16 +122,30 @@ fn Polygons.draw_all(mut p: Polygons, parts: Vec<Part>, features: Features, mut 
     let from: u64 = 0
     while from < parts.len() {
         let some: [Part] = parts.view_of()[from..std.num.min(from + DRAWN_AT_ONCE, parts.len())]
-        let drawn: Vec<Option<Vec<Vec<geo.TilePoint>>>> = p.rings_of_all(some, features)
+        let drawn: Vec<Option<Vec<Vec<geo.TilePoint>>>> = p.rings_of_all(some, p.edges, features)
         for i in 0..some.len() { p.add(some[i], p.pack(some[i], drawn[i]), mut out) }
         from += some.len()
     }
 }
 
+/// Draws `parts` on all cores using `edges`, packing into `packed` after `p.packed`, and adds a placement for each.
+fn Polygons.draw_into(p: Polygons, parts: Vec<Part>, edges: EdgeNodes, features: Features, mut packed: Drawings, mut out: Vec<Placement>) needs { std.tasks.Tasks } {
+    let base: u64 = p.packed.end()
+    let from: u64 = 0
+    while from < parts.len() {
+        let some: [Part] = parts.view_of()[from..std.num.min(from + DRAWN_AT_ONCE, parts.len())]
+        let drawn: Vec<Option<Vec<Vec<geo.TilePoint>>>> = p.rings_of_all(some, edges, features)
+        for i in 0..some.len() {
+            if pack_polygon(mut packed, base, some[i], drawn[i]) is .Some(placed) { out.push(placed) }
+        }
+        from += some.len()
+    }
+}
+
 /// What `drawn_rings` returns for each of `parts`.
-fn Polygons.rings_of_all(p: Polygons, parts: [Part], features: Features) -> Vec<Option<Vec<Vec<geo.TilePoint>>>> needs { std.tasks.Tasks } {
-    if parts.len() == 1 || std.tasks.Tasks.width() == 1 { return [p.drawn_rings(part, features) for part in parts] }
-    std.tasks.par_map_dynamic(parts, 4, { part => p.drawn_rings(part, features) })
+fn Polygons.rings_of_all(p: Polygons, parts: [Part], edges: EdgeNodes, features: Features) -> Vec<Option<Vec<Vec<geo.TilePoint>>>> needs { std.tasks.Tasks } {
+    if parts.len() == 1 || std.tasks.Tasks.width() == 1 { return [p.drawn_rings(part, edges, features) for part in parts] }
+    std.tasks.par_map_dynamic(parts, 4, { part => p.drawn_rings(part, edges, features) })
 }
 
 /// Adds the placement of a part, or notes that its tile draws nothing of it.
@@ -229,17 +243,17 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
 /// Simplifies, rounds and repairs a part, and packs what is left to draw, if anything. If tiles merge
 /// features that are the same, one with nothing left gets a placement too, as for lines.
 fn Polygons.drawn(mut p: Polygons, part: Part, features: Features) -> Option<Placement> {
-    p.pack(part, p.drawn_rings(part, features))
+    p.pack(part, p.drawn_rings(part, p.edges, features))
 }
 
 /// The same without packing it, which other cores can do at the same time.
-fn Polygons.drawn_rings(p: Polygons, part: Part, features: Features) -> Option<Vec<Vec<geo.TilePoint>>> {
+fn Polygons.drawn_rings(p: Polygons, part: Part, edges: EdgeNodes, features: Features) -> Option<Vec<Vec<geo.TilePoint>>> {
     if p.whole { return p.drawn_whole(part, features.style.arrangement.merges) }
     let unit: f64 = unit_at(p.z, p.drawn_detail)
     let changed: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { [] }
     let whole: [repair.Ring] = if p.stairs { changed.view_of() } else { part.rings.view_of() }
     let area: f64 = repair.area(whole) / (unit * unit)
-    let simpler: Vec<repair.Ring> = if part.simplify { p.simplified(part, features) } else { [] }
+    let simpler: Vec<repair.Ring> = if part.simplify { p.simplified(part, edges, features) } else { [] }
     let rings: [repair.Ring] = if part.simplify { simpler.view_of() } else { whole }
     let rounded: Vec<Vec<geo.TilePoint>> = [[geo.local_point(at, p.z, p.drawn_detail) for at in ring.points] for ring in rings]
     let drawn: Vec<Vec<geo.TilePoint>> = repair.union(rounded.view_of())
@@ -274,19 +288,19 @@ const CORNER_TOLERANCE: f64 = 0.1
 
 /// The rings of a part without the points that they hardly need. Merged polygons become one first, so
 /// that no slivers are left between them.
-priv fn Polygons.simplified(p: Polygons, part: Part, features: Features) -> Vec<repair.Ring> {
+priv fn Polygons.simplified(p: Polygons, part: Part, edges: EdgeNodes, features: Features) -> Vec<repair.Ring> {
     let tolerance: f64 = p.tolerance ?? 0.0
-    if !part.merged { return p.simplified_rings(part.rings, part, features, tolerance, true) }
+    if !part.merged { return p.simplified_rings(part.rings, part, edges, features, tolerance, true) }
     let whole: Vec<repair.Ring> = repair.union_of_world(part.rings.view_of())
-    let rings: Vec<repair.Ring> = p.simplified_rings(whole, part, features, tolerance, true)
+    let rings: Vec<repair.Ring> = p.simplified_rings(whole, part, edges, features, tolerance, true)
     if !features.style.keeps_nodes { return rings }
     // Nodes between the merged polygons are not needed any more.
-    p.simplified_rings(rings, part, features, CORNER_TOLERANCE * unit_at(p.z, p.detail), false)
+    p.simplified_rings(rings, part, edges, features, CORNER_TOLERANCE * unit_at(p.z, p.detail), false)
 }
 
 /// Leaves out the points that `rings` hardly need, but keeps every tile-boundary crossing, and every
 /// node if `at_nodes`.
-fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Part, features: Features, tolerance: f64, at_nodes: bool) -> Vec<repair.Ring> {
+fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Part, edges: EdgeNodes, features: Features, tolerance: f64, at_nodes: bool) -> Vec<repair.Ring> {
     let corner: geo.WorldPoint = geo.Box.from_tile(part.tile).min
     let box: geo.Box = box_from_corner(part.tile)
     let out: Vec<repair.Ring> = Vec.with_capacity(rings.len())
@@ -301,7 +315,7 @@ fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Part, f
         if features.style.keeps_nodes {
             for i in 0..outline.points.len() {
                 let at = geo.WorldPoint { x: outline.points[i].x + corner.x, y: outline.points[i].y + corner.y }
-                let on_edge: bool = beside_edge(part.tile, at) && (!part.waits || p.edges.has(part.tile, at))
+                let on_edge: bool = beside_edge(part.tile, at) && (!part.waits || edges.has(part.tile, at))
                 if on_edge || (at_nodes && features.is_node(at)) { outline.kept[i] = true }
             }
         }
@@ -326,8 +340,13 @@ fn box_from_corner(tile: geo.TileId) -> geo.Box {
 
 /// Packs what a part draws, if anything. Returns its placement.
 fn Polygons.pack(mut p: Polygons, part: Part, drawn: Option<Vec<Vec<geo.TilePoint>>>) -> Option<Placement> {
+    pack_polygon(mut p.packed, 0, part, drawn)
+}
+
+/// Packs what a part draws into `packed`, offsetting placements by `base`. Returns its placement.
+fn pack_polygon(mut packed: Drawings, base: u64, part: Part, drawn: Option<Vec<Vec<geo.TilePoint>>>) -> Option<Placement> {
     let .Some(rings) = drawn else { return .None }
-    let at: u64 = p.packed.start(rings.len())
-    for ring in rings { p.packed.add(ring.view_of()) }
+    let at: u64 = base + packed.start(rings.len())
+    for ring in rings { packed.add(ring.view_of()) }
     .Some(Placement { tile: tile_key(part.tile), rank: part.rank, layer: part.layer, at })
 }
