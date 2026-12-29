@@ -92,3 +92,58 @@ test "a hole that comes first moves the middle to the corner of the world, as in
 fn placed_square(from: f64, to: f64) -> Vec<geo.WorldPoint> {
     repair.fixed([geo.Grid.standard(0).to_units(geo.project(p.lon, p.lat)) for p in square(from, from, to, to)], true)
 }
+
+test "a self-intersecting ring with nearly canceling lobes stays inside its bounds" {
+    let grid = geo.Grid { shift: 6, ..geo.Grid.standard(0) }
+    let base: i64 = 30000000
+    let n: i64 = 1000000
+    // Two opposite-winding triangles meeting at (base, base) with twice-areas 2*(n + 1)^2 and -2*(n + 2)*n,
+    // leaving a net twice-area of 2 (area = 1).
+    let ring = ring_of([
+        (base, base),
+        (base + 2 * (n + 1), base),
+        (base + 2 * (n + 1), base + n + 1),
+        (base, base),
+        (base - 2 * (n + 2), base),
+        (base - 2 * (n + 2), base + n),
+        (base, base),
+    ], true)
+    let box = geo.Box.around(ring.points.view_of())
+    let center = center_of_mass(ring.points.view_of(), geo.WorldPoint { x: base, y: base })
+    assert box.reaches(center)
+    let mid = middle([ring.clone()])
+    assert box.reaches(mid)
+    let _ = polygon_key([ring], grid, true)
+}
+
+test "an outer ring and hole with nearly canceling areas stay inside their bounds" {
+    let grid = geo.Grid { shift: 6, ..geo.Grid.standard(0) }
+    let n: i64 = 1000000
+    let ox: i64 = 10000000
+    let oy: i64 = 10000000
+    // Outer square of area (n + 1)^2, wound positively.
+    let outer = ring_of([
+        (ox, oy),
+        (ox + n + 1, oy),
+        (ox + n + 1, oy + n + 1),
+        (ox, oy + n + 1),
+        (ox, oy),
+    ], true)
+    let hx: i64 = 12000000
+    let hy: i64 = 12000000
+    // Offset hole rectangle of area -(n + 2) * n, leaving a net area of 1.
+    let hole = ring_of([
+        (hx, hy),
+        (hx, hy + n),
+        (hx + n + 2, hy + n),
+        (hx + n + 2, hy),
+        (hx, hy),
+    ], false)
+    let box: Option<geo.Box> = .None
+    geo.widen(mut box, outer.points.view_of())
+    geo.widen(mut box, hole.points.view_of())
+    let .Some(around) = box else { assert false; return }
+    let mid = middle([outer.clone(), hole.clone()])
+    assert around.reaches(mid)
+    let _ = polygon_key([outer, hole], grid, true)
+}

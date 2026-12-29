@@ -6,8 +6,10 @@ fn middle(rings: Vec<repair.Ring>) -> geo.WorldPoint {
     let x: f64 = 0.0
     let y: f64 = 0.0
     let total: f64 = 0.0
+    let around: Option<geo.Box> = .None
     for ring in rings {
         if ring.points.len() == 0 { continue }
+        geo.widen(mut around, ring.points.view_of())
         let area: f64 = repair.area([ring.clone()])
         let at: geo.WorldPoint = ring_middle(ring.points.view_of())
         x += at.x.to_f64() * area
@@ -15,7 +17,15 @@ fn middle(rings: Vec<repair.Ring>) -> geo.WorldPoint {
         total = unsigned(total + area)
     }
     if total == 0.0 { return geo.WorldPoint { x: 0, y: 0 } }
-    geo.WorldPoint { x: (x / total).to_i64(), y: (y / total).to_i64() }
+    let .Some(box) = around else { return geo.WorldPoint { x: 0, y: 0 } }
+    let allowed: geo.Box = box
+    allowed.add(geo.WorldPoint { x: 0, y: 0 })
+    let cx: f64 = x / total
+    let cy: f64 = y / total
+    if !in_box(cx, cy, allowed) {
+        return geo.WorldPoint { x: box.min.x / 2 + box.max.x / 2, y: box.min.y / 2 + box.max.y / 2 }
+    }
+    geo.WorldPoint { x: cx.to_i64(), y: cy.to_i64() }
 }
 
 /// Tippecanoe adds up areas in an unsigned 64-bit number. That drops fractions, and wraps around below 0, which
@@ -49,7 +59,20 @@ fn center_of_mass(points: [geo.WorldPoint], average: geo.WorldPoint) -> geo.Worl
     }
     if twice_area == 0.0 { return average }
     let factor: f64 = 1.0 / (6.0 * (twice_area * 0.5))
-    geo.WorldPoint { x: (average.x.to_f64() + factor * x).to_i64(), y: (average.y.to_f64() + factor * y).to_i64() }
+    let cx: f64 = average.x.to_f64() + factor * x
+    let cy: f64 = average.y.to_f64() + factor * y
+    if !in_box(cx, cy, geo.Box.around(points)) { return average }
+    geo.WorldPoint { x: cx.to_i64(), y: cy.to_i64() }
+}
+
+/// Whether `(cx, cy)` is finite and within one unit of `box`, allowing for rounding.
+priv fn in_box(cx: f64, cy: f64, box: geo.Box) -> bool {
+    cx.is_finite()
+        && cy.is_finite()
+        && cx >= box.min.x.to_f64() - 1.0
+        && cx <= box.max.x.to_f64() + 1.0
+        && cy >= box.min.y.to_f64() - 1.0
+        && cy <= box.max.y.to_f64() + 1.0
 }
 
 /// What is left of a coordinate where Tippecanoe keeps it, which only has that much room.
