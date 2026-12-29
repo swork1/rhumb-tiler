@@ -13,7 +13,7 @@ pub struct Features {
     keys: Vec<u64> = [],
     /// Where each feature is packed in `packed`, once sorted.
     starts: Vec<u64> = [],
-    /// Features before those in `items`, until all are sorted, and how many. A batch ends at `batch` bytes.
+    /// Features before those in `keys` and `starts`, until all are sorted, and how many. A batch ends at `batch` bytes.
     batches: Vec<Batch> = [],
     batched: u64 = 0,
     batch: u64 = BATCH,
