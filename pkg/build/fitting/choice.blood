@@ -90,12 +90,34 @@ priv struct Chooser {
     /// As in `Choice`.
     absent: Vec<u32> = [],
     hollow: u64 = 0,
+    clustered: u64 = 0,
+    spaced_out: u64 = 0,
     tally: Tally,
+    samples: Samples,
+    /// Whether the tile looked at any feature of each layer.
+    seen: Vec<bool>,
 }
 
 /// Lets features go as far as `squeeze` says. `placements` are all that `tile` would draw. What it draws
 /// in another way is packed after the rest. Once it has more than there is `room` for, no more are added.
 fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squeeze: Squeeze, room: Room, features: Features) -> Choice needs { std.tasks.Tasks } {
+    let c: Chooser = t.go_through(tile, placements, squeeze, room, features)
+    let drawn: Vec<(Placement, u32)> = []
+    c.redraw_polygons(mut t.polygons, features, mut drawn)
+    c.redraw_lines(mut t.lines, t.polygons.edges, features, mut drawn)
+    t.chosen(move c, placements, move drawn, features)
+}
+
+/// The same if nothing in the tile has to be drawn in another way, which several cores can do at the same time.
+fn ZoomTiles.choose_drawn(t: ZoomTiles, tile: u64, placements: Vec<Placement>, squeeze: Squeeze, room: Room, features: Features) -> Choice {
+    provide { std.tasks.Tasks.Deterministic } { t.chosen(t.go_through(tile, placements, squeeze, room, features), placements, [], features) }
+}
+
+/// Whether `choose_drawn` can be used: polygons can change when others go, and lines can be merged.
+fn Features.keeps_shapes(fs: Features, z: u8) -> bool { fs.polygon_points == 0 && (fs.only_points || !fs.shrink_at(z).merges()) }
+
+/// Goes through the features of a tile and finds what happens to each.
+priv fn ZoomTiles.go_through(t: ZoomTiles, tile: u64, placements: Vec<Placement>, squeeze: Squeeze, room: Room, features: Features) -> Chooser needs { std.tasks.Tasks } {
     let after: u64 = squeeze.after
     let shrink: Shrink = features.shrink_at(t.z)
     let c = Chooser {
@@ -111,18 +133,16 @@ fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squ
         densities: Densities.new(features.style.shows_density, t.z),
         sizes: Vec.filled(features.layers.len(), 0),
         tally: Tally.new(room),
+        samples: Samples.new(),
+        seen: Vec.filled(features.layers.len(), false),
     }
-    let samples = Samples.new()
     let gap: u64 = features.style.clustering.gap_at(t.z)
-    let clustered: u64 = 0
     let spacing = Spacing.new(std.num.max(features.style.gamma, squeeze.gamma), t.z)
-    let spaced_out: u64 = 0
     let candidates: Vec<Candidate> = t.candidates(tile, placements.view_of(), features)
-    let seen: Vec<bool> = Vec.filled(features.layers.len(), false)
     for i in 0..candidates.len() {
         let candidate: Candidate = candidates[i]
         if i == c.ahead.end { c.ahead.read(t.polygons, tile, candidates, shrink, after, features) }
-        seen[candidate.layer.to_u64()] = true
+        c.seen[candidate.layer.to_u64()] = true
         if candidate.standing != .Kept {
             if c.thins_out(candidate) { continue }
             if candidate.kind == .Point { c.keep_extra(candidate, t.reaches(candidate, c.tile, features)) } else { t.keep(mut c, candidate, features) }
@@ -133,16 +153,16 @@ fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squ
             c.gone.push(Fate { rank: candidate.rank, into })
             c.absent.push(candidate.rank)
             c.drops_rest = true
-            spaced_out += 1
+            c.spaced_out += 1
             continue
         }
         if (candidate.key < c.before || candidate.key - c.before < gap) && gap > 0 && c.newest[candidate.group] is .Some(into) {
             t.cluster(mut c, candidate, into, !features.style.clustering.keeps_place, features)
             c.drops_rest = true
-            clustered += 1
+            c.clustered += 1
             continue
         }
-        samples.add(candidate.score, i)
+        c.samples.add(candidate.score, i)
         if c.latest[candidate.group] is .Some(into) && c.shrink.takes(candidate.score, c.merged_area, after) {
             if c.can_join(candidate) {
                 c.joined += 1
@@ -155,16 +175,18 @@ fn ZoomTiles.choose(mut t: ZoomTiles, tile: u64, placements: Vec<Placement>, squ
             t.keep(mut c, candidate, features)
         }
     }
-    let drawn: Vec<(Placement, u32)> = []
-    c.redraw_polygons(mut t.polygons, features, mut drawn)
-    c.redraw_lines(mut t.lines, t.polygons.edges, features, mut drawn)
+    c
+}
+
+/// What comes of that. `drawn` has what is drawn in another way.
+priv fn ZoomTiles.chosen(t: ZoomTiles, move c: Chooser, placements: Vec<Placement>, move drawn: Vec<(Placement, u32)>, features: Features) -> Choice {
     c.fates.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.rank.cmp(b.rank) }
     for p in placements {
         if c.drawn_by(p.rank) is .Some(into) { drawn.push((Placement { rank: into, at: t.place_in_cluster(c.clusters, p), ..p }, p.rank)) }
     }
     drawn.sort_by { (a: (Placement, u32), b: (Placement, u32)) -> std.Ordering => compare_drawn(a, b, features) }
     features.count_sequences(mut c.taken)
-    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), clustered, clusters: c.clusters.clone(), densities: c.densities.found.clone(), spaced_out, thinned_out: c.thinned_out, taken: c.taken.clone(), joined: c.joined, absent: c.absent.clone(), tiny: c.tiny.count, hollow: c.hollow, tally: c.tally.clone(), samples: move samples, layers: count_true(seen) }
+    Choice { placements: [d.0 for d in drawn], gone: c.gone.clone(), clustered: c.clustered, clusters: c.clusters.clone(), densities: c.densities.found.clone(), spaced_out: c.spaced_out, thinned_out: c.thinned_out, taken: c.taken.clone(), joined: c.joined, absent: c.absent.clone(), tiny: c.tiny.count, hollow: c.hollow, tally: c.tally.clone(), samples: c.samples.clone(), layers: count_true(c.seen) }
 }
 
 /// By layer, then in the order to draw, then a feature before those that are merged into it.
