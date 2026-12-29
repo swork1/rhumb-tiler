@@ -39,13 +39,13 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
 priv fn Features.forget_unused(mut fs: Features, range: ZoomRange, z: u8) {
     if fs.thins_at(z) || fs.commands.before is .Some(_) || fs.depth.most is .Some(_) || fs.uses_places() || fs.rules.combines() || fs.style.arrangement.merges { return }
     let freed: bool = false
-    if fs.keys.len() > 0 {
-        fs.keys = []
-        freed = true
-    }
     if fs.lowest.len() > 0 && (fs.filter is .None || fs.steady is .Some(_)) {
         if fs.has_zooms { fs.thinned_missing = fs.missing(range).thinned_out }
         fs.lowest = []
+        freed = true
+    }
+    if fs.keys.len() > 0 && !fs.thins_in_tiles() {
+        fs.keys = []
         freed = true
     }
     if freed && fs.starts.len() > MANY_FEATURES { let _ = std.mem.trim_heap() }
