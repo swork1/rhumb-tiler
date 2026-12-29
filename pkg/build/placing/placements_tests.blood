@@ -8,7 +8,7 @@ fn placed(features: Vec<Vec<Placement>>) -> (str, str) {
         p.add(f)
         for one in f { all.push(one) }
     }
-    p.sort()
+    provide { std.tasks.Tasks.Deterministic } { p.sort() }
     all.sort_by { (a: Placement, b: Placement) -> std.Ordering => a.group().compare(b.group()).then(a.rank.cmp(b.rank)) }
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
     let found: Vec<Placement> = []
@@ -51,7 +51,7 @@ test "compact point placements round-trip detail 14 bounds and fall back at deta
     let p = Placements.for_points(corners.len(), true)
     assert p.compact
     for i in 0..corners.len() { p.add([in_tile(1, 0, i.to_u32(), pack_point(corners[i]))]) }
-    p.sort()
+    provide { std.tasks.Tasks.Deterministic } { p.sort() }
     assert p.points.len() == corners.len() && p.list.len() == 0
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
     let next: u64 = 0
@@ -72,4 +72,78 @@ test "compact point placements round-trip detail 14 bounds and fall back at deta
     fs15.sort(.Geographic)
     let z15 = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs15, ZoomRange { min: 0, max: 0 }, 0) })
     assert !z15.placements.compact && z15.placements.points.len() == 0 && z15.placements.list.len() > 0
+}
+
+test "flat placements spanning 16 to 20 tiles match direct sort under geographic and input orders" {
+    let n: u32 = 300
+    let seed: u64 = 19
+    let features: Vec<Vec<Placement>> = []
+    let all: Vec<Placement> = []
+    let fs_geo = Features.new(AttributeRules.new(), .Degrees, 0)
+    let fs_in = Features.new(AttributeRules.new(), .Degrees, 0)
+    for rank in 0..n {
+        // Add points in scrambled longitude order so .Input order differs from geographic rank.
+        let lon: f64 = ((rank * 97 % n).to_f64() / n.to_f64()) * 160.0 - 80.0
+        fs_geo.add(pt(lon, 0.0), "t")
+        fs_in.add(pt(lon, 0.0), "t")
+        let feature: Vec<Placement> = []
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let layer: u32 = (seed >> 60 & 1).to_u32()
+        let span: u64 = 16 + (seed >> 40) % 5
+        let base_tile: u64 = (seed >> 24) % 40
+        for k in 0..span {
+            let one: Placement = in_tile(base_tile + k, layer, rank, (rank.to_u64() << 32) | k)
+            feature.push(one)
+            all.push(one)
+        }
+        features.push(move feature)
+    }
+    fs_geo.sort(.Geographic)
+    fs_in.sort(.Input)
+    let p = Placements.for_features(features.len())
+    for f in features { p.add(f) }
+    provide { std.tasks.Tasks.Deterministic } { p.sort() }
+    assert p.flat && p.list.len() == 0 && p.runs.len() == 0
+
+    // Verify chunk sort and merge matches serial sort even with many chunks.
+    let chunked: Vec<Placement> = all.clone()
+    let chunk_len: u64 = 700
+    provide { std.tasks.Tasks.Deterministic } {
+        std.tasks.par_for_chunks_mut(mut chunked.view_of_mut(), chunk_len, { _, mut chunk =>
+            chunk.sort_by { (a: Placement, b: Placement) -> std.Ordering => Placement.compare(a, b) }
+        })
+    }
+    let merged: Vec<Placement> = merge_chunks(chunked.view_of(), chunk_len)
+    all.sort_by { (a: Placement, b: Placement) -> std.Ordering => Placement.compare(a, b) }
+    assert placements_text(merged) == placements_text(all)
+
+    // Geographic order via take_tile, find, and count_between.
+    let got_geo: Vec<Placement> = []
+    let next: u64 = 0
+    while next < p.end() {
+        let first: u64 = next
+        assert p.find(p.tile(first)) == first
+        let tile_items: Vec<Placement> = p.take_tile(mut next, fs_geo)
+        assert p.count_between(first, next) == tile_items.len()
+        for one in tile_items { got_geo.push(one) }
+    }
+    assert placements_text(got_geo) == placements_text(all)
+
+    // Input order via take_tile.
+    let want_in: Vec<Placement> = all.clone()
+    want_in.sort_by { (a: Placement, b: Placement) -> std.Ordering =>
+        a.tile.cmp(b.tile).then(a.layer.cmp(b.layer)).then(fs_in.came_at(a.rank).cmp(fs_in.came_at(b.rank)))
+    }
+    let got_in: Vec<Placement> = []
+    next = 0
+    while next < p.end() { for one in p.take_tile(mut next, fs_in) { got_in.push(one) } }
+    assert placements_text(got_in) == placements_text(want_in)
+
+    // Compaction via retain in flat mode.
+    p.retain({ _, rank => rank % 2 == 0 })
+    let kept_all: Vec<Placement> = [x for x in all if x.rank % 2 == 0]
+    let got_kept: Vec<Placement> = []
+    next = 0
+    while next < p.end() { for one in p.take_tile(mut next, fs_geo) { got_kept.push(one) } }
+    assert placements_text(got_kept) == placements_text(kept_all)
 }

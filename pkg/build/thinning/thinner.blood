@@ -225,38 +225,33 @@ fn Thinner.finish(mut t: Thinner, mut placements: Placements, mut features: Feat
     if placements.end() == 0 { return }
     t.unsure.sort_by { (a: Look, b: Look) -> std.Ordering => a.group.compare(b.group).then(a.rank.cmp(b.rank)) }
     let looked: u64 = 0
-    let group: Group = placements.runs[0].group()
+    let group: Group = placements.group_at(0)
     let progress = Progress.new()
     // The latest feature that is drawn although it is thinned out.
     let first: Option<u32> = .None
-    for r in 0..placements.runs.len() {
-        let run: Run = placements.runs[r]
-        if run.group() != group {
+    placements.retain({ g, rank =>
+        if g != group {
             t.settle(mut looked, mut progress, group, std.u32.MAX)
-            group = run.group()
+            group = g
             progress = Progress.new()
             first = .None
         }
-        let kept: u64 = run.from
-        for i in run.from..run.from + run.count.to_u64() {
-            let rank: u32 = placements.rank_at(i)
-            t.settle(mut looked, mut progress, group, rank)
-            let thinned: bool = features.is_thinned(rank, z)
+        t.settle(mut looked, mut progress, group, rank)
+        let thinned: bool = features.is_thinned(rank, z)
+        if thinned && first != .Some(rank) && progress.drops() {
+            false
+        } else {
             if thinned && first != .Some(rank) {
-                if progress.drops() { continue }
                 first = .Some(rank)
                 features.mark_shown(rank)
                 t.thinned_out -= 1
             }
             if !features.is_line(rank) { progress.drawn = true }
             if !features.starts_itself(rank) { progress.let_through = true }
-            placements.copy_entry(kept, i)
-            kept += 1
+            true
         }
-        placements.runs[r].count = (kept - run.from).to_u32()
-    }
+    })
     t.settle(mut looked, mut progress, group, std.u32.MAX)
-    placements.runs.retain({ run => run.count > 0 })
 }
 
 /// Goes through the looks at `group` by features before `rank`, from the one at `looked` on, and

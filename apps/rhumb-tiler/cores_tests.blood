@@ -86,3 +86,25 @@ test "lines come out the same on one core and on all" {
     assert one.all({ map => map.len() > 5_000 })
     assert one == all
 }
+
+/// `n` long lines spanning 16 to 20 tiles each at zoom 6, mixed with points.
+fn long_roads(n: u64) -> str {
+    let out: str = ""
+    for i in 0..n {
+        let x: i64 = (i * 13 % 40).to_i64() - 70
+        let y: i64 = (i * 7 % 50).to_i64() - 25
+        let line: str = "[$x,$y],[${x + 25}.4,${y + 2}.1],[${x + 52}.8,${y + 4}.3],[${x + 81}.2,${y + 6}.7],[${x + 108}.6,${y + 8}.2]"
+        out = "${out}{\"type\":\"Feature\",\"properties\":{\"i\":${i % 7}},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[$line]}}\n"
+        if i % 4 == 0 { out = "${out}{\"type\":\"Feature\",\"properties\":{\"i\":$i},\"geometry\":{\"type\":\"Point\",\"coordinates\":[${x + 10}.5,$y.5]}}\n" }
+    }
+    out
+}
+
+test "high-fan-out lines come out the same on one core and on all" {
+    let ways: Vec<Vec<str>> = [[], ["-r2"], ["--drop-lines", "-r2"]]
+    let input: str = long_roads(260)
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { maps_of(ways, input)? }
+    let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { maps_of(ways, input)? }
+    assert one.all({ map => map.len() > 5_000 })
+    assert one == all
+}

@@ -27,7 +27,7 @@ fn ZoomFit.get_ready(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feature
         // That one is finished already.
         if f.has_done(tile_id(f.z, tiles.placements.tile(first)), tiles.grids) { continue }
         turns.push(first)
-        for run in first..tiles.done { count += tiles.placements.runs[run].count.to_u64() }
+        count += tiles.placements.count_between(first, tiles.done)
     }
     tiles.done = done
     if turns.len() <= 1 { return }

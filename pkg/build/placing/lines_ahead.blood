@@ -14,9 +14,11 @@ struct LinesAhead {
     thins: bool,
     /// Whether to keep lines as they are cut, because tiles may merge them.
     saves: bool,
-    /// How many lines go to a core at once, and how many to a batch.
+    /// How many lines go to a core at once, how many to a batch, and the upper bound from point count.
     group: u64,
     batch: u64,
+    max_batch: u64,
+    cores: u64,
     /// Whether the next zoom can have any lines to draw.
     goes_on: bool = false,
 }
@@ -30,17 +32,27 @@ priv struct SomeLines {
     goes_on: bool = false,
 }
 
-/// About how many points of lines go to a core at once, and how many to a batch. That keeps what a batch is cut to
-/// small next to the features.
+/// About how many points, output placements, and packed bytes go to a core or a batch. That keeps what a batch is cut
+/// to small next to the features even at deep zooms where each line crosses many tiles.
 const LINE_POINTS_AT_ONCE: u64 = 20_000
 const LINE_POINTS_IN_BATCH: u64 = 2_000_000
+const LINE_PLACEMENTS_IN_BATCH: u64 = 32_768
+const LINE_BYTES_IN_BATCH: u64 = 4_194_304
+const INITIAL_LINE_BATCH: u64 = 1_024
 
 fn LinesAhead.new(features: Features, z: u8, thins: bool) -> LinesAhead needs { std.tasks.Tasks } {
     let each: u64 = std.num.max(features.line_points / std.num.max(features.starts.len(), 1), 1)
     let group: u64 = std.num.clamp(LINE_POINTS_AT_ONCE / each, 1, 256)
     let cores: u64 = std.tasks.Tasks.width()
-    let batch: u64 = if cores == 1 { group } else { std.num.clamp(LINE_POINTS_IN_BATCH / each, cores * 2, 65_536) }
-    LinesAhead { thins, saves: features.shrink_at(z).merges(), group, batch }
+    let max_batch: u64 = if cores == 1 { group } else { std.num.clamp(LINE_POINTS_IN_BATCH / each, cores * 2, 65_536) }
+    let batch: u64 = if cores == 1 { group } else { std.num.min(max_batch, std.num.max(cores * 4, INITIAL_LINE_BATCH)) }
+    LinesAhead { thins, saves: features.shrink_at(z).merges(), group, batch, max_batch, cores }
+}
+
+/// Releases the buffered placements and looks once all lines have been taken.
+fn LinesAhead.finish(mut a: LinesAhead) {
+    a.placements = []
+    a.looks = []
 }
 
 /// Adds the placements of the line at `rank` to `out`. Lines have to come in geographic order.
@@ -70,16 +82,27 @@ priv fn LinesAhead.fill(mut a: LinesAhead, mut lines: Lines, mut seen: Looks, fe
         }
         a.next += 1
     }
-    let starts: Vec<u64> = [i * a.group for i in 0..(batch.len() + a.group - 1) / a.group]
+    let chunk: u64 = if a.cores > 1 { std.num.clamp(batch.len() / (a.cores * 4), 1, a.group) } else { a.group }
+    let starts: Vec<u64> = [i * chunk for i in 0..(batch.len() + chunk - 1) / chunk]
     let all: Vec<SomeLines> = std.tasks.par_map_dynamic(starts.view_of(), 1, { from =>
-        place_some(lines, batch.view_of()[from..std.num.min(from + a.group, batch.len())], a, seen, features, edges)
+        place_some(lines, batch.view_of()[from..std.num.min(from + chunk, batch.len())], a, seen, features, edges)
     })
+    let total_placements: u64 = 0
+    for some in all.view_of() { total_placements += some.placements.len() }
+    a.placements.reserve(total_placements)
+    let bytes_before: u64 = lines.packed.end()
     for some in move all {
         let before: u64 = lines.append(some.lines)
         for p in some.placements { a.placements.push(Placement { at: p.at + before, ..p }) }
         for l in some.looks { a.looks.push(l) }
         for s in some.seen.seen { seen.seen.push(s) }
         if some.goes_on { a.goes_on = true }
+    }
+    if batch.len() > 0 && a.cores > 1 {
+        let bytes_added: u64 = lines.packed.end() - bytes_before
+        let by_placements: u64 = if a.placements.len() > 0 { LINE_PLACEMENTS_IN_BATCH * batch.len() / a.placements.len() } else { a.max_batch }
+        let by_bytes: u64 = if bytes_added > 0 { LINE_BYTES_IN_BATCH * batch.len() / bytes_added } else { a.max_batch }
+        a.batch = std.num.clamp(std.num.min(by_placements, by_bytes), a.cores * 2, a.max_batch)
     }
 }
 
