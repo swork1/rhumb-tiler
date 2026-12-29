@@ -79,8 +79,14 @@ pub fn Crew.take(mut c: Crew, o: Options, mut p: Printer) needs { std.sys.Stdio 
         if c.workers[i].printer.text.len() > 0 {
             if c.started { p.text.push_str(if o.shape == .Lines { "\n" } else { ",\n" }) }
             c.started = true
-            p.text.push_bytes(c.workers[i].printer.text.view_of())
-            if p.text.len() >= BATCH { write_out(mut p)? }
+            if c.workers[i].printer.text.len() < BATCH {
+                p.text.push_bytes(c.workers[i].printer.text.view_of())
+                if p.text.len() >= BATCH { write_out(mut p)? }
+            } else {
+                // It is long enough to be written as it is.
+                write_out(mut p)?
+                write_out(mut c.workers[i].printer)?
+            }
         }
         for note in c.workers[i].printer.notes { p.note(note) }
         if c.workers[i].stopped is .Some(stop) {
