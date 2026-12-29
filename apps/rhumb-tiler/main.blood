@@ -37,16 +37,7 @@ fn run(args: [std.bytes.Bytes]) needs { build.Shell, std.sys.Clock, std.sys.Env,
     // program can have put one there since the first check.
     o.output.check()?
     o.output.clear()?
-    range = write_tileset(o, mut features, range, words)?
-    if !o.quiet {
-        let missing: build.Missing = features.missing(range)
-        if missing.thinned_out > 0 {
-            std.sys.Stdio.eprintln("Thinned out ${missing.thinned_out} of ${features.len()} features at every zoom they could be at. A base zoom (-B) within their zooms keeps them.")
-        }
-        if missing.out_of_range > 0 {
-            std.sys.Stdio.eprintln("Left out ${missing.out_of_range} of ${features.len()} features, because their own \"minzoom\" and \"maxzoom\" leave no zoom from -Z${range.min} to -z${range.max}.")
-        }
-    }
+    write_tileset(o, move features, range, words)?
 }
 
 /// Chooses the highest zoom, which is at least `least`.
@@ -127,18 +118,39 @@ priv fn read_file(o: Options, input: Input, mut features: build.Features) needs 
     }
 }
 
-/// Writes the tileset, and takes out what it wrote if anything goes wrong. Returns its zooms, of which there can
-/// be more than those in `range`.
-priv fn write_tileset(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str]) -> build.ZoomRange needs { build.Shell, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
-    let w = tileset.Writer.create(o.output, o.compress)?
-    errdefer tileset.Writer.give_up(move w)
-    let zooms: build.ZoomRange = write_zooms(o, mut features, range, words, mut w)?
-    tileset.Writer.close(move w)
-    zooms
+/// Metadata and counts gathered from every zoom before `build.Features` is dropped.
+priv struct BuiltZooms {
+    rows: Vec<mbtiles.Entry>,
+    zooms: Vec<Option<LeftOut>>,
+    all: build.ZoomRange,
+    shown: build.ZoomRange,
+    missing: build.Missing,
+    total: u64,
 }
 
-/// Writes every zoom, and then the metadata.
-priv fn write_zooms(o: Options, mut features: build.Features, range: build.ZoomRange, words: [str], mut w: tileset.Writer) -> build.ZoomRange needs { build.Shell, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
+/// Writes the tileset, and takes out what it wrote if anything goes wrong.
+priv fn write_tileset(o: Options, move features: build.Features, range: build.ZoomRange, words: [str]) needs { build.Shell, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
+    let w = tileset.Writer.create(o.output, o.compress)?
+    errdefer tileset.Writer.give_up(move w)
+    let BuiltZooms { rows, zooms, all, shown, missing, total } = write_zooms(o, move features, range, words, mut w)?
+    w.finish(move rows)?
+    tileset.Writer.close(move w)
+    if !o.quiet {
+        tell_reduced(zooms)
+        if shown.max > range.max {
+            std.sys.Stdio.eprintln("Added zooms up to ${shown.max}, because tiles at zoom ${range.max} left out or merged features.")
+        }
+        if missing.thinned_out > 0 {
+            std.sys.Stdio.eprintln("Thinned out ${missing.thinned_out} of $total features at every zoom they could be at. A base zoom (-B) within their zooms keeps them.")
+        }
+        if missing.out_of_range > 0 {
+            std.sys.Stdio.eprintln("Left out ${missing.out_of_range} of $total features, because their own \"minzoom\" and \"maxzoom\" leave no zoom from -Z${all.min} to -z${all.max}.")
+        }
+    }
+}
+
+/// Writes every zoom, then gathers the metadata and summary counts before `features` is dropped.
+priv fn write_zooms(o: Options, move features: build.Features, range: build.ZoomRange, words: [str], mut w: tileset.Writer) -> BuiltZooms needs { build.Shell, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let fullest: Option<geo.TileId> = .None
     let all: build.ZoomRange = range
     let shown: build.ZoomRange = range
@@ -175,12 +187,10 @@ priv fn write_zooms(o: Options, mut features: build.Features, range: build.ZoomR
     }
     while zooms.len() <= all.max.to_u64() { zooms.push(.None) }
     progress.end()
-    w.finish(metadata_rows(o, build.summarize(features, fullest, shown), zooms, words))?
-    if !o.quiet { tell_reduced(zooms) }
-    if shown.max > range.max && !o.quiet {
-        std.sys.Stdio.eprintln("Added zooms up to ${shown.max}, because tiles at zoom ${range.max} left out or merged features.")
-    }
-    all
+    let rows: Vec<mbtiles.Entry> = metadata_rows(o, build.summarize(features, fullest, shown), zooms, words)
+    let missing: build.Missing = if !o.quiet { features.missing(all) } else { build.Missing { thinned_out: 0, out_of_range: 0 } }
+    let total: u64 = features.len()
+    BuiltZooms { rows: move rows, zooms: move zooms, all, shown, missing, total }
 }
 
 /// Writes one zoom. If a later tile needs more features dropped, the zoom starts over. The highest zoom can

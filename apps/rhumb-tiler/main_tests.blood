@@ -76,3 +76,31 @@ test "a build with a -C command and a filter without $$zoom writes the tile" {
         assert tile.len() > 0
     }
 }
+
+/// Runs `rhumb-tiler` in memory on `input` with `args`, writing a `.rhumb` file to `/out.rhumb`, and returns stderr.
+fn rhumb_stderr_of(args: [str], input: str) -> str fails { std.sys.IoError, std.Malformed, command.Stop } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, NoShell, std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.write("/in.geojson", std.bytes.of_str(input))?
+        let words: Vec<str> = ["-o", "/out.rhumb", "-f", "-Q"]
+        for a in args { words.push(a.clone()) }
+        words.push("/in.geojson")
+        run(arguments(words))?
+        let map: Vec<u8> = std.sys.Fs.read("/out.rhumb")?
+        assert map.len() > 0
+        std.sys.Stdio.Capture.stderr_text()?
+    }
+}
+
+test "rhumb output prints thinned-out, out-of-range, and added-zoom warnings" {
+    let points: str = many_points(20)
+    let out_of_range: str = "{\"type\":\"Feature\",\"tippecanoe\":{\"minzoom\":5,\"maxzoom\":5},\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0,0]}}\n{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[1,0]}}\n"
+    let thinned: str = rhumb_stderr_of(["-Z", "0", "-z", "0", "-B", "5"], points)?
+    assert thinned.contains("Thinned out ")
+    assert thinned.contains(" of 20 features at every zoom they could be at.")
+    let left_out: str = rhumb_stderr_of(["-Z", "0", "-z", "2"], out_of_range)?
+    assert left_out.contains("Left out 1 of 2 features, because their own \"minzoom\" and \"maxzoom\" leave no zoom from -Z0 to -z2.")
+    let added: str = rhumb_stderr_of(["-Z", "0", "-z", "0", "-O", "5", "-ad", "-ae"], points)?
+    assert added.contains("Zoom 0: left features out ")
+    assert added.contains("Added zooms up to ")
+}
+
