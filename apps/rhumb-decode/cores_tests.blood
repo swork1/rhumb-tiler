@@ -1,0 +1,52 @@
+/// The same text comes out with any number of cores.
+namespace rhumb_decode
+
+/// Tiles of zoom 6. The ones in `broken` cannot be read, and every ninth has a polygon that starts with a hole.
+fn write_tiles(broken: Vec<u32>) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.AlreadyThere } {
+    let w = mbtiles.Writer.create("/t.mbtiles")?
+    defer mbtiles.Writer.close(move w)
+    for i in 0u32..600 {
+        let tile: std.bytes.Bytes = if i % 9 == 1 { tile_of(.Polygon, [[(0, 0), (9, 9), (9, 0)]]) } else { tile_of(.Point, [[(i.to_i32() % 100, 50)]]) }
+        w.add_tile(mbtiles.TileRow { z: 6, x: i / 64, y: i % 64, data: if broken.contains(i) { [0x1au8, 9] } else { tile.into_vec() } })?
+    }
+    w.finish([mbtiles.Entry { name: "name", value: "made up" }])?
+}
+
+/// The text for each way to ask for it, and why it stopped, if it did.
+fn texts(ways: Vec<Vec<str>>, broken: Vec<u32>) -> Vec<str> needs { std.tasks.Tasks } fails { bsqlite.Error, mbtiles.AlreadyThere, std.Malformed } {
+    let out: Vec<str> = []
+    for way in ways {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+            write_tiles(broken)?
+            let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(w)) for w in way]
+            words.push(std.bytes.Bytes.from_vec(std.bytes.of_str("/t.mbtiles")))
+            let ending: str = ""
+            try {
+                let o: Options = parse_options(words)?
+                let p = Printer.new(o)
+                run(o, mut p)?
+                ending = std.text.join(p.notes, ",")
+            } catch { command.Stop { message, .. } => { ending = message.clone() } }
+            out.push("${std.sys.Stdio.Capture.stdout_text()?}|$ending")
+        }
+    }
+    out
+}
+
+test "tiles are written the same on one core and on all" {
+    let ways: Vec<Vec<str>> = [["-f"], ["-f", "-c"], ["-S"], ["-f", "-c", "-l", "none"], ["-f", "-Z", "7"], []]
+    let one: Vec<str> = provide { std.tasks.Tasks.Deterministic } { texts(ways, [])? }
+    let all: Vec<str> = provide { std.tasks.PoolTasks } { texts(ways, [])? }
+    assert one == all
+    assert one[0].ends_with("] }\n] }\n] }\n|Polygon begins with an inner ring")
+    assert one[1].split("\n").len() == 601 && one[2].split("\n").len() == 1202
+    assert one[3] == "\n|"
+    assert one[5].ends_with("|Polygon begins with an inner ring in tile 6/0/55")
+}
+
+test "the first broken tile is the one to hear about, after all tiles before it" {
+    let one: Vec<str> = provide { std.tasks.Tasks.Deterministic } { texts([["-f", "-c"]], [300, 310])? }
+    let all: Vec<str> = provide { std.tasks.PoolTasks } { texts([["-f", "-c"]], [300, 310])? }
+    assert one == all
+    assert one[0].split("\n").len() == 265 && one[0].ends_with("|PBF decoding error in tile 6/4/54")
+}
