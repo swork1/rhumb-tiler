@@ -6,7 +6,8 @@ test "attributes are described by name" {
     assert stop_of(["-YNAME", "-o", "o.mbtiles", "in.json"]).message == "-Y requires attribute:description"
 }
 
-test "bad tile stats limits stop the program" {
+test "limits below zero lift them, and bad limits stop the program" {
+    assert options_of(["--tile-stats-attributes-limit", "-1", "-o", "o.mbtiles", "in.json"])?.attributes.summary.limits.attributes == summary.NO_LIMIT
     assert stop_of(["--tile-stats-values-limit=x", "-o", "o.mbtiles", "in.json"]).status == 101
 }
 
@@ -15,20 +16,33 @@ test "bad attribute types stop the program" {
     assert stop_of(["-Ta:b:int", "-o", "o.mbtiles", "in.json"]).message == "Attribute type (b:int) must be int, float, string, or bool"
 }
 
-test "bad set-attribute options stop the program" {
+/// The names and values that `args` set, and the notes about them.
+fn set_by(args: [str]) -> (str, Vec<str>) fails { command.Stop } {
+    let all: Vec<str> = ["-o", "o.mbtiles", "in.json"]
+    for a in args { all.push(a.clone()) }
+    let o = options_of(all)?
+    let out: str = ""
+    for p in o.attributes.set {
+        let value: str = match p.value {
+            .Some(.String(text)) => "'$text'",
+            .Some(.Double(d)) => mvt.float_text(d),
+            .Some(v) => mvt.float_text(v.number() ?? 0.0),
+            .None => "null",
+        }
+        out = "$out${p.key}=$value "
+    }
+    (out, o.notes.clone())
+}
+
+test "attributes can be set to text or a number, and the first value counts" {
+    assert set_by(["--set-attribute", "a:b:c", "--set-attribute=n:-2.5", "--set-attribute=a:x", "--set-attribute=e:"])? == ("a='b:c' n=-2.5 e='' ", [])
     assert stop_of(["--set-attribute=a", "-o", "o.mbtiles", "in.json"]).status == 101
     assert stop_of(["--set-attribute={a", "-o", "o.mbtiles", "in.json"]).status == 107
 }
 
 test "text that only starts with a number is stored as that number, with a note" {
-    let o = options_of(["--set-attribute=day:2024-01-05", "-o", "o.mbtiles", "in.json"])?
-    assert o.attributes.set.len() == 1 && o.attributes.set[0].key == "day"
-    assert match o.attributes.set[0].value {
-        .Some(.Double(d)) => d == 2024.0,
-        .Some(v) => v.number() == .Some(2024.0),
-        _ => false,
-    }
-    assert o.notes.len() == 1 && o.notes[0].contains("{\"day\":\"2024-01-05\"}")
+    let (day, notes) = set_by(["--set-attribute=day:2024-01-05"])?
+    assert day == "day=2024 " && notes.len() == 1 && notes[0].contains("{\"day\":\"2024-01-05\"}")
 }
 
 test "bad accumulate-attribute options stop the program" {
