@@ -110,3 +110,37 @@ test "damage anywhere leads to an answer, not a crash" {
         }
     }
 }
+
+fn wire_field(number: u8, kind: u8) -> Vec<u8> {
+    let out: Vec<u8> = [(number << 3) | kind]
+    let zeros: u64 = match kind {
+        1 => 8,
+        5 => 4,
+        _ => 1,
+    }
+    for _ in 0..zeros { out.push(0) }
+    out
+}
+
+test "wrong wire types on Geobuf fields are rejected" {
+    let damaged: str = "a.geobuf: feature 1: damaged, or not Geobuf"
+    let expected: Vec<(u8, u8)> = [(1, 2), (2, 0), (3, 0), (4, 2), (5, 2), (6, 2)]
+    for (number, want) in expected {
+        for kind in [0u8, 1, 2, 5] {
+            if kind == want { continue }
+            assert why(wire_field(number, kind)) == damaged
+        }
+    }
+    // Feature field 1 inside a FeatureCollection must also have wire type 2.
+    for kind in [0u8, 1, 5] {
+        let inner: Vec<u8> = wire_field(1, kind)
+        let wrapped: Vec<u8> = [(4 << 3) | 2, inner.len().to_u8()]
+        for b in inner { wrapped.push(b) }
+        assert why(wrapped) == damaged
+    }
+    // Unknown fields above 6 with valid wire types still skip cleanly.
+    for kind in [0u8, 1, 2, 5] {
+        assert why(wire_field(7, kind)) == "nothing"
+    }
+}
+
