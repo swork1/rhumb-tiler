@@ -39,7 +39,7 @@ fn Polygons.place_labels(mut p: Polygons, part: Part, features: Features, mut ou
     // Only points in line with the ones around them go.
     let rings: Vec<repair.Ring> = p.simplified_rings(part.rings, part, features, 0.0, false)
     for i in 0..rings.len() { if rings[i].points.len() > 0 { rings[i].points.push(rings[i].points[0]) } }
-    let labels: Vec<geo.WorldPoint> = LabelShape.new(rings).labels_in(part.tile, features.label_of(part.rank), features.grid.reach(part.tile.z))
+    let labels: Vec<geo.WorldPoint> = LabelShape.new(rings).labels_in(part.tile, features.label_of(part.rank))
     if labels.len() == 0 { return false }
     let tile: u64 = tile_key(part.tile)
     p.raw.add_points(labels, tile, part.rank)
@@ -50,14 +50,79 @@ fn Polygons.place_labels(mut p: Polygons, part: Part, features: Features, mut ou
 /// How many tiles there are between labels at zoom `z`.
 priv fn spacing_at(z: u8) -> f64 { if z == 0 { 0.3 } else { 0.3 * std.f64.exp(std.f64.ln(z.to_f64()) * 1.2) } }
 
-/// Above this many candidate places, limit the search to the buffered tile so unclipped polygons at high zooms
-/// finish quickly. Tippecanoe does not finish such a map in a reasonable time either, so there is nothing to match.
-priv const MOST_LABEL_PLACES: i64 = 1_000_000
+/// A crossing of a vertical line with a ring edge, changing the inside depth by `delta`.
+@derive(Copy)
+priv struct Crossing {
+    y: f64,
+    delta: i64,
+}
+
+/// Where the vertical line at `at_x` crosses the rings of `s`, sorted from low `y` to high `y`.
+priv fn LabelShape.crossings_at(s: LabelShape, at_x: i64, mut ring_ys: Vec<f64>, mut out: Vec<Crossing>) {
+    out.clear()
+    for r in 0..s.rings.len() {
+        ring_ys.clear()
+        let ring: [geo.WorldPoint] = s.rings[r].view_of()
+        for i in 1..ring.len() {
+            let a: geo.WorldPoint = ring[i - 1]
+            let b: geo.WorldPoint = ring[i]
+            if (a.x > at_x) == (b.x > at_x) { continue }
+            ring_ys.push(a.y.to_f64() + (b.y - a.y).to_f64() * (at_x - a.x).to_f64() / (b.x - a.x).to_f64())
+        }
+        if ring_ys.len() == 0 { continue }
+        ring_ys.sort_by { (a: f64, b: f64) -> std.Ordering => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+        let sign: i64 = if s.areas[r] >= 0.0 { 1 } else { -1 }
+        for i in 0..ring_ys.len() { out.push(Crossing { y: ring_ys[i], delta: if i & 1 == 0 { sign } else { -sign } }) }
+    }
+    if s.rings.len() > 1 {
+        out.sort_by { (a: Crossing, b: Crossing) -> std.Ordering => if a.y < b.y { .Less } else if a.y > b.y { .Greater } else { .Equal } }
+    }
+}
+
+/// The first fitting label in one column, jumping over rows outside the polygon.
+priv fn LabelShape.first_in_column(
+    s: LabelShape,
+    col_x: i64,
+    base_y: i64,
+    step: i64,
+    min_row: i64,
+    max_row: i64,
+    inside: geo.Box,
+    margin: f64,
+    center_row: bool,
+    crossings: [Crossing],
+) -> Option<geo.WorldPoint> {
+    let next_row: i64 = min_row
+    let depth: i64 = 0
+    let enter: f64 = 0.0
+    for c in crossings {
+        let was: i64 = depth
+        depth += c.delta
+        if was < 1 && depth >= 1 {
+            enter = c.y
+            continue
+        }
+        if !(was >= 1 && depth < 1) { continue }
+        // Start a row early and end a row late so edge rounding cannot skip a fitting row.
+        let from: i64 = std.num.max(next_row, std.f64.floor((enter - base_y.to_f64()) / step.to_f64()).to_i64() - 1)
+        let to: i64 = std.num.min(max_row, std.f64.ceil((c.y - base_y.to_f64()) / step.to_f64()).to_i64() + 1)
+        if center_row && from > 0 { return .Some(geo.WorldPoint { x: col_x, y: base_y }) }
+        if from > to { continue }
+        for row in from..=to {
+            let at = geo.WorldPoint { x: col_x, y: base_y + row * step }
+            if at.y < inside.min.y || at.y > inside.max.y { continue }
+            if (center_row && row == 0) || s.room(at) > margin { return .Some(at) }
+        }
+        next_row = to + 1
+    }
+    if center_row { return .Some(geo.WorldPoint { x: col_x, y: base_y }) }
+    .None
+}
 
 /// The labels in `tile`, from its corner, for a polygon that has its own at `center`. They are in columns, of
 /// which every other one is half a step lower, and each only has the first that fits. All but the one at `center`
 /// keep away from the sides.
-fn LabelShape.labels_in(s: LabelShape, tile: geo.TileId, center: geo.WorldPoint, reach: i64) -> Vec<geo.WorldPoint> {
+fn LabelShape.labels_in(s: LabelShape, tile: geo.TileId, center: geo.WorldPoint) -> Vec<geo.WorldPoint> {
     let inside: geo.Box = s.around() ?? return []
     let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
     let size: f64 = (geo.TILE_SPAN >> tile.z.to_i64()).to_f64()
@@ -65,26 +130,19 @@ fn LabelShape.labels_in(s: LabelShape, tile: geo.TileId, center: geo.WorldPoint,
     // Everything from here is measured from the corner.
     let x: i64 = center.x - corner.x
     let y: i64 = center.y - corner.y
-    let columns: i64 = (inside.max.x - x) / step - (inside.min.x - x) / step + 1
-    let rows: i64 = (inside.max.y - y) / step - ((inside.min.y - y) / step - 1) + 1
-    if columns > MOST_LABEL_PLACES / rows {
-        let bounds: geo.Box = box_from_corner(tile).grown(reach)
-        inside = geo.Box {
-            min: geo.WorldPoint { x: std.num.max(inside.min.x, bounds.min.x), y: std.num.max(inside.min.y, bounds.min.y) },
-            max: geo.WorldPoint { x: std.num.min(inside.max.x, bounds.max.x), y: std.num.min(inside.max.y, bounds.max.y) },
-        }
-        if inside.min.x > inside.max.x || inside.min.y > inside.max.y { return [] }
-    }
+    let min_row: i64 = (inside.min.y - y) / step - 1
+    let max_row: i64 = (inside.max.y - y) / step
     let out: Vec<geo.WorldPoint> = []
+    let ring_ys: Vec<f64> = []
+    let crossings: Vec<Crossing> = []
     for column in (inside.min.x - x) / step..=(inside.max.x - x) / step {
-        let lower: i64 = if column & 1 == 1 { step / 2 } else { 0 }
-        for row in (inside.min.y - y) / step - 1..=(inside.max.y - y) / step {
-            let at = geo.WorldPoint { x: x + column * step, y: y + row * step + lower }
-            if at.x < inside.min.x || at.x > inside.max.x || at.y < inside.min.y || at.y > inside.max.y { continue }
-            if (column == 0 && row == 0) || s.room(at) > size / 100.0 {
-                out.push(at)
-                break
-            }
+        let col_x: i64 = x + column * step
+        if col_x < inside.min.x || col_x > inside.max.x { continue }
+        let base_y: i64 = y + if column & 1 == 1 { step / 2 } else { 0 }
+        let center_row: bool = column == 0 && 0 >= min_row && 0 <= max_row && y >= inside.min.y && y <= inside.max.y
+        s.crossings_at(col_x, mut ring_ys, mut crossings)
+        if s.first_in_column(col_x, base_y, step, min_row, max_row, inside, size / 100.0, center_row, crossings.view_of()) is .Some(at) {
+            out.push(at)
         }
     }
     out
