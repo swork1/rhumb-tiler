@@ -264,6 +264,12 @@ priv fn Chooser.keep(mut c: Chooser, candidate: Candidate) {
 }
 
 priv fn Chooser.keep_polygon(mut c: Chooser, candidate: Candidate, polygons: Polygons, features: Features) {
+    if polygons.can_reuse(candidate, c.shrink, features) {
+        if !c.take(candidate) { return }
+        c.fates.push(Fate { rank: candidate.rank, into: candidate.rank })
+        c.note_kept(candidate)
+        return
+    }
     let part: Part = c.ahead.take(candidate.rank) ?? polygons.raw_part(c.tile, candidate, features)
     if polygons.reduces { part.reduce(polygons.tiny_side(features), mut c.tiny) }
     if part.rings.len() == 0 || too_small(part.rings.view_of(), polygons.z, polygons.detail) { return }

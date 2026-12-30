@@ -80,18 +80,111 @@ fn fit_small_polygons(inputs: [geojson.InputFeature], shrink: Shrink, tiny_mode:
     }
 }
 
-test "small polygons in a tile that is too large are re-cut on demand, also when tiny polygons are reduced" {
+test "small polygons in a tile that is too large are cached only when merging, and re-cut on demand otherwise" {
     let small: Vec<geojson.InputFeature> = []
     for i in 0..20 { small.push(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5)) }
     let (stored, drawn, _, reduced) = fit_small_polygons(small.view_of(), .DropInZoom, .Never, Limits { features: .Some(10), ..FREE })?
     assert stored == 0 && drawn == 9 && reduced.dropped == 11
     let (merged_stored, merged_drawn, _, merged_reduced) = fit_small_polygons(small.view_of(), .MergeSmallest, .Never, Limits { features: .Some(10), ..FREE })?
-    assert merged_stored == 0 && merged_drawn == 10 && merged_reduced.merged == 10
+    assert merged_stored == 20 && merged_drawn == 10 && merged_reduced.merged == 10
     let mixed: Vec<geojson.InputFeature> = []
     for i in 0..10 { mixed.push(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5)) }
     for i in 0..20 { mixed.push(square_at(10.0 + i.to_f64() * 0.5, 20.0, 0.02)) }
     let (tiny_stored, tiny_drawn, tiny_kept, tiny_reduced) = fit_small_polygons(mixed.view_of(), .DropInTile, .Always, Limits { features: .Some(6), ..FREE })?
     assert tiny_stored == 0 && tiny_drawn > 0 && tiny_drawn <= 6 && tiny_reduced.dropped > 0 && tiny_kept > 0 && tiny_reduced.tiny < 0
+}
+
+/// Fitted tile bytes of zoom 2 under `raw_limit`, with how many single-tile polygons were cached.
+fn fit_merged_with_cap(inputs: [geojson.InputFeature], raw_limit: u64) -> (u64, Vec<Vec<u8>>) fails { TooBig, BadCommand } {
+    let range = ZoomRange { min: 2, max: 2 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    for f in inputs { fs.add(f, "t") }
+    fs.style.shrink = .MergeSmallest
+    fs.style.tiny_mode = .Never
+    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    fs.sort(.Geographic)
+    let grids: Grids = fs.grids_at(2, 2)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_on_with(mut fs, range, 2, grids, raw_limit) })
+    let stored: u64 = tiles.polygons.raw.list.len()
+    let fit = ZoomFit.new(Limits { features: .Some(10), ..FREE }, range, 2)
+    let out: Vec<Vec<u8>> = []
+    loop {
+        out.clear()
+        while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { out.push(tile.data) }
+        if !fit.again(mut tiles, mut fs) { return (stored, out) }
+    }
+}
+
+test "single-tile polygons past the raw cache byte cap fall back to on-demand cutting with identical output" {
+    let small: Vec<geojson.InputFeature> = []
+    for i in 0..20 { small.push(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5)) }
+    let (full_stored, full_tiles) = fit_merged_with_cap(small.view_of(), RAW_ALONE_LIMIT)?
+    let (capped_stored, capped_tiles) = fit_merged_with_cap(small.view_of(), 200)?
+    assert full_stored == 20 && capped_stored > 0 && capped_stored < 20
+    assert capped_tiles == full_tiles
+}
+
+test "needs_no_choice uses drawn placements plus hollow lines instead of all looked features" {
+    let range = ZoomRange { min: 2, max: 2 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    for i in 0..2 { fs.add(square_at(10.0 + i.to_f64() * 2.0, 10.0, 1.0), "t") }
+    for i in 0..30 { fs.add(square_at(10.0 + i.to_f64() * 0.2, 20.0, 0.01), "t") }
+    fs.style.shrink = .DropSmallest
+    fs.style.tiny_mode = .Always
+    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    fs.sort(.Geographic)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
+    let next: u64 = 0
+    let placements: Vec<Placement> = tiles.placements.take_tile(mut next, fs)
+    let tile: u64 = placements[0].tile
+    let drawn: u64 = placements.len()
+    assert tiles.looks.count_in(tile) > 20 && drawn < 10
+    let room = Room { features: .Some(drawn), bytes: .None, cap: std.u64.MAX }
+    assert tiles.needs_no_choice(tile, drawn, fs, NO_SQUEEZE, room, false)
+    let tight = Room { features: .Some(drawn - 1), bytes: .None, cap: std.u64.MAX }
+    assert !tiles.needs_no_choice(tile, drawn, fs, NO_SQUEEZE, tight, false)
+
+    // Hollow lines count toward room overflow even though they have no placements.
+    let lfs = Features.new(AttributeRules.new(), .Degrees, 0)
+    let back: geojson.InputFeature = line(1, [(10.0, 0.0), (10.08, 0.0), (10.0, 0.0)])
+    lfs.add(back, "t")
+    lfs.add(back, "t")
+    lfs.add(line(2, [(0.0, 0.0), (45.0, 0.0)]), "t")
+    lfs.style.shrink = .DropInZoom
+    lfs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    lfs.sort(.Geographic)
+    let ltiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut lfs, ONLY_0, 0) })
+    let lnext: u64 = 0
+    let lplacements: Vec<Placement> = ltiles.placements.take_tile(mut lnext, lfs)
+    let ltile: u64 = lplacements[0].tile
+    assert ltiles.lines.hollow_count_in(ltile) == 2 && lplacements.len() == 1
+    let fits_hollow = Room { features: .Some(3), bytes: .None, cap: std.u64.MAX }
+    let over_hollow = Room { features: .Some(2), bytes: .None, cap: std.u64.MAX }
+    assert ltiles.needs_no_choice(ltile, lplacements.len(), lfs, NO_SQUEEZE, fits_hollow, false)
+    assert !ltiles.needs_no_choice(ltile, lplacements.len(), lfs, NO_SQUEEZE, over_hollow, false)
+}
+
+test "non-merging choice reuses packed polygons without redrawing unchanged ones" {
+    let range = ZoomRange { min: 2, max: 2 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    for i in 0..10 { fs.add(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5 + i.to_f64() * 0.05), "t") }
+    fs.style.shrink = .DropSmallest
+    fs.style.tiny_mode = .Always
+    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    fs.sort(.Geographic)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
+    let next: u64 = 0
+    let placements: Vec<Placement> = tiles.placements.take_tile(mut next, fs)
+    let tile: u64 = placements[0].tile
+    let candidates: Vec<Candidate> = tiles.candidates(tile, placements.view_of(), fs)
+    assert candidates.len() == 10
+    for c in candidates {
+        assert tiles.polygons.can_reuse(c, .DropSmallest, fs)
+        assert !tiles.polygons.can_reuse(c, .MergeSmallest, fs)
+    }
+    let squeeze = Squeeze { after: candidates[3].score, gamma: 0.0 }
+    let choice: Choice = (provide { std.tasks.Tasks.Deterministic } { tiles.choose(tile, placements, squeeze, ANY_ROOM, fs) })
+    assert choice.polygons.end() == 0 && choice.placements.len() < 10 && choice.placements.len() > 0
 }
 
 test "draw_ahead draws polygon tiles needing choice identically to draw_from" {
