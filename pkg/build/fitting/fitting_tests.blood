@@ -280,3 +280,74 @@ test "keeping the finished tile on a retried zoom gives the same tiles and stati
 layer Unchanged: Shell {
     fn run(_command: str, _tile: geo.TileId, text: std.bytes.Bytes) -> std.bytes.Bytes fails { BadCommand } { text.clone() }
 }
+
+/// Two tiles at zoom 1, each with duplicate points whose "a" values combine under gamma spacing.
+fn combined_zoom_one() -> Features {
+    let rules = AttributeRules.new()
+    rules.methods = [combine.Rule { name: "a", method: .Sum }]
+    let fs = Features.new(move rules, .Degrees, 14)
+    fs.style.gamma = 1.0
+    for lon in [-90.0f64, 10.0] {
+        for v in [10i64, 20] {
+            let f = pt(lon, 20.0)
+            f.properties.push(geojson.Property { key: "a", value: .Some(.Int(v)), written: .None })
+            fs.add(f, "t")
+        }
+        let other = pt(lon + 15.0, 20.0)
+        other.properties.push(geojson.Property { key: "a", value: .Some(.Int(1)), written: .None })
+        fs.add(other, "t")
+    }
+    fs.sort(.Geographic)
+    fs
+}
+
+test "ready tiles drop drawn layers while keeping counts, steps, and combined statistics" {
+    let range = ZoomRange { min: 1, max: 1 }
+    let fs = combined_zoom_one()
+    let tiles = (provide { std.tasks.PoolTasks } { place_features(mut fs, range, 1) })
+    let fit = ZoomFit.new(FREE.clone(), range, 1)
+    provide { std.tasks.PoolTasks } { fit.get_ready(mut tiles, mut fs) }
+    assert fit.ready.len() == 2
+    for r in fit.ready {
+        assert r.tile.layers.len() == 0
+        assert r.tile.len() == 2
+        assert r.tile.step_count() == 2
+        assert r.bytes > 0
+        assert r.tile.unseen.len() == 1
+    }
+    let multi_tiles: Vec<Packed> = []
+    while (provide { Unchanged, std.tasks.PoolTasks } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { multi_tiles.push(tile) }
+    let multi_stats: str = summary.json(summarize(fs, .None, range))
+
+    let fs_one = combined_zoom_one()
+    let tiles_one = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs_one, range, 1) })
+    let fit_one = ZoomFit.new(FREE.clone(), range, 1)
+    let one_tiles: Vec<Packed> = []
+    while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit_one.next(mut tiles_one, mut fs_one)? }) is .Some(tile) { one_tiles.push(tile) }
+    assert same_tiles(multi_tiles, one_tiles)
+    assert tiles.fullest == tiles_one.fullest
+    assert multi_stats == summary.json(summarize(fs_one, .None, range))
+}
+
+test "get_ready seeds bytes_each above 64 on wide attributes and caps the first batch at READY_BYTES" {
+    let range = ZoomRange { min: 4, max: 4 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
+    let wide: str = "0123456789abcdef"
+    for _ in 0..10u64 { wide = "$wide$wide" }
+    // 16 tiles across zoom 4, 100 features per tile, ~16 KiB packed per feature (~25 MiB total > READY_BYTES).
+    for col in 0..16u64 {
+        let lon: f64 = -175.0 + col.to_f64() * 22.5
+        for i in 0..100u64 {
+            let f = pt(lon + i.to_f64() * 0.001, 10.0)
+            f.properties.push(geojson.Property { key: "blob", value: .Some(.String(wide.clone())), written: .None })
+            fs.add(f, "t")
+        }
+    }
+    fs.sort(.Geographic)
+    let tiles = (provide { std.tasks.PoolTasks } { place_features(mut fs, range, 4) })
+    let fit = ZoomFit.new(FREE.clone(), range, 4)
+    assert fit.bytes_each == 0
+    provide { std.tasks.PoolTasks } { fit.get_ready(mut tiles, mut fs) }
+    assert fit.bytes_each > 64
+    assert fit.ready.len() > 0 && fit.ready.len() < 16
+}

@@ -290,9 +290,7 @@ fn ZoomTiles.draw_at(mut t: ZoomTiles, id: geo.TileId, features: Features, squee
 
 /// Keeps `fullest` up to date. Call it with each tile once it is finished.
 fn ZoomTiles.note_steps(mut t: ZoomTiles, tile: Tile) {
-    let steps: u64 = 0
-    for l in tile.layers { steps += l.drawn.step_count() }
-    t.note_fuller(steps, tile.id)
+    t.note_fuller(tile.step_count(), tile.id)
 }
 
 /// The same for a tile that takes this many steps.

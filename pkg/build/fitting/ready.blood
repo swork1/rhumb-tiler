@@ -5,6 +5,7 @@ namespace build
 struct Ready {
     tile: Tile,
     data: Vec<u8>,
+    bytes: u64,
 }
 
 /// How many tiles are made ready at once for each core, if they do not take too many bytes before.
@@ -16,6 +17,7 @@ const READY_BYTES: u64 = 16_777_216
 fn ZoomFit.get_ready(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) needs { std.tasks.Tasks } {
     let cores: u64 = std.tasks.Tasks.width()
     if f.ready.len() > 0 || cores == 1 || features.runs_commands() { return }
+    if f.bytes_each == 0 { f.bytes_each = std.num.max(64, features.packed.len() / std.num.max(features.starts.len(), 1)) }
     let done: u64 = tiles.done
     // The first run of each, and how many placements all have.
     let turns: Vec<u64> = []
@@ -36,18 +38,22 @@ fn ZoomFit.get_ready(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feature
     // The next one comes last, where it is quick to take.
     while made.len() > 0 {
         let one: Ready = made.pop() ?? break
-        for l in one.tile.layers { bytes += l.drawn.byte_count() }
+        bytes += one.bytes
         f.ready.push(move one)
     }
     if count > 0 { f.bytes_each = bytes / count + 1 }
 }
 
 priv fn ready(move tile: Tile, features: Features, compress: bool) -> Ready {
-    if tile.len() == 0 || tile.has_too_many() { return Ready { tile: move tile, data: [] } }
+    if tile.len() == 0 || tile.has_too_many() {
+        let bytes: u64 = tile.drop_drawn()
+        return Ready { tile: move tile, data: [], bytes }
+    }
     let encoded: std.bytes.Bytes = tile.encode(features)
+    let bytes: u64 = tile.drop_drawn()
     let packer = mvt.Packer.new()
     let data: Vec<u8> = if compress { packer.pack(encoded.view_of()) } else { encoded.view_of().to_vec() }
-    Ready { tile: move tile, data }
+    Ready { tile: move tile, data, bytes }
 }
 
 /// The first try of a tile, if it is ready.
