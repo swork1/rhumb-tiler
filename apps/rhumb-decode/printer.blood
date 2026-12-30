@@ -6,6 +6,8 @@ pub struct Printer {
     pub text: std.bytes.Bytes,
     /// Whether a feature was written on a line of its own, so that the next one starts a new line.
     pub on_line: bool,
+    unpacker: mvt.Unpacker,
+    layers: Vec<mvt.StoredLayer>,
     feature: mvt.StoredFeature,
     grid: Grid,
     /// What is wrong with the first polygon of each kind that `--force` let through.
@@ -13,21 +15,28 @@ pub struct Printer {
 }
 
 pub fn Printer.new(o: Options) -> Printer {
-    Printer { text: std.bytes.Bytes.new(), on_line: false, feature: mvt.StoredFeature.new(), grid: Grid.new(o), notes: [] }
+    Printer {
+        text: std.bytes.Bytes.new(),
+        on_line: false,
+        unpacker: mvt.Unpacker.new(),
+        layers: [],
+        feature: mvt.StoredFeature.new(),
+        grid: Grid.new(o),
+        notes: [],
+    }
 }
 
 /// Reads the layers of a tile and writes them.
 pub fn Printer.push_tile(mut p: Printer, o: Options, at: geo.TileId, data: [u8]) fails { command.Stop } {
     let name: str = "${at.z}/${at.x}/${at.y}"
     let packed: bool = mvt.is_packed(data)
-    let unpacked: Vec<u8> = []
     if packed {
-        unpacked = mvt.unpack(data) catch { mvt.Damaged {} => fail command.Stop { status: command.BAD_GZIP, message: "Couldn't unpack tile $name" } }
+        p.unpacker.unpack(data) catch { mvt.Damaged {} => fail command.Stop { status: command.BAD_GZIP, message: "Couldn't unpack tile $name" } }
     }
-    let tile: [u8] = if packed { unpacked.view_of() } else { data }
+    let tile: [u8] = if packed { p.unpacker.bytes() } else { data }
     try {
-        let layers: Vec<mvt.StoredLayer> = mvt.read_layers_without_encoded(tile)?
-        if o.shape == .Stats { p.push_stats(tile, layers, at, data.len(), packed)? } else { p.push_layers(o, tile, layers, at, packed)? }
+        mvt.read_layers_into(tile, false, mut p.layers)?
+        if o.shape == .Stats { p.push_stats(tile, p.layers, at, data.len(), packed)? } else { p.push_layers(o, tile, p.layers, at, packed)? }
     } catch {
         mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile $name" }
         command.Stop { status, message } => fail command.Stop { status, message: "$message in tile $name" }

@@ -64,7 +64,7 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
         let o: Options = options_of(["-f", "-c"])?
         let crew = Crew.new(o)
         let cores: u64 = std.tasks.Tasks.width()
-        assert crew.workers.len() == (if cores <= 1 { 1 } else { cores * 2 })
+        assert crew.workers.len() == (if cores <= 1 { 1 } else { cores })
         let expected_bytes: u64 = if cores * BYTES_FOR_EACH > LEAST_BYTES { cores * BYTES_FOR_EACH } else { LEAST_BYTES }
         assert crew.most_bytes == expected_bytes
         assert crew.is_busy(1, expected_bytes)
@@ -85,7 +85,25 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
         p.text.grow(KEEP_TEXT * 2)
         crew.take(o, mut p)?
         assert p.text.cap() <= KEEP_TEXT
+        // Crew.take clears worker buffers in place without freeing them on the main thread.
         for w in crew.workers {
+            assert w.printer.text.len() == 0
+            assert w.printer.text.cap() > KEEP_TEXT
+        }
+        // The next batch releases oversized buffers on the worker threads.
+        let small: Vec<u8> = tile_of(.Point, [[(50, 50)]]).into_vec()
+        let next: Vec<(geo.TileId, Vec<u8>)> = [
+            (geo.TileId { z: 6, x: i.to_u32(), y: 1 }, small.clone()) for i in 0u64..crew.workers.len()
+        ]
+        crew.work(o, move next)
+        for w in crew.workers {
+            assert w.todo.len() == 0
+            assert w.printer.text.cap() <= KEEP_TEXT
+        }
+        crew.take(o, mut p)?
+        assert p.text.cap() <= KEEP_TEXT
+        for w in crew.workers {
+            assert w.printer.text.len() == 0
             assert w.printer.text.cap() <= KEEP_TEXT
         }
     }

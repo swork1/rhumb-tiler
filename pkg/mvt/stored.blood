@@ -47,26 +47,47 @@ pub enum Action { Move, Line, Close }
 
 /// The layers of an unpacked tile.
 pub fn read_layers(tile: [u8]) -> Vec<StoredLayer> fails { Damaged } {
-    read_layers_with(tile, true)?
+    let layers: Vec<StoredLayer> = []
+    read_layers_into(tile, true, mut layers)?
+    layers
 }
 
 /// The layers of an unpacked tile, without keeping the raw encoded value spans.
 pub fn read_layers_without_encoded(tile: [u8]) -> Vec<StoredLayer> fails { Damaged } {
-    read_layers_with(tile, false)?
-}
-
-priv fn read_layers_with(tile: [u8], keep_encoded: bool) -> Vec<StoredLayer> fails { Damaged } {
     let layers: Vec<StoredLayer> = []
-    let at: u64 = 0
-    while at < tile.len() {
-        let field: Field = read_field(tile, mut at, tile.len())?
-        if field.number == 3 { layers.push(read_layer(tile, field.span()?, keep_encoded)?) }
-    }
+    read_layers_into(tile, false, mut layers)?
     layers
 }
 
-priv fn read_layer(tile: [u8], message: Span, keep_encoded: bool) -> StoredLayer fails { Damaged } {
-    let layer = StoredLayer { name: Span { from: 0, to: 0 }, version: 0, extent: 0, keys: [], values: [], encoded: [], features: [] }
+/// Reads the layers of an unpacked tile into `layers`, reusing its memory and each layer's vectors.
+pub fn read_layers_into(tile: [u8], keep_encoded: bool, mut layers: Vec<StoredLayer>) fails { Damaged } {
+    let count: u64 = 0
+    let at: u64 = 0
+    while at < tile.len() {
+        let field: Field = read_field(tile, mut at, tile.len())?
+        if field.number == 3 {
+            let message: Span = field.span()?
+            if count < layers.len() {
+                read_layer_into(tile, message, keep_encoded, mut layers[count])?
+            } else {
+                let layer = StoredLayer { name: Span { from: 0, to: 0 }, version: 0, extent: 0, keys: [], values: [], encoded: [], features: [] }
+                read_layer_into(tile, message, keep_encoded, mut layer)?
+                layers.push(move layer)
+            }
+            count += 1
+        }
+    }
+    layers.truncate(count)
+}
+
+priv fn read_layer_into(tile: [u8], message: Span, keep_encoded: bool, mut layer: StoredLayer) fails { Damaged } {
+    layer.name = Span { from: 0, to: 0 }
+    layer.version = 0
+    layer.extent = 0
+    layer.keys.clear()
+    layer.values.clear()
+    layer.encoded.clear()
+    layer.features.clear()
     let at: u64 = message.from
     while at < message.to {
         let field: Field = read_field(tile, mut at, message.to)?
@@ -84,7 +105,6 @@ priv fn read_layer(tile: [u8], message: Span, keep_encoded: bool) -> StoredLayer
             _ => {}
         }
     }
-    layer
 }
 
 /// The value at `message`, or null if it is damaged.

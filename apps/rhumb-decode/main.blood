@@ -133,9 +133,13 @@ fn reset_text(mut p: Printer) {
     if p.text.cap() > KEEP_TEXT { p.text = std.bytes.Bytes.new() } else { p.text.clear() }
 }
 
-fn write_out(mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
-    std.sys.Stdio.write_out(p.text.view_of()) catch {
+fn write_bytes(data: [u8]) needs { std.sys.Stdio } fails { command.Stop } {
+    std.sys.Stdio.write_out(data) catch {
         std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_WRITE, message: "$path: ${kind.message()}" }
     }
+}
+
+fn write_out(mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
+    write_bytes(p.text.view_of())?
     reset_text(mut p)
 }
