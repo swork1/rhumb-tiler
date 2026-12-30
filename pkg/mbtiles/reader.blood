@@ -60,41 +60,123 @@ priv fn layout_of(view: str) -> Layout {
 
 priv fn words_of(text: str) -> Vec<str> { [w.clone() for w in text.split_whitespace()] }
 
+/// A non-null SQLite value used in an image lookup key.
+@derive(Eq, Hash)
+priv enum KeyVal {
+    Int(i64),
+    Real(u64),
+    Text(Vec<u8>),
+    Blob(Vec<u8>),
+}
+
+/// A join key matching an `images` row or a `tiles_data` row.
+@derive(Eq, Hash)
+priv enum JoinKey {
+    Image(KeyVal, KeyVal),
+    Shallow(KeyVal),
+}
+
+priv fn key_val(value: bsqlite.OwnedVal) -> Option<KeyVal> {
+    match value {
+        .Null => .None,
+        .Int(n) => .Some(.Int(n)),
+        .Real(x) => if x != x { .None } else { .Some(.Real((if x == 0.0 { 0.0 } else { x }).to_bits())) },
+        .Text(bytes) => .Some(.Text(bytes.clone())),
+        .Blob(bytes) => .Some(.Blob(bytes.clone())),
+    }
+}
+
+priv fn image_key(zoom: bsqlite.OwnedVal, id: bsqlite.OwnedVal) -> Option<JoinKey> {
+    let z: KeyVal = key_val(zoom) ?? return .None
+    let t: KeyVal = key_val(id) ?? return .None
+    .Some(.Image(move z, move t))
+}
+
+priv fn shallow_key(id: bsqlite.OwnedVal) -> Option<JoinKey> {
+    let t: KeyVal = key_val(id) ?? return .None
+    .Some(.Shallow(move t))
+}
+
 /// Every tile row by zoom, then column, then from south to north, keeping its SQLite `rowid` when available.
 pub fn Reader.listed(mut r: Reader) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
-    let source: str = match r.layout { .Single => "tiles", .Images => "map", .Shallow => "tiles_shallow" }
+    let keys: Option<std.Map<JoinKey, bool>> = r.valid_keys()?
     // Sorted here, because bsqlite stops with an error when it has to sort a few hundred thousand rows.
     let found: Vec<Found> = if r.layout != .Shallow {
-        r.scan_listed(source, true) catch {
+        r.scan_listed(true, keys) catch {
             Impossible { row } => fail Impossible { row: row.clone() },
-            _ => r.scan_listed(source, false)?,
+            _ => r.scan_listed(false, keys)?,
         }
     } else {
-        r.scan_listed(source, false)?
+        r.scan_listed(false, keys)?
     }
     found.sort_by_key(|f: Found| (f.place.z, f.place.x, std.u32.MAX - f.place.y, f.rowid ?? 0))
     found
 }
 
-/// Scans `source` for tile coordinates, including `rowid` when `with_rowid` is true.
-priv fn Reader.scan_listed(mut r: Reader, source: str, with_rowid: bool) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
-    let sql: str = if with_rowid {
-        "SELECT rowid, zoom_level, tile_column, tile_row FROM $source"
-    } else {
-        "SELECT zoom_level, tile_column, tile_row FROM $source"
+/// Valid join keys from `images` or `tiles_data`, or nothing for a single `tiles` table.
+priv fn Reader.valid_keys(mut r: Reader) -> Option<std.Map<JoinKey, bool>> needs { std.sys.Fs } fails { bsqlite.Error } {
+    match r.layout {
+        .Single => .None,
+        .Images => .Some(r.image_keys()?),
+        .Shallow => .Some(r.shallow_keys()?),
     }
-    let rows = r.db.prepare(sql)?
+}
+
+priv fn Reader.image_keys(mut r: Reader) -> std.Map<JoinKey, bool> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = r.db.prepare("SELECT zoom_level, tile_id FROM images")?
     defer finish(move rows, mut r.db)
+    let keys: std.Map<JoinKey, bool> = std.Map.new()
+    while rows.step(mut r.db)? == .Row {
+        if image_key(rows.column(0)?, rows.column(1)?) is .Some(key) {
+            let _ = keys.put(move key, true)
+        }
+    }
+    keys
+}
+
+priv fn Reader.shallow_keys(mut r: Reader) -> std.Map<JoinKey, bool> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = r.db.prepare("SELECT tile_data_id FROM tiles_data")?
+    defer finish(move rows, mut r.db)
+    let keys: std.Map<JoinKey, bool> = std.Map.new()
+    while rows.step(mut r.db)? == .Row {
+        if shallow_key(rows.column(0)?) is .Some(key) {
+            let _ = keys.put(move key, true)
+        }
+    }
+    keys
+}
+
+priv fn list_query(layout: Layout, with_rowid: bool) -> str {
+    let prefix: str = if with_rowid { "rowid, " } else { "" }
+    match layout {
+        .Single => "SELECT ${prefix}zoom_level, tile_column, tile_row FROM tiles",
+        .Images => "SELECT ${prefix}zoom_level, tile_column, tile_row, tile_id FROM map",
+        .Shallow => "SELECT ${prefix}zoom_level, tile_column, tile_row, tile_data_id FROM tiles_shallow",
+    }
+}
+
+/// Scans the tile index table for coordinates, skipping rows missing from `keys`.
+priv fn Reader.scan_listed(mut r: Reader, with_rowid: bool, keys: Option<std.Map<JoinKey, bool>>) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+    let rows = r.db.prepare(list_query(r.layout, with_rowid))?
+    defer finish(move rows, mut r.db)
+    let base: u32 = if with_rowid { 1 } else { 0 }
     let found: Vec<Found> = []
     while rows.step(mut r.db)? == .Row {
-        if with_rowid {
-            let rowid: Option<i64> = rowid_of(rows.column(0)?)
-            let place: Place = place_of(whole(rows.column(1)?), whole(rows.column(2)?), whole(rows.column(3)?))?
-            found.push(Found { place, rowid })
-        } else {
-            let place: Place = place_of(whole(rows.column(0)?), whole(rows.column(1)?), whole(rows.column(2)?))?
-            found.push(Found { place, rowid: .None })
+        let z_val = rows.column(base)?
+        if keys is .Some(valid) {
+            let key: Option<JoinKey> = match r.layout {
+                .Images => image_key(z_val, rows.column(base + 3)?),
+                .Shallow => shallow_key(rows.column(base + 3)?),
+                .Single => .None,
+            }
+            match key {
+                .Some(k) if valid.contains(k) => {}
+                _ => continue,
+            }
         }
+        let place: Place = place_of(whole(z_val), whole(rows.column(base + 1)?), whole(rows.column(base + 2)?))?
+        let rowid: Option<i64> = if with_rowid { rowid_of(rows.column(0)?) } else { .None }
+        found.push(Found { place, rowid })
     }
     found
 }
