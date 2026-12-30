@@ -28,7 +28,7 @@ const CHOICES: [command.Choice; 23] = [
 ]
 
 /// More detail than this would not fit in a tile.
-const MOST_DETAIL: u64 = 30
+const MOST_DETAIL: i64 = 30
 
 pub struct Options {
     pub sources: Vec<Source>,
@@ -55,6 +55,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
     let tile: Option<geo.TileId> = .None
     let bins: Option<std.path.OsPath> = .None
     let id_list: Option<str> = .None
+    let bin_detail: u8 = geo.USUAL_DETAIL
     // The text of the filter, and where it is from.
     let chosen: Option<(str, Vec<u8>)> = .None
     let letters: Option<filter.Letters> = .None
@@ -64,6 +65,11 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
             .Flag { name, value } => match name {
                 "output" => o.output = std.path.OsPath.from_bytes(value.view_of()),
                 "source-tile" => tile = .Some(tile_named(std.text.from_utf8_lossy(value.view_of()))?),
+                "full-detail" => {
+                    let detail: i64 = parse_detail(std.text.from_utf8_lossy(value.view_of()))?
+                    o.settings.detail = if detail <= 0 { .None } else { .Some(detail.to_u8()) }
+                    bin_detail = if detail < 0 { geo.USUAL_DETAIL } else { detail.to_u8() }
+                }
                 "feature-filter" => chosen = .Some(("-j", value.view_of().to_vec())),
                 "feature-filter-file" => {
                     let file = std.path.OsPath.from_bytes(value.view_of())
@@ -93,7 +99,7 @@ pub fn parse_options(args: [std.bytes.Bytes]) -> Options needs { std.sys.Fs } fa
     for i in 0..words.len() / 2 { o.sources.push(Source { file: words[2 * i].clone(), tile: tile_named(words[2 * i + 1].to_str_lossy())? }) }
     if o.output.to_str_lossy() == "" { fail command.usage("must specify -o out.pbf") }
     // Bins depend on the tile and its detail.
-    if bins is .Some(file) { o.settings.bins = bins_in(file, o.settings.tile, o.settings.detail ?? geo.USUAL_DETAIL, id_list)? }
+    if bins is .Some(file) { o.settings.bins = bins_in(file, o.settings.tile, bin_detail, id_list)? }
     o
 }
 
@@ -119,11 +125,6 @@ priv fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop 
         "include" => o.settings.names.kept.push(value.clone()),
         "exclude" => o.settings.names.excluded.push(value.clone()),
         "exclude-prefix" => o.settings.names.excluded_starts.push(value.clone()),
-        "full-detail" => {
-            let detail: u64 = command.parse_whole(value, name)?
-            if detail > MOST_DETAIL { fail command.usage("--full-detail can be at most $MOST_DETAIL") }
-            o.settings.detail = if detail == 0 { .None } else { .Some(detail.to_u8()) }
-        }
         "buffer" => {
             let buffer: u64 = command.parse_whole(value, name)?
             if buffer > std.u16.MAX.to_u64() { fail command.usage("--buffer can be at most ${std.u16.MAX}") }
@@ -148,6 +149,12 @@ priv fn Options.set(mut o: Options, name: str, value: str) fails { command.Stop 
         "no-tile-compression" => o.compress = false,
         _ => fail command.unsupported("option --$name is"),
     }
+}
+
+priv fn parse_detail(value: str) -> i64 fails { command.Stop } {
+    let detail: i64 = std.num.parse_i64(value) catch { _ => fail command.usage("--full-detail: \"$value\" is not a whole number") }
+    if detail > MOST_DETAIL { fail command.usage("--full-detail can be at most $MOST_DETAIL") }
+    detail
 }
 
 priv fn size(value: str, name: str) -> f64 fails { command.Stop } {

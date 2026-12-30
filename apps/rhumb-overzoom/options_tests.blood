@@ -51,8 +51,47 @@ test "every polygon and box to cut to counts" {
     assert status_of(["-o", "o", "--clip-polygon", "{\"type\":\"Point\",\"coordinates\":[0,0]}", "a", "0/0/0", "0/0/0"]) == command.BAD_JSON
 }
 
+fn binned_extent(extra: [str], bins: str) -> Option<u32> fails { std.sys.IoError, command.Stop, mvt.Damaged, overzoom.TooFar } {
+    let args: Vec<str> = ["-o", "o", "--assign-to-bins", "bins"]
+    for a in extra { args.push(a.clone()) }
+    for a in ["a", "0/0/0", "0/0/0"] { args.push(a.clone()) }
+    let o: Options = provide { std.sys.MemFs } {
+        std.sys.Fs.write_os(std.path.OsPath.from_bytes(std.bytes.of_str("bins")), std.bytes.of_str(bins))?
+        let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(a)) for a in args]
+        parse_options(words)?
+    }
+    let layer = mvt.Layer.new("points", 4096)
+    layer.start_feature(.Some(1), .Point)
+    layer.start_part()
+    layer.add_point(geo.TilePoint { x: 2162, y: 1982 })
+    let tile = std.bytes.Bytes.new()
+    mvt.push_layer(mut tile, layer, [])
+    let made = overzoom.Overzoom.new(move o.settings)
+    made.add(geo.TileId { z: 0, x: 0, y: 0 }, tile.view_of())?
+    let .Some(out) = made.finish()? else { return .None }
+    let layers: Vec<mvt.StoredLayer> = mvt.read_layers(out.view_of())?
+    .Some(layers[0].extent)
+}
+
+test "signed full-detail inherits source extent and separates bin detail" {
+    assert options_of(["-o", "o", "-d", "-1", "a", "0/0/0", "0/0/0"])?.settings.detail is .None
+    assert options_of(["-o", "o", "-d-1", "a", "0/0/0", "0/0/0"])?.settings.detail is .None
+    assert options_of(["-o", "o", "-d", "0", "-d", "-1", "a", "0/0/0", "0/0/0"])?.settings.detail is .None
+    assert options_of(["-o", "o", "-d", "-1", "-d", "10", "a", "0/0/0", "0/0/0"])?.settings.detail == .Some(10)
+    assert options_of(["-o", "o", "-d", "10", "-d", "-1", "a", "0/0/0", "0/0/0"])?.settings.detail is .None
+
+    let small: str = "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[9,9],[11,9],[11,11],[9,11],[9,9]]]}}"
+    let large: str = "{\"type\":\"Feature\",\"properties\":{\"ids\":\"1\"},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[-80,-70],[80,-70],[80,70],[-80,70],[-80,-70]]]}}"
+    assert binned_extent(["-d", "-1"], small)? == .Some(4096)
+    assert binned_extent(["-d", "0"], small)? is .None
+    assert binned_extent(["--bin-by-id-list=ids", "-d", "0"], large)? == .Some(1)
+    assert binned_extent(["-d", "0", "-d", "-1"], small)? == .Some(4096)
+    assert binned_extent(["-d", "-1", "-d", "0"], small)? is .None
+    assert binned_extent(["-d", "-1", "-d", "10"], small)? == .Some(1024)
+}
+
 test "options that make no sense stop, and so do unknown ones" {
-    for args in [["a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "a", "0/0/0"].to_vec(), ["-o", "o", "a", "1/2/0", "1/0/0"].to_vec(), ["-o", "o", "-t", "0/0/0", "a"].to_vec(), ["-o", "o", "-S-1", "a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "-d31", "a", "0/0/0", "0/0/0"].to_vec()] {
+    for args in [["a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "a", "0/0/0"].to_vec(), ["-o", "o", "a", "1/2/0", "1/0/0"].to_vec(), ["-o", "o", "-t", "0/0/0", "a"].to_vec(), ["-o", "o", "-S-1", "a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "-d31", "a", "0/0/0", "0/0/0"].to_vec(), ["-o", "o", "-d", "abc", "a", "0/0/0", "0/0/0"].to_vec()] {
         assert status_of(args) == command.USAGE
     }
     assert status_of(["-o", "o", "--no-such-option", "a", "0/0/0", "0/0/0"]) == command.UNSUPPORTED
