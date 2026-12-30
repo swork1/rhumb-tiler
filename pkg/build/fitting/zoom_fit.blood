@@ -44,7 +44,7 @@ priv struct DoneTile {
 
 /// For zoom `z`, one of those in `range`.
 pub fn ZoomFit.new(move limits: Limits, range: ZoomRange, z: u8) -> ZoomFit {
-    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none(), packer: mvt.Packer.new(), done_before: .None, ready: [], bytes_each: 64 }
+    ZoomFit { limits, range, z, after: NO_SQUEEZE, furthest: NO_SQUEEZE, drops: false, others: [], bulk: .None, looked: 0, tries: 0, reduced: Reduced.none(), packer: mvt.Packer.new(), done_before: .None, ready: [], bytes_each: 0 }
 }
 
 /// The next tile that has anything in it, or nothing at the end of the zoom. Then ask `again`. `tiles`
@@ -160,7 +160,7 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
         // Only the first try can be ready.
         let first: Option<Ready> = std.mem.take(mut ready)
         let made: bool = first is .Some(_)
-        let Ready { tile, data } = move first ?? Ready { tile: f.draw(id, grids.coarser(lower), mut tiles, mut features, squeeze, choose), data: [] }
+        let Ready { tile, data, .. } = move first ?? Ready { tile: f.draw(id, grids.coarser(lower), mut tiles, mut features, squeeze, choose), data: [], bytes: 0 }
         if tile.len() == 0 {
             f.count(tile, tiles, mut features)
             return .None
@@ -206,6 +206,7 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
         tiles.note_steps(tile)
         f.count(tile, tiles, mut features)
         if squeeze.after > f.after.after && squeeze == f.furthest && lower == 0 && features.depth.most is .None && !nothing && !features.runs_commands() {
+            let _ = tile.drop_drawn()
             f.done_before = .Some(DoneTile { tile: move tile, data: data.clone(), at: squeeze, grids })
         }
         return if nothing { .None } else { .Some(Packed { id, data }) }
