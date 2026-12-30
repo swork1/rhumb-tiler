@@ -2,10 +2,15 @@ namespace mbtiles
 
 /// The places of every tile in a file, as `z/x/y`.
 fn places(path: str) -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+    places_in(path, .None)?
+}
+
+/// The places of tiles within `zooms`, as `z/x/y`.
+fn places_in(path: str, zooms: Option<(u8, u8)>) -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
     let r = Reader.open(path)?
     defer Reader.close(move r)
     let out: Vec<str> = []
-    for p in r.places()? { out.push("${p.z}/${p.x}/${p.y}") }
+    for p in r.places(zooms)? { out.push("${p.z}/${p.x}/${p.y}") }
     out
 }
 
@@ -102,8 +107,13 @@ test "a file that is missing or not a tileset fails" {
 
 /// The row that stops a file from being read.
 fn impossible_row(path: str) -> str needs { std.sys.Fs } fails { bsqlite.Error } {
+    impossible_row_in(path, .None)?
+}
+
+/// The row that stops a file from being read within `zooms`.
+fn impossible_row_in(path: str, zooms: Option<(u8, u8)>) -> str needs { std.sys.Fs } fails { bsqlite.Error } {
     try {
-        let _ = places(path)?
+        let _ = places_in(path, zooms)?
         ""
     } catch { Impossible { row } => row.clone(), _ => ? }
 }
@@ -138,7 +148,7 @@ test "listed reads duplicate rows at the same coordinate by rowid" {
         }
         let r = Reader.open("/dup.mbtiles")?
         defer Reader.close(move r)
-        let rows: Vec<Found> = r.listed()?
+        let rows: Vec<Found> = r.listed(.None)?
         assert rows.len() == 2
         assert rows[0].place == Place { z: 0, x: 0, y: 0 }
         assert rows[1].place == Place { z: 0, x: 0, y: 0 }
@@ -165,7 +175,7 @@ test "listed reads duplicate rows in map and images layout by rowid" {
         let r = Reader.open("/dup_images.mbtiles")?
         defer Reader.close(move r)
         assert r.layout == .Images
-        let rows: Vec<Found> = r.listed()?
+        let rows: Vec<Found> = r.listed(.None)?
         assert rows.len() == 2
         assert r.data(rows[0])? == .Some([10])
         assert r.data(rows[1])? == .Some([11])
@@ -185,7 +195,7 @@ test "listed falls back when a tiles view or shallow table has no rowid" {
         }
         let r = Reader.open("/view.mbtiles")?
         defer Reader.close(move r)
-        let rows: Vec<Found> = r.listed()?
+        let rows: Vec<Found> = r.listed(.None)?
         assert rows.len() == 1
         assert rows[0].place == Place { z: 0, x: 0, y: 0 }
         assert rows[0].rowid is .None
@@ -211,7 +221,7 @@ test "dangling map rows are omitted in map and images layout" {
         defer Reader.close(move r)
         assert r.layout == .Images
         assert places("/dangling_images.mbtiles")? == ["0/0/0", "0/0/0"]
-        let rows: Vec<Found> = r.listed()?
+        let rows: Vec<Found> = r.listed(.None)?
         assert rows.len() == 2
         assert r.data(rows[0])? == .Some([1])
         assert r.data(rows[1])? == .Some([2])
@@ -235,5 +245,46 @@ test "dangling tiles_shallow rows are omitted in shallow layout" {
         defer Reader.close(move r)
         assert r.layout == .Shallow
         assert places("/dangling_shallow.mbtiles")? == ["0/0/0"]
+    }
+}
+
+test "zoom range skips out-of-range impossible tiles and keeps in-range checks" {
+    provide { std.sys.MemFs } {
+        {
+            let db = bsqlite.Database.open_writer("/zooms.mbtiles", "")?
+            defer bsqlite.Database.close(move db)
+            let _ = db.exec("CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)")?
+            let _ = db.exec("INSERT INTO tiles VALUES (0, 0, 0, x'01'), (32, 0, 0, x'02')")?
+        }
+        assert places_in("/zooms.mbtiles", .Some((0, 5)))? == ["0/0/0"]
+        assert places_in("/zooms.mbtiles", .Some((10, 5)))? == []
+        assert impossible_row_in("/zooms.mbtiles", .None)? == "32/0/0"
+        assert impossible_row_in("/zooms.mbtiles", .Some((0, 32)))? == "32/0/0"
+        {
+            let db = bsqlite.Database.open_writer("/zooms.mbtiles", "")?
+            defer bsqlite.Database.close(move db)
+            let _ = db.exec("INSERT INTO tiles VALUES (1, 2, 0, x'03')")?
+        }
+        assert impossible_row_in("/zooms.mbtiles", .Some((0, 5)))? == "1/2/0"
+    }
+}
+
+test "zoom range skips out-of-range impossible tiles in map and images layout" {
+    provide { std.sys.MemFs } {
+        {
+            let db = bsqlite.Database.open_writer("/zooms_images.mbtiles", "")?
+            defer bsqlite.Database.close(move db)
+            for sql in [
+                CREATE_METADATA,
+                CREATE_MAP,
+                CREATE_IMAGES,
+                CREATE_TILES_VIEW,
+                "INSERT INTO images VALUES (0, x'0a', 'z0'), (32, x'0b', 'z32')",
+                "INSERT INTO map VALUES (0, 0, 0, 'z0'), (32, 0, 0, 'z32')",
+            ] { let _ = db.exec(sql)? }
+        }
+        assert places_in("/zooms_images.mbtiles", .Some((0, 5)))? == ["0/0/0"]
+        assert places_in("/zooms_images.mbtiles", .Some((10, 5)))? == []
+        assert impossible_row_in("/zooms_images.mbtiles", .None)? == "32/0/0"
     }
 }

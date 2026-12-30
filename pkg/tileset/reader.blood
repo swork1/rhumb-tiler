@@ -55,8 +55,8 @@ pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
 }
 
 /// Every tile by zoom, then column, then from south to north.
-pub fn Reader.tiles(mut r: Reader) -> Vec<geo.TileId> needs { std.sys.Fs } fails { command.Stop } {
-    let _ = r.get(.Tiles)?
+pub fn Reader.tiles(mut r: Reader, zooms: Option<(u8, u8)>) -> Vec<geo.TileId> needs { std.sys.Fs } fails { command.Stop } {
+    let _ = r.get(.Tiles(zooms))?
     r.places.clone()
 }
 
@@ -80,7 +80,7 @@ pub fn Reader.metadata(mut r: Reader) -> Metadata needs { std.sys.Fs } fails { c
 @derive(Copy)
 priv enum Want {
     Open(Kind),
-    Tiles,
+    Tiles(Option<(u8, u8)>),
     /// The data of a tile in the list.
     Listed(u64),
     Tile(geo.TileId),
@@ -124,11 +124,18 @@ priv fn Reader.start(mut r: Reader, kind: Kind) needs { std.sys.Fs } fails { bsq
     }
 }
 
+priv fn in_zooms(z: u8, zooms: Option<(u8, u8)>) -> bool {
+    match zooms {
+        .Some((minzoom, maxzoom)) => z >= minzoom && z <= maxzoom,
+        .None => true,
+    }
+}
+
 priv fn from_database(mut d: mbtiles.Reader, want: Want, mut rows: Vec<mbtiles.Found>, mut places: Vec<geo.TileId>, mut got: Got) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.Impossible, std.Malformed } {
     match want {
         .Open(_) => {}
-        .Tiles => {
-            rows = d.listed()?
+        .Tiles(zooms) => {
+            rows = d.listed(zooms)?
             places = [geo.TileId { z: f.place.z, x: f.place.x, y: f.place.y } for f in rows]
         }
         .Listed(i) => got.data = d.data(rows[i])?,
@@ -140,9 +147,14 @@ priv fn from_database(mut d: mbtiles.Reader, want: Want, mut rows: Vec<mbtiles.F
 priv fn from_archive(a: pmtiles.read.Reader, want: Want, mut parts: Vec<pmtiles.read.Found>, mut places: Vec<geo.TileId>, mut got: Got) needs { std.sys.Fs } fails { std.sys.IoError, pmtiles.Damaged } {
     match want {
         .Open(_) => {}
-        .Tiles => {
-            parts = a.tiles()?
-            places = [p.tile for p in parts]
+        .Tiles(zooms) => {
+            if zooms is .Some((minzoom, maxzoom)) && minzoom > maxzoom {
+                parts = []
+                places = []
+            } else {
+                parts = [p for p in a.tiles()? if in_zooms(p.tile.z, zooms)]
+                places = [p.tile for p in parts]
+            }
         }
         .Listed(i) => got.data = .Some(a.data(parts[i])?),
         .Tile(at) => if a.find(at)? is .Some(found) { got.data = .Some(a.data(found)?) },
@@ -157,7 +169,11 @@ priv fn from_archive(a: pmtiles.read.Reader, want: Want, mut parts: Vec<pmtiles.
 priv fn from_map(mut m: rhumb.read.Reader, want: Want, mut places: Vec<geo.TileId>, mut got: Got) needs { std.sys.Fs } fails { std.sys.IoError, rhumb_tile.Bad } {
     match want {
         .Open(_) => {}
-        .Tiles => places = m.tiles()?,
+        .Tiles(zooms) => places = if zooms is .Some((minzoom, maxzoom)) && minzoom > maxzoom {
+            []
+        } else {
+            [at for at in m.tiles()? if in_zooms(at.z, zooms)]
+        },
         .Listed(i) => got.data = m.tile(places[i])?,
         .Tile(at) => got.data = m.tile(at)?,
         .Metadata => got.metadata.rows = map_rows(m.about()),
@@ -168,12 +184,12 @@ priv fn from_map(mut m: rhumb.read.Reader, want: Want, mut places: Vec<geo.TileI
 priv fn from_folder(dir: str, want: Want, mut files: Vec<folder.Found>, mut places: Vec<geo.TileId>, mut got: Got) needs { std.sys.Fs } fails { std.sys.IoError, folder.BadMetadata, folder.Impossible } {
     match want {
         .Open(_) => {}
-        .Tiles => {
-            files = folder.tiles_in(dir)?
+        .Tiles(zooms) => {
+            files = folder.tiles_in(dir, zooms)?
             places = [f.tile for f in files]
         }
         .Listed(i) => got.data = .Some(std.sys.Fs.read(files[i].path)?),
-        .Tile(at) => for f in folder.tiles_in(dir)? {
+        .Tile(at) => for f in folder.tiles_in(dir, .Some((at.z, at.z)))? {
             if f.tile == at && got.data is .None { got.data = .Some(std.sys.Fs.read(f.path)?) }
         },
         .Metadata => match folder.metadata_in(dir)? {

@@ -58,7 +58,7 @@ test "every format writes tiles, is recognized by kind_of, and reads back" {
 
             let r = Reader.open(file, kind)?
             defer Reader.close(move r)
-            assert r.tiles()? == [a, b]
+            assert r.tiles(.None)? == [a, b]
             assert r.data(0)? == .Some(sample_tile(1))
             assert r.data(1)? == .Some(sample_tile(2))
             assert r.tile(a)? == .Some(sample_tile(1))
@@ -87,8 +87,36 @@ test "mbtiles reader returns distinct payloads for duplicate rows at the same co
         let r = Reader.open(std.path.OsPath.from_str("/dup.mbtiles"), .Mbtiles)?
         defer Reader.close(move r)
         let zero = geo.TileId { z: 0, x: 0, y: 0 }
-        assert r.tiles()? == [zero, zero]
+        assert r.tiles(.None)? == [zero, zero]
         assert r.data(0)? == .Some(first)
         assert r.data(1)? == .Some(second)
+    }
+}
+
+test "bounded tiles and data indexing work consistently across every format" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.Tasks.Deterministic } {
+        let a = geo.TileId { z: 0, x: 0, y: 0 }
+        let b = geo.TileId { z: 1, x: 0, y: 1 }
+        let cases: [(Output, Kind)] = [
+            (at("/b.mbtiles", ""), .Mbtiles),
+            (at("/b.pmtiles", ""), .Pmtiles),
+            (at("/b.rhumb", ""), .Rhumb),
+            (at("/b_dir", "folder"), .Folder),
+        ]
+        for (output, kind) in cases {
+            write_tileset(output, [(a, sample_tile(1)), (b, sample_tile(2))])?
+            if kind == .Folder {
+                std.sys.Fs.make_dir_all("${output.path}/32/0")?
+                std.sys.Fs.write("${output.path}/32/0/0.pbf", sample_tile(9))?
+            }
+
+            let file = std.path.OsPath.from_str(output.path)
+            let r = Reader.open(file, kind)?
+            defer Reader.close(move r)
+            assert r.tiles(.Some((1, 1)))? == [b]
+            assert r.data(0)? == .Some(sample_tile(2))
+            assert r.tiles(.Some((2, 1)))? == []
+            assert r.tile(a)? == .Some(sample_tile(1))
+        }
     }
 }

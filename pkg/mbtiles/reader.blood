@@ -98,33 +98,40 @@ priv fn shallow_key(id: bsqlite.OwnedVal) -> Option<JoinKey> {
 }
 
 /// Every tile row by zoom, then column, then from south to north, keeping its SQLite `rowid` when available.
-pub fn Reader.listed(mut r: Reader) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
-    let keys: Option<std.Map<JoinKey, bool>> = r.valid_keys()?
+pub fn Reader.listed(mut r: Reader, zooms: Option<(u8, u8)>) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+    if zooms is .Some((minzoom, maxzoom)) && minzoom > maxzoom { return [] }
+    let keys: Option<std.Map<JoinKey, bool>> = r.valid_keys(zooms)?
     // Sorted here, because bsqlite stops with an error when it has to sort a few hundred thousand rows.
     let found: Vec<Found> = if r.layout != .Shallow {
-        r.scan_listed(true, keys) catch {
+        r.scan_listed(true, keys, zooms) catch {
             Impossible { row } => fail Impossible { row: row.clone() },
-            _ => r.scan_listed(false, keys)?,
+            _ => r.scan_listed(false, keys, zooms)?,
         }
     } else {
-        r.scan_listed(false, keys)?
+        r.scan_listed(false, keys, zooms)?
     }
     found.sort_by_key(|f: Found| (f.place.z, f.place.x, std.u32.MAX - f.place.y, f.rowid ?? 0))
     found
 }
 
 /// Valid join keys from `images` or `tiles_data`, or nothing for a single `tiles` table.
-priv fn Reader.valid_keys(mut r: Reader) -> Option<std.Map<JoinKey, bool>> needs { std.sys.Fs } fails { bsqlite.Error } {
+priv fn Reader.valid_keys(mut r: Reader, zooms: Option<(u8, u8)>) -> Option<std.Map<JoinKey, bool>> needs { std.sys.Fs } fails { bsqlite.Error } {
     match r.layout {
         .Single => .None,
-        .Images => .Some(r.image_keys()?),
+        .Images => .Some(r.image_keys(zooms)?),
         .Shallow => .Some(r.shallow_keys()?),
     }
 }
 
-priv fn Reader.image_keys(mut r: Reader) -> std.Map<JoinKey, bool> needs { std.sys.Fs } fails { bsqlite.Error } {
-    let rows = r.db.prepare("SELECT zoom_level, tile_id FROM images")?
+priv fn Reader.image_keys(mut r: Reader, zooms: Option<(u8, u8)>) -> std.Map<JoinKey, bool> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let sql: str = if zooms is .Some(_) {
+        "SELECT zoom_level, tile_id FROM images WHERE zoom_level BETWEEN ? AND ?"
+    } else {
+        "SELECT zoom_level, tile_id FROM images"
+    }
+    let rows = r.db.prepare(sql)?
     defer finish(move rows, mut r.db)
+    bind_zooms(mut rows, zooms)?
     let keys: std.Map<JoinKey, bool> = std.Map.new()
     while rows.step(mut r.db)? == .Row {
         if image_key(rows.column(0)?, rows.column(1)?) is .Some(key) {
@@ -146,19 +153,28 @@ priv fn Reader.shallow_keys(mut r: Reader) -> std.Map<JoinKey, bool> needs { std
     keys
 }
 
-priv fn list_query(layout: Layout, with_rowid: bool) -> str {
+priv fn bind_zooms(mut rows: bsqlite.Statement, zooms: Option<(u8, u8)>) fails { bsqlite.Error } {
+    if zooms is .Some((minzoom, maxzoom)) {
+        rows.bind(1, bsqlite.OwnedVal.Int(minzoom.to_i64()))?
+        rows.bind(2, bsqlite.OwnedVal.Int(maxzoom.to_i64()))?
+    }
+}
+
+priv fn list_query(layout: Layout, with_rowid: bool, bounded: bool) -> str {
     let prefix: str = if with_rowid { "rowid, " } else { "" }
+    let filter: str = if bounded { " WHERE zoom_level BETWEEN ? AND ?" } else { "" }
     match layout {
-        .Single => "SELECT ${prefix}zoom_level, tile_column, tile_row FROM tiles",
-        .Images => "SELECT ${prefix}zoom_level, tile_column, tile_row, tile_id FROM map",
-        .Shallow => "SELECT ${prefix}zoom_level, tile_column, tile_row, tile_data_id FROM tiles_shallow",
+        .Single => "SELECT ${prefix}zoom_level, tile_column, tile_row FROM tiles$filter",
+        .Images => "SELECT ${prefix}zoom_level, tile_column, tile_row, tile_id FROM map$filter",
+        .Shallow => "SELECT ${prefix}zoom_level, tile_column, tile_row, tile_data_id FROM tiles_shallow$filter",
     }
 }
 
 /// Scans the tile index table for coordinates, skipping rows missing from `keys`.
-priv fn Reader.scan_listed(mut r: Reader, with_rowid: bool, keys: Option<std.Map<JoinKey, bool>>) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
-    let rows = r.db.prepare(list_query(r.layout, with_rowid))?
+priv fn Reader.scan_listed(mut r: Reader, with_rowid: bool, keys: Option<std.Map<JoinKey, bool>>, zooms: Option<(u8, u8)>) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+    let rows = r.db.prepare(list_query(r.layout, with_rowid, zooms is .Some(_)))?
     defer finish(move rows, mut r.db)
+    bind_zooms(mut rows, zooms)?
     let base: u32 = if with_rowid { 1 } else { 0 }
     let found: Vec<Found> = []
     while rows.step(mut r.db)? == .Row {
@@ -182,8 +198,8 @@ priv fn Reader.scan_listed(mut r: Reader, with_rowid: bool, keys: Option<std.Map
 }
 
 /// Every tile by zoom, then column, then from south to north, which is the order of the rows.
-pub fn Reader.places(mut r: Reader) -> Vec<Place> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
-    [f.place for f in r.listed()?]
+pub fn Reader.places(mut r: Reader, zooms: Option<(u8, u8)>) -> Vec<Place> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+    [f.place for f in r.listed(zooms)?]
 }
 
 /// The data of a listed tile row, by `rowid` when available and by place otherwise.

@@ -76,10 +76,9 @@ priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader, kind:
     let tiles: Vec<(geo.TileId, Vec<u8>)> = []
     let bytes: u64 = 0
     let problem: Option<command.Stop> = .None
-    let places: Vec<geo.TileId> = reader.tiles()?
+    let places: Vec<geo.TileId> = reader.tiles(.Some((o.minzoom, o.maxzoom)))?
     for i in 0..places.len() {
         let at: geo.TileId = places[i]
-        if at.z < o.minzoom || at.z > o.maxzoom { continue }
         let stored: Option<Vec<u8>> = reader.data(i) catch {
             stop => {
                 problem = .Some(stop)

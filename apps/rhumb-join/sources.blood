@@ -42,7 +42,7 @@ pub fn Sources.open(files: [std.path.OsPath], minzoom: u8, maxzoom: u8, overzoom
         s.readers.push(tileset.Reader.open(file, kind)?)
         let i: u64 = s.turns.len()
         let left: Vec<(u64, geo.TileId)> = []
-        let places: Vec<geo.TileId> = s.readers[i].tiles()?
+        let places: Vec<geo.TileId> = s.readers[i].tiles(.None)?
         let highest: u8 = 0
         for at in places { if at.z <= maxzoom || kind == .Mbtiles { highest = std.num.max(highest, at.z) } }
         s.top = std.num.max(s.top, highest)

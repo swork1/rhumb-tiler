@@ -19,10 +19,12 @@ pub struct Impossible {
 pub fn path_of(dir: str, tile: geo.TileId) -> str { "$dir/${tile.z}/${tile.x}/${tile.y}.pbf" }
 
 /// Every tile by zoom, then column, then from south to north, as in MBTiles. Other files are not listed.
-pub fn tiles_in(dir: str) -> Vec<Found> needs { std.sys.Fs } fails { std.sys.IoError, Impossible } {
+pub fn tiles_in(dir: str, zooms: Option<(u8, u8)>) -> Vec<Found> needs { std.sys.Fs } fails { std.sys.IoError, Impossible } {
     let found: Vec<Found> = []
+    if zooms is .Some((minzoom, maxzoom)) && minzoom > maxzoom { return found }
     for zoom in std.sys.Fs.list(dir)? {
         if !is_number(zoom.name) { continue }
+        if zooms is .Some((minzoom, maxzoom)) && !zoom_in_range(zoom.name, minzoom, maxzoom) { continue }
         for column in std.sys.Fs.list("$dir/${zoom.name}")? {
             if !is_number(column.name) { continue }
             for file in std.sys.Fs.list("$dir/${zoom.name}/${column.name}")? {
@@ -35,6 +37,12 @@ pub fn tiles_in(dir: str) -> Vec<Found> needs { std.sys.Fs } fails { std.sys.IoE
     }
     found.sort_by_key(|f: Found| place_of(f.tile))
     found
+}
+
+/// Whether a numeric zoom directory name lies within `[minzoom, maxzoom]`.
+priv fn zoom_in_range(name: str, minzoom: u8, maxzoom: u8) -> bool {
+    let z: u64 = (try std.num.parse_u64(name)).ok() ?? return false
+    z >= minzoom.to_u64() && z <= maxzoom.to_u64()
 }
 
 /// What tiles are sorted by.
