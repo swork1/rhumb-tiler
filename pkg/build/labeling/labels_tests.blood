@@ -148,3 +148,36 @@ test "edge-crossing label search matches plain row search across shapes" {
     let slanted = LabelShape.new([projected_ring(slanted_coords, corner)])
     assert slanted.labels_in(tile, slanted_center) == plain_labels_in(slanted, tile, slanted_center)
 }
+
+test "a label key on a coarse grid does not overflow from_units" {
+    let grid = geo.Grid { shift: 27, ..geo.Grid.standard(0) }
+    let ring: repair.Ring = grid_ring([(-202.5, 85.0), (-179.9, 85.0), (-191.25, 86.0)], grid)
+    let _ = label_key([ring], grid)
+    assert true
+}
+
+test "center_of_mass replaces an out-of-limit average with a safe fallback" {
+    let grid = geo.Grid { shift: 27, ..geo.Grid.standard(0) }
+    let huge: i64 = 1 << 38
+    let out_of_limit = geo.WorldPoint { x: huge, y: huge }
+
+    // Degenerate ring whose own average fits `grid` falls back to `average_of(points)`.
+    let small: Vec<geo.WorldPoint> = [
+        geo.WorldPoint { x: -4, y: 0 },
+        geo.WorldPoint { x: -2, y: 0 },
+        geo.WorldPoint { x: -4, y: 0 },
+    ]
+    let safe_small: geo.WorldPoint = center_of_mass(small.view_of(), out_of_limit, grid)
+    assert fits_grid(safe_small, grid)
+    let _ = grid.from_units(safe_small)
+
+    // Synthetic ring where even `average_of(points)` exceeds `grid` falls back to `(0, 0)`.
+    let synthetic: Vec<geo.WorldPoint> = [
+        geo.WorldPoint { x: huge, y: huge },
+        geo.WorldPoint { x: huge, y: huge },
+        geo.WorldPoint { x: huge, y: huge },
+    ]
+    let safe_zero: geo.WorldPoint = center_of_mass(synthetic.view_of(), out_of_limit, grid)
+    assert safe_zero == geo.WorldPoint { x: 0, y: 0 }
+    let _ = grid.from_units(safe_zero)
+}

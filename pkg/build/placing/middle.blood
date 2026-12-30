@@ -47,9 +47,28 @@ fn center_of_mass(points: [geo.WorldPoint], average: geo.WorldPoint, grid: geo.G
         x += (ax + bx) * cross
         y += (ay + by) * cross
     }
-    if twice_area == 0.0 { return average }
+    let fallback: geo.WorldPoint = safe_fallback(points, average, grid)
+    if twice_area == 0.0 { return fallback }
     let factor: f64 = 1.0 / (6.0 * (twice_area * 0.5))
-    within_limit(average.x.to_f64() + factor * x, average.y.to_f64() + factor * y, grid, average)
+    within_limit(average.x.to_f64() + factor * x, average.y.to_f64() + factor * y, grid, fallback)
+}
+
+/// Whether `p` stays strictly inside the grid-unit range that `Grid.from_units` can multiply without overflow.
+fn fits_grid(p: geo.WorldPoint, grid: geo.Grid) -> bool {
+    let limit: f64 = HALF / grid.unit().to_f64()
+    let x: f64 = p.x.to_f64()
+    let y: f64 = p.y.to_f64()
+    x > -limit && x < limit && y > -limit && y < limit
+}
+
+/// Picks `average` when it fits `grid`, otherwise the ring's mean if it fits, or the origin.
+priv fn safe_fallback(points: [geo.WorldPoint], average: geo.WorldPoint, grid: geo.Grid) -> geo.WorldPoint {
+    if fits_grid(average, grid) { return average }
+    if points.len() > 0 {
+        let mean: geo.WorldPoint = average_of(points)
+        if fits_grid(mean, grid) { return mean }
+    }
+    geo.WorldPoint { x: 0, y: 0 }
 }
 
 /// `(cx, cy)` as a grid-unit point, or `fallback` if either coordinate is not finite or too large for

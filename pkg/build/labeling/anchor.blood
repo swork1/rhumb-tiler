@@ -46,7 +46,7 @@ priv fn LabelShape.anchor(s: LabelShape, ring: Vec<geo.WorldPoint>, enough: f64,
     }
     if best.room >= enough { return best.at }
     s.try_grids(ring, enough, mut best)
-    best.offer(s, average)
+    if fits_grid(average, grid) { best.offer(s, average) }
     best.at
 }
 
