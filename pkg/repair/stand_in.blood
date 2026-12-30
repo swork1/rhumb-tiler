@@ -6,9 +6,13 @@ namespace repair
 /// `None` if it covered nothing. `rings` are in tile units, and `area` is what they covered before they
 /// were rounded, in square tile units. As in Tippecanoe, the point that closes a ring counts twice.
 pub fn stand_in(rings: [Vec<geo.TilePoint>], area: f64) -> Option<Vec<geo.TilePoint>> {
-    if !(area > 0.0) { return .None }
-    let height: f64 = std.f64.ceil(std.f64.sqrt(area))
-    let width: i32 = std.num.max(std.f64.round(area / height).to_i32(), 1)
+    if !(area > 0.0) || !area.is_finite() { return .None }
+    let min_coord: i64 = std.i32.MIN.to_i64()
+    let max_coord: i64 = std.i32.MAX.to_i64()
+    let max_span: i64 = max_coord - min_coord
+    let raw_height: f64 = std.f64.ceil(std.f64.sqrt(area))
+    let height: i64 = std.num.clamp(std.f64.min(raw_height, max_span.to_f64()).to_i64(), 1, max_span)
+    let width: i64 = std.num.clamp(std.f64.min(std.f64.round(area / raw_height), max_span.to_f64()).to_i64(), 1, max_span)
     let x: i64 = 0
     let y: i64 = 0
     let points: i64 = 0
@@ -23,14 +27,18 @@ pub fn stand_in(rings: [Vec<geo.TilePoint>], area: f64) -> Option<Vec<geo.TilePo
         points += ring.len().to_i64() + 1
     }
     if points == 0 { return .None }
-    let west: i32 = (x / points).to_i32() - width / 2
-    let north: i32 = (y / points).to_i32() - height.to_i32() / 2
-    let east: i32 = west + width
-    let south: i32 = north + height.to_i32()
+    let west: i64 = x / points - width / 2
+    let north: i64 = y / points - height / 2
+    let east: i64 = west + width
+    let south: i64 = north + height
+    let left: i32 = std.num.clamp(west, min_coord, max_coord).to_i32()
+    let top: i32 = std.num.clamp(north, min_coord, max_coord).to_i32()
+    let right: i32 = std.num.clamp(east, min_coord, max_coord).to_i32()
+    let bottom: i32 = std.num.clamp(south, min_coord, max_coord).to_i32()
     .Some([
-        geo.TilePoint { x: west, y: north },
-        geo.TilePoint { x: east, y: north },
-        geo.TilePoint { x: east, y: south },
-        geo.TilePoint { x: west, y: south },
+        geo.TilePoint { x: left, y: top },
+        geo.TilePoint { x: right, y: top },
+        geo.TilePoint { x: right, y: bottom },
+        geo.TilePoint { x: left, y: bottom },
     ])
 }

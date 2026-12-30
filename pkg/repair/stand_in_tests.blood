@@ -24,4 +24,38 @@ test "even the smallest polygon gets a whole square" {
 test "nothing stands in for a polygon that covered nothing" {
     assert stand_in([sliver()], 0.0) is .None
     assert stand_in([sliver()], -4.0) is .None
+    assert stand_in([sliver()], std.f64.INFINITY) is .None
+    assert stand_in([sliver()], std.f64.NAN) is .None
+}
+
+test "a huge polygon near a tile edge clamps instead of overflowing" {
+    let edge: Vec<geo.TilePoint> = [
+        geo.TilePoint { x: 1_073_741_824, y: 1_073_741_824 },
+        geo.TilePoint { x: 1_073_741_824, y: 1_073_741_824 },
+    ]
+    // area = 1e20 -> height and width saturate to max_span (2^32 - 1),
+    // so west/north = 1_073_741_824 - 2_147_483_647 = -1_073_741_823
+    // and east/south clamp to std.i32.MAX.
+    assert stand_in([edge], 1.0e20) == .Some([
+        geo.TilePoint { x: -1_073_741_823, y: -1_073_741_823 },
+        geo.TilePoint { x: std.i32.MAX, y: -1_073_741_823 },
+        geo.TilePoint { x: std.i32.MAX, y: std.i32.MAX },
+        geo.TilePoint { x: -1_073_741_823, y: std.i32.MAX },
+    ])
+}
+
+test "a large polygon near the minimum coordinate clamps instead of underflowing" {
+    let low: Vec<geo.TilePoint> = [
+        geo.TilePoint { x: std.i32.MIN + 10, y: std.i32.MIN + 10 },
+        geo.TilePoint { x: std.i32.MIN + 10, y: std.i32.MIN + 10 },
+    ]
+    // area = 10_000.0 -> height = 100, width = 100,
+    // west/north = std.i32.MIN + 10 - 50 -> clamp to std.i32.MIN,
+    // east/south = std.i32.MIN + 10 - 50 + 100 = std.i32.MIN + 60.
+    assert stand_in([low], 10_000.0) == .Some([
+        geo.TilePoint { x: std.i32.MIN, y: std.i32.MIN },
+        geo.TilePoint { x: std.i32.MIN + 60, y: std.i32.MIN },
+        geo.TilePoint { x: std.i32.MIN + 60, y: std.i32.MIN + 60 },
+        geo.TilePoint { x: std.i32.MIN, y: std.i32.MIN + 60 },
+    ])
 }
