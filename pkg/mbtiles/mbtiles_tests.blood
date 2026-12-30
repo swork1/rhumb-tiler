@@ -117,3 +117,67 @@ test "a file with other tables is left alone" {
         assert refused
     }
 }
+
+/// Writes `n` distinct tiles at zoom 10 using `tag` as the first byte of each payload.
+fn write_count(path: str, n: u64, tag: u8) needs { std.sys.Fs } fails { bsqlite.Error, AlreadyThere } {
+    let w = Writer.create(path)?
+    defer Writer.close(move w)
+    for i in 0..n {
+        let mark: u8 = if i + 1 == n { 0xAA } else { 0x00 }
+        w.add_tile(TileRow { z: 10, x: i.to_u32(), y: (i % 16).to_u32(), data: [tag, mark] })?
+    }
+    w.finish([])?
+}
+
+test "partial batch and exact TOGETHER multiples store all tiles" {
+    provide { std.sys.MemFs } {
+        for (path, n) in [("/partial.mbtiles", TOGETHER - 7), ("/exact1.mbtiles", TOGETHER), ("/exact2.mbtiles", 2 * TOGETHER)] {
+            write_count(path, n, 1)?
+            let db = bsqlite.Database.open(path)?
+            defer bsqlite.Database.close(move db)
+            assert rows_of(mut db, "SELECT count(*), min(tile_column), max(tile_column) FROM tiles")? == ["$n|0|${n - 1}"]
+            assert rows_of(mut db, "SELECT tile_column, hex(tile_data) FROM tiles WHERE tile_column IN (0, ${n - 1}) ORDER BY 1")? == [
+                "0|0100",
+                "${n - 1}|01AA",
+            ]
+        }
+    }
+}
+
+test "multi-batch writes exceeding 2 * TOGETHER tiles store all rows" {
+    provide { std.sys.MemFs } {
+        let total: u64 = 2 * TOGETHER + 17
+        write_count("/multi.mbtiles", total, 3)?
+        let db = bsqlite.Database.open("/multi.mbtiles")?
+        defer bsqlite.Database.close(move db)
+        assert rows_of(mut db, "SELECT count(*), min(tile_column), max(tile_column) FROM tiles")? == ["$total|0|${total - 1}"]
+        assert rows_of(mut db, "SELECT count(*) FROM map")? == ["$total"]
+        assert rows_of(mut db, "SELECT count(*) FROM images")? == ["$total"]
+    }
+}
+
+test "keep_first rolls back across batch boundaries" {
+    provide { std.sys.MemFs } {
+        let w = Writer.create("/rollback.mbtiles")?
+        defer Writer.close(move w)
+        for i in 0..2 * TOGETHER + 25 {
+            w.add_tile(TileRow { z: 10, x: i.to_u32(), y: 0, data: [1] })?
+        }
+        // Roll back across a full flushed batch and trailing waiting tiles.
+        w.keep_first(TOGETHER + 10)?
+        for i in TOGETHER + 10..2 * TOGETHER + 5 {
+            w.add_tile(TileRow { z: 10, x: i.to_u32(), y: 0, data: [2] })?
+        }
+        // Roll back again to an exact TOGETHER boundary, then add more than one full batch.
+        w.keep_first(TOGETHER)?
+        for i in TOGETHER..2 * TOGETHER + 5 {
+            w.add_tile(TileRow { z: 10, x: i.to_u32(), y: 0, data: [3] })?
+        }
+        w.finish([])?
+        let db = bsqlite.Database.open("/rollback.mbtiles")?
+        defer bsqlite.Database.close(move db)
+        assert rows_of(mut db, "SELECT count(*), min(tile_column), max(tile_column) FROM tiles WHERE hex(tile_data) = '01'")? == ["$TOGETHER|0|${TOGETHER - 1}"]
+        assert rows_of(mut db, "SELECT count(*) FROM tiles WHERE hex(tile_data) = '02'")? == ["0"]
+        assert rows_of(mut db, "SELECT count(*), min(tile_column), max(tile_column) FROM tiles WHERE hex(tile_data) = '03'")? == ["${TOGETHER + 5}|$TOGETHER|${2 * TOGETHER + 4}"]
+    }
+}
