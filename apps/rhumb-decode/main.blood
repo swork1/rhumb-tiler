@@ -88,6 +88,11 @@ priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader, kind:
         }
         // The tileset names this tile but has no data for it.
         let data: Vec<u8> = stored ?? continue
+        if crew.would_overflow(tiles.len(), bytes, data.len()) {
+            crew.work(o, std.mem.take(mut tiles))
+            crew.take(o, mut p)?
+            bytes = 0
+        }
         bytes += data.len()
         tiles.push((at, move data))
         if crew.is_busy(tiles.len(), bytes) {

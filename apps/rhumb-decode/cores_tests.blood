@@ -69,6 +69,27 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
         assert crew.most_bytes == expected_bytes
         assert crew.is_busy(1, expected_bytes)
         assert !crew.is_busy(1, expected_bytes - 1) || cores <= 1
+        assert !crew.would_overflow(0, 0, expected_bytes + 1)
+        assert !crew.would_overflow(1, expected_bytes - 1, 1)
+        assert crew.would_overflow(1, expected_bytes - 1, 2)
+
+        // Midpoint partitioning spreads a trailing large tile onto a later worker while keeping order.
+        if crew.workers.len() > 1 {
+            let tiny: Vec<u8> = [0u8 for _ in 0u64..10]
+            let huge: Vec<u8> = [0u8 for _ in 0u64..200]
+            crew.share_out([
+                (geo.TileId { z: 6, x: 0, y: 0 }, tiny.clone()),
+                (geo.TileId { z: 6, x: 1, y: 0 }, tiny.clone()),
+                (geo.TileId { z: 6, x: 2, y: 0 }, tiny.clone()),
+                (geo.TileId { z: 6, x: 3, y: 0 }, move huge),
+            ])
+            assert crew.workers[0].todo.len() < 4
+            let seen: Vec<u32> = []
+            for w in crew.workers {
+                for (at, _) in w.todo { seen.push(at.x) }
+            }
+            assert seen == [0u32, 1, 2, 3]
+        }
 
         // Build a large line tile whose decoded GeoJSON exceeds KEEP_TEXT.
         let line: Vec<(i32, i32)> = [(i.to_i32() % 100, (i / 100).to_i32() % 100) for i in 0u64..15_000]

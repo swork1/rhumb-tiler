@@ -23,10 +23,10 @@ struct Worker {
 const TILES_FOR_EACH: u64 = 32
 
 /// As they are stored, per core. Their text can be 20 times as long.
-const BYTES_FOR_EACH: u64 = 16_384
+const BYTES_FOR_EACH: u64 = 131_072
 
 /// Smallest batch of stored tile bytes across all workers.
-const LEAST_BYTES: u64 = 32_768
+const LEAST_BYTES: u64 = 262_144
 
 /// With one core, one tile is done at a time.
 pub fn Crew.new(o: Options) -> Crew needs { std.tasks.Tasks } {
@@ -40,6 +40,11 @@ pub fn Crew.new(o: Options) -> Crew needs { std.tasks.Tasks } {
 
 /// Whether to start on `tiles` before there are more.
 pub fn Crew.is_busy(c: Crew, tiles: u64, bytes: u64) -> bool { tiles >= c.most || bytes >= c.most_bytes }
+
+/// Whether adding a tile of `next_bytes` would push a non-empty batch past `most_bytes`.
+pub fn Crew.would_overflow(c: Crew, tiles: u64, bytes: u64, next_bytes: u64) -> bool {
+    tiles > 0 && bytes + next_bytes > c.most_bytes
+}
 
 /// Writes `tiles`, for `take`.
 pub fn Crew.work(mut c: Crew, o: Options, move tiles: Vec<(geo.TileId, Vec<u8>)>) needs { std.tasks.Tasks } {
@@ -61,7 +66,7 @@ fn Crew.share_out(mut c: Crew, move tiles: Vec<(geo.TileId, Vec<u8>)>) {
     let before: u64 = 0
     for tile in move tiles {
         let size: u64 = tile.1.len() + 1
-        c.workers[before * c.workers.len() / bytes].todo.push(move tile)
+        c.workers[(before + size / 2) * c.workers.len() / bytes].todo.push(move tile)
         before += size
     }
 }
