@@ -15,6 +15,13 @@ pub struct Place {
     pub y: u32,
 }
 
+/// One listed tile row, with its SQLite `rowid` when the table has one.
+@derive(Copy, Eq)
+pub struct Found {
+    pub place: Place,
+    pub rowid: Option<i64>,
+}
+
 /// A row in the tileset names a tile that cannot exist.
 pub struct Impossible {
     pub row: str,
@@ -53,18 +60,64 @@ priv fn layout_of(view: str) -> Layout {
 
 priv fn words_of(text: str) -> Vec<str> { [w.clone() for w in text.split_whitespace()] }
 
-/// Every tile by zoom, then column, then from south to north, which is the order of the rows.
-pub fn Reader.places(mut r: Reader) -> Vec<Place> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+/// Every tile row by zoom, then column, then from south to north, keeping its SQLite `rowid` when available.
+pub fn Reader.listed(mut r: Reader) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
     let source: str = match r.layout { .Single => "tiles", .Images => "map", .Shallow => "tiles_shallow" }
     // Sorted here, because bsqlite stops with an error when it has to sort a few hundred thousand rows.
-    let places: Vec<Place> = []
-    let rows = r.db.prepare("SELECT zoom_level, tile_column, tile_row FROM $source")?
-    defer finish(move rows, mut r.db)
-    while rows.step(mut r.db)? == .Row {
-        places.push(place_of(whole(rows.column(0)?), whole(rows.column(1)?), whole(rows.column(2)?))?)
+    let found: Vec<Found> = if r.layout != .Shallow {
+        r.scan_listed(source, true) catch {
+            Impossible { row } => fail Impossible { row: row.clone() },
+            _ => r.scan_listed(source, false)?,
+        }
+    } else {
+        r.scan_listed(source, false)?
     }
-    places.sort_by_key(|p: Place| (p.z, p.x, std.u32.MAX - p.y))
-    places
+    found.sort_by_key(|f: Found| (f.place.z, f.place.x, std.u32.MAX - f.place.y, f.rowid ?? 0))
+    found
+}
+
+/// Scans `source` for tile coordinates, including `rowid` when `with_rowid` is true.
+priv fn Reader.scan_listed(mut r: Reader, source: str, with_rowid: bool) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+    let sql: str = if with_rowid {
+        "SELECT rowid, zoom_level, tile_column, tile_row FROM $source"
+    } else {
+        "SELECT zoom_level, tile_column, tile_row FROM $source"
+    }
+    let rows = r.db.prepare(sql)?
+    defer finish(move rows, mut r.db)
+    let found: Vec<Found> = []
+    while rows.step(mut r.db)? == .Row {
+        if with_rowid {
+            let rowid: Option<i64> = rowid_of(rows.column(0)?)
+            let place: Place = place_of(whole(rows.column(1)?), whole(rows.column(2)?), whole(rows.column(3)?))?
+            found.push(Found { place, rowid })
+        } else {
+            let place: Place = place_of(whole(rows.column(0)?), whole(rows.column(1)?), whole(rows.column(2)?))?
+            found.push(Found { place, rowid: .None })
+        }
+    }
+    found
+}
+
+/// Every tile by zoom, then column, then from south to north, which is the order of the rows.
+pub fn Reader.places(mut r: Reader) -> Vec<Place> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+    [f.place for f in r.listed()?]
+}
+
+/// The data of a listed tile row, by `rowid` when available and by place otherwise.
+pub fn Reader.data(mut r: Reader, found: Found) -> Option<Vec<u8>> needs { std.sys.Fs } fails { bsqlite.Error } {
+    if r.layout == .Shallow { return r.tile(found.place)? }
+    let rowid: i64 = found.rowid ?? return r.tile(found.place)?
+    let key: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.Int(rowid)]
+    let data: Option<bsqlite.OwnedVal> = match r.layout {
+        .Single => r.first("SELECT tile_data FROM tiles WHERE rowid = ?", key)?,
+        .Images => {
+            let id = r.first("SELECT tile_id FROM map WHERE rowid = ?", key)? ?? return .None
+            r.first("SELECT tile_data FROM images WHERE zoom_level = ? AND tile_id = ?", [bsqlite.OwnedVal.Int(found.place.z.to_i64()), move id])?
+        }
+        .Shallow => return r.tile(found.place)?,
+    }
+    blob_of(move data)?
 }
 
 /// The data of a tile, or nothing if the file does not have it.
@@ -83,6 +136,10 @@ pub fn Reader.tile(mut r: Reader, at: Place) -> Option<Vec<u8>> needs { std.sys.
             r.first("SELECT tile_data FROM tiles_data WHERE tile_data_id = ?", [move id])?
         }
     }
+    blob_of(move data)?
+}
+
+priv fn blob_of(move data: Option<bsqlite.OwnedVal>) -> Option<Vec<u8>> fails { bsqlite.Error } {
     match move data {
         .Some(.Blob(bytes)) | .Some(.Text(bytes)) => .Some(move bytes),
         .Some(_) => fail bsqlite.Error.Mismatch,
@@ -123,6 +180,14 @@ priv fn finish(move statement: bsqlite.Statement, mut db: bsqlite.Database) need
         .Closed | .Failed(_) => {}
         // Only the statement of another database comes back, and these all belong to `db`.
         .WrongOwner(same) => finish(move same, mut db),
+    }
+}
+
+/// A rowid in a row, or nothing if the column is not an integer.
+priv fn rowid_of(value: bsqlite.OwnedVal) -> Option<i64> {
+    match value {
+        .Int(n) => .Some(n),
+        _ => .None,
     }
 }
 
