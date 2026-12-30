@@ -56,8 +56,16 @@ pub fn gather(sources: [(str, tileset.Metadata)], maxzoom: u8, compares: bool) -
 
 priv fn Said.add_center(mut s: Said, text: str) {
     let numbers: Vec<str> = [part.clone() for part in text.split(",")]
-    if mvt.leading_number(numbers[0]) is .Some(lon) { s.center.0 = lon } else { return }
-    if numbers.len() > 1 { if mvt.leading_number(numbers[1]) is .Some(lat) { s.center.1 = lat } }
+    let .Some(lon) = mvt.leading_number(numbers[0]) else { return }
+    if !lon.is_finite() || lon < -180.0 || lon > 180.0 { return }
+    if numbers.len() > 1 {
+        if mvt.leading_number(numbers[1]) is .Some(lat) {
+            if !lat.is_finite() || lat < -90.0 || lat > 90.0 { return }
+            s.center = (lon, lat)
+            return
+        }
+    }
+    s.center.0 = lon
 }
 
 priv fn Said.add_name(mut s: Said, name: str) {

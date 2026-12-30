@@ -26,3 +26,13 @@ test "a header can be read back" {
     assert h.view.min_zoom == 1 && h.view.max_zoom == 9 && h.view.center_zoom == 7
     assert (try read_header(bytes.view_of()[0..126])) is .Err(_)
 }
+
+test "a header guards non-finite and out-of-range coordinates" {
+    let pos_inf: f64 = 1.0 / 0.0
+    let neg_inf: f64 = -1.0 / 0.0
+    let nan: f64 = 0.0 / 0.0
+    let view = View { min_zoom: 0, max_zoom: 5, west: -1e20, south: neg_inf, east: 1e20, north: pos_inf, center_zoom: 2, center_lon: nan, center_lat: 250.0 }
+    let bytes = header(view, Lengths { root: 0, metadata: 0, leaves: 0, tiles: 0 }, Counts { tiles: 0, entries: 0, contents: 0 }, true)
+    let h: Header = read_header(bytes.view_of())?
+    assert [h.view.west, h.view.south, h.view.east, h.view.north, h.view.center_lon, h.view.center_lat] == [-180.0, 0.0, 180.0, 0.0, 0.0, 180.0]
+}

@@ -87,8 +87,9 @@ pub fn latitude_at(n: f64) -> f64 {
 /// Six decimals as SQLite writes them, which is how Tippecanoe stores these rows: halves go up, and zero
 /// has no sign. Decoded coordinates come from C instead, for which there is `mvt.push_fixed`.
 priv fn push_fixed6(mut out: std.bytes.Bytes, x: f64) {
-    let neg: bool = x < 0.0
-    let mag: f64 = if neg { -x } else { x }
+    let safe: f64 = if x.is_finite() { x.clamp(-360.0, 360.0) } else { 0.0 }
+    let neg: bool = safe < 0.0
+    let mag: f64 = if neg { -safe } else { safe }
     let scaled: i64 = std.f64.floor(mag * 1_000_000.0 + 0.5).to_i64()
     if neg && scaled != 0 { out.push_byte('-') }
     out.push_u64((scaled / 1_000_000).to_u64())
