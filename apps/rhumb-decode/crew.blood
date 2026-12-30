@@ -48,8 +48,13 @@ pub fn Crew.would_overflow(c: Crew, tiles: u64, bytes: u64, next_bytes: u64) -> 
 
 /// Writes `tiles`, for `take`.
 pub fn Crew.work(mut c: Crew, o: Options, move tiles: Vec<(geo.TileId, Vec<u8>)>) needs { std.tasks.Tasks } {
+    let single: bool = tiles.len() == 1
     c.share_out(move tiles)
-    std.tasks.par_for_chunks_mut(mut c.workers[..], 1, |_: u64, mut some: [Worker]| -> () { for w in mut some { w.work(o) } })
+    if single {
+        for w in mut c.workers { w.work(o) }
+    } else {
+        std.tasks.par_for_chunks_mut(mut c.workers[..], 1, |_: u64, mut some: [Worker]| -> () { for w in mut some { w.work(o) } })
+    }
     for w in mut c.workers { w.todo.clear() }
 }
 
@@ -72,7 +77,7 @@ fn Crew.share_out(mut c: Crew, move tiles: Vec<(geo.TileId, Vec<u8>)>) {
 }
 
 fn Worker.work(mut w: Worker, o: Options) {
-    reset_text(mut w.printer)
+    reset_text(mut w.printer, KEEP_WORKER_TEXT)
     for (at, data) in w.todo {
         let whole: u64 = w.printer.text.len()
         if whole > 0 && o.shape != .Lines { w.printer.text.push_str(",\n") }

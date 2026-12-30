@@ -91,7 +91,7 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
             assert seen == [0u32, 1, 2, 3]
         }
 
-        // Build a large line tile whose decoded GeoJSON exceeds KEEP_TEXT.
+        // Build a large line tile whose decoded GeoJSON exceeds KEEP_TEXT but stays within KEEP_WORKER_TEXT.
         let line: Vec<(i32, i32)> = [(i.to_i32() % 100, (i / 100).to_i32() % 100) for i in 0u64..15_000]
         let big: Vec<u8> = tile_of(.LineString, [line]).into_vec()
         let tiles: Vec<(geo.TileId, Vec<u8>)> = [
@@ -101,6 +101,7 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
         for w in crew.workers {
             assert w.todo.len() == 0
             assert w.printer.text.cap() > KEEP_TEXT
+            assert w.printer.text.cap() <= KEEP_WORKER_TEXT
         }
         let p = Printer.new(o)
         p.text.grow(KEEP_TEXT * 2)
@@ -111,7 +112,7 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
             assert w.printer.text.len() == 0
             assert w.printer.text.cap() > KEEP_TEXT
         }
-        // The next batch releases oversized buffers on the worker threads.
+        // Normal batch buffers within KEEP_WORKER_TEXT are reused on the next batch.
         let small: Vec<u8> = tile_of(.Point, [[(50, 50)]]).into_vec()
         let next: Vec<(geo.TileId, Vec<u8>)> = [
             (geo.TileId { z: 6, x: i.to_u32(), y: 1 }, small.clone()) for i in 0u64..crew.workers.len()
@@ -119,13 +120,24 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
         crew.work(o, move next)
         for w in crew.workers {
             assert w.todo.len() == 0
-            assert w.printer.text.cap() <= KEEP_TEXT
+            assert w.printer.text.cap() > KEEP_TEXT
+            assert w.printer.text.cap() <= KEEP_WORKER_TEXT
+        }
+        crew.take(o, mut p)?
+        assert p.text.cap() <= KEEP_TEXT
+
+        // Truly oversized worker buffers (> KEEP_WORKER_TEXT) are released on the next batch.
+        for w in mut crew.workers { w.printer.text.grow(KEEP_WORKER_TEXT + 1) }
+        crew.work(o, [(geo.TileId { z: 6, x: 0, y: 2 }, small.clone())])
+        for w in crew.workers {
+            assert w.todo.len() == 0
+            assert w.printer.text.cap() <= KEEP_WORKER_TEXT
         }
         crew.take(o, mut p)?
         assert p.text.cap() <= KEEP_TEXT
         for w in crew.workers {
             assert w.printer.text.len() == 0
-            assert w.printer.text.cap() <= KEEP_TEXT
+            assert w.printer.text.cap() <= KEEP_WORKER_TEXT
         }
     }
 }
