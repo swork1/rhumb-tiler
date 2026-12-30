@@ -2,14 +2,23 @@
 namespace rhumb.write
 
 /// How many pieces each core decodes ahead at once.
-const AHEAD_FOR_EACH: u64 = 32
+const AHEAD_FOR_EACH: u64 = 8
 
-/// How many compressed tile bytes a lookahead batch holds at most, unless it has only one piece.
-const AHEAD_BATCH_BYTES: u64 = 1 << 21
+/// Unpacked tile bytes a lookahead batch holds at most, unless it has only one piece.
+const AHEAD_DECODED_BYTES: u64 = 1 << 21
+
+/// Upstream `rhumb_tile_writer.MapMaker` batch limits, mirrored so lookahead stops at its batch boundary.
+const MAKER_FOR_EACH: u64 = 32
+const MAKER_BATCH_BYTES: u64 = 1 << 21
+
+/// Initial unpacked-to-compressed byte ratio before any tiles are decoded.
+const INITIAL_DECODE_RATIO: u64 = 8
 
 /// Which tiles in `Writer.tiles` a piece needs, as a slice of `PiecesAhead.tile_indices`.
+/// Empty and kept pieces stay in `plans` with `from == to` so batch counts match `MapMaker`.
 @derive(Copy)
 priv struct PiecePlan {
+    number: u64,
     from: u64,
     to: u64,
 }
@@ -23,40 +32,62 @@ priv struct ReadyPiece {
 /// One piece while a lookahead batch is read and decoded.
 priv enum Slot {
     Raw { last_at: Option<geo.TileId>, bytes: u64, tiles: Vec<(geo.TileId, Vec<u8>)> },
-    Done(ReadyPiece),
+    Done { raw_bytes: u64, piece: ReadyPiece },
 }
 
 /// Bounded lookahead pre-decoder for pieces requested in order by `MapMaker.count_all` and `MapMaker.pack_all`.
 struct PiecesAhead {
     plans: Vec<PiecePlan>,
     tile_indices: Vec<u64>,
+    /// Next plan index to read in `refill`.
     cursor: u64,
+    /// Next plan index `MapMaker` has not yet consumed.
+    served: u64,
+    /// Pieces and decoded bytes already in `MapMaker`'s current batch.
+    batch_slots: u64,
+    batch_bytes: u64,
+    /// Running totals for estimating decoded bytes from compressed spool bytes.
+    raw_seen: u64,
+    decoded_seen: u64,
     /// Decoded pieces for the current batch in reverse order, so `pop` takes the next piece.
     ready: Vec<ReadyPiece>,
 }
 
-/// Plans all pieces with tiles that `maker.count_all` will ask for.
+fn PiecesAhead.empty() -> PiecesAhead {
+    PiecesAhead {
+        plans: [],
+        tile_indices: [],
+        cursor: 0,
+        served: 0,
+        batch_slots: 0,
+        batch_bytes: 0,
+        raw_seen: 0,
+        decoded_seen: 0,
+        ready: [],
+    }
+}
+
+/// Plans all pieces that `maker.count_all` will visit, including empty ones.
 fn PiecesAhead.for_count(maker: rhumb_tile_writer.MapMaker, keys: Vec<u64>) -> PiecesAhead {
-    let ahead = PiecesAhead { plans: [], tile_indices: [], cursor: 0, ready: [] }
-    for number in maker.to_count() { ahead.push_plan(maker.needs(number), keys) }
+    let ahead = PiecesAhead.empty()
+    for number in maker.to_count() { ahead.push_plan(number, maker.needs(number), keys) }
     ahead
 }
 
-/// Plans all unkept pieces with tiles that `maker.pack_all` will ask for.
+/// Plans all pieces that `maker.pack_all` will visit, including kept and empty ones.
 fn PiecesAhead.for_pack(maker: rhumb_tile_writer.MapMaker, keys: Vec<u64>) -> PiecesAhead {
-    let ahead = PiecesAhead { plans: [], tile_indices: [], cursor: 0, ready: [] }
-    for number in 0..maker.len() { ahead.push_plan(maker.needs(number), keys) }
+    let ahead = PiecesAhead.empty()
+    for number in 0..maker.len() { ahead.push_plan(number, maker.needs(number), keys) }
     ahead
 }
 
-priv fn PiecesAhead.push_plan(mut a: PiecesAhead, places: Vec<rhumb_tile.Place>, keys: Vec<u64>) {
-    if places.len() == 0 { return }
+priv fn PiecesAhead.push_plan(mut a: PiecesAhead, number: u64, places: Vec<rhumb_tile.Place>, keys: Vec<u64>) {
     let from: u64 = a.tile_indices.len()
     for place in places {
         let i: u64 = keys.binary_search(place.key()) catch { NotFound => continue }
         a.tile_indices.push(i)
     }
-    a.plans.push(PiecePlan { from, to: a.tile_indices.len() })
+    a.plans.push(PiecePlan { number, from, to: a.tile_indices.len() })
 }
 
 /// Serves the decoded `PieceWork` for `number`, refilling a batch when `ready` is empty.
@@ -68,42 +99,93 @@ fn PiecesAhead.take(
     places: Vec<rhumb_tile.Place>,
     mut ats: Vec<Option<geo.TileId>>,
 ) -> Result<rhumb_tile_writer.PieceWork, TakeError> needs { std.sys.Fs, std.tasks.Tasks } {
-    if places.len() == 0 { return .Ok(empty_work()) }
-    if a.ready.len() == 0 { a.refill(w, details) }
+    let cores: u64 = std.tasks.Tasks.width()
+    while a.served < a.plans.len() && a.plans[a.served].number != number {
+        a.served += 1
+        a.note_consumed(cores, 0)
+    }
+    let is_empty: bool = places.len() == 0 || (a.served < a.plans.len() && a.plans[a.served].from == a.plans[a.served].to)
+    if is_empty {
+        if a.served < a.plans.len() { a.served += 1 }
+        a.note_consumed(cores, 0)
+        return .Ok(empty_work())
+    }
+    if a.ready.len() == 0 {
+        if a.cursor < a.served { a.cursor = a.served }
+        a.refill(w, details)
+    }
     let piece: ReadyPiece = a.ready.pop() catch { std.NotFound => return .Ok(empty_work()) }
+    if a.served < a.plans.len() { a.served += 1 }
+    if piece.result is .Ok(work) { a.note_consumed(cores, work.bytes) }
     if piece.last_at is .Some(at) { ats[number] = .Some(at) }
     piece.result
 }
 
-/// Reads raw compressed tile bytes for one bounded batch on the main thread, then decodes them across cores.
+/// Mirrors `MapMaker.count_all` and `MapMaker.pack_all` batch accounting so `refill` stops at their batch boundary.
+priv fn PiecesAhead.note_consumed(mut a: PiecesAhead, cores: u64, bytes: u64) {
+    if cores <= 1 { return }
+    a.batch_slots += 1
+    a.batch_bytes += bytes
+    if a.batch_slots >= cores * MAKER_FOR_EACH || a.batch_bytes >= MAKER_BATCH_BYTES {
+        a.batch_slots = 0
+        a.batch_bytes = 0
+    }
+}
+
+/// Estimates decoded heap bytes from compressed spool bytes using the observed expansion ratio.
+priv fn PiecesAhead.estimate_decoded(a: PiecesAhead, raw_bytes: u64) -> u64 {
+    if raw_bytes == 0 { return 0 }
+    if a.raw_seen == 0 { return raw_bytes * INITIAL_DECODE_RATIO }
+    let ratio_x16: u64 = std.num.max(16, (a.decoded_seen * 16 + a.raw_seen - 1) / a.raw_seen)
+    (raw_bytes * ratio_x16 + 15) / 16
+}
+
+/// Reads raw compressed tile bytes for one decoded-budgeted batch on the main thread, then decodes them across cores.
 priv fn PiecesAhead.refill(mut a: PiecesAhead, w: Writer, details: rhumb.Details) needs { std.sys.Fs, std.tasks.Tasks } {
     let cores: u64 = std.tasks.Tasks.width()
     let most: u64 = if cores <= 1 { 1 } else { cores * AHEAD_FOR_EACH }
+    let maker_most: u64 = if cores <= 1 { 1 } else { cores * MAKER_FOR_EACH }
+    let room_slots: u64 = if cores <= 1 { 1 } else if a.batch_slots < maker_most { maker_most - a.batch_slots } else { maker_most }
+    let room_bytes: u64 = if a.batch_bytes < MAKER_BATCH_BYTES { MAKER_BATCH_BYTES - a.batch_bytes } else { MAKER_BATCH_BYTES }
+    let byte_budget: u64 = std.num.min(AHEAD_DECODED_BYTES, room_bytes)
     let slots: Vec<Slot> = []
-    let bytes: u64 = 0
-    while a.cursor < a.plans.len() && slots.len() < most && (slots.len() == 0 || bytes < AHEAD_BATCH_BYTES) {
+    let est_bytes: u64 = 0
+    let seen_slots: u64 = 0
+    while a.cursor < a.plans.len() && seen_slots < room_slots && slots.len() < most && (slots.len() == 0 || est_bytes < byte_budget) {
         let plan: PiecePlan = a.plans[a.cursor]
         a.cursor += 1
+        seen_slots += 1
+        if plan.from == plan.to { continue }
         let slot: Slot = read_raw_piece(w, a.tile_indices, plan)
-        let failed: bool = slot is .Done(_)
-        if slot is .Raw { bytes: piece_bytes, .. } { bytes += piece_bytes }
+        let failed: bool = slot is .Done { .. }
+        if slot is .Raw { bytes: piece_bytes, .. } { est_bytes += a.estimate_decoded(piece_bytes) }
         slots.push(move slot)
         if failed { break }
     }
     if slots.len() == 0 { return }
+    decode_slots(mut slots, details)
+    while slots.len() > 0 {
+        let slot: Slot = slots.pop() catch { std.NotFound => break }
+        match move slot {
+            .Done { raw_bytes, piece } => {
+                if piece.result is .Ok(work) {
+                    a.raw_seen += raw_bytes
+                    a.decoded_seen += work.bytes
+                }
+                a.ready.push(move piece)
+            }
+            _ => {}
+        }
+    }
+}
+
+priv fn decode_slots(mut slots: Vec<Slot>, details: rhumb.Details) needs { std.tasks.Tasks } {
     if slots.len() == 1 {
         decode_slot(mut slots[0], details)
     } else {
         std.tasks.par_for_chunks_mut(mut slots[..], 1, { (_chunk: u64, mut some: [Slot]) -> () =>
             for item in mut some { decode_slot(mut item, details) }
         })
-    }
-    while slots.len() > 0 {
-        let slot: Slot = slots.pop() catch { std.NotFound => break }
-        match move slot {
-            .Done(piece) => a.ready.push(move piece),
-            _ => {}
-        }
     }
 }
 
@@ -117,7 +199,7 @@ priv fn read_raw_piece(w: Writer, tile_indices: Vec<u64>, plan: PiecePlan) -> Sl
         last_at = .Some(at)
         let data = std.bytes.Bytes.new()
         w.waiting.read(w.tiles[i].part, mut data) catch {
-            e => return Slot.Done(ReadyPiece { last_at, result: .Err(TakeError.Io(e)) })
+            e => return Slot.Done { raw_bytes: 0, piece: ReadyPiece { last_at, result: .Err(TakeError.Io(e)) } }
         }
         bytes += data.len()
         tiles.push((at, data.into_vec()))
@@ -126,22 +208,24 @@ priv fn read_raw_piece(w: Writer, tile_indices: Vec<u64>, plan: PiecePlan) -> Sl
 }
 
 priv fn decode_slot(mut slot: Slot, details: rhumb.Details) {
-    let old = std.mem.replace(mut slot, Slot.Done(ReadyPiece { last_at: .None, result: .Ok(empty_work()) }))
+    let old = std.mem.replace(mut slot, Slot.Done { raw_bytes: 0, piece: ReadyPiece { last_at: .None, result: .Ok(empty_work()) } })
     match move old {
         .Raw { last_at, bytes, tiles } => {
             let words = rhumb_tile.Words.new()
-            let decoded: Vec<rhumb_tile.Tile> = []
+            let decoded: Vec<rhumb_tile.Tile> = Vec.with_capacity(tiles.len())
+            let unpacked_bytes: u64 = 0
             for (at, data) in tiles {
-                let tile = rhumb.read_tile(data.view_of(), at, details, mut words) catch {
+                let (tile, size): (rhumb_tile.Tile, u64) = rhumb.read_tile_with_size(data.view_of(), at, details, mut words) catch {
                     err => {
-                        let _ = std.mem.replace(mut slot, Slot.Done(ReadyPiece { last_at, result: .Err(TakeError.Map(err)) }))
+                        let _ = std.mem.replace(mut slot, Slot.Done { raw_bytes: bytes, piece: ReadyPiece { last_at, result: .Err(TakeError.Map(err)) } })
                         return
                     }
                 }
+                unpacked_bytes += size
                 decoded.push(tile)
             }
-            let work = rhumb_tile_writer.PieceWork { words, tiles: decoded, bytes }
-            let _ = std.mem.replace(mut slot, Slot.Done(ReadyPiece { last_at, result: .Ok(work) }))
+            let work = rhumb_tile_writer.PieceWork { words, tiles: decoded, bytes: std.num.max(unpacked_bytes, bytes) }
+            let _ = std.mem.replace(mut slot, Slot.Done { raw_bytes: bytes, piece: ReadyPiece { last_at, result: .Ok(work) } })
         }
         other => { let _ = std.mem.replace(mut slot, other) }
     }

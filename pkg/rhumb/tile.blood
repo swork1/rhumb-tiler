@@ -20,12 +20,20 @@ pub fn place_of(at: geo.TileId) -> rhumb_tile.Place { rhumb_tile.Place { z: at.z
 /// The vector tile `data`, packed or not, with its names and texts as numbers in `words`. Its attributes go
 /// where `details` says.
 pub fn read_tile(data: [u8], at: geo.TileId, details: Details, mut words: rhumb_tile.Words) -> rhumb_tile.Tile fails { Unfit } {
+    let (tile, _): (rhumb_tile.Tile, u64) = read_tile_with_size(data, at, details, mut words)?
+    tile
+}
+
+/// Like `read_tile`, also returning the unpacked MVT byte length for decoded batch budgeting.
+pub fn read_tile_with_size(data: [u8], at: geo.TileId, details: Details, mut words: rhumb_tile.Words) -> (rhumb_tile.Tile, u64) fails { Unfit } {
     try {
         let unpacked: Vec<u8> = if mvt.is_packed(data) { mvt.unpack(data)? } else { [] }
         let tile: [u8] = if mvt.is_packed(data) { unpacked.view_of() } else { data }
-        let layers: Vec<rhumb_tile.Layer> = []
-        for stored in mvt.read_layers(tile)? { layers.push(read_layer(tile, stored, details, mut words)?) }
-        rhumb_tile.Tile { place: place_of(at), layers }
+        let size: u64 = tile.len()
+        let stored_layers: Vec<mvt.StoredLayer> = mvt.read_layers_without_encoded(tile)?
+        let layers: Vec<rhumb_tile.Layer> = Vec.with_capacity(stored_layers.len())
+        for stored in stored_layers { layers.push(read_layer(tile, stored, details, mut words)?) }
+        (rhumb_tile.Tile { place: place_of(at), layers }, size)
     } catch {
         mvt.Damaged {} => fail Unfit { at: .Some(at), why: "it is damaged" }
         Unfit { why, .. } => fail Unfit { at: .Some(at), why }
@@ -35,18 +43,26 @@ pub fn read_tile(data: [u8], at: geo.TileId, details: Details, mut words: rhumb_
 priv fn unfit(why: str) -> Unfit { Unfit { at: .None, why: why.clone() } }
 
 priv fn read_layer(tile: [u8], stored: mvt.StoredLayer, details: Details, mut words: rhumb_tile.Words) -> rhumb_tile.Layer fails { Unfit, mvt.Damaged } {
+    let features: u64 = stored.features.len()
     let shapes = rhumb_tile.Shapes.new()
-    let ids: Vec<Option<u64>> = []
-    let table = Table { names: [], cells: [], column_of: [], columns: [] }
+    shapes.features.reserve(features)
+    shapes.parts.reserve(features)
+    shapes.points.reserve(features)
+    let ids: Vec<Option<u64>> = Vec.with_capacity(features)
+    let table = Table {
+        names: Vec.with_capacity(stored.keys.len()),
+        cells: Vec.with_capacity(stored.values.len()),
+        column_of: Vec.filled(stored.keys.len(), .None),
+        columns: Vec.with_capacity(stored.keys.len()),
+    }
     for key in stored.keys { table.names.push(words.number(text_at(tile, key)?)) }
     for value in stored.values { table.cells.push(cell_of(tile, value, mut words)?) }
-    table.column_of = Vec.filled(stored.keys.len(), .None)
     let feature = mvt.StoredFeature.new()
-    for i in 0..stored.features.len() {
+    for i in 0..features {
         feature.read(tile, stored.features[i])?
         ids.push(feature.id)
         add_shape(mut shapes, feature)?
-        table.add_row(i, stored.features.len(), feature.tags, words)?
+        table.add_row(i, features, feature.tags, words)?
     }
     rhumb_tile.Layer {
         name: words.number(text_at(tile, stored.name)?),

@@ -72,3 +72,48 @@ test "a tile that breaks off is refused" {
     let words = rhumb_tile.Words.new()
     assert (try read_tile([26, 9, 1], AT, Details {}, mut words)) is .Err(_)
 }
+
+test "read_tile decodes packed and unpacked multi-layer tiles identically" {
+    let roads = mvt.Layer.new("roads", 4096)
+    roads.start_feature(.Some(10), .LineString)
+    roads.add_property(0, encoded(.String("Main")).view_of())
+    roads.add_property(1, encoded(.String("Haupt")).view_of())
+    roads.start_part()
+    for p in [at(0, 0), at(10, 20), at(30, 40)] { roads.add_point(p) }
+    roads.start_feature(.Some(11), .Point)
+    roads.add_property(0, encoded(.String("Side")).view_of())
+    roads.start_part()
+    roads.add_point(at(5, 6))
+
+    let lots = mvt.Layer.new("lots", 2048)
+    lots.start_feature(.None, .Polygon)
+    lots.add_property(0, encoded(.Uint(42)).view_of())
+    lots.add_property(1, encoded(.Bool(false)).view_of())
+    lots.start_part()
+    for p in [at(0, 0), at(8, 0), at(8, 8)] { lots.add_point(p) }
+
+    let raw = std.bytes.Bytes.new()
+    mvt.push_layer(mut raw, roads, ["name", "name:de"])
+    mvt.push_layer(mut raw, lots, ["area", "public"])
+    let unpacked: Vec<u8> = raw.into_vec()
+    let packer = mvt.Packer.new()
+    let packed: Vec<u8> = packer.pack(unpacked.view_of())
+
+    let details = Details { later: ["name:de"], languages: ["de"], ..Details {} }
+    let words_raw = rhumb_tile.Words.new()
+    let tile_raw: rhumb_tile.Tile = read_tile(unpacked.view_of(), AT, details, mut words_raw)?
+    let words_packed = rhumb_tile.Words.new()
+    let tile_packed: rhumb_tile.Tile = read_tile(packed.view_of(), AT, details, mut words_packed)?
+
+    assert tile_raw.place == tile_packed.place
+    assert tile_raw.layers.len() == 2 && tile_packed.layers.len() == 2
+    assert tile_raw.layers[0].ids == [.Some(10), .Some(11)]
+    assert tile_raw.layers[0].ids == tile_packed.layers[0].ids
+    assert tile_raw.layers[0].shapes.points == tile_packed.layers[0].shapes.points
+    assert tile_raw.layers[0].shapes.parts == tile_packed.layers[0].shapes.parts
+    assert tile_raw.layers[0].shapes.features == tile_packed.layers[0].shapes.features
+    assert tile_raw.layers[1].extent == 2048 && tile_packed.layers[1].extent == 2048
+    assert tile_raw.layers[1].shapes.points == tile_packed.layers[1].shapes.points
+    assert tile_raw.layers[1].columns[0].list[0].cells == [.Number(42.0)]
+    assert tile_raw.layers[1].columns[0].list[1].cells == [.Flag(false)]
+}

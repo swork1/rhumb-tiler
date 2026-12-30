@@ -157,3 +157,93 @@ test "a map with pieces that need no tiles comes out the same on one core and on
     assert one.len() > 40
     assert one == all
 }
+
+/// A gzip-packed tile with `features` attributed points so decoded heap is much larger than compressed bytes.
+fn packed_dense_tile(features: u64) -> Vec<u8> {
+    let layer = mvt.Layer.new("parcels", 4096)
+    let keys: Vec<str> = ["kind", "owner", "code", "zone"]
+    for i in 0..features {
+        layer.start_feature(.Some(i), .Point)
+        for k in 0..keys.len() {
+            let out = std.bytes.Bytes.new()
+            mvt.push_value(mut out, .String("val-${k}-${i}"))
+            layer.add_property(k, out.view_of())
+        }
+        layer.start_part()
+        layer.add_point(geo.TilePoint { x: (i % 4096).to_i32(), y: (i / 4096 % 4096).to_i32() })
+    }
+    let raw = std.bytes.Bytes.new()
+    mvt.push_layer(mut raw, layer, keys)
+    let packer = mvt.Packer.new()
+    packer.pack(raw.view_of())
+}
+
+test "lookahead bounds batches by decoded memory and reports decoded bytes" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let tile: Vec<u8> = packed_dense_tile(1000)
+        let raw_len: u64 = tile.len()
+        assert raw_len < 100_000
+        let w = Writer.create("/budget.rhumb", rhumb.Details {})?
+        defer Writer.close(move w)
+        let count: u64 = 24
+        let ahead = PiecesAhead.empty()
+        for i in 0..count {
+            let at = geo.TileId { z: 5, x: i.to_u32(), y: 0 }
+            w.add_tile(at, tile.view_of())?
+            ahead.tile_indices.push(i)
+            ahead.plans.push(PiecePlan { number: i, from: i, to: i + 1 })
+        }
+        w.waiting.flush()?
+        let ats: Vec<Option<geo.TileId>> = Vec.filled(count, .None)
+        let place = rhumb.place_of(geo.TileId { z: 5, x: 0, y: 0 })
+        let work = match ahead.take(w, rhumb.Details {}, 0, [place], mut ats) {
+            .Ok(work) => work,
+            .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
+        }
+        assert work.bytes > raw_len * 3
+        assert ahead.ready.len() + 1 < count
+    }
+}
+
+test "lookahead aligns batch boundary with empty and kept pieces" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let cores: u64 = std.tasks.Tasks.width()
+        let maker_most: u64 = if cores <= 1 { 1 } else { cores * MAKER_FOR_EACH }
+        let kept_prefix: u64 = if cores <= 1 { 0 } else { maker_most - 3 }
+        let non_empty: u64 = 10
+        let w = Writer.create("/align.rhumb", rhumb.Details {})?
+        defer Writer.close(move w)
+        let ahead = PiecesAhead.empty()
+        for k in 0..kept_prefix {
+            ahead.plans.push(PiecePlan { number: k, from: 0, to: 0 })
+        }
+        for i in 0..non_empty {
+            let at = geo.TileId { z: 4, x: i.to_u32(), y: 1 }
+            w.add_tile(at, tile_at(i.to_i32()).view_of())?
+            ahead.tile_indices.push(i)
+            ahead.plans.push(PiecePlan { number: kept_prefix + i, from: i, to: i + 1 })
+        }
+        w.waiting.flush()?
+        let ats: Vec<Option<geo.TileId>> = Vec.filled(kept_prefix + non_empty, .None)
+        let place = rhumb.place_of(geo.TileId { z: 4, x: 0, y: 1 })
+        let _ = match ahead.take(w, rhumb.Details {}, kept_prefix, [place], mut ats) {
+            .Ok(work) => work,
+            .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
+        }
+        if cores > 1 {
+            // Only 3 slots remained in MapMaker's first batch: 1 returned + 2 in ready.
+            assert ahead.ready.len() == 2
+            for j in 1..3 {
+                let p = rhumb.place_of(geo.TileId { z: 4, x: j.to_u32(), y: 1 })
+                let _ = match ahead.take(w, rhumb.Details {}, kept_prefix + j, [p], mut ats) {
+                    .Ok(work) => work,
+                    .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
+                }
+            }
+            assert ahead.ready.len() == 0
+            assert ahead.batch_slots == 0
+        } else {
+            assert ahead.ready.len() == 0
+        }
+    }
+}
