@@ -38,7 +38,7 @@ fn Output.files(o: Output) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoEr
     if o.folder {
         if !std.sys.Fs.exists(o.path)? { return found }
         if std.sys.Fs.exists(folder.metadata_path(o.path))? { found.push(folder.metadata_path(o.path)) }
-        for f in folder.tiles_in(o.path)? { found.push(f.path.clone()) }
+        for f in folder.tiles_in(o.path, .None)? { found.push(f.path.clone()) }
         return found
     }
     let endings: [str] = match o.format() {

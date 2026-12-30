@@ -33,7 +33,7 @@ fn list(file: std.path.OsPath) needs { std.sys.Fs, std.sys.Stdio } fails { comma
         let reader = mbtiles.Reader.open(path)?
         defer mbtiles.Reader.close(move reader)
         let text = std.bytes.Bytes.new()
-        for p in reader.places()? {
+        for p in reader.places(.None)? {
             text.push_str("$path ${p.z} ${p.x} ${p.y}\n")
             if text.len() >= BATCH {
                 std.sys.Stdio.write_out(text.view_of())?

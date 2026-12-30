@@ -29,7 +29,7 @@ test "give_up leaves an MBTiles file that was being added to as it was" {
         assert std.sys.Fs.exists("/keep.mbtiles")?
         let r = Reader.open(std.path.OsPath.from_str("/keep.mbtiles"), .Mbtiles)?
         defer Reader.close(move r)
-        assert r.tiles()? == [first]
+        assert r.tiles(.None)? == [first]
         assert r.tile(first)? == .Some(sample_tile(1))
         assert r.tile(added)? is .None
     }

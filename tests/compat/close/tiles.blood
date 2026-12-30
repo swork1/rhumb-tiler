@@ -7,7 +7,7 @@ pub fn limit_problems(tileset: str, limit: u64, output: std.json.Value, tiles: [
     let problems: Vec<str> = []
     let reader = mbtiles.Reader.open(tileset)?
     defer mbtiles.Reader.close(move reader)
-    let places = reader.places()?
+    let places = reader.places(.None)?
     if places.len() != tiles.len() { problems.push("the tileset has ${places.len()} tiles, not ${tiles.len()}") }
     for place in places {
         let at = Tile { z: place.z.to_u64(), x: place.x.to_u64(), y: place.y.to_u64(), index: 0 }

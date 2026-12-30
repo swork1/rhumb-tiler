@@ -33,8 +33,8 @@ fn same_tiles(a: str, b: str) -> bool needs { std.sys.Fs } fails { bsqlite.Error
     defer mbtiles.Reader.close(move one)
     let two = mbtiles.Reader.open(b)?
     defer mbtiles.Reader.close(move two)
-    let places = one.places()?
-    if places != two.places()? { return false }
+    let places = one.places(.None)?
+    if places != two.places(.None)? { return false }
     for place in places {
         let x = one.tile(place)? ?? return false
         let y = two.tile(place)? ?? return false
