@@ -21,6 +21,68 @@ pub fn Packer.pack(mut p: Packer, data: [u8]) -> Vec<u8> {
     out
 }
 
+/// Unpacks one tile after the other, reusing scratch space and the output buffer.
+pub struct Unpacker {
+    scratch: std.compress.deflate.InflateScratch = std.compress.deflate.InflateScratch.new(),
+    out: Vec<u8> = [],
+}
+
+pub fn Unpacker.new() -> Unpacker { Unpacker {} }
+
+/// The bytes from the last successful `unpack`.
+pub fn Unpacker.bytes(u: view Unpacker) -> [u8] from { u } { u.out.view_of() }
+
+/// Undoes the compression of data that `is_packed`, reusing this unpacker's buffers.
+pub fn Unpacker.unpack(mut u: Unpacker, data: [u8]) fails { Damaged } {
+    u.out.clear()
+    if data.len() <= 2 { fail Damaged {} }
+    if data[0] == 0x1f {
+        u.unpack_gzip(data)?
+        return
+    }
+    u.scratch.reset()
+    let _ = std.compress.deflate.inflate_with_scratch_into(
+        data[2..data.len()],
+        std.compress.deflate.Options { max_out: std.u64.MAX },
+        mut u.scratch,
+        mut u.out,
+    ) catch { _ => fail Damaged {} }
+}
+
+priv fn Unpacker.unpack_gzip(mut u: Unpacker, data: [u8]) fails { Damaged } {
+    // Fast path for a standard 10-byte single-member gzip stream (FLG == 0).
+    if data.len() >= 18 && data[1] == 0x8b && data[2] == 8 && data[3] == 0 {
+        u.scratch.reset()
+        let res = std.compress.deflate.inflate_consumed_with_scratch_into(
+            data[10..data.len()],
+            std.compress.deflate.Options { max_out: std.u64.MAX },
+            32_768,
+            mut u.scratch,
+            mut u.out,
+        ) catch { _ => fail Damaged {} }
+        let trailer: u64 = 10 + res.consumed
+        if trailer + 8 == data.len() {
+            let want_crc: u32 = read_u32_le(data, trailer)
+            let want_size: u32 = read_u32_le(data, trailer + 4)
+            if std.hash.crc32(u.out.view_of()) != want_crc || (u.out.len() & 0xffffffff).to_u32() != want_size {
+                fail Damaged {}
+            }
+            return
+        }
+        if trailer + 8 > data.len() { fail Damaged {} }
+        // Extra bytes follow the first member: fall back for multi-member gzip (or reject trailing garbage).
+        u.out.clear()
+    }
+    let _ = std.compress.gzip.decompress_into(data, std.u64.MAX, mut u.out) catch { _ => fail Damaged {} }
+}
+
+priv fn read_u32_le(data: [u8], at: u64) -> u32 {
+    data[at].to_u32()
+        | (data[at + 1].to_u32() << 8)
+        | (data[at + 2].to_u32() << 16)
+        | (data[at + 3].to_u32() << 24)
+}
+
 /// Undoes the compression of data that `is_packed`.
 pub fn unpack(data: [u8]) -> Vec<u8> fails { Damaged } {
     if data[0] == 0x1f { return std.compress.gzip.decompress(data, std.u64.MAX) catch { _ => fail Damaged {} } }

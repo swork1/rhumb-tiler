@@ -88,6 +88,11 @@ priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader, kind:
         }
         // The tileset names this tile but has no data for it.
         let data: Vec<u8> = stored ?? continue
+        if crew.would_overflow(tiles.len(), bytes, data.len()) {
+            crew.work(o, std.mem.take(mut tiles))
+            crew.take(o, mut p)?
+            bytes = 0
+        }
         bytes += data.len()
         tiles.push((at, move data))
         if crew.is_busy(tiles.len(), bytes) {
@@ -126,16 +131,25 @@ fn push_metadata(mut out: std.bytes.Bytes, rows: [mbtiles.Entry], hidden: [std.b
     out.push_str("\n}, \"features\": [\n")
 }
 
-/// Largest text buffer capacity kept between writes, in bytes.
+/// Largest main-thread text buffer capacity kept between writes, in bytes.
 const KEEP_TEXT: u64 = 262_144
 
-fn reset_text(mut p: Printer) {
-    if p.text.cap() > KEEP_TEXT { p.text = std.bytes.Bytes.new() } else { p.text.clear() }
+/// Largest worker text buffer capacity kept between batches, in bytes.
+/// Keeping normal batch and low-zoom tile buffers avoids repeated multi-megabyte frees
+/// across worker threads that inflate per-thread allocator arenas.
+const KEEP_WORKER_TEXT: u64 = 16_777_216
+
+fn reset_text(mut p: Printer, keep: u64) {
+    if p.text.cap() > keep { p.text = std.bytes.Bytes.new() } else { p.text.clear() }
+}
+
+fn write_bytes(data: [u8]) needs { std.sys.Stdio } fails { command.Stop } {
+    std.sys.Stdio.write_out(data) catch {
+        std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_WRITE, message: "$path: ${kind.message()}" }
+    }
 }
 
 fn write_out(mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
-    std.sys.Stdio.write_out(p.text.view_of()) catch {
-        std.sys.IoError { kind, path } => fail command.Stop { status: command.CANNOT_WRITE, message: "$path: ${kind.message()}" }
-    }
-    reset_text(mut p)
+    write_bytes(p.text.view_of())?
+    reset_text(mut p, KEEP_TEXT)
 }

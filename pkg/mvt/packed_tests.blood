@@ -7,3 +7,65 @@ test "packing is the same as the library's gzip, whatever came before" {
         assert p.pack(data.view_of()) == std.compress.gzip.compress(data.view_of())
     }
 }
+
+test "Unpacker reuses buffers across gzip, zlib, non-standard gzip, multi-member gzip, and damaged inputs" {
+    let p = Packer.new()
+    let u = Unpacker.new()
+
+    // Standard single-member gzip across varying sizes.
+    for size in [0u64, 1, 700, 70_000, 3] {
+        let data: Vec<u8> = Vec.from_fn(size) { i => (i * i % 251).to_u8() }
+        let gz: Vec<u8> = p.pack(data.view_of())
+        u.unpack(gz.view_of())?
+        assert u.bytes() == data.view_of()
+    }
+    assert u.out.cap() >= 70_000
+
+    // Zlib tile.
+    let raw: Vec<u8> = Vec.from_fn(2_000) { i => ((i * 7 + 13) % 251).to_u8() }
+    let zl: Vec<u8> = std.compress.deflate.deflate_zlib(raw.view_of())
+    assert is_packed(zl.view_of())
+    u.unpack(zl.view_of())?
+    assert u.bytes() == raw.view_of()
+
+    // Non-standard gzip with FNAME flag (FLG = 8) falls back cleanly.
+    let named: Vec<u8> = [0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 3, 't', 0]
+    std.compress.deflate.deflate_into(raw.view_of(), mut named)
+    for n in [std.hash.crc32(raw.view_of()), (raw.len() & 0xffffffff).to_u32()] {
+        for i in 0u32..4 { named.push(((n >> (8 * i)) & 0xff).to_u8()) }
+    }
+    u.unpack(named.view_of())?
+    assert u.bytes() == raw.view_of()
+
+    // Multi-member gzip concatenates both members.
+    let part1: Vec<u8> = [1, 2, 3, 4]
+    let part2: Vec<u8> = [5, 6, 7, 8, 9]
+    let multi: Vec<u8> = p.pack(part1.view_of())
+    let second: Vec<u8> = p.pack(part2.view_of())
+    for b in second { multi.push(b) }
+    u.unpack(multi.view_of())?
+    assert u.bytes() == [1u8, 2, 3, 4, 5, 6, 7, 8, 9]
+
+    // Damaged inputs fail cleanly without poisoning subsequent valid unpacks.
+    let good: Vec<u8> = p.pack(raw.view_of())
+    let bad_crc: Vec<u8> = good.clone()
+    let last_crc: u64 = bad_crc.len() - 5
+    bad_crc[last_crc] = bad_crc[last_crc] ^ 1
+    let bad_size: Vec<u8> = good.clone()
+    let last_size: u64 = bad_size.len() - 1
+    bad_size[last_size] = bad_size[last_size] ^ 1
+    let trailing: Vec<u8> = good.clone()
+    trailing.push(0x42)
+
+    assert (try u.unpack([])) is .Err(_)
+    assert (try u.unpack(good[0..good.len() - 1])) is .Err(_)
+    assert (try u.unpack(good[0..good.len() - 9])) is .Err(_)
+    assert (try u.unpack(bad_crc.view_of())) is .Err(_)
+    assert (try u.unpack(bad_size.view_of())) is .Err(_)
+    assert (try u.unpack(trailing.view_of())) is .Err(_)
+    assert (try u.unpack([0x78u8, 0x9c, 0xff, 0xff])) is .Err(_)
+
+    // Recovery on next valid tile.
+    u.unpack(good.view_of())?
+    assert u.bytes() == raw.view_of()
+}

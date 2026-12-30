@@ -64,13 +64,34 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
         let o: Options = options_of(["-f", "-c"])?
         let crew = Crew.new(o)
         let cores: u64 = std.tasks.Tasks.width()
-        assert crew.workers.len() == (if cores <= 1 { 1 } else { cores * 2 })
+        assert crew.workers.len() == (if cores <= 1 { 1 } else { cores })
         let expected_bytes: u64 = if cores * BYTES_FOR_EACH > LEAST_BYTES { cores * BYTES_FOR_EACH } else { LEAST_BYTES }
         assert crew.most_bytes == expected_bytes
         assert crew.is_busy(1, expected_bytes)
         assert !crew.is_busy(1, expected_bytes - 1) || cores <= 1
+        assert !crew.would_overflow(0, 0, expected_bytes + 1)
+        assert !crew.would_overflow(1, expected_bytes - 1, 1)
+        assert crew.would_overflow(1, expected_bytes - 1, 2)
 
-        // Build a large line tile whose decoded GeoJSON exceeds KEEP_TEXT.
+        // Midpoint partitioning spreads a trailing large tile onto a later worker while keeping order.
+        if crew.workers.len() > 1 {
+            let tiny: Vec<u8> = [0u8 for _ in 0u64..10]
+            let huge: Vec<u8> = [0u8 for _ in 0u64..200]
+            crew.share_out([
+                (geo.TileId { z: 6, x: 0, y: 0 }, tiny.clone()),
+                (geo.TileId { z: 6, x: 1, y: 0 }, tiny.clone()),
+                (geo.TileId { z: 6, x: 2, y: 0 }, tiny.clone()),
+                (geo.TileId { z: 6, x: 3, y: 0 }, move huge),
+            ])
+            assert crew.workers[0].todo.len() < 4
+            let seen: Vec<u32> = []
+            for w in crew.workers {
+                for (at, _) in w.todo { seen.push(at.x) }
+            }
+            assert seen == [0u32, 1, 2, 3]
+        }
+
+        // Build a large line tile whose decoded GeoJSON exceeds KEEP_TEXT but stays within KEEP_WORKER_TEXT.
         let line: Vec<(i32, i32)> = [(i.to_i32() % 100, (i / 100).to_i32() % 100) for i in 0u64..15_000]
         let big: Vec<u8> = tile_of(.LineString, [line]).into_vec()
         let tiles: Vec<(geo.TileId, Vec<u8>)> = [
@@ -80,13 +101,43 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
         for w in crew.workers {
             assert w.todo.len() == 0
             assert w.printer.text.cap() > KEEP_TEXT
+            assert w.printer.text.cap() <= KEEP_WORKER_TEXT
         }
         let p = Printer.new(o)
         p.text.grow(KEEP_TEXT * 2)
         crew.take(o, mut p)?
         assert p.text.cap() <= KEEP_TEXT
+        // Crew.take clears worker buffers in place without freeing them on the main thread.
         for w in crew.workers {
-            assert w.printer.text.cap() <= KEEP_TEXT
+            assert w.printer.text.len() == 0
+            assert w.printer.text.cap() > KEEP_TEXT
+        }
+        // Normal batch buffers within KEEP_WORKER_TEXT are reused on the next batch.
+        let small: Vec<u8> = tile_of(.Point, [[(50, 50)]]).into_vec()
+        let next: Vec<(geo.TileId, Vec<u8>)> = [
+            (geo.TileId { z: 6, x: i.to_u32(), y: 1 }, small.clone()) for i in 0u64..crew.workers.len()
+        ]
+        crew.work(o, move next)
+        for w in crew.workers {
+            assert w.todo.len() == 0
+            assert w.printer.text.cap() > KEEP_TEXT
+            assert w.printer.text.cap() <= KEEP_WORKER_TEXT
+        }
+        crew.take(o, mut p)?
+        assert p.text.cap() <= KEEP_TEXT
+
+        // Truly oversized worker buffers (> KEEP_WORKER_TEXT) are released on the next batch.
+        for w in mut crew.workers { w.printer.text.grow(KEEP_WORKER_TEXT + 1) }
+        crew.work(o, [(geo.TileId { z: 6, x: 0, y: 2 }, small.clone())])
+        for w in crew.workers {
+            assert w.todo.len() == 0
+            assert w.printer.text.cap() <= KEEP_WORKER_TEXT
+        }
+        crew.take(o, mut p)?
+        assert p.text.cap() <= KEEP_TEXT
+        for w in crew.workers {
+            assert w.printer.text.len() == 0
+            assert w.printer.text.cap() <= KEEP_WORKER_TEXT
         }
     }
 }

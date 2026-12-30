@@ -116,3 +116,38 @@ test "read_layers_without_encoded matches read_layers and leaves encoded empty" 
     assert v[5] is .Number(tenth) && tenth == 0.1
     assert v[6] is .Bool(true)
 }
+
+test "read_layers_into reuses layer vectors across tiles and recovers from damaged tiles" {
+    let one = sample()
+    let two = std.bytes.Bytes.new()
+    two.push_bytes(one.view_of())
+    two.push_bytes(one.view_of())
+
+    let layers: Vec<StoredLayer> = []
+    read_layers_into(two.view_of(), true, mut layers)?
+    assert layers.len() == 2
+    assert layers[0].keys.len() == 2 && layers[0].values.len() == 7 && layers[0].encoded.len() == 7 && layers[0].features.len() == 1
+    assert layers[1].keys.len() == 2 && layers[1].values.len() == 7 && layers[1].encoded.len() == 7 && layers[1].features.len() == 1
+    let keys_cap: u64 = layers[0].keys.cap()
+    let values_cap: u64 = layers[0].values.cap()
+    let encoded_cap: u64 = layers[0].encoded.cap()
+    let features_cap: u64 = layers[0].features.cap()
+
+    // Reading a 1-layer tile without encoded spans truncates to 1 and reuses slot 0's vector capacities.
+    read_layers_into(one.view_of(), false, mut layers)?
+    assert layers.len() == 1
+    assert layers[0].keys.len() == 2 && layers[0].values.len() == 7 && layers[0].encoded.len() == 0 && layers[0].features.len() == 1
+    assert layers[0].keys.cap() >= keys_cap
+    assert layers[0].values.cap() >= values_cap
+    assert layers[0].encoded.cap() >= encoded_cap
+    assert layers[0].features.cap() >= features_cap
+
+    // A damaged tile fails, and a subsequent valid tile reads cleanly.
+    assert (try read_layers_into([0x1au8, 5, 0], false, mut layers)) is .Err(_)
+    read_layers_into(one.view_of(), true, mut layers)?
+    assert layers.len() == 1 && layers[0].encoded.len() == 7
+
+    // An empty tile truncates to zero layers.
+    read_layers_into([], false, mut layers)?
+    assert layers.len() == 0
+}

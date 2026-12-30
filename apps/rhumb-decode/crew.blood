@@ -31,8 +31,7 @@ const LEAST_BYTES: u64 = 262_144
 /// With one core, one tile is done at a time.
 pub fn Crew.new(o: Options) -> Crew needs { std.tasks.Tasks } {
     let cores: u64 = std.tasks.Tasks.width()
-    // More parts than cores, because some cores are slower than others.
-    let count: u64 = if cores <= 1 { 1 } else { cores * 2 }
+    let count: u64 = if cores <= 1 { 1 } else { cores }
     let workers: Vec<Worker> = [Worker { printer: Printer.new(o) } for _ in 0..count]
     let scaled: u64 = cores * BYTES_FOR_EACH
     let most_bytes: u64 = if scaled > LEAST_BYTES { scaled } else { LEAST_BYTES }
@@ -42,10 +41,21 @@ pub fn Crew.new(o: Options) -> Crew needs { std.tasks.Tasks } {
 /// Whether to start on `tiles` before there are more.
 pub fn Crew.is_busy(c: Crew, tiles: u64, bytes: u64) -> bool { tiles >= c.most || bytes >= c.most_bytes }
 
+/// Whether adding a tile of `next_bytes` would push a non-empty batch past `most_bytes`.
+pub fn Crew.would_overflow(c: Crew, tiles: u64, bytes: u64, next_bytes: u64) -> bool {
+    tiles > 0 && bytes + next_bytes > c.most_bytes
+}
+
 /// Writes `tiles`, for `take`.
 pub fn Crew.work(mut c: Crew, o: Options, move tiles: Vec<(geo.TileId, Vec<u8>)>) needs { std.tasks.Tasks } {
+    let single: bool = tiles.len() == 1
     c.share_out(move tiles)
-    std.tasks.par_for_chunks_mut(mut c.workers[..], 1, |_: u64, mut some: [Worker]| -> () { for w in mut some { w.work(o) } })
+    if single {
+        for w in mut c.workers { w.work(o) }
+    } else {
+        std.tasks.par_for_chunks_mut(mut c.workers[..], 1, |_: u64, mut some: [Worker]| -> () { for w in mut some { w.work(o) } })
+    }
+    for w in mut c.workers { w.todo.clear() }
 }
 
 /// Gives each worker about as many bytes, in order.
@@ -55,19 +65,19 @@ fn Crew.share_out(mut c: Crew, move tiles: Vec<(geo.TileId, Vec<u8>)>) {
     for (_, data) in tiles { bytes += data.len() + 1 }
     for w in mut c.workers {
         w.todo.clear()
-        reset_text(mut w.printer)
+        w.printer.text.clear()
         w.printer.on_line = false
     }
     let before: u64 = 0
     for tile in move tiles {
         let size: u64 = tile.1.len() + 1
-        c.workers[before * c.workers.len() / bytes].todo.push(move tile)
+        c.workers[(before + size / 2) * c.workers.len() / bytes].todo.push(move tile)
         before += size
     }
 }
 
 fn Worker.work(mut w: Worker, o: Options) {
-    defer w.todo.clear()
+    reset_text(mut w.printer, KEEP_WORKER_TEXT)
     for (at, data) in w.todo {
         let whole: u64 = w.printer.text.len()
         if whole > 0 && o.shape != .Lines { w.printer.text.push_str(",\n") }
@@ -90,12 +100,13 @@ pub fn Crew.take(mut c: Crew, o: Options, mut p: Printer) needs { std.sys.Stdio 
             c.started = true
             if c.workers[i].printer.text.len() < BATCH {
                 p.text.push_bytes(c.workers[i].printer.text.view_of())
-                reset_text(mut c.workers[i].printer)
+                c.workers[i].printer.text.clear()
                 if p.text.len() >= BATCH { write_out(mut p)? }
             } else {
                 // It is long enough to be written as it is.
                 write_out(mut p)?
-                write_out(mut c.workers[i].printer)?
+                write_bytes(c.workers[i].printer.text.view_of())?
+                c.workers[i].printer.text.clear()
             }
         }
         for note in c.workers[i].printer.notes { p.note(note) }
