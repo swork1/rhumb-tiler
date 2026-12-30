@@ -164,6 +164,12 @@ fn Lines.finish(mut l: Lines) {
 /// Whether `tile` takes in the line at `rank` without drawing it.
 fn Lines.is_hollow(l: Lines, tile: u64, rank: u32) -> bool { has_hollow(l.hollow, tile, rank) }
 
+/// How many lines `tile` takes in without drawing.
+fn Lines.hollow_count_in(l: Lines, tile: u64) -> u64 {
+    let from: u64 = l.hollow.view_of().partition_point(|h: Hollow| -> bool { h.tile < tile })
+    l.hollow.view_of().partition_point(|h: Hollow| -> bool { h.tile <= tile }) - from
+}
+
 /// Whether the line at `rank` counts when `tile` has too many features, even if it is not drawn.
 fn Lines.counts(l: Lines, tile: u64, rank: u32) -> bool { !has_hollow(l.uncounted, tile, rank) }
 

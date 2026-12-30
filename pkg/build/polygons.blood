@@ -31,7 +31,16 @@ struct Polygons {
     stairs: bool,
     /// Only if tiles may drop or merge features.
     raw: RawShapes,
+    /// Ranks of polygons reduced as tiny in at least one tile of this zoom. Empty if `!reduces` or `!looks.wanted`.
+    reduced: Vec<u64>,
+    /// How many bytes `raw` may hold before single-tile polygons are left out.
+    raw_limit: u64,
+    /// Whether single-tile polygons are kept in `raw` up to `raw_limit`.
+    caches_alone: bool,
 }
+
+/// How many bytes of single-tile polygons `Polygons.raw` may hold in one zoom.
+const RAW_ALONE_LIMIT: u64 = 33_554_432
 
 /// The tiny polygons of one tile so far.
 @derive(Copy)
@@ -62,10 +71,28 @@ struct Part {
 /// `tolerance` is in tile units. `reduces` says whether tiny polygons are reduced to squares.
 fn Polygons.new(z: u8, grids: Grids, tolerance: Option<f64>, reduces: bool) -> Polygons {
     let in_world: Option<f64> = if tolerance is .Some(t) { .Some(t * unit_at(z, grids.detail)) } else { .None }
-    Polygons { z, detail: grids.detail, drawn_detail: grids.drawn, tolerance: if grids.whole { .None } else { in_world }, border_tolerance: in_world, whole: grids.whole, packed: Drawings.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], notes_undrawn: false, reduces, stairs: false, raw: RawShapes.new() }
+    Polygons { z, detail: grids.detail, drawn_detail: grids.drawn, tolerance: if grids.whole { .None } else { in_world }, border_tolerance: in_world, whole: grids.whole, packed: Drawings.new(), tiny: std.Map.new(), tiny_polygons: 0, edges: EdgeNodes.new(), waiting: [], undrawn: [], notes_undrawn: false, reduces, stairs: false, raw: RawShapes.new(), reduced: [], raw_limit: RAW_ALONE_LIMIT, caches_alone: false }
 }
 
 fn Polygons.simplifies(p: Polygons) -> bool { p.tolerance is .Some(_) && !p.stairs }
+
+priv fn Polygons.mark_reduced(mut p: Polygons, rank: u32) {
+    let i: u64 = rank.to_u64() >> 6
+    if i < p.reduced.len() { p.reduced[i] |= 1u64 << (rank.to_u64() & 63) }
+}
+
+/// Whether the polygon at `rank` was reduced as tiny in any tile of this zoom.
+fn Polygons.was_reduced(p: Polygons, rank: u32) -> bool {
+    if !p.reduces { return false }
+    let i: u64 = rank.to_u64() >> 6
+    if i >= p.reduced.len() { return true }
+    (p.reduced[i] & (1u64 << (rank.to_u64() & 63))) != 0
+}
+
+/// Whether `Chooser.keep_polygon` can reuse the drawing in `p.packed` without cutting `candidate` again.
+fn Polygons.can_reuse(p: Polygons, candidate: Candidate, shrink: Shrink, features: Features) -> bool {
+    candidate.drawn && !shrink.merges() && !features.style.shares_borders && !(p.simplifies() && features.style.keeps_nodes) && !p.was_reduced(candidate.rank)
+}
 
 /// A tile unit in world units.
 fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64()).to_f64() }
@@ -75,8 +102,6 @@ fn unit_at(z: u8, detail: u8) -> f64 { (1i64 << (32 - z - detail).to_i64()).to_f
 /// Returns whether any tile holds a part of it, even if too small to draw.
 fn Polygons.place(mut p: Polygons, features: Features, mut parts: [InTile], mut out: Vec<Placement>, mut looks: Looks, rank: u32, layer: u32, look: bool, mut ready: Vec<Part>) -> bool {
     let reached: bool = false
-    // Cutting it again later is quick.
-    let alone: bool = parts.len() == 1
     for i in 0..parts.len() {
         if parts[i].cut.reached { reached = true }
         let tile: u64 = tile_key(parts[i].cut.tile)
@@ -87,15 +112,14 @@ fn Polygons.place(mut p: Polygons, features: Features, mut parts: [InTile], mut 
             if p.place_labels(part, features, mut out) && features.style.keeps_nodes && p.border_tolerance is .Some(_) { p.edges.add(parts[i].cut.tile, rank, parts[i].cut.crossings.view_of()) }
             continue
         }
-        if looks.wanted && !alone && part.rings.len() > 0 {
-            p.raw.start(tile, rank, part.rings.len())
-            for ring in part.rings { p.raw.add(ring.points.view_of(), ring.outer) }
-        }
         if p.reduces {
             let tiny: Tiny = p.tiny_in(tile)
             if parts[i].speck is .Some(speck) { part.become_square(speck, p.tiny_side(features), mut tiny) } else { part.reduce(p.tiny_side(features), mut tiny) }
             p.tiny.insert(tile, tiny)
-            if part.reduced { p.tiny_polygons += 1 }
+            if part.reduced {
+                p.tiny_polygons += 1
+                p.mark_reduced(rank)
+            }
         }
         if part.rings.len() == 0 || too_small(part.rings.view_of(), p.z, p.detail) {
             if p.notes_undrawn { p.undrawn.push(part.unseen()) }

@@ -20,6 +20,9 @@ struct RawShape {
 
 fn RawShapes.new() -> RawShapes { RawShapes { list: [], packed: std.bytes.Bytes.new(), last: ORIGIN } }
 
+/// About how many bytes `r` holds.
+fn RawShapes.bytes(r: RawShapes) -> u64 { r.packed.len() + r.list.len() * 16 }
+
 /// Starts what `tile` has of the feature at `rank`. Then `add` each of its `parts`. Call `sort` after the
 /// last feature.
 fn RawShapes.start(mut r: RawShapes, tile: u64, rank: u32, parts: u64) {
@@ -53,7 +56,17 @@ fn RawShapes.append(mut r: RawShapes, more: RawShapes) {
 }
 
 fn RawShapes.sort(mut r: RawShapes) {
+    if r.is_sorted() { return }
     r.list.sort_by { (a: RawShape, b: RawShape) -> std.Ordering => if a.tile != b.tile { a.tile.cmp(b.tile) } else { a.rank.cmp(b.rank) } }
+}
+
+priv fn RawShapes.is_sorted(r: RawShapes) -> bool {
+    for i in 1..r.list.len() {
+        let a: RawShape = r.list[i - 1]
+        let b: RawShape = r.list[i]
+        if a.tile > b.tile || (a.tile == b.tile && a.rank > b.rank) { return false }
+    }
+    true
 }
 
 /// The lines or rings that `tile` has of the feature at `rank`. There may be none.

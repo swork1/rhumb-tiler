@@ -56,6 +56,11 @@ const MANY_FEATURES: u64 = 1_000_000
 
 /// The same on these grids.
 fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> ZoomTiles needs { std.tasks.Tasks } {
+    place_on_with(mut features, range, z, grids, RAW_ALONE_LIMIT)
+}
+
+/// The same with a byte cap on single-tile polygons kept in `polygons.raw`.
+fn place_on_with(mut features: Features, range: ZoomRange, z: u8, grids: Grids, raw_limit: u64) -> ZoomTiles needs { std.tasks.Tasks } {
     let count: u64 = features.starts.len()
     let compact: bool = features.only_points && grids.drawn <= 14 && features.grid.only is .None && features.grid.share == .Part
     let placements: Placements = if features.only_points { Placements.for_points(count, compact) } else { Placements.for_features(count) }
@@ -74,6 +79,9 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
     let reduces: bool = !features.style.stairs && (features.style.tiny_mode == .Always || (features.style.tiny_mode == .NotAtMax && z != range.max))
     let polygons = Polygons.new(z, grids, tolerance, reduces)
     polygons.stairs = stairs
+    polygons.raw_limit = raw_limit
+    polygons.caches_alone = looks.wanted && (features.shrink_at(z).merges() || features.style.shares_borders)
+    if reduces && looks.wanted && features.polygon_points > 0 { polygons.reduced = Vec.filled((count + 63) / 64, 0) }
     let filtered: Filtered = features.filter_at(z)
     // If more points stay than the drop rate allows, each tile chooses them later.
     let thins: bool = !features.thins_in_tiles() && features.thins_at(z)
@@ -163,6 +171,7 @@ priv fn place_batch(mut polygons: Polygons, features: Features, mut batch: Vec<T
     let i: u64 = 0
     let all: Vec<SomeCuts> = features.cut_all(batch, polygons, looks)
     for some in mut all {
+        if some.raw.list.len() > 0 { polygons.raw.append(some.raw) }
         let from: u64 = 0
         for count in some.counts {
             let c: ToCut = batch[i]
@@ -217,7 +226,7 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, squeeze: Squeeze, room: 
 /// Draws the tile `number`, which has these `placements` or none. Features go as far as `squeeze` says. If all
 /// stay, the tile only notes what it could drop if it has to `choose` or could have more than there is `room` for.
 fn ZoomTiles.draw_from(t: ZoomTiles, number: u64, placements: Vec<Placement>, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile needs { std.tasks.Tasks } {
-    if t.needs_no_choice(number, features, squeeze, room, choose) { return t.draw_whole(number, placements, features, room) }
+    if t.needs_no_choice(number, placements.len(), features, squeeze, room, choose) { return t.draw_whole(number, placements, features, room) }
     let choice: Choice = t.choose(number, placements, squeeze, room, features)
     t.draw_choice(number, placements, choice, features, room)
 }
@@ -231,8 +240,8 @@ fn ZoomTiles.draw_ahead(t: ZoomTiles, run: u64, features: Features, squeeze: Squ
 }
 
 /// Whether all features stay in a tile, for sure.
-priv fn ZoomTiles.needs_no_choice(t: ZoomTiles, number: u64, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> bool {
-    squeeze.after == 0 && !choose && features.style.clustering.gap_at(t.z) == 0 && features.style.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !features.style.shows_density && !room.may_overflow(t.looks.count_in(number))
+fn ZoomTiles.needs_no_choice(t: ZoomTiles, number: u64, drawn: u64, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> bool {
+    squeeze.after == 0 && !choose && features.style.clustering.gap_at(t.z) == 0 && features.style.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !features.style.shows_density && !room.may_overflow(std.num.min(t.looks.count_in(number), drawn + t.lines.hollow_count_in(number)))
 }
 
 /// Draws a tile with all of its features.
