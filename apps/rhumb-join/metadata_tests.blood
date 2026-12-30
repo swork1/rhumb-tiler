@@ -36,3 +36,26 @@ test "an empty attribution row is ignored and does not clear an earlier one" {
     ], 9, true)
     assert s.attribution == .Some("OpenStreetMap")
 }
+
+test "non-finite and out-of-range center rows are ignored" {
+    let bad = gather([
+        source("a", [("center", "1e309,0,0")]),
+        source("b", [("center", "-1e309,0,0")]),
+        source("c", [("center", "10,95,0")]),
+        source("d", [("center", "200,10,0")]),
+    ], 9, true)
+    assert bad.center.0 == 0.0 && bad.center.1 == 0.0
+    let kept = gather([
+        source("a", [("center", "1.5,-2,3")]),
+        source("b", [("center", "1e309,0,0")]),
+        source("c", [("center", "10,95,0")]),
+        source("d", [("center", "10,1e309,0")]),
+        source("e", [("center", "200,10,0")]),
+    ], 9, true)
+    assert kept.center.0 == 1.5 && kept.center.1 == -2.0
+    let partial = gather([
+        source("a", [("center", "1.5,-2,3")]),
+        source("b", [("center", "10")]),
+    ], 9, true)
+    assert partial.center.0 == 10.0 && partial.center.1 == -2.0
+}

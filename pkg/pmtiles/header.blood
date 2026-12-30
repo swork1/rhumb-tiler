@@ -61,7 +61,8 @@ pub fn header(view: View, lengths: Lengths, counts: Counts, compressed: bool) ->
 
 /// Adds a place in ten millionths of a degree. As in Tippecanoe, the rest is cut off.
 priv fn push_degrees(mut out: std.bytes.Bytes, degrees: f64) {
-    out.push_u32_le(((degrees * 10_000_000.0).to_i64() & 0xffffffff).to_u32())
+    let safe: f64 = if degrees.is_finite() { degrees.clamp(-180.0, 180.0) } else { 0.0 }
+    out.push_u32_le(((safe * 10_000_000.0).to_i64() & 0xffffffff).to_u32())
 }
 
 /// The file is not what it should be.
