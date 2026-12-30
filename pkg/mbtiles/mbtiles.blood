@@ -67,8 +67,8 @@ const TOGETHER: u64 = 128
 
 /// Gets ready to add tiles. Reading the SQL only once saves much of the time that small tiles take.
 priv fn Writer.begin(mut w: Writer) needs { std.sys.Fs } fails { bsqlite.Error } {
-    // Keep hot B-tree pages resident during single-transaction writes while bounding memory. This is in KiB.
-    let _ = w.db.exec("PRAGMA cache_size = -32768")?
+    // Tiles are written once and hardly read again, so there is little to keep in memory. This is in KiB.
+    let _ = w.db.exec("PRAGMA cache_size = -1024")?
     let _ = w.db.exec("BEGIN")?
     w.waiting.reserve(TOGETHER)
     for rows in [1u64, TOGETHER] {
