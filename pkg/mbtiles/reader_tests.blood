@@ -127,3 +127,68 @@ test "tiles that cannot exist fail" {
     assert (try place_of(1, 0, 2)) is .Err(_)
     assert (try place_of(1, 0, -1)) is .Err(_)
 }
+
+test "listed reads duplicate rows at the same coordinate by rowid" {
+    provide { std.sys.MemFs } {
+        {
+            let db = bsqlite.Database.open_writer("/dup.mbtiles", "")?
+            defer bsqlite.Database.close(move db)
+            let _ = db.exec("CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)")?
+            let _ = db.exec("INSERT INTO tiles VALUES (0, 0, 0, x'0102'), (0, 0, 0, x'0304')")?
+        }
+        let r = Reader.open("/dup.mbtiles")?
+        defer Reader.close(move r)
+        let rows: Vec<Found> = r.listed()?
+        assert rows.len() == 2
+        assert rows[0].place == Place { z: 0, x: 0, y: 0 }
+        assert rows[1].place == Place { z: 0, x: 0, y: 0 }
+        assert rows[0].rowid is .Some(_) && rows[1].rowid is .Some(_) && rows[0].rowid != rows[1].rowid
+        assert r.data(rows[0])? == .Some([1, 2])
+        assert r.data(rows[1])? == .Some([3, 4])
+    }
+}
+
+test "listed reads duplicate rows in map and images layout by rowid" {
+    provide { std.sys.MemFs } {
+        {
+            let db = bsqlite.Database.open_writer("/dup_images.mbtiles", "")?
+            defer bsqlite.Database.close(move db)
+            for sql in [
+                CREATE_METADATA,
+                CREATE_MAP,
+                CREATE_IMAGES,
+                CREATE_TILES_VIEW,
+                "INSERT INTO images VALUES (0, x'0a', 'first'), (0, x'0b', 'second')",
+                "INSERT INTO map VALUES (0, 0, 0, 'first'), (0, 0, 0, 'second')",
+            ] { let _ = db.exec(sql)? }
+        }
+        let r = Reader.open("/dup_images.mbtiles")?
+        defer Reader.close(move r)
+        assert r.layout == .Images
+        let rows: Vec<Found> = r.listed()?
+        assert rows.len() == 2
+        assert r.data(rows[0])? == .Some([10])
+        assert r.data(rows[1])? == .Some([11])
+    }
+}
+
+test "listed falls back when a tiles view or shallow table has no rowid" {
+    provide { std.sys.MemFs } {
+        {
+            let db = bsqlite.Database.open_writer("/view.mbtiles", "")?
+            defer bsqlite.Database.close(move db)
+            for sql in [
+                "CREATE TABLE raw_tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)",
+                "CREATE VIEW tiles AS SELECT zoom_level, tile_column, tile_row, tile_data FROM raw_tiles",
+                "INSERT INTO raw_tiles VALUES (0, 0, 0, x'0506')",
+            ] { let _ = db.exec(sql)? }
+        }
+        let r = Reader.open("/view.mbtiles")?
+        defer Reader.close(move r)
+        let rows: Vec<Found> = r.listed()?
+        assert rows.len() == 1
+        assert rows[0].place == Place { z: 0, x: 0, y: 0 }
+        assert rows[0].rowid is .None
+        assert r.data(rows[0])? == .Some([5, 6])
+    }
+}

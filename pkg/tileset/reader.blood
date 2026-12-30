@@ -31,6 +31,7 @@ pub linear struct Reader {
     maps: Vec<rhumb.read.Reader>,
     folders: Vec<str>,
     /// Where the tiles are, once `tiles` has looked for them.
+    rows: Vec<mbtiles.Found>,
     parts: Vec<pmtiles.read.Found>,
     files: Vec<folder.Found>,
     places: Vec<geo.TileId>,
@@ -40,7 +41,7 @@ pub linear struct Reader {
 pub fn Reader.open(file: std.path.OsPath, kind: Kind) -> Reader needs { std.sys.Fs } fails { command.Stop } {
     let path: str = file.to_str_lossy()
     if !file.is_valid_utf8() { fail command.unsupported("$path: a file name that is not valid UTF-8 is") }
-    let r = Reader { path, databases: [], archives: [], maps: [], folders: [], parts: [], files: [], places: [] }
+    let r = Reader { path, databases: [], archives: [], maps: [], folders: [], rows: [], parts: [], files: [], places: [] }
     errdefer Reader.close(move r)
     let _ = r.get(.Open(kind))?
     r
@@ -97,7 +98,7 @@ priv fn Reader.get(mut r: Reader, want: Want) -> Got needs { std.sys.Fs } fails 
     let got = Got { data: .None, metadata: Metadata { rows: [], notes: [] } }
     try {
         if want is .Open(kind) { r.start(kind)? }
-        if r.databases.len() > 0 { from_database(mut r.databases[0], want, mut r.places, mut got)? }
+        if r.databases.len() > 0 { from_database(mut r.databases[0], want, mut r.rows, mut r.places, mut got)? }
         for a in r.archives { from_archive(a, want, mut r.parts, mut r.places, mut got)? }
         if r.maps.len() > 0 { from_map(mut r.maps[0], want, mut r.places, mut got)? }
         if r.folders.len() > 0 { from_folder(r.folders[0], want, mut r.files, mut r.places, mut got)? }
@@ -123,11 +124,14 @@ priv fn Reader.start(mut r: Reader, kind: Kind) needs { std.sys.Fs } fails { bsq
     }
 }
 
-priv fn from_database(mut d: mbtiles.Reader, want: Want, mut places: Vec<geo.TileId>, mut got: Got) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.Impossible, std.Malformed } {
+priv fn from_database(mut d: mbtiles.Reader, want: Want, mut rows: Vec<mbtiles.Found>, mut places: Vec<geo.TileId>, mut got: Got) needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.Impossible, std.Malformed } {
     match want {
         .Open(_) => {}
-        .Tiles => places = [geo.TileId { z: p.z, x: p.x, y: p.y } for p in d.places()?],
-        .Listed(i) => got.data = d.tile(mbtiles.Place { z: places[i].z, x: places[i].x, y: places[i].y })?,
+        .Tiles => {
+            rows = d.listed()?
+            places = [geo.TileId { z: f.place.z, x: f.place.x, y: f.place.y } for f in rows]
+        }
+        .Listed(i) => got.data = d.data(rows[i])?,
         .Tile(at) => got.data = d.tile(mbtiles.Place { z: at.z, x: at.x, y: at.y })?,
         .Metadata => got.metadata.rows = d.metadata()?,
     }
