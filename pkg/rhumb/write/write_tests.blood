@@ -166,7 +166,7 @@ fn packed_dense_tile(features: u64) -> Vec<u8> {
         layer.start_feature(.Some(i), .Point)
         for k in 0..keys.len() {
             let out = std.bytes.Bytes.new()
-            mvt.push_value(mut out, .String("val-${k}-${i}"))
+            mvt.push_value(mut out, .String("parcel-attribute-shared-prefix-${k}-${i}"))
             layer.add_property(k, out.view_of())
         }
         layer.start_part()
@@ -178,72 +178,64 @@ fn packed_dense_tile(features: u64) -> Vec<u8> {
     packer.pack(raw.view_of())
 }
 
-test "lookahead bounds batches by decoded memory and reports decoded bytes" {
+test "lookahead caps high-compression batches by decoded bytes and weights PieceWork.bytes" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
-        let tile: Vec<u8> = packed_dense_tile(1000)
+        let tile: Vec<u8> = packed_dense_tile(2000)
         let raw_len: u64 = tile.len()
-        assert raw_len < 100_000
+        assert raw_len < 60_000
         let w = Writer.create("/budget.rhumb", rhumb.Details {})?
         defer Writer.close(move w)
-        let count: u64 = 24
-        let ahead = PiecesAhead.empty()
-        for i in 0..count {
-            let at = geo.TileId { z: 5, x: i.to_u32(), y: 0 }
-            w.add_tile(at, tile.view_of())?
-            ahead.tile_indices.push(i)
-            ahead.plans.push(PiecePlan { number: i, from: i, to: i + 1 })
-        }
+        let at = geo.TileId { z: 5, x: 0, y: 0 }
+        w.add_tile(at, tile.view_of())?
         w.waiting.flush()?
-        let ats: Vec<Option<geo.TileId>> = Vec.filled(count, .None)
-        let place = rhumb.place_of(geo.TileId { z: 5, x: 0, y: 0 })
+        let tiles_per_piece: u64 = 2
+        let ahead = PiecesAhead.empty()
+        for _ in 0..tiles_per_piece { ahead.tile_indices.push(0) }
+        ahead.plans.push(PiecePlan { from: 0, to: tiles_per_piece })
+        let count: u64 = 20
+        assert count * tiles_per_piece * raw_len < AHEAD_BATCH_BYTES
+        let ats: Vec<Option<geo.TileId>> = Vec.filled(count + 1, .None)
+        let place = rhumb.place_of(at)
+        // First refill learns the >6x unpacked-to-compressed ratio and weights PieceWork.bytes.
         let work = match ahead.take(w, rhumb.Details {}, 0, [place], mut ats) {
             .Ok(work) => work,
             .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
         }
-        assert work.bytes > raw_len * 3
+        let piece_raw: u64 = raw_len * tiles_per_piece
+        assert work.bytes > piece_raw
+        assert ahead.decoded_seen > ahead.raw_seen * MAKER_UNPACKED_DIVISOR
+        // Second refill uses the learned ratio and stops at AHEAD_DECODED_BYTES before AHEAD_BATCH_BYTES.
+        for _ in 0..count {
+            let from: u64 = ahead.tile_indices.len()
+            for _ in 0..tiles_per_piece { ahead.tile_indices.push(0) }
+            ahead.plans.push(PiecePlan { from, to: ahead.tile_indices.len() })
+        }
+        let _ = match ahead.take(w, rhumb.Details {}, 1, [place], mut ats) {
+            .Ok(w2) => w2,
+            .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
+        }
         assert ahead.ready.len() + 1 < count
     }
 }
 
-test "lookahead aligns batch boundary with empty and kept pieces" {
+test "lookahead preserves raw PieceWork.bytes on lightly compressed tiles" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
-        let cores: u64 = std.tasks.Tasks.width()
-        let maker_most: u64 = if cores <= 1 { 1 } else { cores * MAKER_FOR_EACH }
-        let kept_prefix: u64 = if cores <= 1 { 0 } else { maker_most - 3 }
-        let non_empty: u64 = 10
-        let w = Writer.create("/align.rhumb", rhumb.Details {})?
+        let tile: Vec<u8> = tile_at(7)
+        let raw_len: u64 = tile.len()
+        let w = Writer.create("/raw.rhumb", rhumb.Details {})?
         defer Writer.close(move w)
-        let ahead = PiecesAhead.empty()
-        for k in 0..kept_prefix {
-            ahead.plans.push(PiecePlan { number: k, from: 0, to: 0 })
-        }
-        for i in 0..non_empty {
-            let at = geo.TileId { z: 4, x: i.to_u32(), y: 1 }
-            w.add_tile(at, tile_at(i.to_i32()).view_of())?
-            ahead.tile_indices.push(i)
-            ahead.plans.push(PiecePlan { number: kept_prefix + i, from: i, to: i + 1 })
-        }
+        let at = geo.TileId { z: 4, x: 0, y: 1 }
+        w.add_tile(at, tile.view_of())?
         w.waiting.flush()?
-        let ats: Vec<Option<geo.TileId>> = Vec.filled(kept_prefix + non_empty, .None)
-        let place = rhumb.place_of(geo.TileId { z: 4, x: 0, y: 1 })
-        let _ = match ahead.take(w, rhumb.Details {}, kept_prefix, [place], mut ats) {
+        let ahead = PiecesAhead.empty()
+        ahead.tile_indices.push(0)
+        ahead.plans.push(PiecePlan { from: 0, to: 1 })
+        let ats: Vec<Option<geo.TileId>> = Vec.filled(1, .None)
+        let work = match ahead.take(w, rhumb.Details {}, 0, [rhumb.place_of(at)], mut ats) {
             .Ok(work) => work,
             .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
         }
-        if cores > 1 {
-            // Only 3 slots remained in MapMaker's first batch: 1 returned + 2 in ready.
-            assert ahead.ready.len() == 2
-            for j in 1..3 {
-                let p = rhumb.place_of(geo.TileId { z: 4, x: j.to_u32(), y: 1 })
-                let _ = match ahead.take(w, rhumb.Details {}, kept_prefix + j, [p], mut ats) {
-                    .Ok(work) => work,
-                    .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
-                }
-            }
-            assert ahead.ready.len() == 0
-            assert ahead.batch_slots == 0
-        } else {
-            assert ahead.ready.len() == 0
-        }
+        assert work.bytes == raw_len
+        assert ahead.ready.len() == 0
     }
 }
