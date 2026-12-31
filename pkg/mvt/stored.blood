@@ -52,13 +52,6 @@ pub fn read_layers(tile: [u8]) -> Vec<StoredLayer> fails { Damaged } {
     layers
 }
 
-/// The layers of an unpacked tile, without keeping the raw encoded value spans.
-pub fn read_layers_without_encoded(tile: [u8]) -> Vec<StoredLayer> fails { Damaged } {
-    let layers: Vec<StoredLayer> = []
-    read_layers_into(tile, false, mut layers)?
-    layers
-}
-
 /// Reads the layers of an unpacked tile into `layers`, reusing its memory and each layer's vectors.
 pub fn read_layers_into(tile: [u8], keep_encoded: bool, mut layers: Vec<StoredLayer>) fails { Damaged } {
     let count: u64 = 0
