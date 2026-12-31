@@ -266,3 +266,107 @@ test "zoom range skips out-of-range impossible tiles in map and images layout" {
         assert impossible_row_in("/zooms_images.mbtiles", .None)? == "32/0/0"
     }
 }
+
+test "listed stores images rowid for direct reads in map and images layout" {
+    provide { std.sys.MemFs } {
+        exec_db("/direct_images.mbtiles", [
+            CREATE_METADATA,
+            CREATE_MAP,
+            CREATE_IMAGES,
+            CREATE_TILES_VIEW,
+            "INSERT INTO images (rowid, zoom_level, tile_data, tile_id) VALUES (100, 0, x'0a0b', 'a'), (200, 1, x'0c', 'b')",
+            "INSERT INTO map (rowid, zoom_level, tile_column, tile_row, tile_id) VALUES (1, 0, 0, 0, 'a'), (2, 1, 1, 0, 'b')",
+        ])?
+        let r = Reader.open("/direct_images.mbtiles")?
+        defer Reader.close(move r)
+        assert r.layout == .Images
+        let rows: Vec<Found> = r.listed(.None)?
+        assert rows.len() == 2
+        assert rows[0].rowid == .Some(100)
+        assert rows[1].rowid == .Some(200)
+        assert r.data(rows[0])? == .Some([10, 11])
+        assert r.data(rows[1])? == .Some([12])
+    }
+}
+
+test "listed stores tiles_data rowid for direct reads in shallow layout" {
+    provide { std.sys.MemFs } {
+        write_shallow_db(
+            "/direct_shallow.mbtiles",
+            PLANETILER_VIEW,
+            "(70, x'0102'), (80, x'03')",
+            "(0, 0, 0, 80), (1, 1, 0, 70), (1, 1, 1, 70)",
+        )?
+        let r = Reader.open("/direct_shallow.mbtiles")?
+        defer Reader.close(move r)
+        assert r.layout == .Shallow
+        let rows: Vec<Found> = r.listed(.None)?
+        assert rows.len() == 3
+        assert rows[0].rowid == .Some(80)
+        assert rows[1].rowid == .Some(70)
+        assert rows[2].rowid == .Some(70)
+        assert r.data(rows[0])? == .Some([3])
+        assert r.data(rows[1])? == .Some([1, 2])
+        assert r.data(rows[2])? == .Some([1, 2])
+    }
+}
+
+test "duplicate coordinates in map and images preserve map rowid order" {
+    provide { std.sys.MemFs } {
+        exec_db("/dup_order.mbtiles", [
+            CREATE_METADATA,
+            CREATE_MAP,
+            CREATE_IMAGES,
+            CREATE_TILES_VIEW,
+            "INSERT INTO images (rowid, zoom_level, tile_data, tile_id) VALUES (50, 0, x'0b', 'second'), (100, 0, x'0a', 'first')",
+            "INSERT INTO map (rowid, zoom_level, tile_column, tile_row, tile_id) VALUES (1, 0, 0, 0, 'first'), (2, 0, 0, 0, 'second')",
+        ])?
+        let r = Reader.open("/dup_order.mbtiles")?
+        defer Reader.close(move r)
+        assert r.layout == .Images
+        let rows: Vec<Found> = r.listed(.None)?
+        assert rows.len() == 2
+        assert rows[0].rowid == .Some(100)
+        assert rows[1].rowid == .Some(50)
+        assert r.data(rows[0])? == .Some([10])
+        assert r.data(rows[1])? == .Some([11])
+    }
+}
+
+test "without rowid images and tiles_data tables fall back to tile lookup" {
+    provide { std.sys.MemFs } {
+        exec_db("/without_rowid_images.mbtiles", [
+            CREATE_METADATA,
+            CREATE_MAP,
+            "CREATE TABLE images (zoom_level integer, tile_data blob, tile_id text, PRIMARY KEY (zoom_level, tile_id)) WITHOUT ROWID",
+            CREATE_TILES_VIEW,
+            "INSERT INTO images VALUES (0, x'0a0b', 'z0')",
+            "INSERT INTO map VALUES (0, 0, 0, 'z0')",
+        ])?
+        {
+            let r = Reader.open("/without_rowid_images.mbtiles")?
+            defer Reader.close(move r)
+            assert r.layout == .Images
+            let rows: Vec<Found> = r.listed(.None)?
+            assert rows.len() == 1
+            assert rows[0].rowid is .None
+            assert r.data(rows[0])? == .Some([10, 11])
+        }
+        exec_db("/without_rowid_shallow.mbtiles", [
+            "CREATE TABLE tiles_shallow (zoom_level integer, tile_column integer, tile_row integer, tile_data_id integer, primary key(zoom_level,tile_column,tile_row)) without rowid",
+            "CREATE TABLE tiles_data (tile_data_id integer primary key, tile_data blob) without rowid",
+            PLANETILER_VIEW,
+            "INSERT INTO tiles_data VALUES (7, x'0506')",
+            "INSERT INTO tiles_shallow VALUES (0, 0, 0, 7)",
+        ])?
+        {
+            let r = Reader.open("/without_rowid_shallow.mbtiles")?
+            defer Reader.close(move r)
+            assert r.layout == .Shallow
+            let rows: Vec<Found> = r.listed(.None)?
+            assert rows.len() == 1
+            assert rows[0].rowid is .None
+            assert r.data(rows[0])? == .Some([5, 6])
+        }
+    }
+}
