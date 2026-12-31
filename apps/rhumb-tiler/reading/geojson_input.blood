@@ -1,8 +1,6 @@
 /// GeoJSON input.
 namespace rhumb_tiler
 
-/// How many parts the features of a piece are split into for each core.
-const GROUPS_FOR_EACH: u64 = 4
 /// Fewest features in a piece worth splitting across cores.
 const MIN_PARALLEL_FEATURES: u64 = 128
 
@@ -11,10 +9,12 @@ fn should_parallelize_piece(found: u64, width: u64) -> bool {
     width > 1 && found >= MIN_PARALLEL_FEATURES
 }
 
-/// What came of a part of the features.
+/// What came of a part of the features on one persistent worker slot.
 priv struct Group {
     arrivals: build.Arrivals = build.Arrivals.new(),
     notes: Vec<geojson.Note> = [],
+    part: mvt.Span = mvt.Span { from: 0, to: 0 },
+    ok: bool = true,
 }
 
 /// Adds the features of a GeoJSON file, called `path` in messages.
@@ -23,11 +23,16 @@ fn read_geojson(input: Input, path: str, mut features: build.Features) needs { s
     defer geojson.read.Reader.close(move reader)
     // Until a piece turns out to be unusual. Then the rest most likely is too.
     let ahead: bool = std.tasks.Tasks.width() > 1
+    let workers: Vec<Group> = []
     while reader.read_text()? {
         if ahead {
-            let usual: bool = reader.stream.find(reader.text.view_of()) && add_found(mut reader.stream, input.layer, mut features)
-            if !usual { usual = reader.stream.find_again() && add_found(mut reader.stream, input.layer, mut features) }
+            let usual: bool = reader.stream.find(reader.text.view_of()) && add_found(mut reader.stream, input.layer, mut features, mut workers)
+            if !usual {
+                workers.clear()
+                usual = reader.stream.find_again() && add_found(mut reader.stream, input.layer, mut features, mut workers)
+            }
             if usual { continue }
+            workers.clear()
             ahead = false
             let some: Vec<geojson.InputFeature> = []
             reader.stream.read_again(mut some)?
@@ -48,40 +53,65 @@ fn read_geojson(input: Input, path: str, mut features: build.Features) needs { s
 
 /// Reads the features that the stream found on all cores, and adds them in order. Returns false, with nothing done, if any
 /// is unusual.
-priv fn add_found(mut stream: geojson.Stream, layer: str, mut features: build.Features) -> bool needs { std.tasks.Tasks } {
+priv fn add_found(mut stream: geojson.Stream, layer: str, mut features: build.Features, mut workers: Vec<Group>) -> bool needs { std.tasks.Tasks } {
     let all: u64 = stream.found.len()
     let width: u64 = std.tasks.Tasks.width()
     if !should_parallelize_piece(all, width) {
-        let .Some(g) = read_group(stream, mvt.Span { from: 0, to: all }, layer, features) else { return false }
-        features.add_all(g.arrivals)
-        stream.settle(g.notes.view_of())
+        if workers.len() == 0 { workers.push(Group {}) }
+        workers[0].part = mvt.Span { from: 0, to: all }
+        workers[0].notes.clear()
+        workers[0].ok = true
+        read_into_group(stream, mut workers[0], layer, features)
+        if !workers[0].ok {
+            workers.clear()
+            return false
+        }
+        features.add_all(workers[0].arrivals)
+        stream.settle(workers[0].notes.view_of())
+        workers[0].arrivals.clear_chunk(features)
+        workers[0].notes.clear()
         return true
     }
-    let count: u64 = std.num.min(width * GROUPS_FOR_EACH, all)
-    let parts: Vec<mvt.Span> = [mvt.Span { from: all * i / count, to: all * (i + 1) / count } for i in 0..count]
-    let groups: Vec<Option<Group>> = read_groups(stream, parts.view_of(), layer, features)
-    if groups.any({ g => g is .None }) { return false }
+    let count: u64 = std.num.min(width, all)
+    if workers.len() < count {
+        workers.reserve(count - workers.len())
+        while workers.len() < count { workers.push(Group {}) }
+    }
+    for i in 0..count {
+        workers[i].part = mvt.Span { from: all * i / count, to: all * (i + 1) / count }
+        workers[i].notes.clear()
+        workers[i].ok = true
+    }
+    std.tasks.par_for_chunks_mut(mut workers[..count], 1, { (_: u64, mut some: [Group]) -> () =>
+        for g in mut some { read_into_group(stream, mut g, layer, features) }
+    })
+    for i in 0..count {
+        if !workers[i].ok {
+            workers.clear()
+            return false
+        }
+    }
     let notes: Vec<geojson.Note> = []
-    for made in move groups {
-        let .Some(g) = made else { continue }
-        features.add_all(g.arrivals)
-        for n in g.notes { notes.push(n.clone()) }
+    for i in 0..count {
+        features.add_all(workers[i].arrivals)
+        for n in workers[i].notes { notes.push(n.clone()) }
+    }
+    for i in 0..count {
+        workers[i].arrivals.clear_chunk(features)
+        workers[i].notes.clear()
     }
     stream.settle(notes.view_of())
     true
 }
 
-priv fn read_groups(stream: geojson.Stream, parts: [mvt.Span], layer: str, features: build.Features) -> Vec<Option<Group>> needs { std.tasks.Tasks } {
-    std.tasks.par_map_dynamic(parts, 1, { p => read_group(stream, p, layer, features) })
-}
-
-priv fn read_group(stream: geojson.Stream, part: mvt.Span, layer: str, features: build.Features) -> Option<Group> {
-    let g = Group {}
-    for i in part.from..part.to {
-        let .Some(some) = stream.read(stream.found[i], mut g.notes) else { return .None }
+priv fn read_into_group(stream: geojson.Stream, mut g: Group, layer: str, features: build.Features) {
+    for i in g.part.from..g.part.to {
+        let .Some(some) = stream.read(stream.found[i], mut g.notes) else {
+            g.ok = false
+            return
+        }
         for f in some { g.arrivals.push(features, f, layer) }
     }
-    .Some(g)
 }
 
 /// Adds features that are read already.

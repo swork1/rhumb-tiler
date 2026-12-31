@@ -35,6 +35,15 @@ struct Arrival {
 
 pub fn Arrivals.new() -> Arrivals { Arrivals {} }
 
+/// Clears the features gathered for one chunk while keeping layer maps and recent-value caches warm.
+pub fn Arrivals.clear_chunk(mut a: Arrivals, fs: Features) {
+    a.list.clear()
+    a.geometry.clear()
+    a.reach = Reach.new()
+    a.lines.clear()
+    a.gathered.clear_chunk(fs)
+}
+
 /// Places a feature that goes into `fs`, in `layer` unless it names its own. One without any positions, or outside the boxes that the input is cut to, is
 /// ignored.
 pub fn Arrivals.push(mut a: Arrivals, fs: Features, f: geojson.InputFeature, layer: str) {

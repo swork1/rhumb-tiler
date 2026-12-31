@@ -19,6 +19,24 @@ struct Renumbered {
     same: bool,
 }
 
+/// Clears per-chunk packed properties and attribute entries while keeping layer maps and recent caches warm.
+fn Gathered.clear_chunk(mut g: Gathered, fs: Features) {
+    g.properties.clear()
+    g.value.clear()
+    for l in mut g.layers {
+        l.kinds = summary.KindCounts.new()
+        let known: Option<u64> = fs.layer_numbers.by_name.get_cloned(l.name)
+        for a in mut l.attributes {
+            a.clear_entries()
+            if known is .Some(k) {
+                if fs.layers[k].numbers.get_cloned(a.name) is .Some(there) {
+                    a.go_after(fs.layers[k].attributes[there])
+                }
+            }
+        }
+    }
+}
+
 /// The number of an attribute name here. What `fs` has already helps to pass over values that the statistics do not need.
 priv fn Gathered.number_of(mut g: Gathered, fs: Features, layer: u64, name: str, place: u64) -> u64 {
     let before: u64 = g.layers[layer].names.len()

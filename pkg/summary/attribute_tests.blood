@@ -131,3 +131,47 @@ test "non-finite numbers do not poison min and max stats and serialize as null" 
     let parsed = try std.json.Doc.parse_bytes(std.bytes.of_str(summary_text))
     assert parsed.is_ok()
 }
+
+test "disabled stat limits remember nothing and track types only" {
+    let off = StatLimits { enabled: false, attributes: 1000, values: 100, sampled: 1000 }
+    assert off.remembered() == 0
+
+    let text = Attribute.for_limits("t", off)
+    text.add(.String("hello"))
+    text.add_written(.String("world"), "world")
+    assert text.seen && text.entries.len() == 0 && text.kind() == .String
+
+    let num = Attribute.for_limits("n", off)
+    num.add(.Int(42))
+    num.add(.Double(std.f64.NAN))
+    num.add_written(.Uint(7), "7")
+    assert num.seen && num.entries.len() == 0 && !num.has_min && num.kind() == .Number
+
+    let flag = Attribute.for_limits("b", off)
+    flag.add(.Bool(true))
+    assert flag.seen && flag.entries.len() == 0 && flag.kind() == .Boolean
+
+    let mixed = Attribute.for_limits("m", off)
+    mixed.absorb(text)
+    assert mixed.entries.len() == 0 && mixed.kind() == .String
+    mixed.absorb(num)
+    assert mixed.entries.len() == 0 && mixed.kind() == .Mixed
+}
+
+test "clear_entries resets chunk state while keeping recent deduplication" {
+    let a = Attribute.new("a", StatLimits.usual().remembered())
+    for i in 0u64..RECENT { a.add(.Int(i.to_i64())) }
+    a.add(.Int(12345))
+    assert a.seen && a.has_min && a.entries.len() > 0 && a.recent.len() == RECENT
+
+    a.clear_entries()
+    assert !a.seen && !a.has_min && a.entries.len() == 0 && a.recent.len() == RECENT
+
+    // A value already in `recent` is skipped without re-inserting into `entries`.
+    a.add(.Int(12345))
+    assert a.entries.len() == 0
+
+    // A fresh value is still recorded normally.
+    a.add(.Int(999999))
+    assert a.seen && a.has_min && a.entries.len() == 1
+}
