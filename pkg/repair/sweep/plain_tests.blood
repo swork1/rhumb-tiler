@@ -21,3 +21,143 @@ test "a ring that needs no sweep comes out as from one" {
     }
     assert plain_ones > 1000
 }
+
+priv fn check_plain_matches_sweep(ring: [At]) -> Vec<At> {
+    let .Some(found) = plain(ring) else {
+        assert false
+        return []
+    }
+    let outline = Outline.new()
+    outline.add(ring)
+    let .Some(swept_rings) = drawn_by(move outline, 1) else {
+        assert false
+        return []
+    }
+    assert swept_rings.len() == 1 && swept_rings[0] == found
+    found
+}
+
+priv fn convex_ring(n: u64) -> Vec<At> {
+    let top: u64 = (n + 1) / 2
+    let bot: u64 = n - top
+    let mid: i64 = (top / 2).to_i64()
+    let base: i64 = mid * mid * 4 + 100
+    let ring: Vec<At> = Vec.with_capacity(n)
+    for i in 0..top {
+        let x: i64 = i.to_i64()
+        let d: i64 = x - mid
+        ring.push(At { x, y: d * d })
+    }
+    for j in 0..bot {
+        let x: i64 = (top - 1 - j).to_i64()
+        let d: i64 = x - mid
+        ring.push(At { x, y: base - d * d })
+    }
+    ring
+}
+
+test "plain preallocates exact edges capacity and rotates corners in place" {
+    let pentagon: [At] = [
+        At { x: 0, y: 10 },
+        At { x: 20, y: 0 },
+        At { x: 40, y: 10 },
+        At { x: 30, y: 30 },
+        At { x: 10, y: 30 },
+    ]
+    let edges: Vec<Edge> = edges_of(pentagon)
+    let reserved: Vec<Edge> = Vec.with_capacity(pentagon.len)
+    assert edges.len() == 5 && edges.cap() == reserved.cap() && edges.cap() < 8
+
+    // A non-collinear spike that retraces itself grows `corners_of`'s buffer past 8 before unwinding back to 5.
+    let with_spike: [At] = [
+        At { x: 0, y: 10 },
+        At { x: 20, y: 0 },
+        At { x: 40, y: 10 },
+        At { x: 30, y: 30 },
+        At { x: 10, y: 30 },
+        At { x: 5, y: 35 },
+        At { x: 0, y: 32 },
+        At { x: -5, y: 36 },
+        At { x: -10, y: 31 },
+        At { x: -15, y: 37 },
+        At { x: -10, y: 31 },
+        At { x: -5, y: 36 },
+        At { x: 0, y: 32 },
+        At { x: 5, y: 35 },
+        At { x: 10, y: 30 },
+    ]
+    let corners: Vec<At> = corners_of(with_spike)
+    assert corners.len() == 5 && corners.cap() > 8
+    let found: Vec<At> = check_plain_matches_sweep(with_spike)
+    assert found.len() == 5 && found.cap() == corners.cap()
+}
+
+test "plain handles rotation starts, flat top edges, and FEW boundary" {
+    // start == 0
+    let at_zero: [At] = [
+        At { x: 20, y: 0 },
+        At { x: 40, y: 20 },
+        At { x: 30, y: 40 },
+        At { x: 10, y: 40 },
+        At { x: 0, y: 20 },
+    ]
+    let out_zero: Vec<At> = check_plain_matches_sweep(at_zero)
+    assert out_zero.view_of() == at_zero
+
+    // start == 1
+    let at_one: [At] = [
+        At { x: 0, y: 20 },
+        At { x: 20, y: 0 },
+        At { x: 40, y: 20 },
+        At { x: 30, y: 40 },
+        At { x: 10, y: 40 },
+    ]
+    let out_one: Vec<At> = check_plain_matches_sweep(at_one)
+    assert out_one.view_of() == at_zero
+
+    // start == n - 1
+    let at_last: [At] = [
+        At { x: 40, y: 20 },
+        At { x: 30, y: 40 },
+        At { x: 10, y: 40 },
+        At { x: 0, y: 20 },
+        At { x: 20, y: 0 },
+    ]
+    let out_last: Vec<At> = check_plain_matches_sweep(at_last)
+    assert out_last.view_of() == at_zero
+
+    // Flat top edge, including a pointed peak at the same minimum y.
+    let flat_top: [At] = [
+        At { x: 0, y: 20 },
+        At { x: 10, y: 0 },
+        At { x: 30, y: 0 },
+        At { x: 40, y: 20 },
+        At { x: 20, y: 40 },
+    ]
+    let _ = check_plain_matches_sweep(flat_top)
+
+    let flat_and_point: [At] = [
+        At { x: 0, y: 30 },
+        At { x: 10, y: 0 },
+        At { x: 20, y: 0 },
+        At { x: 30, y: 15 },
+        At { x: 40, y: 0 },
+        At { x: 50, y: 30 },
+    ]
+    let _ = check_plain_matches_sweep(flat_and_point)
+
+    // n == 3
+    let triangle: [At] = [At { x: 0, y: 20 }, At { x: 20, y: 0 }, At { x: 40, y: 20 }]
+    let _ = check_plain_matches_sweep(triangle)
+
+    // n == FEW
+    let at_few: Vec<At> = convex_ring(FEW)
+    assert corners_of(at_few.view_of()).len() == FEW
+    let out_few: Vec<At> = check_plain_matches_sweep(at_few.view_of())
+    assert out_few.len() == FEW
+
+    // n > FEW
+    let over_few: Vec<At> = convex_ring(FEW + 1)
+    assert corners_of(over_few.view_of()).len() == FEW + 1
+    assert plain(over_few.view_of()) == .None
+}

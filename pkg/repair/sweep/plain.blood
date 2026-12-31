@@ -11,7 +11,7 @@ fn plain(ring: [At]) -> Option<Vec<At>> {
     let corners: Vec<At> = corners_of(ring)
     let n: u64 = corners.len()
     if n == 0 || n > FEW || !goes_around_outside(corners.view_of()) { return .None }
-    let edges: Vec<Edge> = [edge_between(corners[i], corners[if i + 1 == n { 0 } else { i + 1 }]) for i in 0..n]
+    let edges: Vec<Edge> = edges_of(corners.view_of())
     for i in 0..n {
         for j in i + 1..n {
             let shared: Option<At> = if j == i + 1 { .Some(corners[j]) } else if i == 0 && j == n - 1 { .Some(corners[0]) } else { .None }
@@ -19,7 +19,17 @@ fn plain(ring: [At]) -> Option<Vec<At>> {
         }
     }
     let start: u64 = last_high_point(corners.view_of())
-    .Some([corners[(start + i) % n] for i in 0..n])
+    if start > 0 { std.slice.rotate(mut corners.slice_mut(0, n), 0, start, n) }
+    .Some(move corners)
+}
+
+fn edges_of(corners: [At]) -> Vec<Edge> {
+    let n: u64 = corners.len
+    let edges: Vec<Edge> = Vec.with_capacity(n)
+    for i in 0..n {
+        edges.push(edge_between(corners[i], corners[if i + 1 == n { 0 } else { i + 1 }]))
+    }
+    edges
 }
 
 priv fn edge_between(a: At, b: At) -> Edge { if a.y >= b.y { Edge.new(a, b) } else { Edge.new(b, a) } }
