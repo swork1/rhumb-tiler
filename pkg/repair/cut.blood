@@ -54,11 +54,9 @@ pub fn cut_to_zoom(move rings: Vec<Ring>, z: u8, grid: geo.Grid, extras: Extras)
         if grid.tiles_near(extent.min, extent.max, root.z).holds(root) { current.push(whole.child(extent, root, grid, extras, root.z < z)) }
         root.z + 1
     } else if extent.min.x <= reach0 || extent.max.x >= geo.TILE_SPAN - reach0 {
-        // Tippecanoe adds a copy shifted a world over to the other side, for each side the polygon
-        // comes near, and cuts the whole thing to the one tile of the lowest zoom.
-        let count: u64 = rings.len()
-        if extent.min.x <= reach0 { add_shifted(mut rings, count, geo.TILE_SPAN) }
-        if extent.max.x >= geo.TILE_SPAN - reach0 { add_shifted(mut rings, count, -geo.TILE_SPAN) }
+        // Tippecanoe adds copies shifted by whole worlds for each side the polygon reaches,
+        // and cuts the whole thing to the one tile of the lowest zoom.
+        add_world_copies(mut rings, extent, reach0)
         let passed: geo.Box = bounds(rings.view_of()) ?? extent
         current.push(Shape { x: 0, y: 0, rings: move rings, crossings: [], passed })
         0
@@ -152,9 +150,38 @@ fn bounds(rings: [Ring]) -> Option<geo.Box> {
 
 fn copied(rings: [Ring]) -> Vec<Ring> { [ring.clone() for ring in rings] }
 
-/// Adds the first `count` rings again, moved to the east.
+/// Maximum world copies added per side for multi-wrap polygons, bounding memory on pathological rings.
+const MAX_WORLD_COPIES: i64 = 16
+
+/// Adds world-shifted copies of `rings` covering zoom 0 plus `reach0`.
+priv fn add_world_copies(mut rings: Vec<Ring>, extent: geo.Box, reach0: i64) {
+    let count: u64 = rings.len()
+    let east: i64 = if extent.min.x <= reach0 { 1 + (reach0 - extent.min.x) / geo.TILE_SPAN } else { 0 }
+    let west: i64 = if extent.max.x >= geo.TILE_SPAN - reach0 { (extent.max.x + reach0) / geo.TILE_SPAN } else { 0 }
+    if east <= 1 && west <= 1 {
+        if east == 1 { add_shifted(mut rings, count, geo.TILE_SPAN) }
+        if west == 1 { add_shifted(mut rings, count, -geo.TILE_SPAN) }
+        return
+    }
+    let east_cap: i64 = std.num.min(east, MAX_WORLD_COPIES)
+    let west_cap: i64 = std.num.min(west, MAX_WORLD_COPIES)
+    for k in 1..=east_cap { add_overlapping(mut rings, count, k * geo.TILE_SPAN, reach0) }
+    for k in 1..=west_cap { add_overlapping(mut rings, count, -k * geo.TILE_SPAN, reach0) }
+}
+
+/// Adds the first `count` rings again, moved by `shift`.
 priv fn add_shifted(mut rings: Vec<Ring>, count: u64, shift: i64) {
     for i in 0..count { rings.push(Ring { points: [geo.WorldPoint { x: p.x + shift, y: p.y } for p in rings[i].points], outer: rings[i].outer }) }
+}
+
+/// Adds each of the first `count` rings whose shifted bounds overlap zoom 0 plus `reach0`.
+priv fn add_overlapping(mut rings: Vec<Ring>, count: u64, shift: i64, reach0: i64) {
+    for i in 0..count {
+        if rings[i].points.len() == 0 { continue }
+        let around: geo.Box = geo.Box.around(rings[i].points.view_of())
+        if around.min.x + shift > geo.TILE_SPAN + reach0 || around.max.x + shift < -reach0 { continue }
+        rings.push(Ring { points: [geo.WorldPoint { x: p.x + shift, y: p.y } for p in rings[i].points], outer: rings[i].outer })
+    }
 }
 
 fn clip_rings(rings: [Ring], tile: geo.TileId, reach: i64, marks: bool, mut crossings: Vec<geo.WorldPoint>) -> Vec<Ring> {

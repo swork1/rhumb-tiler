@@ -1,0 +1,49 @@
+namespace repair
+
+test "a polygon shifted two worlds east is preserved at zoom 0" {
+    let w: i64 = geo.TILE_SPAN
+    let q: i64 = w / 4
+    let ring = Ring {
+        points: [
+            geo.WorldPoint { x: 2 * w + q, y: q },
+            geo.WorldPoint { x: 2 * w + 2 * q, y: q },
+            geo.WorldPoint { x: 2 * w + 2 * q, y: 2 * q },
+            geo.WorldPoint { x: 2 * w + q, y: 2 * q },
+        ],
+        outer: true,
+    }
+    let cuts: Vec<Cut> = cut_to_zoom([ring], 0, geo.Grid.standard(0), Extras { crossings: false, strays: false })
+    assert cuts.len() == 1
+    assert cuts[0].reached
+    assert cuts[0].rings.len() == 1
+    assert cuts[0].rings[0].points == [
+        geo.WorldPoint { x: q, y: q },
+        geo.WorldPoint { x: 2 * q, y: q },
+        geo.WorldPoint { x: 2 * q, y: 2 * q },
+        geo.WorldPoint { x: q, y: 2 * q },
+    ]
+}
+
+test "a polygon shifted two worlds west is preserved at zoom 0" {
+    let w: i64 = geo.TILE_SPAN
+    let q: i64 = w / 4
+    let ring = Ring {
+        points: [
+            geo.WorldPoint { x: -2 * w + q, y: q },
+            geo.WorldPoint { x: -2 * w + 2 * q, y: q },
+            geo.WorldPoint { x: -2 * w + 2 * q, y: 2 * q },
+            geo.WorldPoint { x: -2 * w + q, y: 2 * q },
+        ],
+        outer: true,
+    }
+    let cuts: Vec<Cut> = cut_to_zoom([ring], 0, geo.Grid.standard(0), Extras { crossings: false, strays: false })
+    assert cuts.len() == 1
+    assert cuts[0].reached
+    assert cuts[0].rings.len() == 1
+    assert cuts[0].rings[0].points == [
+        geo.WorldPoint { x: q, y: q },
+        geo.WorldPoint { x: 2 * q, y: q },
+        geo.WorldPoint { x: 2 * q, y: 2 * q },
+        geo.WorldPoint { x: q, y: 2 * q },
+    ]
+}

@@ -84,7 +84,7 @@ priv fn Pieces.enter(mut p: Pieces, z: u8, grid: geo.Grid) -> u8 {
     let around: geo.Box = p.tiles[0].around
     let reach: i64 = grid.reach(0)
     if around.min.x <= reach || around.max.x >= geo.TILE_SPAN - reach {
-        p.add_copies()
+        p.add_copies(around, reach)
         return 0
     }
     if around.min.y < 0 || around.max.y > geo.TILE_SPAN { return 0 }
@@ -110,18 +110,77 @@ priv fn Pieces.enter_root(mut p: Pieces, mut spare: Pieces, root: geo.TileId, z:
     root.z + 1
 }
 
-/// Adds the lines again one world to the east, and then one to the west.
-priv fn Pieces.add_copies(mut p: Pieces) {
+/// Adds world-shifted copies of the lines so every part reaching zoom 0 is covered.
+/// Single-wrap lines keep the fast `±TILE_SPAN` copies; multi-wrap lines emit shifted runs per
+/// segment so memory and time stay linear in the number of vertices.
+priv fn Pieces.add_copies(mut p: Pieces, around: geo.Box, reach: i64) {
+    let east: i64 = if around.min.x <= reach { 1 + (reach - around.min.x) / geo.TILE_SPAN } else { 0 }
+    let west: i64 = if around.max.x >= geo.TILE_SPAN - reach { (around.max.x + reach) / geo.TILE_SPAN } else { 0 }
     let lines: u64 = p.lines.len()
-    for shift in [geo.TILE_SPAN, -geo.TILE_SPAN] {
-        for l in 0..lines {
-            let line: Line = p.lines[l]
-            p.start_line()
-            for i in line.from..line.to { p.add_point(geo.WorldPoint { x: p.points[i].x + shift, y: p.points[i].y }, p.kept[i]) }
+    if east <= 1 && west <= 1 {
+        for shift in [geo.TILE_SPAN, -geo.TILE_SPAN] {
+            for l in 0..lines {
+                let line: Line = p.lines[l]
+                p.start_line()
+                for i in line.from..line.to { p.add_point(geo.WorldPoint { x: p.points[i].x + shift, y: p.points[i].y }, p.kept[i]) }
+            }
         }
+    } else {
+        for l in 0..lines { p.add_shifted_runs(p.lines[l], reach) }
     }
     p.clear_tiles()
     p.finish_tile(0, 0, 0, .None)
+}
+
+/// A contiguous range of vertices `from..=to` sharing one non-zero world shift.
+@derive(Copy)
+struct ShiftRun {
+    shift: i64,
+    from: u64,
+    to: u64,
+}
+
+/// Emits shifted runs for each segment of `line` whose shifted x span overlaps zoom 0 plus `reach`.
+priv fn Pieces.add_shifted_runs(mut p: Pieces, line: Line, reach: i64) {
+    if line.to <= line.from + 1 { return }
+    let active: Vec<ShiftRun> = []
+    let next: Vec<ShiftRun> = []
+    for i in line.from + 1..line.to {
+        let lo_x: i64 = std.num.min(p.points[i - 1].x, p.points[i].x)
+        let hi_x: i64 = std.num.max(p.points[i - 1].x, p.points[i].x)
+        let k_lo: i64 = -floor_div(hi_x + reach, geo.TILE_SPAN)
+        let k_hi: i64 = floor_div(geo.TILE_SPAN + reach - lo_x, geo.TILE_SPAN)
+        next.clear()
+        for run in active {
+            if run.shift >= k_lo && run.shift <= k_hi {
+                next.push(ShiftRun { shift: run.shift, from: run.from, to: i })
+            } else {
+                p.emit_shifted_run(run)
+            }
+        }
+        for k in k_lo..=k_hi {
+            if k == 0 { continue }
+            if !next.any({ r => r.shift == k }) {
+                next.push(ShiftRun { shift: k, from: i - 1, to: i })
+            }
+        }
+        std.mem.swap(mut active, mut next)
+    }
+    for run in active { p.emit_shifted_run(run) }
+}
+
+priv fn Pieces.emit_shifted_run(mut p: Pieces, run: ShiftRun) {
+    let dx: i64 = run.shift * geo.TILE_SPAN
+    p.start_line()
+    for i in run.from..=run.to {
+        p.add_point(geo.WorldPoint { x: p.points[i].x + dx, y: p.points[i].y }, p.kept[i])
+    }
+}
+
+/// `a / b` rounded down, for `b > 0`.
+priv fn floor_div(a: i64, b: i64) -> i64 {
+    let q: i64 = a / b
+    if a < 0 && a % b != 0 { q - 1 } else { q }
 }
 
 /// Adds what `tile` holds of what `parent` has in `whole`.
