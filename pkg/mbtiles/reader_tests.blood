@@ -14,6 +14,33 @@ fn places_in(path: str, zooms: Option<(u8, u8)>) -> Vec<str> needs { std.sys.Fs 
     out
 }
 
+fn exec_db(path: str, statements: [str]) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_writer(path, "")?
+    defer bsqlite.Database.close(move db)
+    for sql in statements { let _ = db.exec(sql)? }
+}
+
+fn write_images_db(path: str, images_values: str, map_values: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    exec_db(path, [
+        CREATE_METADATA,
+        CREATE_MAP,
+        CREATE_IMAGES,
+        CREATE_TILES_VIEW,
+        "INSERT INTO images VALUES $images_values",
+        "INSERT INTO map VALUES $map_values",
+    ])?
+}
+
+fn write_shallow_db(path: str, view: str, data_values: str, shallow_values: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    exec_db(path, [
+        "CREATE TABLE tiles_shallow (zoom_level integer, tile_column integer, tile_row integer, tile_data_id integer, primary key(zoom_level,tile_column,tile_row)) without rowid",
+        "CREATE TABLE tiles_data (tile_data_id integer primary key, tile_data blob)",
+        view.clone(),
+        "INSERT INTO tiles_data VALUES $data_values",
+        "INSERT INTO tiles_shallow VALUES $shallow_values",
+    ])?
+}
+
 test "tiles come by zoom, column, and row from the south" {
     provide { std.sys.MemFs } {
         {
@@ -29,40 +56,29 @@ test "tiles come by zoom, column, and row from the south" {
 
 test "a plain table of tiles is read too" {
     provide { std.sys.MemFs } {
-        {
-            let db = bsqlite.Database.open_writer("/t.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            let _ = db.exec("CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)")?
-            let _ = db.exec("INSERT INTO tiles VALUES (1, 1, 0, x'01'), (0, 0, 0, x'01')")?
-        }
+        exec_db("/t.mbtiles", [
+            "CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)",
+            "INSERT INTO tiles VALUES (1, 1, 0, x'01'), (0, 0, 0, x'01')",
+        ])?
         assert places("/t.mbtiles")? == ["0/0/0", "1/1/1"]
         {
             let r = Reader.open("/t.mbtiles")?
             defer Reader.close(move r)
             assert r.tile(Place { z: 1, x: 1, y: 1 })? is .Some(data) && data == [1]
         }
-        {
-            let db = bsqlite.Database.open_writer("/t.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            let _ = db.exec("INSERT INTO tiles VALUES (1, 'a', 0, x'01')")?
-        }
+        exec_db("/t.mbtiles", ["INSERT INTO tiles VALUES (1, 'a', 0, x'01')"])?
         assert impossible_row("/t.mbtiles")? == "1/-1/0"
     }
 }
 
 test "the two tables of Planetiler are read, however their view is spaced" {
     provide { std.sys.MemFs } {
-        {
-            let db = bsqlite.Database.open_writer("/t.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            for sql in [
-                "CREATE TABLE tiles_shallow (zoom_level integer, tile_column integer, tile_row integer, tile_data_id integer, primary key(zoom_level,tile_column,tile_row)) without rowid",
-                "CREATE TABLE tiles_data (tile_data_id integer primary key, tile_data blob)",
-                PLANETILER_VIEW.replace(" from ", "\nfrom "),
-                "INSERT INTO tiles_data VALUES (7, x'0102'), (8, x'03')",
-                "INSERT INTO tiles_shallow VALUES (0, 0, 0, 8), (1, 1, 0, 7), (1, 1, 1, 7)",
-            ] { let _ = db.exec(sql)? }
-        }
+        write_shallow_db(
+            "/t.mbtiles",
+            PLANETILER_VIEW.replace(" from ", "\nfrom "),
+            "(7, x'0102'), (8, x'03')",
+            "(0, 0, 0, 8), (1, 1, 0, 7), (1, 1, 1, 7)",
+        )?
         assert places("/t.mbtiles")? == ["0/0/0", "1/1/1", "1/1/0"]
         let r = Reader.open("/t.mbtiles")?
         defer Reader.close(move r)
@@ -140,12 +156,10 @@ test "tiles that cannot exist fail" {
 
 test "listed reads duplicate rows at the same coordinate by rowid" {
     provide { std.sys.MemFs } {
-        {
-            let db = bsqlite.Database.open_writer("/dup.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            let _ = db.exec("CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)")?
-            let _ = db.exec("INSERT INTO tiles VALUES (0, 0, 0, x'0102'), (0, 0, 0, x'0304')")?
-        }
+        exec_db("/dup.mbtiles", [
+            "CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)",
+            "INSERT INTO tiles VALUES (0, 0, 0, x'0102'), (0, 0, 0, x'0304')",
+        ])?
         let r = Reader.open("/dup.mbtiles")?
         defer Reader.close(move r)
         let rows: Vec<Found> = r.listed(.None)?
@@ -160,18 +174,11 @@ test "listed reads duplicate rows at the same coordinate by rowid" {
 
 test "listed reads duplicate rows in map and images layout by rowid" {
     provide { std.sys.MemFs } {
-        {
-            let db = bsqlite.Database.open_writer("/dup_images.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            for sql in [
-                CREATE_METADATA,
-                CREATE_MAP,
-                CREATE_IMAGES,
-                CREATE_TILES_VIEW,
-                "INSERT INTO images VALUES (0, x'0a', 'first'), (0, x'0b', 'second')",
-                "INSERT INTO map VALUES (0, 0, 0, 'first'), (0, 0, 0, 'second')",
-            ] { let _ = db.exec(sql)? }
-        }
+        write_images_db(
+            "/dup_images.mbtiles",
+            "(0, x'0a', 'first'), (0, x'0b', 'second')",
+            "(0, 0, 0, 'first'), (0, 0, 0, 'second')",
+        )?
         let r = Reader.open("/dup_images.mbtiles")?
         defer Reader.close(move r)
         assert r.layout == .Images
@@ -184,15 +191,11 @@ test "listed reads duplicate rows in map and images layout by rowid" {
 
 test "listed falls back when a tiles view or shallow table has no rowid" {
     provide { std.sys.MemFs } {
-        {
-            let db = bsqlite.Database.open_writer("/view.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            for sql in [
-                "CREATE TABLE raw_tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)",
-                "CREATE VIEW tiles AS SELECT zoom_level, tile_column, tile_row, tile_data FROM raw_tiles",
-                "INSERT INTO raw_tiles VALUES (0, 0, 0, x'0506')",
-            ] { let _ = db.exec(sql)? }
-        }
+        exec_db("/view.mbtiles", [
+            "CREATE TABLE raw_tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)",
+            "CREATE VIEW tiles AS SELECT zoom_level, tile_column, tile_row, tile_data FROM raw_tiles",
+            "INSERT INTO raw_tiles VALUES (0, 0, 0, x'0506')",
+        ])?
         let r = Reader.open("/view.mbtiles")?
         defer Reader.close(move r)
         let rows: Vec<Found> = r.listed(.None)?
@@ -205,18 +208,11 @@ test "listed falls back when a tiles view or shallow table has no rowid" {
 
 test "dangling map rows are omitted in map and images layout" {
     provide { std.sys.MemFs } {
-        {
-            let db = bsqlite.Database.open_writer("/dangling_images.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            for sql in [
-                CREATE_METADATA,
-                CREATE_MAP,
-                CREATE_IMAGES,
-                CREATE_TILES_VIEW,
-                "INSERT INTO images VALUES (0, x'01', 'ok'), (0, x'02', 42), (0, x'03', NULL), (NULL, x'04', 'null_zoom')",
-                "INSERT INTO map VALUES (0, 0, 0, 'ok'), (1, 0, 0, 'missing_id'), (1, 0, 1, 'ok'), (1, 1, 0, NULL), (99, 0, 0, 'bad_coords_missing'), (0, 0, 0, 42), (NULL, 0, 0, 'null_zoom')",
-            ] { let _ = db.exec(sql)? }
-        }
+        write_images_db(
+            "/dangling_images.mbtiles",
+            "(0, x'01', 'ok'), (0, x'02', 42), (0, x'03', NULL), (NULL, x'04', 'null_zoom')",
+            "(0, 0, 0, 'ok'), (1, 0, 0, 'missing_id'), (1, 0, 1, 'ok'), (1, 1, 0, NULL), (99, 0, 0, 'bad_coords_missing'), (0, 0, 0, 42), (NULL, 0, 0, 'null_zoom')",
+        )?
         let r = Reader.open("/dangling_images.mbtiles")?
         defer Reader.close(move r)
         assert r.layout == .Images
@@ -230,17 +226,12 @@ test "dangling map rows are omitted in map and images layout" {
 
 test "dangling tiles_shallow rows are omitted in shallow layout" {
     provide { std.sys.MemFs } {
-        {
-            let db = bsqlite.Database.open_writer("/dangling_shallow.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            for sql in [
-                "CREATE TABLE tiles_shallow (zoom_level integer, tile_column integer, tile_row integer, tile_data_id integer, primary key(zoom_level,tile_column,tile_row)) without rowid",
-                "CREATE TABLE tiles_data (tile_data_id integer primary key, tile_data blob)",
-                PLANETILER_VIEW,
-                "INSERT INTO tiles_data VALUES (7, x'0102')",
-                "INSERT INTO tiles_shallow VALUES (0, 0, 0, 7), (1, 0, 0, 999), (1, 1, 0, NULL), (99, 0, 0, 888)",
-            ] { let _ = db.exec(sql)? }
-        }
+        write_shallow_db(
+            "/dangling_shallow.mbtiles",
+            PLANETILER_VIEW,
+            "(7, x'0102')",
+            "(0, 0, 0, 7), (1, 0, 0, 999), (1, 1, 0, NULL), (99, 0, 0, 888)",
+        )?
         let r = Reader.open("/dangling_shallow.mbtiles")?
         defer Reader.close(move r)
         assert r.layout == .Shallow
@@ -250,39 +241,26 @@ test "dangling tiles_shallow rows are omitted in shallow layout" {
 
 test "zoom range skips out-of-range impossible tiles and keeps in-range checks" {
     provide { std.sys.MemFs } {
-        {
-            let db = bsqlite.Database.open_writer("/zooms.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            let _ = db.exec("CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)")?
-            let _ = db.exec("INSERT INTO tiles VALUES (0, 0, 0, x'01'), (32, 0, 0, x'02')")?
-        }
+        exec_db("/zooms.mbtiles", [
+            "CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob)",
+            "INSERT INTO tiles VALUES (0, 0, 0, x'01'), (32, 0, 0, x'02')",
+        ])?
         assert places_in("/zooms.mbtiles", .Some((0, 5)))? == ["0/0/0"]
         assert places_in("/zooms.mbtiles", .Some((10, 5)))? == []
         assert impossible_row_in("/zooms.mbtiles", .None)? == "32/0/0"
         assert impossible_row_in("/zooms.mbtiles", .Some((0, 32)))? == "32/0/0"
-        {
-            let db = bsqlite.Database.open_writer("/zooms.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            let _ = db.exec("INSERT INTO tiles VALUES (1, 2, 0, x'03')")?
-        }
+        exec_db("/zooms.mbtiles", ["INSERT INTO tiles VALUES (1, 2, 0, x'03')"])?
         assert impossible_row_in("/zooms.mbtiles", .Some((0, 5)))? == "1/2/0"
     }
 }
 
 test "zoom range skips out-of-range impossible tiles in map and images layout" {
     provide { std.sys.MemFs } {
-        {
-            let db = bsqlite.Database.open_writer("/zooms_images.mbtiles", "")?
-            defer bsqlite.Database.close(move db)
-            for sql in [
-                CREATE_METADATA,
-                CREATE_MAP,
-                CREATE_IMAGES,
-                CREATE_TILES_VIEW,
-                "INSERT INTO images VALUES (0, x'0a', 'z0'), (32, x'0b', 'z32')",
-                "INSERT INTO map VALUES (0, 0, 0, 'z0'), (32, 0, 0, 'z32')",
-            ] { let _ = db.exec(sql)? }
-        }
+        write_images_db(
+            "/zooms_images.mbtiles",
+            "(0, x'0a', 'z0'), (32, x'0b', 'z32')",
+            "(0, 0, 0, 'z0'), (32, 0, 0, 'z32')",
+        )?
         assert places_in("/zooms_images.mbtiles", .Some((0, 5)))? == ["0/0/0"]
         assert places_in("/zooms_images.mbtiles", .Some((10, 5)))? == []
         assert impossible_row_in("/zooms_images.mbtiles", .None)? == "32/0/0"

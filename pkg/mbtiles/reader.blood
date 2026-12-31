@@ -116,41 +116,25 @@ pub fn Reader.listed(mut r: Reader, zooms: Option<(u8, u8)>) -> Vec<Found> needs
 
 /// Valid join keys from `images` or `tiles_data`, or nothing for a single `tiles` table.
 priv fn Reader.valid_keys(mut r: Reader, zooms: Option<(u8, u8)>) -> Option<std.Map<JoinKey, bool>> needs { std.sys.Fs } fails { bsqlite.Error } {
-    match r.layout {
-        .Single => .None,
-        .Images => .Some(r.image_keys(zooms)?),
-        .Shallow => .Some(r.shallow_keys()?),
-    }
-}
-
-priv fn Reader.image_keys(mut r: Reader, zooms: Option<(u8, u8)>) -> std.Map<JoinKey, bool> needs { std.sys.Fs } fails { bsqlite.Error } {
-    let sql: str = if zooms is .Some(_) {
-        "SELECT zoom_level, tile_id FROM images WHERE zoom_level BETWEEN ? AND ?"
-    } else {
-        "SELECT zoom_level, tile_id FROM images"
+    let sql: str = match r.layout {
+        .Single => return .None,
+        .Images if zooms is .Some(_) => "SELECT zoom_level, tile_id FROM images WHERE zoom_level BETWEEN ? AND ?",
+        .Images => "SELECT zoom_level, tile_id FROM images",
+        .Shallow => "SELECT tile_data_id FROM tiles_data",
     }
     let rows = r.db.prepare(sql)?
     defer finish(move rows, mut r.db)
-    bind_zooms(mut rows, zooms)?
+    if r.layout == .Images { bind_zooms(mut rows, zooms)? }
     let keys: std.Map<JoinKey, bool> = std.Map.new()
     while rows.step(mut r.db)? == .Row {
-        if image_key(rows.column(0)?, rows.column(1)?) is .Some(key) {
-            let _ = keys.put(move key, true)
+        let key: Option<JoinKey> = if r.layout == .Images {
+            image_key(rows.column(0)?, rows.column(1)?)
+        } else {
+            shallow_key(rows.column(0)?)
         }
+        if key is .Some(k) { let _ = keys.put(move k, true) }
     }
-    keys
-}
-
-priv fn Reader.shallow_keys(mut r: Reader) -> std.Map<JoinKey, bool> needs { std.sys.Fs } fails { bsqlite.Error } {
-    let rows = r.db.prepare("SELECT tile_data_id FROM tiles_data")?
-    defer finish(move rows, mut r.db)
-    let keys: std.Map<JoinKey, bool> = std.Map.new()
-    while rows.step(mut r.db)? == .Row {
-        if shallow_key(rows.column(0)?) is .Some(key) {
-            let _ = keys.put(move key, true)
-        }
-    }
-    keys
+    .Some(move keys)
 }
 
 priv fn bind_zooms(mut rows: bsqlite.Statement, zooms: Option<(u8, u8)>) fails { bsqlite.Error } {
@@ -204,7 +188,6 @@ pub fn Reader.places(mut r: Reader, zooms: Option<(u8, u8)>) -> Vec<Place> needs
 
 /// The data of a listed tile row, by `rowid` when available and by place otherwise.
 pub fn Reader.data(mut r: Reader, found: Found) -> Option<Vec<u8>> needs { std.sys.Fs } fails { bsqlite.Error } {
-    if r.layout == .Shallow { return r.tile(found.place)? }
     let rowid: i64 = found.rowid ?? return r.tile(found.place)?
     let key: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.Int(rowid)]
     let data: Option<bsqlite.OwnedVal> = match r.layout {
