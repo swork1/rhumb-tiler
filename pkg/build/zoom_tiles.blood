@@ -45,7 +45,7 @@ pub fn place_features_with(mut features: Features, range: ZoomRange, z: u8, cach
 }
 
 /// The same for a zoom fitted under `limits`, deferring `Looks` and releasing `keys` when safe.
-pub fn place_features_for(mut features: Features, range: ZoomRange, z: u8, limits: Limits, prev_reduced: Option<Reduced>) -> ZoomTiles needs { std.tasks.Tasks } {
+pub fn place_features_for(mut features: Features, range: ZoomRange, z: u8, limits: Limits, prev_reduced: Option<Reduced>, prev_tiny_polygons: u64) -> ZoomTiles needs { std.tasks.Tasks } {
     let grids: Grids = features.grids_at(z, range.max)
     features.forget_input_order()
     features.forget_unused(range, z, limits.has_any())
@@ -53,7 +53,7 @@ pub fn place_features_for(mut features: Features, range: ZoomRange, z: u8, limit
         cut_features(features, z, grids)
     } else {
         let prev_did_reduce: bool = prev_reduced is .Some(prev) && prev.was_reduced()
-        let raw_limit: u64 = if may_exceed_limits(limits, features, z, prev_reduced) { RAW_ALONE_LIMIT } else { 0 }
+        let raw_limit: u64 = if may_exceed_limits(limits, features, z, prev_reduced, prev_tiny_polygons) { RAW_ALONE_LIMIT } else { 0 }
         place_on_with_looks(mut features, range, z, grids, raw_limit, prev_did_reduce)
     }
 }

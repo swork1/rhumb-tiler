@@ -236,11 +236,14 @@ test "non-coalescing zooms skip single-tile raw polygon caching while unexpected
     for (f, layer) in small { fs.add(f, layer) }
     fs.style.shrink = .MergeSmallest
     fs.style.tiny_mode = .Never
-    assert !may_exceed_limits(FREE, fs, 2, .None)
+    assert !may_exceed_limits(FREE, fs, 2, .None, 0)
+    assert !may_exceed_limits(FREE, fs, 2, .Some(Reduced.none()), 1)
     let capped = Limits { features: .Some(10), ..FREE }
-    assert may_exceed_limits(capped, fs, 2, .None)
-    assert !may_exceed_limits(capped, fs, 2, .Some(Reduced.none()))
-    assert may_exceed_limits(capped, fs, 2, .Some(Reduced { merged: 5, ..Reduced.none() }))
+    assert may_exceed_limits(capped, fs, 2, .None, 0)
+    assert !may_exceed_limits(capped, fs, 2, .Some(Reduced.none()), 0)
+    assert may_exceed_limits(capped, fs, 2, .Some(Reduced.none()), 1)
+    assert !may_exceed_limits(Limits { features: .Some(100), ..FREE }, fs, 2, .Some(Reduced.none()), 1)
+    assert may_exceed_limits(capped, fs, 2, .Some(Reduced { merged: 5, ..Reduced.none() }), 0)
     let (uncached_stored, uncached_tiles) = provide { std.tasks.Tasks.Deterministic } { fit_zoom2_bytes(small.view_of(), .MergeSmallest, false, false, .Never, false, Limits { features: .Some(10), ..FREE })? }
     let (cached_stored, cached_tiles) = provide { std.tasks.Tasks.Deterministic } { fit_zoom2_bytes(small.view_of(), .MergeSmallest, false, false, .Never, true, Limits { features: .Some(10), ..FREE })? }
     assert uncached_stored == 0 && cached_stored == 20
@@ -282,7 +285,7 @@ test "drop-smallest defers looks, measures, and raw polygons when no tile overfl
     fs.sort(.Geographic)
     assert fs.measures.len() == 0
     let generous = Limits { bytes: .Some(500_000), features: .Some(200_000), ..FREE }
-    let tiles = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut fs, range, 2, generous, .None) }
+    let tiles = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut fs, range, 2, generous, .None, 0) }
     assert !tiles.looks.wanted && tiles.looks.seen.len() == 0
     assert tiles.polygons.raw.list.len() == 0
     assert fs.measures.len() == 0
@@ -298,7 +301,7 @@ test "drop-smallest defers looks, measures, and raw polygons when no tile overfl
     unlimited.style.tiny_mode = .NotAtMax
     for f in multi { unlimited.add(f, "t") }
     unlimited.sort(.Geographic)
-    let ut = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut unlimited, range, 2, FREE, .None) }
+    let ut = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut unlimited, range, 2, FREE, .None, 0) }
     assert !ut.looks.wanted && ut.looks.seen.len() == 0 && unlimited.keys.len() == 0 && unlimited.measures.len() == 0
 }
 
@@ -311,7 +314,7 @@ priv fn fit_zoom2_deferred(inputs: [(geojson.InputFeature, str)], shrink: Shrink
     for (f, layer) in inputs { fs.add(f, layer) }
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     fs.sort(.Geographic)
-    let tiles = if deferred { place_features_for(mut fs, range, 2, limits.clone(), .None) } else { place_features(mut fs, range, 2) }
+    let tiles = if deferred { place_features_for(mut fs, range, 2, limits.clone(), .None, 0) } else { place_features(mut fs, range, 2) }
     let initial_looks: bool = tiles.looks.wanted
     let fit = ZoomFit.new(move limits, range, 2)
     let out: Vec<Vec<u8>> = []

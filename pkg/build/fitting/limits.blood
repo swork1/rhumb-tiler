@@ -129,9 +129,9 @@ fn Reduced.was_reduced(r: Reduced) -> bool {
 fn Limits.has_any(l: Limits) -> bool { l.bytes is .Some(_) || l.features is .Some(_) }
 
 /// Whether zoom `z` may need single-tile polygon raw rings cached for retrying oversized or
-/// otherwise chosen tiles. Uses `limits` and the previous zoom's `Reduced` counts; unexpected
-/// overflows still fall back to `Polygons.raw_part`.
-pub fn may_exceed_limits(limits: Limits, features: Features, z: u8, prev_reduced: Option<Reduced>) -> bool {
+/// otherwise chosen tiles. Uses `limits` and the previous zoom's `Reduced` and tiny-polygon
+/// counts; unexpected overflows still fall back to `Polygons.raw_part`.
+pub fn may_exceed_limits(limits: Limits, features: Features, z: u8, prev_reduced: Option<Reduced>, prev_tiny_polygons: u64) -> bool {
     if features.style.clustering.gap_at(z) > 0 || features.style.gamma > 0.0 || features.thins_in_tiles() || features.style.shows_density || (features.runs_commands() && features.shrink_at(z) != .Coarser) {
         return true
     }
@@ -140,5 +140,5 @@ pub fn may_exceed_limits(limits: Limits, features: Features, z: u8, prev_reduced
         if features.len() <= most { return false }
     }
     let .Some(prev) = prev_reduced else { return true }
-    prev.was_reduced()
+    prev_tiny_polygons > 0 || prev.was_reduced()
 }
