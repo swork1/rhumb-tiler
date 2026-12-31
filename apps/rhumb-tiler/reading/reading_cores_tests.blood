@@ -104,3 +104,76 @@ test "CSV is read the same on all cores, and problems are on the same line" {
     assert one == all
     for i in 0..cases.len() { assert one[i].contains(cases[i].1) }
 }
+
+/// Runs `rhumb-tiler` on multiple in-memory files and returns tiles, metadata, or error plus stderr.
+fn multi_outcome(files: Vec<(str, Vec<u8>)>, args: [str]) -> str needs { std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, NoShell } {
+        for (name, raw) in files { std.sys.Fs.write(name, raw)? }
+        let words: Vec<str> = ["-e", "/out", "-q", "-z0", "-pk", "-pf", "-pC", "-r1"]
+        for a in args { words.push(a.clone()) }
+        let out: str = try {
+            run(arguments(words))?
+            "made "
+        } catch {
+            stop => "${stop.status} ${stop.message}"
+        }
+        if out == "made " {
+            for path in ["/out/metadata.json", "/out/0/0/0.pbf"] {
+                if !std.sys.Fs.exists(path)? { continue }
+                for b in std.sys.Fs.read(path)? { out = "$out$b," }
+            }
+        }
+        "$out ${std.sys.Stdio.Capture.stderr_text()?}"
+    }
+}
+
+test "small GeoJSON pieces and batches follow size and feature limits" {
+    assert !should_parallelize_piece(0, 4)
+    assert !should_parallelize_piece(MIN_PARALLEL_FEATURES - 1, 4)
+    assert !should_parallelize_piece(MIN_PARALLEL_FEATURES, 1)
+    assert should_parallelize_piece(MIN_PARALLEL_FEATURES, 4)
+    assert is_geojson_file(Input.of(std.path.OsPath.from_str("/a.geojson")))
+    assert !is_geojson_file(Input.of(std.path.OsPath.from_str("")))
+    assert !is_geojson_file(Input.of(std.path.OsPath.from_str("/a.csv")))
+    assert !is_geojson_file(Input.of(std.path.OsPath.from_str("/a.fgb")))
+    assert !is_geojson_file(Input.of(std.path.OsPath.from_str("/a.geobuf")))
+    assert fits_small_batch(1024, 0, 0)
+    assert !fits_small_batch(MAX_SMALL_GEOJSON_BYTES + 1, 0, 0)
+    assert !fits_small_batch(1024, MAX_BATCH_FILES, 0)
+    assert !fits_small_batch(1024, 1, MAX_BATCH_BYTES - 512)
+    assert fits_small_batch(1024, 1, MAX_BATCH_BYTES - 1024)
+}
+
+test "many small GeoJSON files are read the same on all cores" {
+    let f1: str = "{\"type\":\"Feature\",${point_of(1, "\"k\":\"a\"")}}\n{\"type\":\"Feature\",\"geometry\":null,\"properties\":{}}\n"
+    let f2: str = "{\"type\":\"Feature\",${point_of(2, "\"k\":\"b\"")},\"tippecanoe\":{\"layer\":\"extra\"}}\n"
+    let f3: str = "{\"type\":\"Feature\",${point_of(3, "\"k\":\"c\"")}}\n"
+    let f4: str = "{\"type\":\"Feature\",${point_of(4, "\"k\":\"d\"")}}\n"
+    let gz_raw: Vec<u8> = std.bytes.of_str(f3)
+    let gz_good: Vec<u8> = std.compress.gzip.compress(gz_raw.view_of())
+    let gz_bad: Vec<u8> = gz_good.clone()
+    gz_bad.truncate(gz_bad.len() - 8)
+    let files: Vec<(str, Vec<u8>)> = [
+        ("/a.geojson", std.bytes.of_str(f1)),
+        ("/b.geojson", std.bytes.of_str(f2)),
+        ("/c.geojson.gz", gz_good),
+        ("/mid.csv", std.bytes.of_str("lat,lon,k\n10,20,csv\n")),
+        ("/d.geojson", std.bytes.of_str(f4)),
+        ("/bad.geojson", std.bytes.of_str("{\"type\":\"Feature\",\"properties\":{\"a\":tru},\"geometry\":null}\n")),
+        ("/bad.geojson.gz", gz_bad),
+    ]
+    let cases: [(Vec<str>, str); 4] = [
+        (["--generate-ids", "-L", "{\"file\":\"/a.geojson\",\"layer\":\"alpha\",\"description\":\"first\"}", "/b.geojson", "/c.geojson.gz", "/mid.csv", "/d.geojson"], "made "),
+        (["--generate-ids", "/a.geojson", "/bad.geojson", "/d.geojson", "/missing.geojson"], "/bad.geojson:1: not valid GeoJSON"),
+        (["--generate-ids", "/a.geojson", "/bad.geojson.gz", "/d.geojson"], "/bad.geojson.gz:"),
+        (["--generate-ids", "/a.geojson", "/missing.geojson", "/d.geojson"], "/missing.geojson:"),
+    ]
+    for (args, expected) in cases {
+        let one: str = provide { std.tasks.Tasks.Deterministic } { multi_outcome(files, args.view_of())? }
+        let all: str = provide { std.tasks.PoolTasks } { multi_outcome(files, args.view_of())? }
+        assert one == all
+        assert one.contains(expected)
+        assert one.contains("/a.geojson:2: left out")
+    }
+}
+
