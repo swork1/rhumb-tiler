@@ -41,7 +41,7 @@ fn LayerBuild.number_of(mut l: LayerBuild, name: str, place: u64, rules: Attribu
             let next: u64 = l.names.len()
             l.numbers.insert(name.clone(), next)
             l.names.push(name.clone())
-            l.attributes.push(summary.Attribute.for_limits(name, rules.summary.limits))
+            l.attributes.push(summary.Attribute.new(name, rules.summary.limits.remembered()))
             l.uses.push(rules.use_of(name))
             next
         }

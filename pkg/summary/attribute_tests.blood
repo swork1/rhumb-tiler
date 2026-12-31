@@ -132,30 +132,25 @@ test "non-finite numbers do not poison min and max stats and serialize as null" 
     assert parsed.is_ok()
 }
 
-test "disabled stat limits remember nothing and track types only" {
+test "disabled stat limits still honor the sample window" {
     let off = StatLimits { enabled: false, attributes: 1000, values: 100, sampled: 1000 }
-    assert off.remembered() == 0
+    assert off.remembered() == 1000
 
-    let text = Attribute.for_limits("t", off)
-    text.add(.String("hello"))
-    text.add_written(.String("world"), "world")
-    assert text.seen && text.entries.len() == 0 && text.kind() == .String
+    let dropped = Attribute.new("v", off.remembered())
+    for i in 1u64..=1005 { dropped.add(.Uint(i)) }
+    dropped.add(.String("zzzz"))
+    assert dropped.seen && dropped.entries.len() == 1000 && dropped.kind() == .Number
 
-    let num = Attribute.for_limits("n", off)
-    num.add(.Int(42))
-    num.add(.Double(std.f64.NAN))
-    num.add_written(.Uint(7), "7")
-    assert num.seen && num.entries.len() == 0 && !num.has_min && num.kind() == .Number
+    let kept = Attribute.new("m", off.remembered())
+    for i in 1u64..=1005 { kept.add(.Uint(i)) }
+    kept.add(.String("0a"))
+    assert kept.seen && kept.entries.len() == 1000 && kept.kind() == .Mixed
 
-    let flag = Attribute.for_limits("b", off)
-    flag.add(.Bool(true))
-    assert flag.seen && flag.entries.len() == 0 && flag.kind() == .Boolean
-
-    let mixed = Attribute.for_limits("m", off)
-    mixed.absorb(text)
-    assert mixed.entries.len() == 0 && mixed.kind() == .String
-    mixed.absorb(num)
-    assert mixed.entries.len() == 0 && mixed.kind() == .Mixed
+    let zero = StatLimits { enabled: false, attributes: 1000, values: 0, sampled: 0 }
+    assert zero.remembered() == 0
+    let empty = Attribute.new("z", zero.remembered())
+    empty.add(.Uint(1))
+    assert empty.seen && empty.entries.len() == 0 && empty.kind() == .Mixed
 }
 
 test "clear_entries resets chunk state while keeping recent deduplication" {
