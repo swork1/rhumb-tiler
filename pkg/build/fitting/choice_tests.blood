@@ -179,8 +179,8 @@ test "non-merging choice reuses packed polygons without redrawing unchanged ones
     let candidates: Vec<Candidate> = tiles.candidates(tile, placements.view_of(), fs)
     assert candidates.len() == 10
     for c in candidates {
-        assert tiles.polygons.can_reuse(c, .DropSmallest, fs)
-        assert !tiles.polygons.can_reuse(c, .MergeSmallest, fs)
+        assert tiles.polygons.can_reuse(tile, c, .DropSmallest, fs)
+        assert !tiles.polygons.can_reuse(tile, c, .MergeSmallest, fs)
     }
     let squeeze = Squeeze { after: candidates[3].score, gamma: 0.0 }
     let choice: Choice = (provide { std.tasks.Tasks.Deterministic } { tiles.choose(tile, placements, squeeze, ANY_ROOM, fs) })
@@ -278,7 +278,7 @@ test "drop-smallest defers looks, measures, and raw polygons when no tile overfl
     fs.style.shrink = .DropSmallest
     fs.style.tiny_mode = .NotAtMax
     for f in multi { fs.add(f, "t") }
-    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     fs.sort(.Geographic)
     assert fs.measures.len() == 0
     let generous = Limits { bytes: .Some(500_000), features: .Some(200_000), ..FREE }
@@ -341,4 +341,93 @@ test "overflow on a zoom placed without looks matches eager looks bit-for-bit on
         assert eager_init && !def_init_one && !def_init_all
         assert eager_one.len() > 0 && def_one == eager_one && def_all == eager_one
     }
+}
+
+test "keeps_nodes reuses packed polygons without redrawing when a tile has no lost edge nodes" {
+    let range = ZoomRange { min: 2, max: 2 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    fs.keep_nodes()
+    fs.style.shrink = .DropSmallest
+    fs.style.tiny_mode = .Always
+    for i in 0..10 { fs.add(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5 + i.to_f64() * 0.05), "t") }
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
+    fs.sort(.Geographic)
+    let tiles = provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) }
+    let next: u64 = 0
+    let placements: Vec<Placement> = tiles.placements.take_tile(mut next, fs)
+    let tile: u64 = placements[0].tile
+    let candidates: Vec<Candidate> = tiles.candidates(tile, placements.view_of(), fs)
+    assert !tiles.polygons.edges.has_any(tile)
+    for c in candidates {
+        assert tiles.polygons.can_reuse(tile, c, .DropSmallest, fs)
+        assert !tiles.polygons.can_reuse(tile, c, .MergeSmallest, fs)
+    }
+    let squeeze = Squeeze { after: candidates[3].score, gamma: 0.0 }
+    let choice: Choice = provide { std.tasks.Tasks.Deterministic } { tiles.choose(tile, placements, squeeze, ANY_ROOM, fs) }
+    assert choice.polygons.end() == 0 && choice.placements.len() < 10 && choice.placements.len() > 0
+
+    // Unmerged plans under MergeSmallest also skip redrawing when no tile edge nodes are lost.
+    let mfs = Features.new(AttributeRules.new(), .Degrees, 2)
+    mfs.keep_nodes()
+    mfs.style.shrink = .MergeSmallest
+    mfs.style.tiny_mode = .Never
+    for i in 0..10 { mfs.add(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5 + i.to_f64() * 0.05), "t") }
+    provide { std.tasks.Tasks.Deterministic } { mfs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
+    mfs.sort(.Geographic)
+    let mtiles = provide { std.tasks.Tasks.Deterministic } { place_features(mut mfs, range, 2) }
+    let mnext: u64 = 0
+    let mplacements: Vec<Placement> = mtiles.placements.take_tile(mut mnext, mfs)
+    let mtile: u64 = mplacements[0].tile
+    let cap = Room { features: .Some(5), bytes: .None, cap: std.u64.MAX }
+    let mchoice: Choice = provide { std.tasks.Tasks.Deterministic } { mtiles.choose(mtile, mplacements, NO_SQUEEZE, cap, mfs) }
+    assert mchoice.polygons.end() == 0 && mchoice.placements.len() < 10 && mchoice.placements.len() > 0
+}
+
+test "keeps_nodes redraws polygons when a dropped neighbor removes a shared edge node, matching across cores" {
+    let beside = shape(1, .Polygon, [(-30.0, -3.0), (-0.3, -3.0), (0.0, -1.0), (-0.3, 40.0), (-30.0, 40.0)])
+    let small_across = shape(2, .Polygon, [(-1.0, -1.0), (1.0, -1.0), (1.0, 5.0), (-1.0, 5.0)])
+    let alone: u64 = points_in_east([beside.clone()])
+    assert points_in_east([beside.clone(), small_across.clone()]) == alone + 1
+    let inputs: Vec<geojson.InputFeature> = [beside]
+    for i in 0..12u64 {
+        let x: f64 = 15.0 + (i % 4).to_f64() * 10.0
+        let y: f64 = 10.0 + (i / 4).to_f64() * 10.0
+        inputs.push(square_at(x, y, 4.0))
+    }
+    inputs.push(small_across)
+
+    let fs = Features.new(AttributeRules.new(), .Degrees, 1)
+    fs.keep_nodes()
+    fs.style.shrink = .DropSmallest
+    fs.style.tiny_mode = .Never
+    for f in inputs { fs.add(f, "t") }
+    fs.sort(.Input)
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(9.0), last: .Some(9.0) }) }
+    let tiles = provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 1, max: 1 }, 1) }
+
+    let east: u64 = tile_key(EAST)
+    let next: u64 = 0
+    let east_placements: Vec<Placement> = []
+    while next < tiles.placements.end() {
+        let batch: Vec<Placement> = tiles.placements.take_tile(mut next, fs)
+        if batch[0].tile == east { east_placements = move batch }
+    }
+    assert east_placements.len() == 14
+    assert tiles.polygons.edges.has_any(east)
+    let candidates: Vec<Candidate> = tiles.candidates(east, east_placements.view_of(), fs)
+    assert !tiles.polygons.can_reuse(east, candidates[0], .DropSmallest, fs)
+
+    // Drop only the smallest polygon (small_across), so EAST loses its shared edge node while 13 stay.
+    let smallest: u64 = candidates[0].score
+    for c in candidates { if c.score < smallest { smallest = c.score } }
+    let squeeze = Squeeze { after: smallest, gamma: 0.0 }
+    let one_choice: Choice = provide { std.tasks.Tasks.Deterministic } { tiles.choose(east, east_placements, squeeze, ANY_ROOM, fs) }
+    let many_choice: Choice = provide { std.tasks.PoolTasks } { tiles.choose(east, east_placements, squeeze, ANY_ROOM, fs) }
+    assert one_choice.polygons.end() > 0 && one_choice.polygons.end() == many_choice.polygons.end()
+    assert one_choice.placements.len() == 13 && many_choice.placements.len() == 13
+
+    let one_tile: Tile = provide { std.tasks.Tasks.Deterministic } { tiles.draw_from(east, east_placements, fs, squeeze, ANY_ROOM, false) }
+    let many_tile: Tile = provide { std.tasks.PoolTasks } { tiles.draw_from(east, east_placements, fs, squeeze, ANY_ROOM, false) }
+    assert one_tile.layers[0].drawn.points_of(0, 0).len() == alone
+    assert one_tile.encode(fs).view_of().to_vec() == many_tile.encode(fs).view_of().to_vec()
 }

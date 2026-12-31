@@ -57,6 +57,62 @@ test "places are nodes only in their own tile" {
     assert !beside_edge(EAST, geo.WorldPoint { x: place.x + 1, y: 7 })
 }
 
+test "tile-level edge-node queries detect present and lost distinct coordinates" {
+    let east: u64 = tile_key(EAST)
+    let west: u64 = tile_key(geo.TileId { z: 1, x: 0, y: 0 })
+    let empty = EdgeNodes.new()
+    assert !empty.has_any(east)
+    assert !empty.lost_any(east, EdgeNodes.new())
+
+    let place = geo.WorldPoint { x: geo.TILE_SPAN / 2, y: 7 }
+    let other = geo.WorldPoint { x: geo.TILE_SPAN / 2, y: 90 }
+    let nodes = EdgeNodes.new()
+    nodes.add(EAST, 3, [other, place])
+    nodes.add(EAST, 5, [place])
+    nodes.sort()
+    assert nodes.has_any(east)
+    assert !nodes.has_any(west)
+    assert !nodes.lost_any(east, nodes.without(east, []))
+    assert !nodes.lost_any(east, nodes.without(east, [5]))
+    assert nodes.lost_any(east, nodes.without(east, [3]))
+    assert nodes.lost_any(east, nodes.without(east, [3, 5]))
+    assert !nodes.lost_any(west, nodes.without(west, [3, 5]))
+
+    let shared = EdgeNodes.new()
+    shared.add(EAST, 3, [place])
+    shared.add(EAST, 5, [place])
+    shared.sort()
+    assert !shared.lost_any(east, shared.without(east, [3]))
+    assert shared.lost_any(east, shared.without(east, [3, 5]))
+}
+
+priv fn encoded_zoom1_keeps_nodes(inputs: [geojson.InputFeature]) -> Vec<Vec<u8>> needs { std.tasks.Tasks } {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 1)
+    fs.keep_nodes()
+    for f in inputs { fs.add(f, "t") }
+    fs.sort(.Input)
+    fs.simplify(Tolerance { below: .Some(9.0), last: .Some(9.0) })
+    let placed = place_features(mut fs, ZoomRange { min: 1, max: 1 }, 1)
+    let out: Vec<Vec<u8>> = []
+    while placed.next(fs) is .Some(tile) { out.push(tile.encode(fs).view_of().to_vec()) }
+    out
+}
+
+test "parallel may_share matches deterministic placement with keeps_nodes" {
+    let inputs: Vec<geojson.InputFeature> = [
+        shape(1, .Polygon, [(-30.0, -3.0), (-0.3, -3.0), (0.0, -1.0), (-0.3, 40.0), (-30.0, 40.0)]),
+        across_edge(-1.0),
+    ]
+    for i in 0..20u64 {
+        let x: f64 = 10.0 + (i % 5).to_f64() * 8.0
+        let y: f64 = 10.0 + (i / 5).to_f64() * 8.0
+        inputs.push(shape(10 + i, .Polygon, [(x, y), (x + 4.0, y), (x + 4.0, y + 4.0), (x, y + 4.0), (x, y)]))
+    }
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { encoded_zoom1_keeps_nodes(inputs.view_of()) }
+    let many: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { encoded_zoom1_keeps_nodes(inputs.view_of()) }
+    assert one.len() > 0 && one == many
+}
+
 test "parallel shared-node detection matches deterministic execution" {
     let inputs: Vec<geojson.InputFeature> = []
     let probes: Vec<geo.WorldPoint> = []

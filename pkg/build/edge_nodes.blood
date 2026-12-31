@@ -28,6 +28,12 @@ fn EdgeNodes.has(e: EdgeNodes, tile: geo.TileId, at: geo.WorldPoint) -> bool {
     i < e.nodes.len() && EdgeNode { rank: 0, ..e.nodes[i] } == first
 }
 
+/// Whether `tile` has any edge nodes.
+fn EdgeNodes.has_any(e: EdgeNodes, tile: u64) -> bool {
+    let i: u64 = e.nodes.view_of().partition_point(|n: EdgeNode| -> bool { n.tile < tile })
+    i < e.nodes.len() && e.nodes[i].tile == tile
+}
+
 /// Those in `tile` that some polygon still has when the ones at the ranks in `gone` are left out.
 fn EdgeNodes.without(e: EdgeNodes, tile: u64, gone: Vec<u32>) -> EdgeNodes {
     let out = EdgeNodes.new()
@@ -37,6 +43,20 @@ fn EdgeNodes.without(e: EdgeNodes, tile: u64, gone: Vec<u32>) -> EdgeNodes {
         i += 1
     }
     out
+}
+
+/// Whether `left` (from `without` on `tile`) lost any distinct edge-node coordinate that `e` has in `tile`.
+fn EdgeNodes.lost_any(e: EdgeNodes, tile: u64, left: EdgeNodes) -> bool {
+    let i: u64 = e.nodes.view_of().partition_point(|n: EdgeNode| -> bool { n.tile < tile })
+    let j: u64 = left.nodes.view_of().partition_point(|n: EdgeNode| -> bool { n.tile < tile })
+    while i < e.nodes.len() && e.nodes[i].tile == tile {
+        let x: i64 = e.nodes[i].x
+        let y: i64 = e.nodes[i].y
+        while i < e.nodes.len() && e.nodes[i].tile == tile && e.nodes[i].x == x && e.nodes[i].y == y { i += 1 }
+        if j >= left.nodes.len() || left.nodes[j].tile != tile || left.nodes[j].x != x || left.nodes[j].y != y { return true }
+        while j < left.nodes.len() && left.nodes[j].tile == tile && left.nodes[j].x == x && left.nodes[j].y == y { j += 1 }
+    }
+    false
 }
 
 /// Whether `at`, in world units, is in line with a side of `tile`. No other point can be an edge node.
