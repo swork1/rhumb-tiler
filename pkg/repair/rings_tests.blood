@@ -49,3 +49,18 @@ test "a ring spanning many worlds finds its far point without overflow" {
     let ring: Vec<geo.WorldPoint> = [at(0, 0), at(span, 0), at(span, 100), at(0, 100)]
     assert fixed(ring, true) == [at(span, 100), at(0, 100), at(0, 0), at(span, 0), at(span, 100)]
 }
+
+test "turned handles rings whose coordinate sum exceeds i64 max" {
+    let big: i64 = 1i64 << 61
+    let ring: Vec<geo.WorldPoint> = [at(big, 0), at(big + 1000, 0), at(big + 1000, 100), at(big, 100)]
+    let out: Vec<geo.WorldPoint> = turned(ring, false)
+    assert out.len() == 5
+    assert out[0] == out[4]
+}
+
+test "ring_middle truncates toward zero for negative and mixed-sign coordinates" {
+    assert ring_middle([at(4, -4), at(-2, 2), at(0, 0)], 3) == at(0, 0)
+    assert ring_middle([at(-4, 4), at(-2, 2), at(1, -1)], 3) == at(-1, 1)
+    let big: i64 = 1i64 << 61
+    assert ring_middle([at(big, -big), at(big, -big), at(big, -big), at(big, -big)], 4) == at(big, -big)
+}

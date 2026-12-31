@@ -1,0 +1,31 @@
+namespace build
+
+/// A line that wraps eastward across the antimeridian `wraps` times when `joins_jumps` is enabled.
+fn wrapped_line(wraps: u64) -> Vec<(f64, f64)> {
+    let pts: Vec<(f64, f64)> = [(0.0, 0.0), (120.0, 0.0)]
+    for _ in 0..wraps {
+        pts.push((-120.0, 0.0))
+        pts.push((0.0, 0.0))
+        pts.push((120.0, 0.0))
+    }
+    pts
+}
+
+test "multi-wrap features near the antimeridian report full width in is_too_wide_at" {
+    // At z = 18, detail = 12: unit = 4, most = (2^31 - 2^13) * 4, which is between 1 and 2 worlds.
+    let fs = Features.new(AttributeRules.new(), .Degrees, 18)
+    fs.share_by(.Whole)
+    fs.style.joins_jumps = true
+    fs.add(shape_of(.LineString, [wrapped_line(3)]), "t")
+    assert fs.is_too_wide_at(18, 18)
+}
+
+test "is_too_wide_at does not skip checks when grid.root bypasses zoom 0" {
+    // At z = 16, detail = 12: unit = 16, most = (2^31 - 2^13) * 16 (~8 worlds), >= 2 * TILE_SPAN.
+    let fs = Features.new(AttributeRules.new(), .Degrees, 16)
+    fs.share_by(.Whole)
+    fs.style.joins_jumps = true
+    fs.grid.root = .Some(geo.TileId { z: 1, x: 0, y: 0 })
+    fs.add(shape_of(.LineString, [wrapped_line(10)]), "t")
+    assert fs.is_too_wide_at(16, 16)
+}

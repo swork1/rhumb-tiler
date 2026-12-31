@@ -160,13 +160,7 @@ pub fn turned(ring: Vec<geo.WorldPoint>, reverse: bool) -> Vec<geo.WorldPoint> {
     while r.len() < 4 { r.push(r[0]) }
     if reverse { r.reverse() }
     let count: u64 = r.len() - 1
-    let sx: i64 = 0
-    let sy: i64 = 0
-    for i in 0..count {
-        sx += r[i].x
-        sy += r[i].y
-    }
-    let middle: geo.WorldPoint = geo.WorldPoint { x: sx / count.to_i64(), y: sy / count.to_i64() }
+    let middle: geo.WorldPoint = ring_middle(r.view_of(), count)
     let first: u64 = furthest(r.view_of(), count, middle)
     let second: u64 = furthest(r.view_of(), count, r[first])
     let out: Vec<geo.WorldPoint> = Vec.with_capacity(r.len())
@@ -174,6 +168,46 @@ pub fn turned(ring: Vec<geo.WorldPoint>, reverse: bool) -> Vec<geo.WorldPoint> {
         out.push(r[(a + second) % count])
     }
     out
+}
+
+/// Average of the first `count` points, truncated toward zero, without overflowing `i64`.
+priv fn ring_middle(ring: [geo.WorldPoint], count: u64) -> geo.WorldPoint {
+    let n: i64 = count.to_i64()
+    let qx: i64 = 0
+    let rx: i64 = 0
+    let qy: i64 = 0
+    let ry: i64 = 0
+    for i in 0..count {
+        qx += ring[i].x / n
+        rx += ring[i].x % n
+        if rx >= n {
+            qx += 1
+            rx -= n
+        } else if rx <= -n {
+            qx -= 1
+            rx += n
+        }
+        qy += ring[i].y / n
+        ry += ring[i].y % n
+        if ry >= n {
+            qy += 1
+            ry -= n
+        } else if ry <= -n {
+            qy -= 1
+            ry += n
+        }
+    }
+    if qx > 0 && rx < 0 {
+        qx -= 1
+    } else if qx < 0 && rx > 0 {
+        qx += 1
+    }
+    if qy > 0 && ry < 0 {
+        qy -= 1
+    } else if qy < 0 && ry > 0 {
+        qy += 1
+    }
+    geo.WorldPoint { x: qx, y: qy }
 }
 
 /// The point of the first `count` points that is furthest from `from`, measured in steps of 16

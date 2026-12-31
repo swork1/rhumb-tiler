@@ -94,3 +94,28 @@ test "lines that meet at a cut are one line" {
     assert p.tile_count() == 2
     for i in 0..2 { assert p.tiles[i].to - p.tiles[i].from == 1 }
 }
+
+test "a two-wrap line preserves its third leg at zoom 0" {
+    // Three legs in world 0, world 1, and world 2 at distinct y coordinates (1000, 2000, 3000).
+    let line: [(i64, i64)] = [
+        (1000, 1000), (3500, 1000),
+        (4500, 2000), (7500, 2000),
+        (8500, 3000), (10000, 3000),
+    ]
+    let text: str = drawn_text([line], 0)
+    assert std.text.contains(text, "1000,1000")
+    assert std.text.contains(text, "404,2000")
+    assert std.text.contains(text, "1808,3000")
+}
+
+test "a westward two-wrap line preserves its third leg at zoom 0" {
+    let line: [(i64, i64)] = [
+        (3000, 1000), (500, 1000),
+        (-500, 2000), (-3500, 2000),
+        (-4500, 3000), (-6000, 3000),
+    ]
+    let text: str = drawn_text([line], 0)
+    assert std.text.contains(text, "3000,1000")
+    assert std.text.contains(text, "596,2000")
+    assert std.text.contains(text, "2192,3000")
+}

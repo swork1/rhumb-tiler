@@ -10,8 +10,8 @@ pub fn Features.is_too_wide_at(fs: Features, z: u8, maxzoom: u8) -> bool {
     let unit: i64 = 1 << (32 - z - detail).to_i64()
     // The feature can start in the buffer on the other side of the tile.
     let most: i64 = ((1i64 << 31) - (1i64 << (detail + 1).to_i64())) * unit
-    // Zoom 0 cuts everything to less than this.
-    if most >= 2 * geo.TILE_SPAN { return false }
+    // Zoom 0 cuts everything to less than this, unless a root tile skips zoom 0.
+    if fs.grid.root is .None && most >= 2 * geo.TILE_SPAN { return false }
     let shape = Shape.new()
     for at in fs.starts {
         let head: Head = fs.head(at)
@@ -27,6 +27,7 @@ pub fn Features.is_too_wide_at(fs: Features, z: u8, maxzoom: u8) -> bool {
 priv fn Features.width_of(fs: Features, points: [geo.WorldPoint]) -> i64 {
     let around: geo.Box = geo.Box.around(points)
     let reach: i64 = fs.grid.reach(0)
-    let across: i64 = if fs.grid.root is .None && (around.min.x <= reach || around.max.x >= geo.TILE_SPAN - reach) { geo.TILE_SPAN } else { around.max.x - around.min.x }
+    let span_x: i64 = around.max.x - around.min.x
+    let across: i64 = if fs.grid.root is .None && (around.min.x <= reach || around.max.x >= geo.TILE_SPAN - reach) { std.num.max(geo.TILE_SPAN, span_x) } else { span_x }
     std.num.max(across, around.max.y - around.min.y)
 }
