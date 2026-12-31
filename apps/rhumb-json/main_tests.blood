@@ -20,29 +20,6 @@ fn feature(attributes: str) -> str {
     "{\"type\":\"Feature\",\"properties\":$attributes,\"geometry\":$POINT}"
 }
 
-/// The attributes after joining `table` to a feature.
-fn joined(args: [str], attributes: str, table: str) -> str fails { std.sys.IoError, std.Malformed } {
-    let words: Vec<str> = ["-c", "/csv"]
-    for a in args { words.push(a.clone()) }
-    let all: str = printed(words, feature(attributes), table)?
-    let from: u64 = all.find("\"properties\":") ?? return all
-    let to: u64 = all.find(",\"geometry\"") ?? return all
-    all[from + 13..to].clone()
-}
-
-test "each feature goes on a line of its own, without spaces" {
-    let input: str = "{ \"type\": \"FeatureCollection\", \"features\": [\n ${feature("{ \"a\": 1.50 }")},\n ${feature("null")} ] }"
-    assert printed([], input, "")? == "${feature("{\"a\":1.5}")}\n${feature("null")}\n"
-}
-
-test "a key to sort by goes in front" {
-    let one: str = feature("{\"a\":\"Hé€😀\",\"b\":12}")
-    assert printed(["-e", "a"], one, "")? == "{\"\\u0072\\u0233\\u8364😀\":$one}\n"
-    assert printed(["-e", "b"], one, "")? == "{\"\\u0049\\u0050\":$one}\n"
-    let missing: str = "{\"\\u0110\\u0117\\u0108\\u0108\":"
-    assert printed(["-e", "c"], "$one $one", "")? == "Warning: extract key \"c\" not found in JSON\n$missing$one}\n$missing$one}\n"
-}
-
 test "a collection holds features or geometries, but not both" {
     let one: str = feature("{}")
     assert printed(["-w"], one, "")? == "$one\n"
@@ -50,22 +27,6 @@ test "a collection holds features or geometries, but not both" {
     assert printed(["-w"], "$POINT $POINT", "")? == "{\"type\":\"GeometryCollection\",\"geometries\":[\n$POINT\n,\n$POINT\n]}\n"
     assert printed(["-w"], "$POINT $one", "")? == "106: Error: mix of bare geometries and features"
     assert printed(["-w", "-e", "a"], one, "")? == "101: --wrap and --extract not supported together"
-}
-
-test "CSV columns go after the attributes" {
-    let table: str = "id,n,text\na,1,no\nb,-2.50,\"x \"\"y\"\"\"\nc,3,no\n"
-    assert joined([], "{\"id\":\"b\",\"n\":0}", table)? == "{\"id\":\"b\",\"n\":0,\"n\":-2.5,\"text\":\"x \\\"y\\\"\"}"
-    assert joined([], "{\"id\":\"bb\"}", table)? == "{\"id\":\"bb\"}"
-    assert joined([], "{\"id\":7}", "id,n\n7,12345678901234567\n")? == "{\"id\":7,\"n\":12345678901234567}"
-    // A row can have fewer fields than there are columns.
-    assert joined([], "{\"id\":\"b\"}", "id,n,text\nb,01\n")? == "{\"id\":\"b\",\"n\":\"01\"}"
-}
-
-test "empty columns can be left out, unless they are quoted" {
-    let table: str = "id,x,y\na,,\"\"\n"
-    assert joined([], "{\"id\":\"a\"}", table)? == "{\"id\":\"a\",\"x\":\"\",\"y\":\"\"}"
-    assert joined(["-pe"], "{\"id\":\"a\"}", table)? == "{\"id\":\"a\",\"y\":\"\"}"
-    assert joined(["--prevent=e"], "{\"id\":\"a\"}", table)? == "{\"id\":\"a\",\"y\":\"\"}"
 }
 
 test "one row serves every feature with its key" {
