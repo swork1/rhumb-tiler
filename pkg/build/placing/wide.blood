@@ -9,7 +9,8 @@ pub fn Features.is_too_wide_at(fs: Features, z: u8, maxzoom: u8) -> bool {
     let detail: u8 = std.num.max(grids.detail, grids.drawn)
     let unit: i64 = 1 << (32 - z - detail).to_i64()
     // The feature can start in the buffer on the other side of the tile.
-    let most: i64 = ((1i64 << 31) - (1i64 << (detail + 1).to_i64())) * unit
+    let span: i64 = geo.TILE_SPAN >> z.to_i64()
+    let most: i64 = ((1i64 << 31) - 1) * unit - span - fs.grid.reach(z)
     // Zoom 0 cuts everything to less than this, unless a root tile skips zoom 0.
     if fs.grid.root is .None && most >= 2 * geo.TILE_SPAN { return false }
     let shape = Shape.new()

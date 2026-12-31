@@ -43,9 +43,30 @@ fn too_wide(points: Vec<(f64, f64)>, z: u8) -> bool {
     fs.is_too_wide_at(z, z)
 }
 
+/// Whether zoom `z` with `detail` and `buffer` cannot hold a line whole.
+fn too_wide_with(points: Vec<(f64, f64)>, detail: u8, buffer: u8, z: u8) -> bool {
+    let fs = Features.new(AttributeRules.new(), .Degrees, z)
+    fs.draw_with(geo.Detail { last: detail, below: detail }, buffer, z)
+    fs.share_by(.Whole)
+    fs.add(shape_of(.LineString, [points.clone()]), "t")
+    fs.is_too_wide_at(z, z)
+}
+
 test "whole features are too wide only at the highest zooms" {
     assert too_wide([(-100.0, 0.0), (100.0, 0.0)], 20) && !too_wide([(-100.0, 0.0), (100.0, 0.0)], 18)
     assert !too_wide([(-80.0, 0.0), (80.0, 0.0)], 20)
     // The copy on the other side of the antimeridian is a world away.
     assert too_wide([(179.9, 0.0)], 20)
+}
+
+test "detail 30 accepts short lines and rejects features wider than tile headroom" {
+    let short: Vec<(f64, f64)> = [(0.0, 0.0), (0.001, 0.0)]
+    assert !too_wide_with(short, 30, geo.BUFFER, 1)
+    assert !too_wide_with(short, 30, 127, 1)
+    assert !too_wide_with(short, 30, geo.BUFFER, 2)
+    assert !too_wide_with(short, 30, 127, 2)
+    assert too_wide_with([(-90.0, 0.0), (90.0, 0.0)], 30, geo.BUFFER, 1)
+    assert too_wide_with([(-90.0, 0.0), (90.0, 0.0)], 30, 127, 1)
+    assert too_wide_with([(-45.0, 0.0), (45.0, 0.0)], 30, geo.BUFFER, 2)
+    assert too_wide_with([(-25.0, 0.0), (25.0, 0.0)], 30, 127, 2)
 }
