@@ -1,0 +1,162 @@
+namespace build
+
+/// Runs `PointPlacer.place` serially across all point features in `fs` at zoom `z`.
+priv fn place_points_serial(fs: Features, z: u8, detail: u8, thins: bool, wanted: bool, strays: bool) -> (Vec<Placement>, Vec<Seen>, u64, u64, bool) {
+    let looks = Looks.new(wanted)
+    looks.strays = strays
+    let filtered: Filtered = fs.filter_at(z)
+    let p = PointPlacer { z, detail, thins, inner: if thins { Inner.new(fs, z, looks) } else { Inner {} }, thinner: Thinner.new(fs) }
+    let out: Vec<Placement> = []
+    let goes_on: bool = false
+    for i in 0..fs.starts.len() {
+        let rank: u32 = i.to_u32()
+        if thins && p.inner.leaves_out(fs.keys[i]) && fs.is_thinned(rank, z) {
+            p.thinner.thinned_out += 1
+            continue
+        }
+        let head: Head = fs.head(fs.starts[i])
+        if head.kind() != .Point { continue }
+        p.latest.clear()
+        let layer: u32 = fs.places[head.layer.to_u64()]
+        let over: bool = z < head.zooms.min || filtered.leaves_out(i)
+        if p.place(fs, head, rank, layer, over, mut looks) { goes_on = true }
+        for pl in p.latest { out.push(pl) }
+    }
+    (out, looks.seen, p.thinner.thinned_out, p.thinner.unsure.len(), goes_on)
+}
+
+/// Runs `PointsAhead` chunked placement across all point features in `fs` at zoom `z`.
+priv fn place_points_ahead(fs: Features, z: u8, detail: u8, thins: bool, wanted: bool, strays: bool) -> (Vec<Placement>, Vec<Seen>, u64, u64, bool) {
+    let looks = Looks.new(wanted)
+    looks.strays = strays
+    let filtered: Filtered = fs.filter_at(z)
+    let p = PointPlacer { z, detail, thins, inner: if thins { Inner.new(fs, z, looks) } else { Inner {} }, thinner: Thinner.new(fs) }
+    let ahead = PointsAhead { z, detail, thins, count: fs.starts.len(), cores: 4 }
+    let out: Vec<Placement> = []
+    provide { std.tasks.Tasks.Deterministic } {
+        for i in 0..fs.starts.len() {
+            let rank: u32 = i.to_u32()
+            if thins && p.inner.leaves_out(fs.keys[i]) && fs.is_thinned(rank, z) {
+                p.thinner.thinned_out += 1
+                continue
+            }
+            let head: Head = fs.head(fs.starts[i])
+            if head.kind() != .Point { continue }
+            p.latest.clear()
+            let over: bool = z < head.zooms.min || filtered.leaves_out(i)
+            ahead.take(rank, mut p, mut looks, fs, filtered, over, head)
+            for pl in p.latest { out.push(pl) }
+        }
+    }
+    (out, looks.seen, p.thinner.thinned_out, p.thinner.unsure.len(), ahead.goes_on)
+}
+
+priv fn check_same_points(fs: Features, z: u8, detail: u8, thins: bool, wanted: bool, strays: bool) -> bool {
+    let (sp, sl, st, su, sg) = place_points_serial(fs, z, detail, thins, wanted, strays)
+    let (ap, al, at, au, ag) = place_points_ahead(fs, z, detail, thins, wanted, strays)
+    if placements_text(sp) != placements_text(ap) { return false }
+    if sl.len() != al.len() || st != at || su != au || sg != ag { return false }
+    for i in 0..sl.len() {
+        if sl[i].tile != al[i].tile || sl[i].rank != al[i].rank || sl[i].stray != al[i].stray { return false }
+    }
+    true
+}
+
+test "chunked point placement matches serial placement with thinning and inner skip" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 8)
+    for i in 0..600u64 {
+        let lon: f64 = -40.0 + (i * 37 % 800).to_f64() * 0.1
+        let lat: f64 = -20.0 + (i * 53 % 400).to_f64() * 0.1
+        fs.add(pt(lon, lat), "pts")
+    }
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 8, rate: 2.5 }, zooms(0, 8))
+    for z in [0u8, 2u8, 5u8, 8u8] {
+        let thins: bool = z < 8
+        assert check_same_points(fs, z, 12, thins, false, false)
+        assert check_same_points(fs, z, 12, thins, true, false)
+        assert check_same_points(fs, z, 12, thins, true, true)
+    }
+}
+
+test "chunked point placement matches serial placement with per-feature zooms and multipoints" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 6)
+    for i in 0..240u64 {
+        let lon: f64 = -30.0 + (i * 29 % 600).to_f64() * 0.1
+        let lat: f64 = -15.0 + (i * 41 % 300).to_f64() * 0.1
+        let f: geojson.InputFeature = if i % 5 == 0 {
+            shape_of(.Point, [[(lon, lat), (lon + 4.0, lat + 3.0)]])
+        } else {
+            pt(lon, lat)
+        }
+        if i % 7 == 0 { f.settings.minzoom = .Some(3) }
+        if i % 11 == 0 { f.settings.maxzoom = .Some(2) }
+        fs.add(f, if i % 3 == 0 { "a" } else { "b" })
+    }
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 6, rate: 2.0 }, zooms(0, 6))
+    for z in [0u8, 1u8, 2u8, 4u8, 6u8] {
+        let thins: bool = z < 6
+        assert check_same_points(fs, z, 12, thins, false, false)
+        assert check_same_points(fs, z, 12, thins, true, true)
+    }
+}
+
+test "points ahead active gates on core count and feature threshold" {
+    let small = Features.new(AttributeRules.new(), .Degrees, 4)
+    small.add(pt(0.0, 0.0), "t")
+    small.sort(.Geographic)
+    let a_one = PointsAhead { z: 4, detail: 12, thins: false, count: PAR_POINTS_MIN, cores: 1 }
+    let a_small = PointsAhead { z: 4, detail: 12, thins: false, count: PAR_POINTS_MIN - 1, cores: 4 }
+    let a_large = PointsAhead { z: 4, detail: 12, thins: false, count: PAR_POINTS_MIN, cores: 4 }
+    assert !a_one.active() && !a_small.active() && a_large.active()
+}
+
+test "point-only fast path matches serial placement with and without thinning" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 6)
+    for i in 0..400u64 {
+        let lon: f64 = -35.0 + (i * 31 % 700).to_f64() * 0.1
+        let lat: f64 = -18.0 + (i * 47 % 360).to_f64() * 0.1
+        let f: geojson.InputFeature = if i % 9 == 0 {
+            shape_of(.Point, [[(lon, lat), (lon + 3.0, lat + 2.0)]])
+        } else {
+            pt(lon, lat)
+        }
+        fs.add(f, "pts")
+    }
+    fs.sort(.Geographic)
+    fs.thin(Thinning { base: 6, rate: 2.5 }, zooms(0, 6))
+    for z in [0u8, 3u8, 6u8] {
+        let thins: bool = z < 6
+        for wanted in [false, true] {
+            let (sp, sl, st, su, sg) = place_points_serial(fs, z, 12, thins, wanted, wanted)
+            let looks = Looks.new(wanted)
+            looks.strays = wanted
+            let filtered: Filtered = fs.filter_at(z)
+            let p = PointPlacer { z, detail: 12, thins, inner: if thins { Inner.new(fs, z, looks) } else { Inner {} }, thinner: Thinner.new(fs) }
+            let pl = Placements.for_points(fs.starts.len(), true)
+            let ag: bool = provide { std.tasks.Tasks.Deterministic } {
+                place_points_only(mut p, mut pl, mut looks, fs, filtered)
+            }
+            provide { std.tasks.Tasks.Deterministic } { pl.sort() }
+            let want_pl = Placements.for_points(fs.starts.len(), true)
+            let idx: u64 = 0
+            while idx < sp.len() {
+                let rank: u32 = sp[idx].rank
+                let end: u64 = idx + 1
+                while end < sp.len() && sp[end].rank == rank { end += 1 }
+                want_pl.add_slice(sp.view_of()[idx..end])
+                idx = end
+            }
+            provide { std.tasks.Tasks.Deterministic } { want_pl.sort() }
+            let got_items: Vec<Placement> = []
+            let next: u64 = 0
+            while next < pl.end() { for x in pl.take_tile(mut next, fs) { got_items.push(x) } }
+            let want_items: Vec<Placement> = []
+            next = 0
+            while next < want_pl.end() { for x in want_pl.take_tile(mut next, fs) { want_items.push(x) } }
+            assert placements_text(got_items) == placements_text(want_items)
+            assert sl.len() == looks.seen.len() && st == p.thinner.thinned_out && su == p.thinner.unsure.len() && sg == ag
+        }
+    }
+}

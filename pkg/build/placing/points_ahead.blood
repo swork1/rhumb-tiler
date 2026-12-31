@@ -1,0 +1,330 @@
+/// Placing point features on all processor cores, in rank-ordered batches ahead of when their turn comes.
+/// Results are merged on the main thread in geographic order, so output does not depend on core count.
+namespace build
+
+struct PointsAhead {
+    z: u8,
+    detail: u8,
+    thins: bool,
+    /// The features from this one on still have to be looked at.
+    next: u64 = 0,
+    /// Total features in the zoom; used to gate parallel activation.
+    count: u64,
+    /// Placements of the latest batch, in geographic order, and how many have been taken.
+    placements: Vec<Placement> = [],
+    placed: u64 = 0,
+    /// Nearby looks for thinned points in the latest batch, in geographic order. Empty unless `thins`.
+    looks: Vec<Look> = [],
+    looked: u64 = 0,
+    cores: u64,
+    /// Whether the next zoom can have any points to draw.
+    goes_on: bool = false,
+}
+
+/// What came of a chunk of point features.
+priv struct SomePoints {
+    seen: Looks,
+    placements: Vec<Placement> = [],
+    looks: Vec<Look> = [],
+    goes_on: bool = false,
+}
+
+/// Minimum surviving points in a batch before dispatching across worker threads.
+const PAR_POINTS_MIN: u64 = 4_096
+const POINT_CHUNK_MAX: u64 = 4_096
+const POINT_BATCH_MAX: u64 = 65_536
+
+fn PointsAhead.new(features: Features, z: u8, detail: u8, thins: bool) -> PointsAhead needs { std.tasks.Tasks } {
+    PointsAhead { z, detail, thins, count: features.starts.len(), cores: std.tasks.Tasks.width() }
+}
+
+/// Whether chunked parallel point placement should be used for this zoom.
+fn PointsAhead.active(a: PointsAhead) -> bool { a.cores > 1 && a.count >= PAR_POINTS_MIN }
+
+/// Releases buffered placements and looks once all points have been taken.
+fn PointsAhead.finish(mut a: PointsAhead) {
+    a.placements = []
+    a.looks = []
+}
+
+/// Fast path for point-only zooms when multiple cores are available and feature count >= PAR_POINTS_MIN.
+/// Avoids intermediate `a.placements` / `p.latest` copies and scans `Inner.leaves_out` only once.
+fn place_points_only(mut p: PointPlacer, mut placements: Placements, mut looks: Looks, features: Features, filtered: Filtered) -> bool needs { std.tasks.Tasks } {
+    let count: u64 = features.starts.len()
+    let cores: u64 = std.tasks.Tasks.width()
+    if !p.thins {
+        return place_unthinned_points(p.z, p.detail, count, cores, mut placements, mut looks, features, filtered)
+    }
+    place_thinned_points(mut p, count, cores, mut placements, mut looks, features, filtered)
+}
+
+/// Places all points of an unthinned point-only zoom in parallel rank ranges, merging directly into `placements` and `looks`.
+priv fn place_unthinned_points(z: u8, detail: u8, count: u64, cores: u64, mut placements: Placements, mut looks: Looks, features: Features, filtered: Filtered) -> bool needs { std.tasks.Tasks } {
+    let goes_on: bool = false
+    let from: u64 = 0
+    while from < count {
+        let batch_end: u64 = std.num.min(from + POINT_BATCH_MAX, count)
+        let batch_len: u64 = batch_end - from
+        if batch_len < PAR_POINTS_MIN {
+            let some: SomePoints = place_point_range(from, batch_end, z, detail, looks, features, filtered)
+            if merge_unthinned_chunk(move some, mut placements, mut looks) { goes_on = true }
+        } else {
+            let chunk: u64 = std.num.clamp(batch_len / (cores * 4), 256, POINT_CHUNK_MAX)
+            let starts: Vec<u64> = [from + i * chunk for i in 0..(batch_len + chunk - 1) / chunk]
+            let all: Vec<SomePoints> = std.tasks.par_map_dynamic(starts.view_of(), 1, { s =>
+                place_point_range(s, std.num.min(s + chunk, batch_end), z, detail, looks, features, filtered)
+            })
+            for some in move all {
+                if merge_unthinned_chunk(move some, mut placements, mut looks) { goes_on = true }
+            }
+        }
+        from = batch_end
+    }
+    goes_on
+}
+
+priv fn merge_unthinned_chunk(move some: SomePoints, mut placements: Placements, mut looks: Looks) -> bool {
+    for s in some.seen.seen { looks.seen.push(s) }
+    let list: [Placement] = some.placements.view_of()
+    let i: u64 = 0
+    while i < list.len() {
+        let rank: u32 = list[i].rank
+        let end: u64 = i + 1
+        while end < list.len() && list[end].rank == rank { end += 1 }
+        placements.add_slice(list[i..end])
+        i = end
+    }
+    some.goes_on
+}
+
+/// Places all points of a thinned point-only zoom, skipping interior thinned points in one pass via `Inner.leaves_out`.
+priv fn place_thinned_points(mut p: PointPlacer, count: u64, cores: u64, mut placements: Placements, mut looks: Looks, features: Features, filtered: Filtered) -> bool needs { std.tasks.Tasks } {
+    let z: u8 = p.z
+    let goes_on: bool = false
+    let batch: Vec<ToCut> = []
+    for i in 0..count {
+        let rank: u32 = i.to_u32()
+        if p.inner.leaves_out(features.keys[i]) && features.is_thinned(rank, z) {
+            p.thinner.thinned_out += 1
+            continue
+        }
+        let head: Head = features.head(features.starts[i])
+        if z > head.zooms.max { continue }
+        let over: bool = z < head.zooms.min || filtered.leaves_out(i)
+        if !over { p.inner.note(features.keys[i]) }
+        batch.push(ToCut { head, rank, layer: features.places[head.layer.to_u64()], over })
+        if batch.len() == POINT_BATCH_MAX {
+            if flush_thinned_batch(mut batch, mut p, cores, mut placements, mut looks, features) { goes_on = true }
+        }
+    }
+    if flush_thinned_batch(mut batch, mut p, cores, mut placements, mut looks, features) { goes_on = true }
+    goes_on
+}
+
+priv fn flush_thinned_batch(mut batch: Vec<ToCut>, mut p: PointPlacer, cores: u64, mut placements: Placements, mut looks: Looks, features: Features) -> bool needs { std.tasks.Tasks } {
+    let n: u64 = batch.len()
+    if n == 0 { return false }
+    let goes_on: bool = false
+    if n < PAR_POINTS_MIN {
+        for c in batch.view_of() {
+            p.latest.clear()
+            if p.place(features, c.head, c.rank, c.layer, c.over, mut looks) { goes_on = true }
+            placements.add_slice(p.latest.view_of())
+        }
+        batch.clear()
+        return goes_on
+    }
+    let chunk: u64 = std.num.clamp(n / (cores * 4), 256, POINT_CHUNK_MAX)
+    let starts: Vec<u64> = [i * chunk for i in 0..(n + chunk - 1) / chunk]
+    let all: Vec<SomePoints> = std.tasks.par_map_dynamic(starts.view_of(), 1, { from =>
+        place_some_points(batch.view_of()[from..std.num.min(from + chunk, n)], p.z, p.detail, true, looks, features)
+    })
+    let chunk_idx: u64 = 0
+    for some in move all {
+        let from: u64 = starts[chunk_idx]
+        let to: u64 = std.num.min(from + chunk, n)
+        chunk_idx += 1
+        if merge_thinned_chunk(batch.view_of()[from..to], move some, mut p, mut placements, mut looks, features) { goes_on = true }
+    }
+    batch.clear()
+    goes_on
+}
+
+priv fn merge_thinned_chunk(items: [ToCut], move some: SomePoints, mut p: PointPlacer, mut placements: Placements, mut looks: Looks, features: Features) -> bool {
+    for s in some.seen.seen { looks.seen.push(s) }
+    let list: [Placement] = some.placements.view_of()
+    let placed: u64 = 0
+    let looked: u64 = 0
+    for c in items {
+        if c.over { continue }
+        let start: u64 = placed
+        while placed < list.len() && list[placed].rank == c.rank { placed += 1 }
+        if features.is_thinned(c.rank, p.z) {
+            p.latest.clear()
+            for pl in list[start..placed] { p.latest.push(pl) }
+            p.thinner.skip(mut p.latest)
+            while looked < some.looks.len() && some.looks[looked].rank == c.rank {
+                p.thinner.look(some.looks[looked])
+                looked += 1
+            }
+            placements.add_slice(p.latest.view_of())
+        } else if !features.starts_itself(c.rank) {
+            while looked < some.looks.len() && some.looks[looked].rank == c.rank {
+                p.thinner.look(some.looks[looked])
+                looked += 1
+            }
+            p.thinner.keep_slice(list[start..placed])
+            placements.add_slice(list[start..placed])
+        } else {
+            placements.add_slice(list[start..placed])
+        }
+    }
+    some.goes_on
+}
+
+/// Fills `p.latest` for the point feature at `rank` and applies stateful thinning on the main thread.
+/// Points must be taken in strict geographic rank order (used for mixed-geometry zooms).
+fn PointsAhead.take(mut a: PointsAhead, rank: u32, mut p: PointPlacer, mut seen: Looks, features: Features, filtered: Filtered, over: bool, head: Head) needs { std.tasks.Tasks } {
+    if rank.to_u64() >= a.next { a.fill(rank.to_u64(), p.inner, mut seen, features, filtered) }
+    if a.z > head.zooms.max { return }
+    while a.placed < a.placements.len() && a.placements[a.placed].rank == rank {
+        p.latest.push(a.placements[a.placed])
+        a.placed += 1
+    }
+    if p.thins && !over {
+        if features.is_thinned(rank, a.z) {
+            p.thinner.skip(mut p.latest)
+            a.drain_looks(rank, mut p.thinner)
+        } else if !features.starts_itself(rank) {
+            a.drain_looks(rank, mut p.thinner)
+            p.thinner.keep(p.latest)
+        }
+        p.inner.note(features.keys[rank.to_u64()])
+    }
+}
+
+priv fn PointsAhead.drain_looks(mut a: PointsAhead, rank: u32, mut thinner: Thinner) {
+    while a.looked < a.looks.len() && a.looks[a.looked].rank == rank {
+        thinner.look(a.looks[a.looked])
+        a.looked += 1
+    }
+}
+
+/// Places the next batch of surviving points, skipping interior thinned points via `inner_scan`.
+priv fn PointsAhead.fill(mut a: PointsAhead, from_rank: u64, inner: Inner, mut seen: Looks, features: Features, filtered: Filtered) needs { std.tasks.Tasks } {
+    a.placements.clear()
+    a.looks.clear()
+    a.placed = 0
+    a.looked = 0
+    if a.next < from_rank { a.next = from_rank }
+    let inner_scan: Inner = inner
+    let batch: Vec<ToCut> = []
+    while a.next < a.count && batch.len() < POINT_BATCH_MAX {
+        let i: u64 = a.next
+        a.next += 1
+        let rank: u32 = i.to_u32()
+        if a.thins && inner_scan.leaves_out(features.keys[i]) && features.is_thinned(rank, a.z) { continue }
+        let head: Head = features.head(features.starts[i])
+        if head.kind() != .Point || a.z > head.zooms.max { continue }
+        let over: bool = a.z < head.zooms.min || filtered.leaves_out(i)
+        if a.thins && !over { inner_scan.note(features.keys[i]) }
+        batch.push(ToCut { head, rank, layer: features.places[head.layer.to_u64()], over })
+    }
+    if batch.len() == 0 { return }
+    if a.cores <= 1 || batch.len() < PAR_POINTS_MIN {
+        let some: SomePoints = place_some_points(batch.view_of(), a.z, a.detail, a.thins, seen, features)
+        a.merge_one(move some, mut seen)
+        return
+    }
+    let chunk: u64 = std.num.clamp(batch.len() / (a.cores * 4), 256, POINT_CHUNK_MAX)
+    let starts: Vec<u64> = [i * chunk for i in 0..(batch.len() + chunk - 1) / chunk]
+    let all: Vec<SomePoints> = std.tasks.par_map_dynamic(starts.view_of(), 1, { from =>
+        place_some_points(batch.view_of()[from..std.num.min(from + chunk, batch.len())], a.z, a.detail, a.thins, seen, features)
+    })
+    let total_placements: u64 = 0
+    let total_looks: u64 = 0
+    for some in all.view_of() {
+        total_placements += some.placements.len()
+        total_looks += some.looks.len()
+    }
+    a.placements.reserve(total_placements)
+    a.looks.reserve(total_looks)
+    for some in move all { a.merge_one(move some, mut seen) }
+}
+
+priv fn PointsAhead.merge_one(mut a: PointsAhead, move some: SomePoints, mut seen: Looks) {
+    for p in some.placements { a.placements.push(p) }
+    for l in some.looks { a.looks.push(l) }
+    for s in some.seen.seen { seen.seen.push(s) }
+    if some.goes_on { a.goes_on = true }
+}
+
+/// Places a contiguous rank range `[from..to)` of an unthinned point-only zoom on a worker thread.
+priv fn place_point_range(from: u64, to: u64, z: u8, detail: u8, seen: Looks, features: Features, filtered: Filtered) -> SomePoints {
+    let out = SomePoints { seen: Looks { wanted: seen.wanted, strays: seen.strays, seen: [] } }
+    out.placements.reserve(to - from)
+    if seen.wanted { out.seen.seen.reserve(to - from) }
+    let worker_thinner = Thinner.for_notes(features)
+    let points: Vec<geo.WorldPoint> = []
+    let spots: Vec<geo.Spot> = []
+    for i in from..to {
+        let head: Head = features.head(features.starts[i])
+        if z > head.zooms.max { continue }
+        let over: bool = z < head.zooms.min || filtered.leaves_out(i)
+        features.read_points(head, mut points)
+        features.spots(points.view_of(), z, mut spots)
+        if spots.len() > 0 && z < head.zooms.max { out.goes_on = true }
+        if !seen.wanted && over { continue }
+        let rank: u32 = i.to_u32()
+        let layer: u32 = features.places[head.layer.to_u64()]
+        let start: u64 = out.placements.len()
+        place_all(mut out.placements, spots, rank, layer, detail)
+        if seen.wanted {
+            worker_thinner.list_tiles_slice(out.placements.view_of()[start..])
+            worker_thinner.note(mut out.seen, points, rank, z)
+            if over { out.placements.truncate(start) }
+        }
+    }
+    out
+}
+
+/// Places a chunk of point features on a worker thread. `seen` only specifies whether to record looks/strays.
+fn place_some_points(some: [ToCut], z: u8, detail: u8, thins: bool, seen: Looks, features: Features) -> SomePoints {
+    let out = SomePoints { seen: Looks { wanted: seen.wanted, strays: seen.strays, seen: [] } }
+    out.placements.reserve(some.len())
+    if seen.wanted { out.seen.seen.reserve(some.len()) }
+    let worker_thinner = Thinner.for_notes(features)
+    let points: Vec<geo.WorldPoint> = []
+    let spots: Vec<geo.Spot> = []
+    for c in some {
+        features.read_points(c.head, mut points)
+        features.spots(points.view_of(), z, mut spots)
+        if spots.len() > 0 && z < c.head.zooms.max { out.goes_on = true }
+        if !seen.wanted && c.over { continue }
+        let start: u64 = out.placements.len()
+        place_all(mut out.placements, spots, c.rank, c.layer, detail)
+        let noted: bool = false
+        if seen.wanted {
+            worker_thinner.list_tiles_slice(out.placements.view_of()[start..])
+            worker_thinner.note(mut out.seen, points, c.rank, z)
+            noted = true
+        }
+        if c.over {
+            out.placements.truncate(start)
+            continue
+        }
+        if thins {
+            let thinned: bool = features.is_thinned(c.rank, z)
+            if thinned || (!features.starts_itself(c.rank) && features.has_zooms) {
+                if !noted {
+                    worker_thinner.list_tiles_slice(out.placements.view_of()[start..])
+                    worker_thinner.find_nearby(points, z)
+                }
+                for tile in worker_thinner.nearby {
+                    out.looks.push(Look { group: Group { tile, layer: c.layer }, rank: c.rank, thinned })
+                }
+            }
+        }
+    }
+    out
+}

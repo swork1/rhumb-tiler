@@ -34,8 +34,10 @@ fn Looks.add_cut(mut l: Looks, cut: repair.Cut, rank: u32) {
     if cut.stray { l.add_stray(tile_key(cut.tile), rank) } else { l.add(tile_key(cut.tile), rank) }
 }
 
+const PAR_LOOKS_MIN: u64 = 16_384
+
 /// Features come in order, so most of it is sorted by moving runs of them in one tile.
-fn Looks.sort(mut l: Looks) {
+fn Looks.sort(mut l: Looks) needs { std.tasks.Tasks } {
     let runs: Vec<(u64, u64)> = []
     let from: u64 = 0
     for i in 1..l.seen.len() + 1 {
@@ -44,7 +46,8 @@ fn Looks.sort(mut l: Looks) {
         from = i
     }
     if runs.len() < 2 { return }
-    if runs.len() < l.seen.len() / 4 {
+    let cores: u64 = std.tasks.Tasks.width()
+    if runs.len() < l.seen.len() / 4 && (cores <= 1 || runs.len() < PAR_LOOKS_MIN) {
         let seen: [Seen] = l.seen.view_of()
         runs.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => seen[a.0].compare(seen[b.0]) }
         let sorted: Vec<Seen> = Vec.with_capacity(seen.len())
@@ -52,7 +55,58 @@ fn Looks.sort(mut l: Looks) {
         l.seen = sorted
         if l.is_sorted() { return }
     }
-    l.seen.sort_by { (a: Seen, b: Seen) -> std.Ordering => a.compare(b) }
+    sort_seen(mut l.seen)
+}
+
+/// Sorts `Seen` entries by tile and rank. Uses parallel chunk sorting and deterministic merging when large.
+priv fn sort_seen(mut list: Vec<Seen>) needs { std.tasks.Tasks } {
+    let cores: u64 = std.tasks.Tasks.width()
+    let n: u64 = list.len()
+    if cores <= 1 || n < PAR_LOOKS_MIN {
+        list.sort_by { (a: Seen, b: Seen) -> std.Ordering => a.compare(b) }
+        return
+    }
+    let chunks: u64 = std.num.min(cores, PAR_SORT_MAX_CHUNKS)
+    let chunk_len: u64 = (n + chunks - 1) / chunks
+    std.tasks.par_for_chunks_mut(mut list.view_of_mut(), chunk_len, { _, mut chunk =>
+        chunk.sort_by { (a: Seen, b: Seen) -> std.Ordering => a.compare(b) }
+    })
+    list = merge_seen_chunks(list.view_of(), chunk_len)
+}
+
+/// Deterministically merges sorted contiguous chunks of `src`, breaking ties in favor of earlier chunks.
+fn merge_seen_chunks(src: [Seen], chunk_len: u64) -> Vec<Seen> {
+    let n: u64 = src.len()
+    let count: u64 = (n + chunk_len - 1) / chunk_len
+    if count <= 1 { return src.to_vec() }
+    let starts: Vec<u64> = [i * chunk_len for i in 0..count]
+    let ends: Vec<u64> = [std.num.min((i + 1) * chunk_len, n) for i in 0..count]
+    let out: Vec<Seen> = Vec.with_capacity(n)
+    while starts.len() > 1 {
+        let best: u64 = 0
+        let best_val: Seen = src[starts[0]]
+        for i in 1..starts.len() {
+            let cand: Seen = src[starts[i]]
+            if cand.compare(best_val) == .Less {
+                best = i
+                best_val = cand
+            }
+        }
+        out.push(best_val)
+        starts[best] += 1
+        if starts[best] == ends[best] {
+            for j in best + 1..starts.len() {
+                starts[j - 1] = starts[j]
+                ends[j - 1] = ends[j]
+            }
+            starts.truncate(starts.len() - 1)
+            ends.truncate(ends.len() - 1)
+        }
+    }
+    if starts.len() == 1 {
+        for x in src[starts[0]..ends[0]] { out.push(x) }
+    }
+    out
 }
 
 fn Seen.compare(a: Seen, b: Seen) -> std.Ordering { if a.tile != b.tile { a.tile.cmp(b.tile) } else { a.rank.cmp(b.rank) } }

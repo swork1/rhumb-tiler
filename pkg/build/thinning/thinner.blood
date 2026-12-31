@@ -51,6 +51,15 @@ fn Thinner.new(features: Features) -> Thinner {
     }
 }
 
+/// A lightweight thinner without `begun`, for workers that only compute `tiles`, `nearby`, and `strays`.
+fn Thinner.for_notes(features: Features) -> Thinner {
+    Thinner {
+        grid: features.grid,
+        ended: features.depth.ended.clone(),
+        begun: [],
+    }
+}
+
 priv fn Group.slot(g: Group) -> u64 {
     ((g.tile >> 32) + (g.tile & 0xffffffff) * 64 + g.layer.to_u64() * 613) % BEGUN
 }
@@ -64,6 +73,11 @@ fn Placement.group(p: Placement) -> Group { Group { tile: p.tile, layer: p.layer
 
 /// Notes the tiles of a feature that is kept and can be the first.
 fn Thinner.keep(mut t: Thinner, placements: Vec<Placement>) {
+    t.keep_slice(placements.view_of())
+}
+
+/// Notes the tiles of a kept feature from a placement slice.
+fn Thinner.keep_slice(mut t: Thinner, placements: [Placement]) {
     for p in placements {
         let g: Group = p.group()
         t.begun[g.slot()] = g
@@ -88,6 +102,11 @@ fn Thinner.skip(mut t: Thinner, mut placements: Vec<Placement>) {
 
 /// Lists the tiles of the latest feature, which has these placements.
 fn Thinner.list_tiles(mut t: Thinner, placements: Vec<Placement>) {
+    t.list_tiles_slice(placements.view_of())
+}
+
+/// Lists the tiles of the latest feature from a placement slice.
+fn Thinner.list_tiles_slice(mut t: Thinner, placements: [Placement]) {
     t.tiles.clear()
     for p in placements { if !t.tiles.contains(p.tile) { t.tiles.push(p.tile) } }
 }

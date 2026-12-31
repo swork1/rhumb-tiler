@@ -60,7 +60,7 @@ fn Features.cut_raw(fs: Features, z: u8, holds: bool, strays: bool, filtered: Fi
         }
         if reached && z < head.zooms.max { goes_on = true }
     }
-    looks.sort()
+    provide { std.tasks.Tasks.Deterministic } { looks.sort() }
     held.append(lines.raw)
     held.sort()
     Received { looks: move looks, held: move held, goes_on }
