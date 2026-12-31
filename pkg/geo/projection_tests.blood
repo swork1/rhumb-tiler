@@ -65,6 +65,33 @@ test "buffer points keep local positions outside the tile" {
     assert local(below, tile_at(below, 20), 12) == TilePoint { x: 0, y: 4126 }
 }
 
+test "local_fits checks signed 32-bit tile bounds" {
+    let t24 = TileId { z: 24, x: 0, y: 0 }
+    let min_i32: i64 = std.i32.MIN.to_i64()
+    let max_i32: i64 = std.i32.MAX.to_i64()
+    // In-tile and buffered points fit.
+    assert local_fits(WorldPoint { x: 128, y: 128 }, t24, 8)
+    assert local_fits(WorldPoint { x: -10, y: 266 }, t24, 8)
+    // Exact signed 32-bit limits fit.
+    assert local_fits(WorldPoint { x: max_i32, y: min_i32 }, t24, 8)
+    assert local_fits(WorldPoint { x: min_i32, y: max_i32 }, t24, 8)
+    // One unit past either bound does not fit.
+    assert !local_fits(WorldPoint { x: max_i32 + 1, y: 0 }, t24, 8)
+    assert !local_fits(WorldPoint { x: min_i32 - 1, y: 0 }, t24, 8)
+    assert !local_fits(WorldPoint { x: 0, y: max_i32 + 1 }, t24, 8)
+    assert !local_fits(WorldPoint { x: 0, y: min_i32 - 1 }, t24, 8)
+    // Antimeridian point wraps relative to tile 24/0/0.
+    assert !local_fits(project(180.0, 85.051128), t24, 8)
+    // Non-zero tile origin at z24 with detail 8.
+    let t24_mid = TileId { z: 24, x: 4_194_304, y: 8_388_608 }
+    assert local_fits(project(-90.0, 0.0), t24_mid, 8)
+    assert !local_fits(project(180.0, 0.0), t24_mid, 8)
+    // Rounding away from zero at shift == 1 (z23, detail 8).
+    let t23 = TileId { z: 23, x: 0, y: 0 }
+    assert local_fits(WorldPoint { x: max_i32 * 2, y: 0 }, t23, 8)
+    assert !local_fits(WorldPoint { x: max_i32 * 2 + 1, y: 0 }, t23, 8)
+}
+
 test "latitudes stop short of the poles" {
     assert project(10.0, 90.0) == project(10.0, 89.9)
     assert project(10.0, -90.0) == project(10.0, -89.9)

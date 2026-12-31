@@ -118,3 +118,61 @@ test "in what a command gives back, a value from another feature stays in place,
     }
     assert found == ["0 b=9", "1 a=4", "1 b=2"]
 }
+
+/// Runs `commands` at zoom 24 (detail 8) with one `seed` feature and `share` mode.
+priv fn drawn_at_24(seed: geojson.InputFeature, share: geo.Share, move commands: Commands) -> str fails { TooBig, BadCommand, mvt.Damaged } {
+    let range = ZoomRange { min: 24, max: 24 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 24)
+    fs.end_at(geo.Detail { last: 8, below: 8 }, 24)
+    fs.grid.share = share
+    fs.add(seed, "t")
+    fs.sort(.Geographic)
+    fs.change_with(move commands)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 24) })
+    let fit = ZoomFit.new(FREE.clone(), range, 24)
+    let out: str = ""
+    provide { Repeats, std.tasks.Tasks.Deterministic } {
+        while fit.next(mut tiles, mut fs)? is .Some(tile) {
+            let raw: Vec<u8> = std.compress.gzip.decompress(tile.data, std.u64.MAX) catch { _ => fail TooBig { id: tile.id, size: 0, limit: 0, bytes: false } }
+            for l in mvt.read_layers(raw)? { out = "$out${std.text.from_utf8_lossy(raw[l.name.from..l.name.to])}:${l.features.len()} " }
+        }
+    }
+    out
+}
+
+test "postfilter rejects coordinates that overflow 32-bit tile units at zoom 24 and accepts buffered ones" {
+    let seed: geojson.InputFeature = pt(-179.99999, 85.051128)
+    let wrapping: str = "{\"type\":\"Feature\",\"tippecanoe\":{\"layer\":\"b\"},\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[180,85.051128]}}"
+    let stopped: bool = false
+    try { let _ = drawn_at_24(seed, .Part, Commands { before: .None, after: .Some(wrapping) })? } catch {
+        BadCommand { .. } => { stopped = true }
+        _ => ?
+    }
+    assert stopped
+    let buffered: str = "{\"type\":\"Feature\",\"tippecanoe\":{\"layer\":\"b\"},\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[-179.99995,85.051128]}}"
+    assert drawn_at_24(seed, .Part, Commands { before: .None, after: .Some(buffered) })? == "b:1 "
+}
+
+test "prefilter rejects coordinates that overflow 32-bit tile units at zoom 24 in Part and Whole modes" {
+    let seed_corner: geojson.InputFeature = pt(-179.99999, 85.051128)
+    let wrapping_pt: str = "{\"type\":\"Feature\",\"tippecanoe\":{\"layer\":\"b\"},\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[180,85.051128]}}"
+    let buffered_pt: str = "{\"type\":\"Feature\",\"tippecanoe\":{\"layer\":\"b\"},\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[-179.99995,85.051128]}}"
+    let stopped_part: bool = false
+    try { let _ = drawn_at_24(seed_corner, .Part, Commands { before: .Some(wrapping_pt), after: .None })? } catch {
+        BadCommand { .. } => { stopped_part = true }
+        _ => ?
+    }
+    assert stopped_part
+    assert drawn_at_24(seed_corner, .Part, Commands { before: .Some(buffered_pt), after: .None })? == "b:1 "
+
+    let seed_mid: geojson.InputFeature = pt(-89.99999, -0.00001)
+    let wrapping_line: str = "{\"type\":\"Feature\",\"tippecanoe\":{\"layer\":\"b\"},\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[-90,0],[180,0]]}}"
+    let buffered_line: str = "{\"type\":\"Feature\",\"tippecanoe\":{\"layer\":\"b\"},\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[-90,0],[-89.99995,0]]}}"
+    let stopped_whole: bool = false
+    try { let _ = drawn_at_24(seed_mid, .Whole, Commands { before: .Some(wrapping_line), after: .None })? } catch {
+        BadCommand { .. } => { stopped_whole = true }
+        _ => ?
+    }
+    assert stopped_whole
+    assert drawn_at_24(seed_mid, .Whole, Commands { before: .Some(buffered_line), after: .None })? == "b:1 "
+}
