@@ -35,14 +35,29 @@ priv fn materialize_batch(plans: [PolygonPlan], tile: u64, polygons: Polygons, f
     std.tasks.par_map_dynamic(plans, 8, { plan => plan.materialize(tile, polygons, features) })
 }
 
+/// Materializes `plan` only if it still needs redrawing once `left` is known.
+priv fn PolygonPlan.materialize_changed(plan: PolygonPlan, tile: u64, polygons: Polygons, left: EdgeNodes, features: Features) -> Option<Part> {
+    let part: Part = plan.materialize(tile, polygons, features)
+    if !part.reduced && !part.merged && !part.loses_node(polygons.edges, left) { .None } else { .Some(part) }
+}
+
+/// Materializes and filters a batch of plans in order, using all cores when available.
+priv fn materialize_changed_batch(plans: [PolygonPlan], tile: u64, polygons: Polygons, left: EdgeNodes, features: Features) -> Vec<Option<Part>> needs { std.tasks.Tasks } {
+    if plans.len() <= 1 || std.tasks.Tasks.width() == 1 {
+        return [plan.materialize_changed(tile, polygons, left, features) for plan in plans]
+    }
+    std.tasks.par_map_dynamic(plans, 8, { plan => plan.materialize_changed(tile, polygons, left, features) })
+}
+
 /// Redraws standard (non-shared-border) polygon plans in bounded batches.
 fn redraw_standard_plans(move plans: Vec<PolygonPlan>, tile: u64, absent: Vec<u32>, polygons: Polygons, features: Features, mut fates: Vec<Fate>, mut out: Vec<(Placement, u32)>) -> Drawings needs { std.tasks.Tasks } {
     let packed: Drawings = Drawings.new()
     let left: EdgeNodes = polygons.edges.without(tile, absent)
+    let lost_nodes: bool = polygons.edges.lost_any(tile, left)
     let pending: Vec<PolygonPlan> = []
     let drawn: Vec<Placement> = []
     for plan in move plans {
-        if !plan.reduced && !plan.merged && !plan.waits {
+        if !plan.reduced && !plan.merged && (!plan.waits || !lost_nodes) {
             fates.push(Fate { rank: plan.rank, into: plan.rank })
             continue
         }
@@ -59,16 +74,18 @@ fn redraw_standard_plans(move plans: Vec<PolygonPlan>, tile: u64, absent: Vec<u3
 }
 
 priv fn flush_plan_batch(mut pending: Vec<PolygonPlan>, tile: u64, polygons: Polygons, left: EdgeNodes, features: Features, mut fates: Vec<Fate>, mut packed: Drawings, mut drawn: Vec<Placement>) needs { std.tasks.Tasks } {
-    let parts: Vec<Part> = materialize_batch(pending.view_of(), tile, polygons, features)
-    pending.clear()
+    let parts: Vec<Option<Part>> = materialize_changed_batch(pending.view_of(), tile, polygons, left, features)
     let changed: Vec<Part> = []
-    for part in mut parts {
-        if !part.reduced && !part.merged && !part.loses_node(polygons.edges, left) {
-            fates.push(Fate { rank: part.rank, into: part.rank })
+    let idx: u64 = 0
+    for maybe in move parts {
+        if maybe is .Some(part) {
+            changed.push(move part)
         } else {
-            changed.push(part.taken())
+            fates.push(Fate { rank: pending[idx].rank, into: pending[idx].rank })
         }
+        idx += 1
     }
+    pending.clear()
     if changed.len() > 0 { polygons.draw_into(changed, left, features, mut packed, mut drawn) }
 }
 

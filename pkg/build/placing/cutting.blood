@@ -11,6 +11,8 @@ struct InTile {
     cut: repair.Cut,
     /// If tiny polygons are reduced and this is one.
     speck: Option<repair.Speck>,
+    /// Whether a point other than its own crossings is in line with a side of the tile.
+    may_share: bool,
 }
 
 /// What some polygons that follow each other are cut to, in one list, because many small lists take a while to give back.
@@ -32,6 +34,7 @@ fn Features.cut_all(fs: Features, batch: Vec<ToCut>, p: Polygons, looks: Looks) 
 priv fn Features.cut_some(fs: Features, batch: [ToCut], p: Polygons, looks: Looks) -> SomeCuts {
     let out = SomeCuts {}
     let finds_specks: bool = p.reduces && !fs.style.labels
+    let checks_share: bool = !fs.style.labels && fs.style.keeps_nodes && p.border_tolerance is .Some(_) && p.simplifies()
     let cache_alone: bool = p.caches_alone && p.raw.bytes() < p.raw_limit
     let needs_raw: bool = p.reduces || fs.shrink_at(p.z).merges() || fs.style.shares_borders || (p.simplifies() && fs.style.keeps_nodes)
     let may_pack: bool = looks.wanted && !fs.style.labels && needs_raw
@@ -46,7 +49,8 @@ priv fn Features.cut_some(fs: Features, batch: [ToCut], p: Polygons, looks: Look
             }
             let speck: Option<repair.Speck> = if finds_specks && !c.over { repair.speck_of(cut.rings.view_of(), p.tiny_side(fs)) } else { .None }
             if c.over || speck is .Some(_) { cut.rings = [] }
-            out.parts.push(InTile { cut: move cut, speck })
+            let may_share: bool = checks_share && !c.over && !cut.stray && cut.rings.len() > 0 && rings_may_share(cut.tile, c.rank, cut.rings.view_of(), cut.crossings.view_of())
+            out.parts.push(InTile { cut: move cut, speck, may_share })
         }
     }
     out

@@ -90,8 +90,8 @@ fn Polygons.was_reduced(p: Polygons, rank: u32) -> bool {
 }
 
 /// Whether `Chooser.keep_polygon` can reuse the drawing in `p.packed` without cutting `candidate` again.
-fn Polygons.can_reuse(p: Polygons, candidate: Candidate, shrink: Shrink, features: Features) -> bool {
-    candidate.drawn && !shrink.merges() && !features.style.shares_borders && !(p.simplifies() && features.style.keeps_nodes) && !p.was_reduced(candidate.rank)
+fn Polygons.can_reuse(p: Polygons, tile: u64, candidate: Candidate, shrink: Shrink, features: Features) -> bool {
+    candidate.drawn && !shrink.merges() && !features.style.shares_borders && !(p.simplifies() && features.style.keeps_nodes && p.edges.has_any(tile)) && !p.was_reduced(candidate.rank)
 }
 
 /// A tile unit in world units.
@@ -127,7 +127,7 @@ fn Polygons.place(mut p: Polygons, features: Features, mut parts: [InTile], mut 
         }
         if features.style.keeps_nodes && p.border_tolerance is .Some(_) {
             p.edges.add(parts[i].cut.tile, rank, parts[i].cut.crossings.view_of())
-            part.waits = part.simplify && part.may_share(parts[i].cut.crossings.view_of())
+            part.waits = part.simplify && (if part.reduced { part.may_share(parts[i].cut.crossings.view_of()) } else { parts[i].may_share })
         }
         if part.waits || features.style.shares_borders {
             p.waiting.push(part)
@@ -242,19 +242,32 @@ fn Part.become_square(mut part: Part, speck: repair.Speck, side: f64, mut tiny: 
     if part.reduced { tiny.count += 1 }
 }
 
-/// Whether a point other than its own `crossings` is in line with a side of the tile.
-priv fn Part.may_share(part: Part, crossings: [geo.WorldPoint]) -> bool {
-    let own = EdgeNodes.new()
-    own.add(part.tile, part.rank, crossings)
-    own.sort()
-    let corner: geo.WorldPoint = geo.Box.from_tile(part.tile).min
-    for ring in part.rings {
+/// Whether a point of `rings` other than its own `crossings` is in line with a side of `tile`.
+fn rings_may_share(tile: geo.TileId, rank: u32, rings: [repair.Ring], crossings: [geo.WorldPoint]) -> bool {
+    let box: geo.Box = geo.Box.from_tile(tile)
+    let corner: geo.WorldPoint = box.min
+    let own: Option<EdgeNodes> = .None
+    for ring in rings {
         for p in ring.points {
             let at = geo.WorldPoint { x: p.x + corner.x, y: p.y + corner.y }
-            if beside_edge(part.tile, at) && !own.has(part.tile, at) { return true }
+            if at.x == box.min.x || at.x == box.max.x || at.y == box.min.y || at.y == box.max.y {
+                if crossings.len == 0 { return true }
+                if own is .None {
+                    let built = EdgeNodes.new()
+                    built.add(tile, rank, crossings)
+                    built.sort()
+                    own = .Some(built)
+                }
+                if own is .Some(edges) && !edges.has(tile, at) { return true }
+            }
         }
     }
     false
+}
+
+/// Whether a point other than its own `crossings` is in line with a side of the tile.
+priv fn Part.may_share(part: Part, crossings: [geo.WorldPoint]) -> bool {
+    rings_may_share(part.tile, part.rank, part.rings.view_of(), crossings)
 }
 
 /// Whether any point of the part is a node in `before` and not in `left`.
