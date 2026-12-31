@@ -135,39 +135,44 @@ priv fn Placements.copy_entry(mut p: Placements, to: u64, from: u64) {
 @inline
 fn Placement.compare(a: Placement, b: Placement) -> std.Ordering { a.group().compare(b.group()).then(a.rank.cmp(b.rank)) }
 
+impl std.Ord for Placement {
+    fn cmp(a: Placement, b: Placement) -> std.Ordering { Placement.compare(a, b) }
+    fn unordered(_: Placement) -> bool { false }
+}
+
 const PAR_SORT_MIN: u64 = 16_384
 const PAR_SORT_MAX_CHUNKS: u64 = 16
 
-/// Sorts placements by tile, layer, and rank. Uses parallel chunk sorting and deterministic merging when large.
-priv fn sort_placements(mut list: Vec<Placement>) needs { std.tasks.Tasks } {
+/// Sorts `list` in ascending order. Uses parallel chunk sorting and deterministic merging when large.
+fn par_sort<T: std.Copy + std.Portable + std.Ord>(mut list: Vec<T>) needs { std.tasks.Tasks } {
     let cores: u64 = std.tasks.Tasks.width()
     let n: u64 = list.len()
     if cores <= 1 || n < PAR_SORT_MIN {
-        list.sort_by { (a: Placement, b: Placement) -> std.Ordering => Placement.compare(a, b) }
+        list.sort()
         return
     }
     let chunks: u64 = std.num.min(cores, PAR_SORT_MAX_CHUNKS)
     let chunk_len: u64 = (n + chunks - 1) / chunks
     std.tasks.par_for_chunks_mut(mut list.view_of_mut(), chunk_len, { _, mut chunk =>
-        chunk.sort_by { (a: Placement, b: Placement) -> std.Ordering => Placement.compare(a, b) }
+        chunk.sort()
     })
     list = merge_chunks(list.view_of(), chunk_len)
 }
 
 /// Deterministically merges sorted contiguous chunks of `src`, breaking ties in favor of earlier chunks.
-fn merge_chunks(src: [Placement], chunk_len: u64) -> Vec<Placement> {
+fn merge_chunks<T: std.Copy + std.Ord>(src: [T], chunk_len: u64) -> Vec<T> {
     let n: u64 = src.len()
     let count: u64 = (n + chunk_len - 1) / chunk_len
     if count <= 1 { return src.to_vec() }
     let starts: Vec<u64> = [i * chunk_len for i in 0..count]
     let ends: Vec<u64> = [std.num.min((i + 1) * chunk_len, n) for i in 0..count]
-    let out: Vec<Placement> = Vec.with_capacity(n)
+    let out: Vec<T> = Vec.with_capacity(n)
     while starts.len() > 1 {
         let best: u64 = 0
-        let best_val: Placement = src[starts[0]]
+        let best_val: T = src[starts[0]]
         for i in 1..starts.len() {
-            let cand: Placement = src[starts[i]]
-            if Placement.compare(cand, best_val) == .Less {
+            let cand: T = src[starts[i]]
+            if cand.cmp(best_val) == .Less {
                 best = i
                 best_val = cand
             }
@@ -184,7 +189,10 @@ fn merge_chunks(src: [Placement], chunk_len: u64) -> Vec<Placement> {
         }
     }
     if starts.len() == 1 {
-        for x in src[starts[0]..ends[0]] { out.push(x) }
+        for i in starts[0]..ends[0] {
+            let v: T = src[i]
+            out.push(v)
+        }
     }
     out
 }
@@ -218,7 +226,7 @@ fn Placements.sort(mut p: Placements) needs { std.tasks.Tasks } {
     let in_runs: u64 = if p.compact { p.points.len() } else { p.list.len() }
     if p.apart.len() > in_runs {
         p.fold_into_apart(in_runs)
-        sort_placements(mut p.apart)
+        par_sort(mut p.apart)
         return
     }
     let apart: Vec<Placement> = std.mem.take(mut p.apart)
