@@ -1,12 +1,13 @@
 /// `tileset`: reads and writes tilesets of every kind: MBTiles, PMTiles, folders, and Rhumb Tile maps.
 Package {
     name: "tileset"
-    caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Random, .Scheduler, .Stdio]
     deps: [
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] },
         Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "folder", caps: [.Fs] },
         Dep { name: "geo", caps: [] },
-        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Random, .Stdio] },
         Dep { name: "mvt", caps: [] },
         Dep { name: "pmtiles", caps: [] },
         Dep { name: "pmtiles.read", caps: [.Fs] },

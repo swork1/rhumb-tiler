@@ -2,19 +2,19 @@
 Package {
     name: "rhumb-join"
     entry: "rhumb_join.main"
-    caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Random, .Scheduler, .Stdio]
     deps: [
-        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] },
         Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "csv", caps: [] },
         Dep { name: "csv.read", caps: [.Fs, .Stdio] },
         Dep { name: "filter", caps: [] },
         Dep { name: "geo", caps: [] },
         Dep { name: "geojson", caps: [] },
-        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Random, .Stdio] },
         Dep { name: "mvt", caps: [] },
         Dep { name: "overzoom", caps: [] },
         Dep { name: "summary", caps: [] },
-        Dep { name: "tileset", caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio] },
+        Dep { name: "tileset", caps: [.Clock, .Env, .Fs, .Random, .Scheduler, .Stdio] },
     ]
 }

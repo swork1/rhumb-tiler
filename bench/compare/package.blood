@@ -2,6 +2,9 @@
 Package {
     name: "bench-compare"
     entry: "bench_compare.main"
-    caps: [.Clock, .Env, .Fs, .Process, .Stdio]
-    deps: [Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] }]
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+    deps: [
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] },
+        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Random, .Stdio] },
+    ]
 }

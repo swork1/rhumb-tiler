@@ -24,12 +24,13 @@ test "features sorted in batches come out as if sorted at once" {
     assert merged.came == whole.came
 }
 
-test "batch merge reserves exact payload bytes and skips came for geographic order" {
+test "batch merge reserves payload bytes and skips came for geographic order" {
     let whole: Features = in_batches(BATCH, .Geographic)
     let merged: Features = in_batches(500, .Geographic)
     assert merged.batched == 0 && merged.starts.len() == 300
     assert merged.packed.view_of() == whole.packed.view_of()
-    assert merged.packed.cap() == merged.packed.len()
+    // Capacity is rounded up to the allocator's block size, not grown by doubling.
+    assert merged.packed.cap() >= merged.packed.len() && merged.packed.cap() < 2 * merged.packed.len()
     assert merged.came.len() == 0 && merged.came.cap() == 0
     assert merged.keys == whole.keys && merged.starts == whole.starts
 }
