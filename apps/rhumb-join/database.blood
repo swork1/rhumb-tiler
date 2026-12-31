@@ -28,6 +28,21 @@ pub linear struct Database {
     pub answers: Answers,
 }
 
+/// The SQLite storage class bound for a cached lookup.
+@derive(Copy, Eq, Hash)
+priv enum StorageClass {
+    Text,
+    Int,
+    Real,
+}
+
+/// Cache key for SQLite answers, pairing the bound storage class with its canonical text.
+@derive(Eq, Hash)
+priv struct AnswerKey {
+    kind: StorageClass,
+    text: str,
+}
+
 /// What the table said so far. Most tiles ask for the same as others. All cores can read this at once.
 pub struct Answers {
     /// The names of the columns, in the order that their values are added in.
@@ -37,7 +52,7 @@ pub struct Answers {
     /// As in `Lookup`. Nothing without a database.
     attribute: Option<str> = .None,
     /// The places in `rows` for everything that was asked for.
-    places: std.Map<str, Vec<u64>> = std.Map.new(),
+    places: std.Map<AnswerKey, Vec<u64>> = std.Map.new(),
     rows: Vec<Vec<Option<Cell>>> = [],
 }
 
@@ -113,9 +128,10 @@ pub fn Database.prepare_for(mut d: Database, data: [u8], stored: mvt.StoredLayer
     for message in stored.features {
         feature.read(data, message)?
         let .Some((text, value)) = d.answers.asked_by(data, stored, feature)? else { continue }
-        if d.answers.places.contains(text) { continue }
+        let key = AnswerKey { kind: storage_class_of(value), text: move text }
+        if d.answers.places.contains(key) { continue }
         let .Some(lookup) = d.lookup.clone() else { return }
-        d.ask(lookup, text, value) catch { problem => fail stop_for(lookup, problem) }
+        d.ask(lookup, move key, value) catch { problem => fail stop_for(lookup, problem) }
     }
 }
 
@@ -143,10 +159,19 @@ priv fn whole_in(n: f64) -> Option<i64> {
     if n == std.f64.floor(n) && std.f64.abs(n) < 9.0e18 { .Some(n.to_i64()) } else { .None }
 }
 
+/// The SQLite parameter storage class for a bound lookup value.
+priv fn storage_class_of(value: bsqlite.OwnedVal) -> StorageClass {
+    match value {
+        .Int(_) => .Int,
+        .Real(_) => .Real,
+        .Text(_) | .Blob(_) | .Null => .Text,
+    }
+}
+
 /// The rows for a feature of a layer that was prepared.
 pub fn Answers.rows_for(a: Answers, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature) -> Vec<u64> fails { mvt.Damaged } {
-    let .Some((text, _)) = a.asked_by(data, stored, feature)? else { return [] }
-    a.places.get_cloned(text) ?? []
+    let .Some((text, value)) = a.asked_by(data, stored, feature)? else { return [] }
+    a.places.get_cloned(AnswerKey { kind: storage_class_of(value), text: move text }) ?? []
 }
 
 /// The first place that has `number` or more.
@@ -159,23 +184,23 @@ priv fn first_of(finder: [(u64, i64)], number: u64) -> u64 {
     from
 }
 
-/// Gets the rows that have `value`, which is `text` as text.
-priv fn Database.ask(mut d: Database, lookup: Lookup, text: str, value: bsqlite.OwnedVal) needs { std.sys.Fs } fails { bsqlite.Error } {
+/// Gets the rows that have `value`, cached under `key`.
+priv fn Database.ask(mut d: Database, lookup: Lookup, move key: AnswerKey, value: bsqlite.OwnedVal) needs { std.sys.Fs } fails { bsqlite.Error } {
     let query: str = "SELECT *, ${lookup.expression} ${lookup.source()} WHERE (${lookup.expression}) = ?"
     let found: Vec<u64> = []
     if d.finder is .Some(finder) {
-        let number: u64 = number_for(text)
+        let number: u64 = number_for(key.text)
         let i: u64 = first_of(finder, number)
         while i < finder.len() && finder[i].0 == number && found.len() < lookup.limit {
             let rows = d.open[0].query_params("$query AND _rowid_ = ?", [value.clone(), .Int(finder[i].1)])?
-            d.answers.keep(rows, d.columns, text, lookup.limit, mut found)
+            d.answers.keep(rows, d.columns, key.text, lookup.limit, mut found)
             i += 1
         }
     } else {
         let rows = d.open[0].query_params(query, [value.clone()])?
-        d.answers.keep(rows, d.columns, text, lookup.limit, mut found)
+        d.answers.keep(rows, d.columns, key.text, lookup.limit, mut found)
     }
-    d.answers.places.insert(text.clone(), move found)
+    d.answers.places.insert(move key, move found)
 }
 
 /// Keeps the rows that have `text` in their last column. SQL can be less strict, such as about upper case.
