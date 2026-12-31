@@ -66,28 +66,6 @@ priv fn Kind.number(k: Kind) -> u64 {
     }
 }
 
-const KIND_TEXT: u8 = 1
-const KIND_NUMBER: u8 = 2
-const KIND_FLAG: u8 = 4
-
-priv fn Kind.bit(k: Kind) -> u8 {
-    match k {
-        .Text => KIND_TEXT,
-        .Number => KIND_NUMBER,
-        .Flag => KIND_FLAG,
-    }
-}
-
-priv fn value_kind_bit(value: mvt.Value) -> u8 {
-    if value.number() is .Some(_) {
-        KIND_NUMBER
-    } else if value is .Bool(_) {
-        KIND_FLAG
-    } else {
-        KIND_TEXT
-    }
-}
-
 /// One distinct value, as text.
 struct Entry {
     /// The start of its text, which is mostly enough to compare.
@@ -103,10 +81,6 @@ pub struct Attribute {
     pub seen: bool,
     /// Different values to remember. Past this the last ones in text order drop out.
     room: u64,
-    /// Whether only value types are tracked, without keeping sorted values.
-    types_only: bool,
-    /// Bitmask of `Kind`s seen when `types_only` is true.
-    seen_kinds: u8,
     /// Whether it has numbers.
     pub has_min: bool,
     min: f64,
@@ -140,23 +114,10 @@ const FRACTION: u64 = 2
 const WRITTEN: u64 = 16
 
 pub fn Attribute.new(name: str, room: u64) -> Attribute {
-    Attribute { name: name.clone(), seen: false, room, types_only: false, seen_kinds: 0, has_min: false, min: 0.0, max: 0.0, entries: [], recent: [], early: 0, end: .None }
-}
-
-/// An attribute configured for `limits`. When statistics are disabled, tracks only value types.
-pub fn Attribute.for_limits(name: str, limits: StatLimits) -> Attribute {
-    if !limits.enabled {
-        return Attribute { name: name.clone(), seen: false, room: 0, types_only: true, seen_kinds: 0, has_min: false, min: 0.0, max: 0.0, entries: [], recent: [], early: 0, end: .None }
-    }
-    Attribute.new(name, limits.remembered())
+    Attribute { name: name.clone(), seen: false, room, has_min: false, min: 0.0, max: 0.0, entries: [], recent: [], early: 0, end: .None }
 }
 
 pub fn Attribute.add(mut a: Attribute, value: mvt.Value) {
-    if a.types_only {
-        a.seen = true
-        a.seen_kinds |= value_kind_bit(value)
-        return
-    }
     if value is .String(s) {
         a.seen = true
         a.keep(s, .Text)
@@ -174,10 +135,6 @@ pub fn Attribute.add(mut a: Attribute, value: mvt.Value) {
 /// Adds a value that the statistics show as `text`.
 pub fn Attribute.add_written(mut a: Attribute, value: mvt.Value, text: str) {
     a.seen = true
-    if a.types_only {
-        a.seen_kinds |= value_kind_bit(value)
-        return
-    }
     if value.number() is .Some(d) {
         if d.is_finite() {
             if !a.has_min || d < a.min { a.min = d }
@@ -199,7 +156,6 @@ pub fn Attribute.clear_entries(mut a: Attribute) {
     a.has_min = false
     a.min = 0.0
     a.max = 0.0
-    a.seen_kinds = 0
 }
 
 /// Leaves out values from now on that `other` has no room for. Call this if it will absorb these.
@@ -210,14 +166,6 @@ pub fn Attribute.go_after(mut a: Attribute, other: Attribute) {
 
 /// Adds what another attribute has seen.
 pub fn Attribute.absorb(mut a: Attribute, other: Attribute) {
-    if a.types_only {
-        if other.types_only {
-            a.seen_kinds |= other.seen_kinds
-        } else {
-            for e in other.entries { a.seen_kinds |= e.kind.bit() }
-        }
-        return
-    }
     if other.has_min && other.min.is_finite() && other.max.is_finite() {
         if !a.has_min || other.min < a.min { a.min = other.min }
         if !a.has_min || other.max > a.max { a.max = other.max }
@@ -268,12 +216,6 @@ fn Entry.compare(e: Entry, first: u64, text: str, kind: Kind) -> std.Ordering {
 /// The type of the values kept. One that dropped out does not count, as in Tippecanoe, and without
 /// any the type is mixed.
 fn Attribute.kind(a: Attribute) -> AttrType {
-    if a.types_only {
-        if a.seen_kinds == KIND_TEXT { return .String }
-        if a.seen_kinds == KIND_NUMBER { return .Number }
-        if a.seen_kinds == KIND_FLAG { return .Boolean }
-        return .Mixed
-    }
     if a.entries.len() == 0 { return .Mixed }
     let first: Kind = a.entries[0].kind
     for e in a.entries {

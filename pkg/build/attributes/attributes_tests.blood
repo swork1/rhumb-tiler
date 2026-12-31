@@ -106,3 +106,34 @@ test "the first description of an attribute takes the place of its type" {
     rules.summary.descriptions = [summary.Description { name: "a", text: "City" }, summary.Description { name: "a", text: "Town" }]
     assert json_with(move rules).contains("\"fields\":{\"a\":\"City\",\"b\":\"String\",\"c\":\"String\"}")
 }
+
+fn with_value(name: str, value: mvt.Value) -> geojson.InputFeature {
+    geojson.InputFeature {
+        id: .None,
+        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon: 1.0, lat: 1.0 }]], outers: [] },
+        properties: [geojson.Property { key: name.clone(), value: .Some(value.clone()), written: .None }],
+        text_id: .None,
+        settings: geojson.Settings.none(),
+    }
+}
+
+test "disabled statistics still derive field types from the sample window" {
+    let off = AttributeRules.new()
+    off.summary.limits.enabled = false
+    let fs = Features.new(move off, .Degrees, 14)
+    for i in 1u64..=1005 { fs.add(with_value("v", .Uint(i)), "t") }
+    fs.add(with_value("v", .String("zzzz")), "t")
+    let text = summary.json(summarize(fs, .None, ZoomRange { min: 0, max: 0 }))
+    assert text.contains("\"fields\":{\"v\":\"Number\"}")
+    assert !text.contains("tilestats")
+
+    let zero = AttributeRules.new()
+    zero.summary.limits.enabled = false
+    zero.summary.limits.values = 0
+    zero.summary.limits.sampled = 0
+    let zfs = Features.new(move zero, .Degrees, 14)
+    zfs.add(with_value("v", .Uint(1)), "t")
+    let ztext = summary.json(summarize(zfs, .None, ZoomRange { min: 0, max: 0 }))
+    assert ztext.contains("\"fields\":{\"v\":\"Mixed\"}")
+    assert !ztext.contains("tilestats")
+}

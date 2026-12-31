@@ -30,7 +30,7 @@ pub fn Features.change_with(mut fs: Features, move commands: Commands) {
     let rules: AttributeRules = fs.rules.clone()
     for l in mut fs.layers {
         l.kinds = summary.KindCounts.new()
-        for i in 0..l.attributes.len() { l.attributes[i] = summary.Attribute.for_limits(l.names[i], rules.summary.limits) }
+        for i in 0..l.attributes.len() { l.attributes[i] = summary.Attribute.new(l.names[i], rules.summary.limits.remembered()) }
     }
 }
 
