@@ -30,7 +30,8 @@ pub fn read_tile_with_size(data: [u8], at: geo.TileId, details: Details, mut wor
         let unpacked: Vec<u8> = if mvt.is_packed(data) { mvt.unpack(data)? } else { [] }
         let tile: [u8] = if mvt.is_packed(data) { unpacked.view_of() } else { data }
         let size: u64 = tile.len()
-        let stored_layers: Vec<mvt.StoredLayer> = mvt.read_layers_without_encoded(tile)?
+        let stored_layers: Vec<mvt.StoredLayer> = []
+        mvt.read_layers_into(tile, false, mut stored_layers)?
         let layers: Vec<rhumb_tile.Layer> = Vec.with_capacity(stored_layers.len())
         for stored in stored_layers { layers.push(read_layer(tile, stored, details, mut words)?) }
         (rhumb_tile.Tile { place: place_of(at), layers }, size)
