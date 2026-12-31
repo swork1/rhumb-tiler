@@ -114,15 +114,17 @@ priv fn encode_val(mut out: std.bytes.Bytes, value: bsqlite.OwnedVal) -> bool {
     match value {
         .Null => false,
         .Int(n) => {
-            out.push_byte(TAG_INT)
-            out.push_u64_le(n.cast_unsigned())
+            encode_int(mut out, n)
             true
         }
         .Real(x) => {
             if x != x { return false }
-            let norm: f64 = if x == 0.0 { 0.0 } else { x }
+            if x >= -9223372036854775808.0 && x < 9223372036854775808.0 && std.f64.trunc(x) == x {
+                encode_int(mut out, x.to_i64())
+                return true
+            }
             out.push_byte(TAG_REAL)
-            out.push_u64_le(norm.to_bits())
+            out.push_u64_le(x.to_bits())
             true
         }
         .Text(bytes) => {
@@ -138,4 +140,9 @@ priv fn encode_val(mut out: std.bytes.Bytes, value: bsqlite.OwnedVal) -> bool {
             true
         }
     }
+}
+
+priv fn encode_int(mut out: std.bytes.Bytes, n: i64) {
+    out.push_byte(TAG_INT)
+    out.push_u64_le(n.cast_unsigned())
 }

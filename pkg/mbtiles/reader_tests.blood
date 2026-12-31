@@ -370,3 +370,89 @@ test "without rowid images and tiles_data tables fall back to tile lookup" {
         }
     }
 }
+
+test "mixed integer and real join keys match in map and images layout" {
+    provide { std.sys.MemFs } {
+        exec_db("/mixed_images_int_real.mbtiles", [
+            CREATE_METADATA,
+            "CREATE TABLE map (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_id)",
+            "CREATE TABLE images (zoom_level INTEGER, tile_data BLOB, tile_id)",
+            CREATE_TILES_VIEW,
+            "INSERT INTO images VALUES (0, x'0a0b', 1)",
+            "INSERT INTO map VALUES (0, 0, 0, 1.0)",
+        ])?
+        {
+            let r = Reader.open("/mixed_images_int_real.mbtiles")?
+            defer Reader.close(move r)
+            assert r.layout == .Images
+            assert r.places(.None)? == [Place { z: 0, x: 0, y: 0 }]
+            let rows: Vec<Found> = r.listed(.None)?
+            assert rows.len() == 1
+            assert rows[0].place == Place { z: 0, x: 0, y: 0 }
+            assert r.data(rows[0])? == .Some([10, 11])
+            assert r.tile(Place { z: 0, x: 0, y: 0 })? == .Some([10, 11])
+        }
+
+        exec_db("/mixed_images_real_int.mbtiles", [
+            CREATE_METADATA,
+            "CREATE TABLE map (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_id)",
+            "CREATE TABLE images (zoom_level INTEGER, tile_data BLOB, tile_id)",
+            CREATE_TILES_VIEW,
+            "INSERT INTO images VALUES (0, x'0c0d', 1.0)",
+            "INSERT INTO map VALUES (0, 0, 0, 1)",
+        ])?
+        {
+            let r = Reader.open("/mixed_images_real_int.mbtiles")?
+            defer Reader.close(move r)
+            assert r.layout == .Images
+            assert r.places(.None)? == [Place { z: 0, x: 0, y: 0 }]
+            let rows: Vec<Found> = r.listed(.None)?
+            assert rows.len() == 1
+            assert rows[0].place == Place { z: 0, x: 0, y: 0 }
+            assert r.data(rows[0])? == .Some([12, 13])
+            assert r.tile(Place { z: 0, x: 0, y: 0 })? == .Some([12, 13])
+        }
+    }
+}
+
+test "mixed integer and real join keys match in shallow layout" {
+    provide { std.sys.MemFs } {
+        exec_db("/mixed_shallow_int_real.mbtiles", [
+            "CREATE TABLE tiles_shallow (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data_id)",
+            "CREATE TABLE tiles_data (tile_data_id, tile_data BLOB)",
+            PLANETILER_VIEW,
+            "INSERT INTO tiles_data VALUES (1, x'0e0f')",
+            "INSERT INTO tiles_shallow VALUES (0, 0, 0, 1.0)",
+        ])?
+        {
+            let r = Reader.open("/mixed_shallow_int_real.mbtiles")?
+            defer Reader.close(move r)
+            assert r.layout == .Shallow
+            assert r.places(.None)? == [Place { z: 0, x: 0, y: 0 }]
+            let rows: Vec<Found> = r.listed(.None)?
+            assert rows.len() == 1
+            assert rows[0].place == Place { z: 0, x: 0, y: 0 }
+            assert r.data(rows[0])? == .Some([14, 15])
+            assert r.tile(Place { z: 0, x: 0, y: 0 })? == .Some([14, 15])
+        }
+
+        exec_db("/mixed_shallow_real_int.mbtiles", [
+            "CREATE TABLE tiles_shallow (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data_id)",
+            "CREATE TABLE tiles_data (tile_data_id, tile_data BLOB)",
+            PLANETILER_VIEW,
+            "INSERT INTO tiles_data VALUES (1.0, x'1011')",
+            "INSERT INTO tiles_shallow VALUES (0, 0, 0, 1)",
+        ])?
+        {
+            let r = Reader.open("/mixed_shallow_real_int.mbtiles")?
+            defer Reader.close(move r)
+            assert r.layout == .Shallow
+            assert r.places(.None)? == [Place { z: 0, x: 0, y: 0 }]
+            let rows: Vec<Found> = r.listed(.None)?
+            assert rows.len() == 1
+            assert rows[0].place == Place { z: 0, x: 0, y: 0 }
+            assert r.data(rows[0])? == .Some([16, 17])
+            assert r.tile(Place { z: 0, x: 0, y: 0 })? == .Some([16, 17])
+        }
+    }
+}

@@ -8,7 +8,7 @@ fn blob_val(s: str) -> bsqlite.OwnedVal {
     bsqlite.OwnedVal.Blob(std.bytes.of_str(s))
 }
 
-test "ValidKeys separates Int, Real, Text, and Blob types" {
+test "ValidKeys matches exact-integer Real with Int while separating fractional Real, Text, and Blob" {
     let keys: ValidKeys = ValidKeys.new()
     keys.add_shallow(bsqlite.OwnedVal.Int(42), .Some(1))
     keys.add_shallow(text_val("42"), .Some(2))
@@ -16,22 +16,25 @@ test "ValidKeys separates Int, Real, Text, and Blob types" {
 
     let probe: std.bytes.Bytes = std.bytes.Bytes.new()
     assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(42)) == .Some(.Some(1))
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(42.0)) == .Some(.Some(1))
     assert keys.lookup_shallow(mut probe, text_val("42")) == .Some(.Some(2))
-    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(42.0)) is .None
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(42.5)) is .None
     assert keys.lookup_shallow(mut probe, blob_val("42")) is .None
 
     let typed: ValidKeys = ValidKeys.new()
     typed.add_shallow(bsqlite.OwnedVal.Real(42.0), .Some(3))
+    typed.add_shallow(bsqlite.OwnedVal.Real(42.5), .Some(4))
     typed.add_shallow(blob_val("42"), .None)
     typed.finish()
 
     assert typed.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(42.0)) == .Some(.Some(3))
+    assert typed.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(42)) == .Some(.Some(3))
+    assert typed.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(42.5)) == .Some(.Some(4))
     assert typed.lookup_shallow(mut probe, blob_val("42")) == .Some(.None)
-    assert typed.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(42)) is .None
     assert typed.lookup_shallow(mut probe, text_val("42")) is .None
 }
 
-test "ValidKeys normalizes -0.0 to 0.0 and rejects NaN and Null" {
+test "ValidKeys canonicalizes -0.0 to Int(0) and rejects NaN and Null" {
     let nan: f64 = 0.0 / 0.0
     let neg_zero: f64 = -0.0
 
@@ -46,6 +49,7 @@ test "ValidKeys normalizes -0.0 to 0.0 and rejects NaN and Null" {
 
     assert keys.spans.len() == 1
     let probe: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(0)) == .Some(.Some(10))
     assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(0.0)) == .Some(.Some(10))
     assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(neg_zero)) == .Some(.Some(10))
     assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(nan)) is .None
@@ -54,9 +58,53 @@ test "ValidKeys normalizes -0.0 to 0.0 and rejects NaN and Null" {
     assert keys.lookup_image(mut probe, bsqlite.OwnedVal.Int(0), bsqlite.OwnedVal.Real(nan)) is .None
 
     let pos: ValidKeys = ValidKeys.new()
-    pos.add_shallow(bsqlite.OwnedVal.Real(0.0), .Some(20))
+    pos.add_shallow(bsqlite.OwnedVal.Int(0), .Some(20))
     pos.finish()
     assert pos.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(neg_zero)) == .Some(.Some(20))
+    assert pos.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(0.0)) == .Some(.Some(20))
+}
+
+test "ValidKeys handles Real-to-Int boundaries, precision limits, infinities, and fractions" {
+    let pos_inf: f64 = 1.0 / 0.0
+    let neg_inf: f64 = -1.0 / 0.0
+    let nan: f64 = 0.0 / 0.0
+
+    let keys: ValidKeys = ValidKeys.new()
+    keys.add_shallow(bsqlite.OwnedVal.Int(std.i64.MIN), .Some(1))
+    keys.add_shallow(bsqlite.OwnedVal.Int(9223372036854774784), .Some(2))
+    keys.add_shallow(bsqlite.OwnedVal.Int(std.i64.MAX), .Some(3))
+    keys.add_shallow(bsqlite.OwnedVal.Int(9007199254740993), .Some(4))
+    keys.add_shallow(bsqlite.OwnedVal.Real(pos_inf), .Some(5))
+    keys.add_shallow(bsqlite.OwnedVal.Real(neg_inf), .Some(6))
+    keys.add_shallow(bsqlite.OwnedVal.Real(-0.5), .Some(7))
+    keys.add_shallow(bsqlite.OwnedVal.Real(9223372036854775808.0), .Some(8))
+    keys.finish()
+
+    let probe: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(-9223372036854775808.0)) == .Some(.Some(1))
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(9223372036854774784.0)) == .Some(.Some(2))
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(std.i64.MAX)) == .Some(.Some(3))
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(9223372036854775808.0)) == .Some(.Some(8))
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(9007199254740992.0)) is .None
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(9007199254740993)) == .Some(.Some(4))
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(pos_inf)) == .Some(.Some(5))
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(neg_inf)) == .Some(.Some(6))
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(nan)) is .None
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Real(-0.5)) == .Some(.Some(7))
+    assert keys.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(0)) is .None
+
+    let from_real: ValidKeys = ValidKeys.new()
+    from_real.add_shallow(bsqlite.OwnedVal.Real(-9223372036854775808.0), .Some(11))
+    from_real.add_shallow(bsqlite.OwnedVal.Real(9223372036854774784.0), .Some(12))
+    from_real.add_shallow(bsqlite.OwnedVal.Real(9223372036854775808.0), .Some(13))
+    from_real.add_shallow(bsqlite.OwnedVal.Real(9007199254740992.0), .Some(14))
+    from_real.finish()
+
+    assert from_real.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(std.i64.MIN)) == .Some(.Some(11))
+    assert from_real.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(9223372036854774784)) == .Some(.Some(12))
+    assert from_real.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(std.i64.MAX)) is .None
+    assert from_real.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(9007199254740993)) is .None
+    assert from_real.lookup_shallow(mut probe, bsqlite.OwnedVal.Int(9007199254740992)) == .Some(.Some(14))
 }
 
 test "ValidKeys looks up Images and Shallow keys across values and boundaries" {
