@@ -6,34 +6,45 @@ priv const TAG_REAL: u8 = 2
 priv const TAG_TEXT: u8 = 3
 priv const TAG_BLOB: u8 = 4
 
+@derive(Copy)
+priv struct SpanEntry {
+    span: std.bytes.Span,
+    rowid: Option<i64>,
+}
+
+priv struct OverflowEntry {
+    bytes: Vec<u8>,
+    rowid: Option<i64>,
+}
+
 /// Packed non-null join keys from `images` or `tiles_data`, sorted once for binary search.
 struct ValidKeys {
     bytes: std.bytes.Bytes,
-    spans: Vec<std.bytes.Span>,
+    spans: Vec<SpanEntry>,
     // Fallback when `bytes` or a single key exceeds `std.u32.MAX`.
-    overflow: Vec<Vec<u8>>,
+    overflow: Vec<OverflowEntry>,
 }
 
 fn ValidKeys.new() -> ValidKeys {
     ValidKeys { bytes: std.bytes.Bytes.new(), spans: [], overflow: [] }
 }
 
-/// Appends one `images` key `(zoom_level, tile_id)` if both values are non-null and not NaN.
-fn ValidKeys.add_image(mut k: ValidKeys, zoom: bsqlite.OwnedVal, id: bsqlite.OwnedVal) {
+/// Appends one `images` key `(zoom_level, tile_id)` and its `rowid` if both values are non-null and not NaN.
+fn ValidKeys.add_image(mut k: ValidKeys, zoom: bsqlite.OwnedVal, id: bsqlite.OwnedVal, rowid: Option<i64>) {
     let start: u64 = k.bytes.len()
     let ok: bool = encode_image(mut k.bytes, zoom, id)
-    k.record(start, ok)
+    k.record(start, ok, rowid)
 }
 
-/// Appends one `tiles_data` key `tile_data_id` if it is non-null and not NaN.
-fn ValidKeys.add_shallow(mut k: ValidKeys, id: bsqlite.OwnedVal) {
+/// Appends one `tiles_data` key `tile_data_id` and its `rowid` if it is non-null and not NaN.
+fn ValidKeys.add_shallow(mut k: ValidKeys, id: bsqlite.OwnedVal, rowid: Option<i64>) {
     let start: u64 = k.bytes.len()
     let ok: bool = encode_shallow(mut k.bytes, id)
-    k.record(start, ok)
+    k.record(start, ok, rowid)
 }
 
 /// Records the span written since `start`, or discards partial bytes on failure.
-priv fn ValidKeys.record(mut k: ValidKeys, start: u64, ok: bool) {
+priv fn ValidKeys.record(mut k: ValidKeys, start: u64, ok: bool, rowid: Option<i64>) {
     if !ok {
         k.bytes.truncate(start)
         return
@@ -42,46 +53,52 @@ priv fn ValidKeys.record(mut k: ValidKeys, start: u64, ok: bool) {
     let len: u64 = end - start
     let max: u64 = std.u32.MAX.to_u64()
     if start <= max && len <= max {
-        k.spans.push(std.bytes.Span { off: start.to_u32(), len: len.to_u32() })
+        k.spans.push(SpanEntry { span: std.bytes.Span { off: start.to_u32(), len: len.to_u32() }, rowid })
     } else {
-        k.overflow.push(k.bytes.view_range(start, end).to_vec())
+        k.overflow.push(OverflowEntry { bytes: k.bytes.view_range(start, end).to_vec(), rowid })
         k.bytes.truncate(start)
     }
 }
 
-/// Sorts all recorded keys so `contains_image` and `contains_shallow` can binary-search them.
+/// Sorts all recorded keys so `lookup_image` and `lookup_shallow` can binary-search them.
 fn ValidKeys.finish(mut k: ValidKeys) {
     sort_spans(k.bytes, mut k.spans)
     if k.overflow.len() > 1 {
-        k.overflow.sort_unstable_by { (a: Vec<u8>, b: Vec<u8>) -> std.Ordering => std.bytes.cmp(a.view_of(), b.view_of()) }
+        k.overflow.sort_unstable_by { (a: OverflowEntry, b: OverflowEntry) -> std.Ordering => std.bytes.cmp(a.bytes.view_of(), b.bytes.view_of()) }
     }
 }
 
-priv fn sort_spans(bytes: std.bytes.Bytes, mut spans: Vec<std.bytes.Span>) {
-    spans.sort_unstable_by { (a: std.bytes.Span, b: std.bytes.Span) -> std.Ordering => std.bytes.cmp(bytes.view_span(a), bytes.view_span(b)) }
+priv fn sort_spans(bytes: std.bytes.Bytes, mut spans: Vec<SpanEntry>) {
+    spans.sort_unstable_by { (a: SpanEntry, b: SpanEntry) -> std.Ordering => std.bytes.cmp(bytes.view_span(a.span), bytes.view_span(b.span)) }
 }
 
-/// Whether `(zoom, id)` is present, reusing `probe` as scratch space.
-fn ValidKeys.contains_image(k: ValidKeys, mut probe: std.bytes.Bytes, zoom: bsqlite.OwnedVal, id: bsqlite.OwnedVal) -> bool {
+/// Target `rowid` for `(zoom, id)`, or `.None` if absent, reusing `probe` as scratch space.
+fn ValidKeys.lookup_image(k: ValidKeys, mut probe: std.bytes.Bytes, zoom: bsqlite.OwnedVal, id: bsqlite.OwnedVal) -> Option<Option<i64>> {
     probe.clear()
-    encode_image(mut probe, zoom, id) && k.contains_encoded(probe.view_of())
+    if !encode_image(mut probe, zoom, id) { return .None }
+    k.lookup_encoded(probe.view_of())
 }
 
-/// Whether `id` is present, reusing `probe` as scratch space.
-fn ValidKeys.contains_shallow(k: ValidKeys, mut probe: std.bytes.Bytes, id: bsqlite.OwnedVal) -> bool {
+/// Target `rowid` for `id`, or `.None` if absent, reusing `probe` as scratch space.
+fn ValidKeys.lookup_shallow(k: ValidKeys, mut probe: std.bytes.Bytes, id: bsqlite.OwnedVal) -> Option<Option<i64>> {
     probe.clear()
-    encode_shallow(mut probe, id) && k.contains_encoded(probe.view_of())
+    if !encode_shallow(mut probe, id) { return .None }
+    k.lookup_encoded(probe.view_of())
 }
 
-priv fn ValidKeys.contains_encoded(k: ValidKeys, target: [u8]) -> bool {
-    let in_spans: bool = (try std.slice.binary_search_by(k.spans.view_of(), |s: std.bytes.Span| -> std.Ordering {
-        std.bytes.cmp(k.bytes.view_span(s), target)
-    })) is .Ok(_)
-    if in_spans { return true }
-    if k.overflow.len() == 0 { return false }
-    (try std.slice.binary_search_by(k.overflow.view_of(), |entry: Vec<u8>| -> std.Ordering {
-        std.bytes.cmp(entry.view_of(), target)
-    })) is .Ok(_)
+priv fn ValidKeys.lookup_encoded(k: ValidKeys, target: [u8]) -> Option<Option<i64>> {
+    if (try std.slice.binary_search_by(k.spans.view_of(), |e: SpanEntry| -> std.Ordering {
+        std.bytes.cmp(k.bytes.view_span(e.span), target)
+    })) is .Ok(i) {
+        return .Some(k.spans[i].rowid)
+    }
+    if k.overflow.len() == 0 { return .None }
+    if (try std.slice.binary_search_by(k.overflow.view_of(), |entry: OverflowEntry| -> std.Ordering {
+        std.bytes.cmp(entry.bytes.view_of(), target)
+    })) is .Ok(i) {
+        return .Some(k.overflow[i].rowid)
+    }
+    .None
 }
 
 priv fn encode_image(mut out: std.bytes.Bytes, zoom: bsqlite.OwnedVal, id: bsqlite.OwnedVal) -> bool {
