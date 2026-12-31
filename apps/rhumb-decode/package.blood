@@ -2,13 +2,14 @@
 Package {
     name: "rhumb-decode"
     entry: "rhumb_decode.main"
-    caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Random, .Scheduler, .Stdio]
     deps: [
         Dep { name: "command", caps: [.Env, .Fs, .Stdio] },
         Dep { name: "geo", caps: [] },
         Dep { name: "geojson", caps: [] },
-        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Random, .Stdio] },
         Dep { name: "mvt", caps: [] },
-        Dep { name: "tileset", caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio] },
+        Dep { name: "tileset", caps: [.Clock, .Env, .Fs, .Random, .Scheduler, .Stdio] },
     ]
+    test_deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }]
 }

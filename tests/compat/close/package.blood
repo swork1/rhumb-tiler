@@ -2,6 +2,9 @@
 Package {
     name: "compat-close"
     entry: "compat_close.main"
-    caps: [.Clock, .Env, .Fs, .Stdio]
-    deps: [Dep { name: "mbtiles", caps: [.Clock, .Fs, .Stdio] }]
+    caps: [.Clock, .Env, .Fs, .Random, .Stdio]
+    deps: [
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] },
+        Dep { name: "mbtiles", caps: [.Clock, .Fs, .Random, .Stdio] },
+    ]
 }

@@ -7,7 +7,7 @@ A vector tile builder. Language: [Blood](https://blood-lang.org/). Agree on a pl
 Read only what the task needs.
 
 - **Where code goes:** [ARCHITECTURE.md](ARCHITECTURE.md). Read it before adding a file or package.
-- **Writing Blood:** the [Blood skill](https://github.com/anomalyco/blood/blob/v0.0.24/skills/blood/SKILL.md), [style guide](https://github.com/anomalyco/blood/blob/v0.0.24/docs/style.md), and [compiler errors and fixes](https://github.com/anomalyco/blood/blob/v0.0.24/skills/blood/references/traps.md). Offline: `blood guide`.
+- **Writing Blood:** the [Blood skill](https://github.com/anomalyco/blood/blob/v0.0.29/skills/blood/SKILL.md), [style guide](https://github.com/anomalyco/blood/blob/v0.0.29/docs/style.md), and [compiler errors and fixes](https://github.com/anomalyco/blood/blob/v0.0.29/skills/blood/references/traps.md). Offline: `blood guide`.
 - **Commands:** `scripts/setup-blood.sh` installs the compiler as `.cache/bin/blood`. `scripts/check.sh` runs every check that needs no Tippecanoe. `scripts/compat.sh` runs Tippecanoe's tests against our programs. `bench/compare.sh` times them on made-up data, small unless you add `--size`, and [benchmark.yml](.github/workflows/benchmark.yml) runs it on GitHub with large data, only by hand. To time a change against `main`, run [time-a-change.yml](.github/workflows/time-a-change.yml) on its branch, or `bench/compare.sh --before origin/main`.
 - **Finding code:** `blood map` and `blood show`. Do not write file or function lists into docs.
 - **Merging:** [pull-requests.yml](.github/workflows/pull-requests.yml).
@@ -16,7 +16,7 @@ Read only what the task needs.
 
 `scripts/pins.sh` holds the exact versions and hashes. Change them only there, in their own pull request.
 
-- **Compiler:** Blood 0.0.24, on Linux or Windows, x86-64. Blood calls its Windows version experimental.
+- **Compiler:** Blood 0.0.29, on Linux or Windows, x86-64. Blood calls its Windows version experimental.
   - **Linux:** glibc 2.27+. If there is no Clang 16+ with lld, the setup script unpacks one with apt.
   - **Windows:** Git, LLVM's Clang with lld, and the Visual Studio C++ tools with a Windows SDK. Run the scripts in Git Bash.
   - `scripts/compat.sh` and `bench/compare.sh` need Linux or WSL2, because Tippecanoe does.

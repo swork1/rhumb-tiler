@@ -8,7 +8,7 @@ copied. Its [notices](https://github.com/swork1/rhumb-tile/blob/main/THIRD-PARTY
 ## Blood
 
 The programs are built with the standard library of [Blood](https://github.com/anomalyco/blood) and its `bsqlite` package,
-which reads and writes SQLite files. They are fetched, not copied, and have the [MIT license](https://github.com/anomalyco/blood/blob/v0.0.24/LICENSE).
+which reads and writes SQLite files. They are fetched, not copied, and have the [MIT license](https://github.com/anomalyco/blood/blob/v0.0.29/LICENSE).
 
 ## Grisu2 double formatting
 
