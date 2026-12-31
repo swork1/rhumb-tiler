@@ -108,3 +108,28 @@ test "high-fan-out lines come out the same on one core and on all" {
     assert one.all({ map => map.len() > 5_000 })
     assert one == all
 }
+
+/// `n` points spread across multiple tiles, enough to cross parallel point-placement thresholds.
+fn dense_points(n: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    for i in 0..n {
+        let x: i64 = (i * 73 % 1200).to_i64() - 600
+        let y: i64 = (i * 41 % 600).to_i64() - 300
+        buf.push_str("{\"type\":\"Feature\",\"properties\":{\"i\":$i},\"geometry\":{\"type\":\"Point\",\"coordinates\":[${x}e-1,${y}e-1]}}\n")
+    }
+    buf.to_str() ?? ""
+}
+
+test "multi-zoom points come out the same on one core and on all" {
+    let ways: Vec<Vec<str>> = [
+        ["-pk", "-pf"],
+        ["-pk", "-pf", "-pC"],
+        ["-r1", "--cluster-distance=10", "-pk", "-pf"],
+        ["-r2", "--drop-densest-as-needed", "-M", "8000"],
+    ]
+    let input: str = dense_points(5_000)
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { maps_of(ways, input)? }
+    let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { maps_of(ways, input)? }
+    assert one.all({ map => map.len() > 5_000 })
+    assert one == all
+}

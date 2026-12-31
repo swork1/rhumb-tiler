@@ -101,37 +101,47 @@ fn place_on_with(mut features: Features, range: ZoomRange, z: u8, grids: Grids, 
     let next_polygon: u64 = 0
     let p = PointPlacer { z, detail: grids.drawn, thins, inner: if thins { Inner.new(features, z, looks) } else { Inner {} }, thinner: Thinner.new(features) }
     let ahead = LinesAhead.new(features, z, thins)
+    let points_ahead = PointsAhead.new(features, z, grids.drawn, thins)
     if thins { for l in polygons.undrawn { if !features.starts_itself(l.rank) { p.thinner.look(l) } } }
     polygons.undrawn = []
-    for i in 0..count {
-        let rank: u32 = i.to_u32()
-        if thins && p.inner.leaves_out(features.keys[i]) && features.is_thinned(rank, z) {
-            p.thinner.thinned_out += 1
-            continue
-        }
-        let head: Head = features.head(features.starts[i])
-        p.latest.clear()
-        if head.kind() == .Polygon {
-            while next_polygon < from_polygons.len() && from_polygons[next_polygon].rank == rank {
-                p.latest.push(from_polygons[next_polygon])
-                next_polygon += 1
+    if features.only_points && points_ahead.active() {
+        if place_points_only(mut p, mut placements, mut looks, features, filtered) { goes_on = true }
+    } else {
+        for i in 0..count {
+            let rank: u32 = i.to_u32()
+            if thins && p.inner.leaves_out(features.keys[i]) && features.is_thinned(rank, z) {
+                p.thinner.thinned_out += 1
+                continue
+            }
+            let head: Head = features.head(features.starts[i])
+            p.latest.clear()
+            if head.kind() == .Polygon {
+                while next_polygon < from_polygons.len() && from_polygons[next_polygon].rank == rank {
+                    p.latest.push(from_polygons[next_polygon])
+                    next_polygon += 1
+                }
+                placements.add(p.latest)
+                continue
+            }
+            if head.kind() == .LineString {
+                // Lines are not thinned out here; --drop-lines thins them per tile in ZoomTiles.choose.
+                ahead.take(rank, mut lines, mut p.latest, mut p.thinner, mut looks, features, filtered, polygons.edges)
+                placements.add(p.latest)
+                continue
+            }
+            let layer: u32 = features.places[head.layer.to_u64()]
+            let over: bool = z < head.zooms.min || filtered.leaves_out(i)
+            if points_ahead.active() {
+                points_ahead.take(rank, mut p, mut looks, features, filtered, over, head)
+            } else if p.place(features, head, rank, layer, over, mut looks) {
+                goes_on = true
             }
             placements.add(p.latest)
-            continue
         }
-        if head.kind() == .LineString {
-            // Lines are not thinned out here; --drop-lines thins them per tile in ZoomTiles.choose.
-            ahead.take(rank, mut lines, mut p.latest, mut p.thinner, mut looks, features, filtered, polygons.edges)
-            placements.add(p.latest)
-            continue
-        }
-        let layer: u32 = features.places[head.layer.to_u64()]
-        let over: bool = z < head.zooms.min || filtered.leaves_out(i)
-        if p.place(features, head, rank, layer, over, mut looks) { goes_on = true }
-        placements.add(p.latest)
     }
-    if ahead.goes_on { goes_on = true }
+    if ahead.goes_on || points_ahead.goes_on { goes_on = true }
     ahead.finish()
+    points_ahead.finish()
     placements.sort()
     // Lists that grew left holes behind, which would stay with the program. With few features they are small.
     if count > MANY_FEATURES { let _ = std.mem.trim_heap() }

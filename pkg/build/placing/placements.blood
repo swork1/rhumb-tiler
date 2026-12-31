@@ -72,7 +72,16 @@ fn Placements.for_points(count: u64, compact: bool) -> Placements {
 
 /// Adds all that one feature draws. Features have to come in geographic order.
 fn Placements.add(mut p: Placements, feature: Vec<Placement>) {
+    p.add_slice(feature.view_of())
+}
+
+/// Adds all placements of one feature from a slice. Features have to come in geographic order.
+fn Placements.add_slice(mut p: Placements, feature: [Placement]) {
     if feature.len() == 0 { return }
+    if feature.len() == 1 {
+        p.push(feature[0])
+        return
+    }
     let near: Group = feature[0].group()
     if p.runs.len() > 0 {
         let latest: Group = p.runs[p.runs.len() - 1].group()
@@ -126,7 +135,7 @@ priv fn Placements.copy_entry(mut p: Placements, to: u64, from: u64) {
 @inline
 fn Placement.compare(a: Placement, b: Placement) -> std.Ordering { a.group().compare(b.group()).then(a.rank.cmp(b.rank)) }
 
-const PAR_SORT_MIN: u64 = 4_096
+const PAR_SORT_MIN: u64 = 16_384
 const PAR_SORT_MAX_CHUNKS: u64 = 16
 
 /// Sorts placements by tile, layer, and rank. Uses parallel chunk sorting and deterministic merging when large.
