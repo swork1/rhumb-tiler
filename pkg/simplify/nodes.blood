@@ -62,6 +62,11 @@ pub fn NodeSearch.finish_counts(mut s: NodeSearch) {
     s.once = Bits.new(0)
 }
 
+/// Allocates the merged `Passes` table upfront for `s.repeated` places before merging multiple workers.
+pub fn NodeSearch.prepare_merge(mut s: NodeSearch) {
+    if s.repeated > 0 && s.passes.slots.is_empty() { s.passes = Passes.new(s.repeated) }
+}
+
 /// Starts a second-round worker against `s`'s merged counts, sized for `workers` equal shares.
 pub fn NodeSearch.worker(s: NodeSearch, workers: u64) -> NodeVisit {
     let passes: Passes = if s.repeated == 0 {

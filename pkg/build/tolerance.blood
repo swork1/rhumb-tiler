@@ -56,6 +56,7 @@ priv fn Features.find_nodes(fs: Features) -> simplify.Nodes needs { std.tasks.Ta
     let visited: Vec<simplify.NodeVisit> = std.tasks.run_workers(workers, { w =>
         fs.visit_range(total * w / workers, total * (w + 1) / workers, search, workers)
     })
+    search.prepare_merge()
     for part in move visited { search.merge_visit(move part) }
     search.finish()
 }

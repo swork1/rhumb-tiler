@@ -171,3 +171,37 @@ test "merging empty and no-repeat worker searches stays empty" {
     let nodes = a.finish()
     assert nodes.has(at(6)) && !nodes.has(at(1)) && !nodes.has(at(3))
 }
+
+test "prepare_merge and Passes.merge pre-growth preserve all meetings across many workers" {
+    let lines: Vec<Vec<geo.WorldPoint>> = []
+    for i in 0..80i64 {
+        let base: i64 = i * 4
+        lines.push([at(base), at(base + 1), at(base + 2)])
+        lines.push([at(base), at(base + 1), at(base + 3)])
+    }
+    let points: u64 = lines.len() * 3
+    let serial = NodeSearch.new(points)
+    for line in lines { serial.count(line.view_of()) }
+    for line in lines { serial.visit(line.view_of(), false) }
+    let want = serial.finish()
+
+    // Test both with prepare_merge() and without (exercising Passes.merge pre-growth).
+    for pre in [true, false] {
+        let workers: u64 = 4
+        let merged = NodeSearch.new(points)
+        for line in lines { merged.count(line.view_of()) }
+        merged.finish_counts()
+        let visited: Vec<NodeVisit> = []
+        for w in 0..workers {
+            let part: NodeVisit = merged.worker(workers)
+            let from: u64 = lines.len() * w / workers
+            let to: u64 = lines.len() * (w + 1) / workers
+            for i in from..to { part.visit(merged, lines[i].view_of(), false) }
+            visited.push(move part)
+        }
+        if pre { merged.prepare_merge() }
+        for part in move visited { merged.merge_visit(move part) }
+        let got = merged.finish()
+        assert got.places == want.places
+    }
+}
