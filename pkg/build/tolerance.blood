@@ -18,9 +18,12 @@ pub fn Features.keep_nodes(mut fs: Features) {
     fs.keep_exact()
 }
 
+/// Minimum number of features before splitting node detection across workers.
+const PARALLEL_NODES: u64 = 64
+
 /// Simplifies lines when their tiles are placed. Without this, they keep every point. Call it once all
 /// features are added.
-pub fn Features.simplify(mut fs: Features, tolerance: Tolerance) {
+pub fn Features.simplify(mut fs: Features, tolerance: Tolerance) needs { std.tasks.Tasks } {
     fs.tolerance = tolerance
     if fs.style.keeps_nodes && (fs.line_points > 0 || fs.polygon_points > 0) && (tolerance.below is .Some(_) || tolerance.last is .Some(_)) { fs.nodes = .Some(fs.find_nodes()) }
 }
@@ -31,33 +34,89 @@ fn Features.method_at(fs: Features, z: u8) -> simplify.Method { if fs.style.by_a
 /// Whether lines are known to meet at `p`.
 fn Features.is_node(fs: Features, p: geo.WorldPoint) -> bool { if fs.nodes is .Some(n) { n.has(p) } else { false } }
 
-priv fn Features.find_nodes(fs: Features) -> simplify.Nodes {
-    let search = simplify.NodeSearch.new(fs.line_points + fs.polygon_points)
-    let lines = clip.Pieces.new()
-    let rings: Vec<repair.Ring> = []
-    for first in [true, false] {
-        for at in fs.starts {
-            let head: Head = fs.head(at)
-            if head.kind() == .LineString {
-                fs.read_lines(head, mut lines)
-                for l in 0..lines.len() { if first { search.count(lines.points_of(l)) } else { search.visit(lines.points_of(l), false) } }
-                continue
-            }
-            if head.kind() != .Polygon { continue }
-            fs.read_polygons(head, mut rings)
-            for ring in rings {
-                if ring.points.len() < 3 { continue }
-                if first { search.count(ring.points.view_of()) } else {
-                    search.visit(ring.points.view_of(), true)
-                    search.force_point(ring.points[0])
-                    let which: u64 = furthest_from(ring.points.view_of())
-                    search.force_point(ring.points[which])
-                    search.force_point(ring.points[furthest_from_line(ring.points.view_of(), which)])
-                }
-            }
+priv fn Features.find_nodes(fs: Features) -> simplify.Nodes needs { std.tasks.Tasks } {
+    let points: u64 = fs.line_points + fs.polygon_points
+    let workers: u64 = std.num.min(std.tasks.Tasks.width(), 8)
+    let total: u64 = fs.starts.len()
+    if workers <= 1 || total < PARALLEL_NODES { return fs.find_nodes_serial(points) }
+    let counted: Vec<simplify.NodeSearch> = std.tasks.run_workers(workers, { w =>
+        fs.count_range(total * w / workers, total * (w + 1) / workers, points)
+    })
+    let search = simplify.NodeSearch.new(0)
+    let first: bool = true
+    for part in move counted {
+        if first {
+            search = move part
+            first = false
+        } else {
+            search.merge_counts(move part)
         }
     }
+    search.finish_counts()
+    let visited: Vec<simplify.NodeVisit> = std.tasks.run_workers(workers, { w =>
+        fs.visit_range(total * w / workers, total * (w + 1) / workers, search, workers)
+    })
+    for part in move visited { search.merge_visit(move part) }
     search.finish()
+}
+
+priv fn Features.find_nodes_serial(fs: Features, points: u64) -> simplify.Nodes {
+    let search: simplify.NodeSearch = fs.count_range(0, fs.starts.len(), points)
+    search.finish_counts()
+    let visit: simplify.NodeVisit = fs.visit_range(0, fs.starts.len(), search, 1)
+    search.merge_visit(move visit)
+    search.finish()
+}
+
+priv fn Features.count_range(fs: Features, from: u64, to: u64, points: u64) -> simplify.NodeSearch {
+    let search = simplify.NodeSearch.new(points)
+    let lines = clip.Pieces.new()
+    let ring: Vec<geo.WorldPoint> = []
+    let packed: [u8] = fs.packed.view_of()
+    let unit: i64 = fs.grid.unit()
+    for i in from..to {
+        let head: Head = fs.head(fs.starts[i])
+        if head.kind() == .LineString {
+            fs.read_lines(head, mut lines)
+            for l in 0..lines.len() { search.count(lines.points_of(l)) }
+            continue
+        }
+        if head.kind() != .Polygon { continue }
+        let next: u64 = head.geometry
+        let last: geo.WorldPoint = ORIGIN
+        for _ in 0..mvt.read_varint(packed, mut next) {
+            if read_ring_points(packed, mut next, unit, mut last, 3, mut ring) { search.count(ring.view_of()) }
+        }
+    }
+    search
+}
+
+priv fn Features.visit_range(fs: Features, from: u64, to: u64, search: simplify.NodeSearch, workers: u64) -> simplify.NodeVisit {
+    let visit: simplify.NodeVisit = search.worker(workers)
+    let lines = clip.Pieces.new()
+    let ring: Vec<geo.WorldPoint> = []
+    let packed: [u8] = fs.packed.view_of()
+    let unit: i64 = fs.grid.unit()
+    for i in from..to {
+        let head: Head = fs.head(fs.starts[i])
+        if head.kind() == .LineString {
+            fs.read_lines(head, mut lines)
+            for l in 0..lines.len() { visit.visit(search, lines.points_of(l), false) }
+            continue
+        }
+        if head.kind() != .Polygon { continue }
+        let next: u64 = head.geometry
+        let last: geo.WorldPoint = ORIGIN
+        for _ in 0..mvt.read_varint(packed, mut next) {
+            if !read_ring_points(packed, mut next, unit, mut last, 3, mut ring) { continue }
+            visit.visit(search, ring.view_of(), true)
+            visit.force_point(ring[0])
+            let which: u64 = furthest_from(ring.view_of())
+            visit.force_point(ring[which])
+            visit.force_point(ring[furthest_from_line(ring.view_of(), which)])
+        }
+    }
+    visit
 }
 
 /// The point after the first one that is furthest from the first point. Ties go to the point that

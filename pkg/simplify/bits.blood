@@ -27,3 +27,15 @@ fn Bits.has(b: Bits, mixed: u64) -> bool {
     let at: u64 = mixed & b.mask
     b.words[at >> 6] & (1u64 << (at & 63)) != 0
 }
+
+/// Folds `other_once` and `other_again` into `once` and `again`, returning how many bits are set in `again`.
+fn Bits.merge_counts(mut once: Bits, mut again: Bits, other_once: Bits, other_again: Bits) -> u64 {
+    let repeated: u64 = 0
+    for i in 0..once.words.len() {
+        let a: u64 = again.words[i] | other_again.words[i] | (once.words[i] & other_once.words[i])
+        once.words[i] |= other_once.words[i]
+        again.words[i] = a
+        repeated += std.u64.popcount(a)
+    }
+    repeated
+}

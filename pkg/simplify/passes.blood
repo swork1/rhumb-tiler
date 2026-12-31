@@ -59,5 +59,26 @@ priv fn Passes.grow(mut p: Passes) {
     }
 }
 
+/// Folds `other` into `p`, marking any place seen on conflicting ways as `DIFFERENT`.
+fn Passes.merge(mut p: Passes, move other: Passes) {
+    if other.used == 0 { return }
+    if p.slots.is_empty() {
+        p = move other
+        return
+    }
+    for one in other.slots {
+        if one.way == FREE { continue }
+        let i: u64 = p.slot_of(one.place, mix(one.place))
+        let known: u64 = p.slots[i].way
+        if known == FREE {
+            p.slots[i] = one
+            p.used += 1
+            if p.used > p.slots.len() / 8 * 7 { p.grow() }
+        } else if one.way == DIFFERENT || known != one.way {
+            p.slots[i].way = DIFFERENT
+        }
+    }
+}
+
 /// The places with different ways, in no order.
 fn Passes.meetings(p: Passes) -> Vec<u64> { [one.place for one in p.slots if one.way == DIFFERENT] }

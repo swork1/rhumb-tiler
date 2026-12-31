@@ -47,7 +47,7 @@ test "a tile that draws nothing still counts what it leaves out" {
     // Lines there and back that are too short to see. The first one stays, although nothing is left of it.
     for _ in 0..3u64 { fs.add(line(1, [(10.0, 0.0), (10.08, 0.0), (10.0, 0.0)]), "t") }
     fs.style.gamma = 1.0
-    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     let (text, reduced) = rounds(mut fs, FREE.clone())?
     assert text == "" && reduced.spaced_out == 2
 }
