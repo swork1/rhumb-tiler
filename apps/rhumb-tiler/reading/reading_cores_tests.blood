@@ -177,3 +177,22 @@ test "many small GeoJSON files are read the same on all cores" {
     }
 }
 
+test "multi-chunk GeoJSON with repeated attributes matches across cores with and without tile stats" {
+    let pad_buf = std.bytes.Bytes.new()
+    for _ in 0u64..40 { pad_buf.push_str("0123456789abcdef") }
+    let pad: str = pad_buf.into_str() ?? ""
+    let buf = std.bytes.Bytes.new()
+    // Exceed 2 MiB so GeoJSON reading spans multiple 1 MiB chunks and reuses worker slots.
+    for i in 0u64..3000 {
+        let kind: str = if i % 3 == 0 { "\"m\":\"text\"" } else { "\"m\":${i % 5}" }
+        buf.push_str("{\"type\":\"Feature\",\"properties\":{\"s\":\"v${i % 7}\",\"n\":${i % 11},\"b\":${if i % 2 == 0 { "true" } else { "false" }},$kind,\"pad\":\"$pad\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[${i % 170},${i % 80}]}}\n")
+    }
+    let text: str = buf.into_str() ?? ""
+    assert text.len() > 2_097_152
+    let ways: Vec<Vec<str>> = [[], ["--no-tile-stats"]]
+    let one: Vec<str> = provide { std.tasks.Tasks.Deterministic } { outcomes("/big.json", [text.clone()], ways)? }
+    let all: Vec<str> = provide { std.tasks.PoolTasks } { outcomes("/big.json", [text], ways)? }
+    assert one == all
+    for made in one { assert made.starts_with("made ") }
+}
+

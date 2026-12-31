@@ -31,7 +31,9 @@ pub const NO_LIMIT: u64 = std.u64.MAX
 pub fn StatLimits.usual() -> StatLimits { StatLimits { enabled: true, attributes: 1000, values: 100, sampled: 1000 } }
 
 /// How many different values of an attribute to remember.
-pub fn StatLimits.remembered(s: StatLimits) -> u64 { std.num.max(s.sampled, s.values) }
+pub fn StatLimits.remembered(s: StatLimits) -> u64 {
+    if !s.enabled { 0 } else { std.num.max(s.sampled, s.values) }
+}
 
 fn Rules.description(r: Rules, name: str) -> Option<str> {
     for d in r.descriptions { if d.name == name { return .Some(d.text.clone()) } }
