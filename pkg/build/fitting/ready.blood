@@ -52,7 +52,7 @@ priv fn ready(move tile: Tile, features: Features, compress: bool) -> Ready {
     let encoded: std.bytes.Bytes = tile.encode(features)
     let bytes: u64 = tile.drop_drawn()
     let packer = mvt.Packer.new()
-    let data: Vec<u8> = if compress { packer.pack(encoded.view_of()) } else { encoded.view_of().to_vec() }
+    let data: Vec<u8> = if compress { packer.pack(encoded.view_of()) } else { encoded.into_vec() }
     Ready { tile: move tile, data, bytes }
 }
 

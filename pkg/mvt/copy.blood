@@ -16,7 +16,9 @@ pub fn Layer.property_count(l: Layer, feature: u64) -> u64 {
 /// The key of a property, and where its value is in `property_values`.
 pub fn Layer.property(l: Layer, feature: u64, i: u64) -> (u64, Span) {
     let t: Tag = l.tags[l.features[feature].tags + i]
-    (t.key, Span { from: t.from, to: t.to })
+    let d: Distinct = l.distinct[t.value]
+    let from: u64 = d.from.to_u64()
+    (t.key.to_u64(), Span { from, to: from + d.size.to_u64() })
 }
 
 pub fn Layer.property_values(l: Layer) -> [u8] { l.values.view_of() }

@@ -319,15 +319,18 @@ priv fn ZoomTiles.draw_all(t: ZoomTiles, mut tile: Tile, placements: [Placement]
 priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placement], mut next: u64, features: Features, cap: u64, local_polygons: Drawings, local_lines: Drawings) {
     let first: Placement = placements[next]
     let place: u64 = first.layer.to_u64()
-    let layer = mvt.Layer.new(features.layers[place].name, 1u32 << t.grids.drawn)
+    let end: u64 = next + 1
+    while end < placements.len() && placements[end].layer == first.layer { end += 1 }
+    let arranges: bool = features.arranges()
+    let expected: u64 = if arranges { end - next } else { std.num.min(end - next, cap) }
+    let layer = mvt.Layer.with_capacity(features.layers[place].name, 1u32 << t.grids.drawn, expected)
     // Never a rank, so the first placement starts a feature.
     let rank: u64 = features.starts.len()
     let kind: mvt.GeometryType = .Point
     let capped: bool = false
     let combined: Vec<Combined> = []
-    let arranges: bool = features.arranges()
     let members: Vec<Member> = []
-    while next < placements.len() && placements[next].layer == first.layer {
+    while next < end {
         let p: Placement = placements[next]
         next += 1
         if p.rank.to_u64() != rank {
