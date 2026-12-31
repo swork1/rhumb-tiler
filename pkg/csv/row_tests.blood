@@ -35,3 +35,48 @@ test "a quote that stays open is a problem" {
 test "text that is not valid UTF-8 is a problem" {
     assert (try split(['a', ',', 0xff])) is .Err(.Encoding)
 }
+
+/// Formats the fields of `line` using a reused `Row` buffer, with quoted ones in brackets.
+fn shown_with(mut row: Row, line: str) -> str fails { Problem } {
+    let bytes: [u8] = std.bytes.of_str(line)
+    row.split(bytes)?
+    let out: Vec<str> = []
+    for i in 0..row.len() {
+        let text: str = row.text_in(bytes, i)
+        out.push(if row.is_quoted(i) { "[$text]" } else { text })
+    }
+    std.text.join(out, "|")
+}
+
+test "reusing one Row buffer across rows handles quotes, empties, spaces, and errors" {
+    let row = Row.new()
+    assert shown_with(mut row, "a,\"b,c\",d")? == "a|[b,c]|d"
+    assert shown_with(mut row, "\"a\"\"b\",\"\"\"c\"\"\",\"\"\"\"")? == "[a\"b]|[\"c\"]|[\"]"
+    assert shown_with(mut row, ",a,,\"\",")? == "|a||[]|"
+    assert shown_with(mut row, " a , b , \t\"c\"")? == " a |b |[c]"
+    assert shown_with(mut row, "a\"b\"c,plain")? == "[abc]|plain"
+    assert (try row.split(std.bytes.of_str("a,\"open"))) is .Err(.OpenQuote)
+    assert (try row.split(['a', ',', 0xff])) is .Err(.Encoding)
+    assert (try row.split(['"', 0xff, '"'])) is .Err(.Encoding)
+    // Buffer remains clean and reusable after errors and empty lines.
+    row.split([])?
+    assert row.len() == 0
+    assert shown_with(mut row, "x,y")? == "x|y"
+}
+
+test "Rows.next_into reuses one Row buffer across a multi-line input" {
+    let text: [u8] = std.bytes.of_str("a,\"b,c\"\r\n\n , \"d\"\"e\" \n")
+    let rows = Rows {}
+    let row = Row.new()
+    let got: Vec<str> = []
+    while rows.next_into(text, mut row)? is .Some(line) {
+        let parts: Vec<str> = []
+        for i in 0..row.len() {
+            let cell: str = row.text_in(line, i)
+            parts.push(if row.is_quoted(i) { "[$cell]" } else { cell })
+        }
+        got.push(std.text.join(parts, "|"))
+    }
+    assert rows.lines == 3
+    assert std.text.join(got, ";") == "a|[b,c]; |[d\"e ]"
+}
