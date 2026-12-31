@@ -51,11 +51,38 @@ priv fn Passes.slot_of(p: Passes, place: u64, mixed: u64) -> u64 {
 }
 
 priv fn Passes.grow(mut p: Passes) {
-    let old: Vec<Pass> = std.mem.replace(mut p.slots, Vec.filled(p.slots.len() * 2, Pass { place: 0, way: FREE }))
+    p.grow_to(p.slots.len() * 2)
+}
+
+priv fn Passes.grow_to(mut p: Passes, size: u64) {
+    let old: Vec<Pass> = std.mem.replace(mut p.slots, Vec.filled(size, Pass { place: 0, way: FREE }))
     for one in old {
         if one.way == FREE { continue }
         let i: u64 = p.slot_of(one.place, mix(one.place))
         p.slots[i] = one
+    }
+}
+
+/// Folds `other` into `p`, marking any place seen on conflicting ways as `DIFFERENT`.
+fn Passes.merge(mut p: Passes, move other: Passes) {
+    if other.used == 0 { return }
+    if p.slots.is_empty() {
+        p = move other
+        return
+    }
+    let need: u64 = p.used + other.used
+    if need > p.slots.len() / 8 * 7 { p.grow_to(need + need / 2 + 16) }
+    for one in other.slots {
+        if one.way == FREE { continue }
+        let i: u64 = p.slot_of(one.place, mix(one.place))
+        let known: u64 = p.slots[i].way
+        if known == FREE {
+            p.slots[i] = one
+            p.used += 1
+            if p.used > p.slots.len() / 8 * 7 { p.grow() }
+        } else if one.way == DIFFERENT || known != one.way {
+            p.slots[i].way = DIFFERENT
+        }
     }
 }
 

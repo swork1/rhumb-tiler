@@ -29,6 +29,13 @@ pub struct NodeSearch {
     forced: Vec<u64>,
 }
 
+/// One worker's second-round state, visiting lines against a shared `NodeSearch`.
+pub struct NodeVisit {
+    passes: Passes,
+    copies: std.Map<u64, u64>,
+    forced: Vec<u64>,
+}
+
 /// Stands for what is before the start of a line and after its end.
 const NOWHERE: u64 = 0x5851f42d4c957f2d
 
@@ -43,6 +50,72 @@ pub fn NodeSearch.count(mut s: NodeSearch, line: [geo.WorldPoint]) {
         let mixed: u64 = mix(place_of(p))
         if !s.once.add(mixed) && s.again.add(mixed) { s.repeated += 1 }
     }
+}
+
+/// Folds another first-round search into `s`. Both must have been created with the same `points`.
+pub fn NodeSearch.merge_counts(mut s: NodeSearch, move other: NodeSearch) {
+    s.repeated = Bits.merge_counts(mut s.once, mut s.again, other.once, other.again)
+}
+
+/// Releases first-round state once all counts have been merged.
+pub fn NodeSearch.finish_counts(mut s: NodeSearch) {
+    s.once = Bits.new(0)
+}
+
+/// Allocates the merged `Passes` table upfront for `s.repeated` places before merging multiple workers.
+pub fn NodeSearch.prepare_merge(mut s: NodeSearch) {
+    if s.repeated > 0 && s.passes.slots.is_empty() { s.passes = Passes.new(s.repeated) }
+}
+
+/// Starts a second-round worker against `s`'s merged counts, sized for `workers` equal shares.
+pub fn NodeSearch.worker(s: NodeSearch, workers: u64) -> NodeVisit {
+    let passes: Passes = if s.repeated == 0 {
+        Passes.none()
+    } else if workers > 1 {
+        Passes.new(s.repeated / workers)
+    } else {
+        Passes.new(s.repeated)
+    }
+    NodeVisit { passes, copies: std.Map.new(), forced: [] }
+}
+
+/// The second round for a single worker, reading `s`'s merged `again` bitset.
+pub fn NodeVisit.visit(mut w: NodeVisit, s: NodeSearch, line: [geo.WorldPoint], ring: bool) {
+    if line.len() == 0 || s.repeated == 0 { return }
+    let last: u64 = line.len() - 1
+    let before: u64 = if ring { mix(place_of(line[last])) } else { NOWHERE }
+    for i in 0..line.len() {
+        let mixed: u64 = mix(place_of(line[i]))
+        if s.again.has(mixed) {
+            let after: u64 = if i < last { mix(place_of(line[i + 1])) } else if ring { mix(place_of(line[0])) } else { NOWHERE }
+            w.pass(line[i], mixed, before.wrapping_add(after))
+        }
+        before = mixed
+    }
+}
+
+priv fn NodeVisit.pass(mut w: NodeVisit, at: geo.WorldPoint, mixed: u64, way: u64) {
+    let place: u64 = place_of(at)
+    if place != wrapped(at) { w.copies.insert(place, wrapped(at)) }
+    w.passes.add(place, mixed, way)
+}
+
+/// A place that is always a shared node, recorded on this worker.
+pub fn NodeVisit.force_point(mut w: NodeVisit, p: geo.WorldPoint) {
+    w.forced.push(wrapped(p))
+}
+
+/// Folds a second-round worker's results into `s`.
+pub fn NodeSearch.merge_visit(mut s: NodeSearch, move worker: NodeVisit) {
+    s.passes.merge(move worker.passes)
+    if s.copies.is_empty() {
+        s.copies = move worker.copies
+    } else if worker.copies.len() > 0 {
+        let keys: [u64] = worker.copies.keys_view()
+        let vals: [u64] = worker.copies.values_view()
+        for i in 0..keys.len() { s.copies.insert(keys[i], vals[i]) }
+    }
+    s.forced.append_move(move worker.forced)
 }
 
 /// The second round. Call it for every line and ring again, and then `finish`. A `ring` goes on from its last point to its

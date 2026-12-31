@@ -4,7 +4,7 @@ namespace build
 fn clustered(features: [geojson.InputFeature], clustering: Clustering) -> Tile {
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
     fs.style.clustering = clustering
-    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     for f in features { fs.add(f, "t") }
     fs.sort(.Geographic)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })

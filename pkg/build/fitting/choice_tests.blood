@@ -5,7 +5,7 @@ fn squeezed(inputs: [geojson.InputFeature], shrink: Shrink) -> Tile {
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
     for f in inputs { fs.add(f, "t") }
     fs.style.shrink = shrink
-    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     fs.sort(.Input)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     (provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false) })
@@ -67,7 +67,7 @@ fn fit_small_polygons(inputs: [geojson.InputFeature], shrink: Shrink, tiny_mode:
     for f in inputs { fs.add(f, "t") }
     fs.style.shrink = shrink
     fs.style.tiny_mode = tiny_mode
-    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     fs.sort(.Geographic)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
     let stored: u64 = tiles.polygons.raw.list.len()
@@ -101,7 +101,7 @@ fn fit_merged_with_cap(inputs: [geojson.InputFeature], raw_limit: u64) -> (u64, 
     for f in inputs { fs.add(f, "t") }
     fs.style.shrink = .MergeSmallest
     fs.style.tiny_mode = .Never
-    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     fs.sort(.Geographic)
     let grids: Grids = fs.grids_at(2, 2)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_on_with(mut fs, range, 2, grids, raw_limit) })
@@ -131,7 +131,7 @@ test "needs_no_choice uses drawn placements plus hollow lines instead of all loo
     for i in 0..30 { fs.add(square_at(10.0 + i.to_f64() * 0.2, 20.0, 0.01), "t") }
     fs.style.shrink = .DropSmallest
     fs.style.tiny_mode = .Always
-    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     fs.sort(.Geographic)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
     let next: u64 = 0
@@ -151,7 +151,7 @@ test "needs_no_choice uses drawn placements plus hollow lines instead of all loo
     lfs.add(back, "t")
     lfs.add(line(2, [(0.0, 0.0), (45.0, 0.0)]), "t")
     lfs.style.shrink = .DropInZoom
-    lfs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    provide { std.tasks.Tasks.Deterministic } { lfs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     lfs.sort(.Geographic)
     let ltiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut lfs, ONLY_0, 0) })
     let lnext: u64 = 0
@@ -170,7 +170,7 @@ test "non-merging choice reuses packed polygons without redrawing unchanged ones
     for i in 0..10 { fs.add(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5 + i.to_f64() * 0.05), "t") }
     fs.style.shrink = .DropSmallest
     fs.style.tiny_mode = .Always
-    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     fs.sort(.Geographic)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
     let next: u64 = 0
@@ -197,7 +197,7 @@ test "draw_ahead draws polygon tiles needing choice identically to draw_from" {
         fs.style.shrink = shrink
         fs.style.shares_borders = shares_borders
         fs.style.keeps_nodes = keeps_nodes
-        fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+        provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
         fs.sort(.Input)
         let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
         let ahead_tile: Tile = tiles.draw_ahead(0, fs, squeeze, ANY_ROOM)

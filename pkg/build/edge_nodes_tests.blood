@@ -16,7 +16,7 @@ fn points_in_east(features: [geojson.InputFeature]) -> u64 {
     fs.keep_nodes()
     for f in features { fs.add(f, "t") }
     fs.sort(.Input)
-    fs.simplify(Tolerance { below: .Some(9.0), last: .Some(9.0) })
+    provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(9.0), last: .Some(9.0) }) }
     let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 1, max: 1 }, 1) })
     while (provide { std.tasks.Tasks.Deterministic } { placed.next(fs) }) is .Some(tile) {
         if tile.id.x == EAST.x && tile.id.y == EAST.y { return tile.layers[0].drawn.points_of(0, 0).len() }
@@ -55,4 +55,50 @@ test "places are nodes only in their own tile" {
     assert !nodes.without(tile_key(EAST), [3, 5]).has(EAST, place)
     assert beside_edge(EAST, place)
     assert !beside_edge(EAST, geo.WorldPoint { x: place.x + 1, y: 7 })
+}
+
+test "parallel shared-node detection matches deterministic execution" {
+    let inputs: Vec<geojson.InputFeature> = []
+    let probes: Vec<geo.WorldPoint> = []
+    for row in 0..9u64 {
+        for col in 0..9u64 {
+            let x: f64 = col.to_f64() * 2.0
+            let y: f64 = row.to_f64() * 2.0
+            let poly = shape(row * 9 + col + 1, .Polygon, [(x, y), (x + 1.0, y + 0.1), (x + 2.0, y), (x + 2.0, y + 2.0), (x, y + 2.0), (x, y)])
+            inputs.push(poly)
+            for (lon, lat) in [(x, y), (x + 1.0, y + 0.1), (x + 2.0, y), (x + 2.0, y + 2.0), (x, y + 2.0)] {
+                probes.push(geo.Projection.Degrees.place(lon, lat))
+            }
+        }
+    }
+    for i in 0..20u64 {
+        let y: f64 = (i % 9).to_f64() * 2.0
+        inputs.push(shape(1000 + i, .LineString, [(0.0, y), (4.0, y), (8.0, y + 2.0), (16.0, y + 2.0)]))
+    }
+    let with_hole = shape(2000, .Polygon, [(0.0, 0.0), (6.0, 0.0), (6.0, 6.0), (0.0, 6.0), (0.0, 0.0)])
+    let hole = shape(2001, .Polygon, [(2.0, 2.0), (4.0, 2.0), (4.0, 4.0), (2.0, 4.0), (2.0, 2.0)])
+    with_hole.geometry.parts.append_move(move hole.geometry.parts)
+    with_hole.geometry.outers.push(false)
+    inputs.push(with_hole)
+    let one = Features.new(AttributeRules.new(), .Degrees, 4)
+    one.keep_nodes()
+    let many = Features.new(AttributeRules.new(), .Degrees, 4)
+    many.keep_nodes()
+    for f in inputs {
+        one.add(f, "t")
+        many.add(f, "t")
+    }
+    one.sort(.Geographic)
+    many.sort(.Geographic)
+    let tol = Tolerance { below: .Some(1.0), last: .Some(1.0) }
+    provide { std.tasks.Tasks.Deterministic } { one.simplify(tol) }
+    provide { std.tasks.PoolTasks } { many.simplify(tol) }
+    let hits: u64 = 0
+    for p in probes {
+        let a: bool = one.is_node(p)
+        let b: bool = many.is_node(p)
+        assert a == b
+        if a { hits += 1 }
+    }
+    assert hits > 0 && hits < probes.len()
 }

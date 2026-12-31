@@ -52,6 +52,23 @@ fn read_rings(packed: [u8], mut next: u64, unit: i64, mut out: Vec<repair.Ring>)
     }
 }
 
+/// Reads the next packed ring at `next` into `out` if it has at least `min_points`, otherwise skips it while advancing `last`.
+fn read_ring_points(packed: [u8], mut next: u64, unit: i64, mut last: geo.WorldPoint, min_points: u64, mut out: Vec<geo.WorldPoint>) -> bool {
+    next += 1
+    let count: u64 = mvt.read_varint(packed, mut next)
+    if count < min_points {
+        for _ in 0..count { read_position(packed, mut next, mut last) }
+        return false
+    }
+    out.clear()
+    out.reserve(count)
+    for _ in 0..count {
+        read_position(packed, mut next, mut last)
+        out.push(geo.WorldPoint { x: last.x * unit, y: last.y * unit })
+    }
+    true
+}
+
 /// What the tiles of one zoom draw of lines or polygons, in tile units.
 ///
 /// Each drawing is packed as: how many lines or rings it has, then those.

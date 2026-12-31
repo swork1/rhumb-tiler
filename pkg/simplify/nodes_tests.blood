@@ -88,3 +88,120 @@ test "a point that has to stay is a node" {
     assert ring_nodes_of([], [5]) == [5]
     assert ring_nodes_of([[1, 2, 3, 4]], [3]) == [3]
 }
+
+test "splitting lines, rings, antimeridian copies, and forced points across workers matches serial" {
+    let shifted = [geo.WorldPoint { x: at(n).x + geo.TILE_SPAN, y: at(n).y } for n in [1i64, 2, 3, 4, 5]]
+    let items: Vec<(Vec<geo.WorldPoint>, bool)> = [
+        ([at(1), at(2), at(3), at(4)], false),
+        ([at(4), at(3), at(2), at(1)], false),
+        ([at(1), at(2), at(5), at(6)], false),
+        ([at(6), at(7), at(8), at(5)], true),
+        ([at(5), at(8), at(3), at(1)], true),
+        ([shifted[0], shifted[1], shifted[2]], false),
+        ([shifted[3], shifted[1], shifted[0]], false),
+        ([shifted[2], shifted[4], shifted[3]], true),
+    ]
+    let forced: Vec<geo.WorldPoint> = [at(7), shifted[4]]
+    let points: u64 = 0
+    for (line, _) in items { points += line.len() }
+
+    let serial = NodeSearch.new(points)
+    for (line, _) in items { serial.count(line.view_of()) }
+    for (line, ring) in items { serial.visit(line.view_of(), ring) }
+    for p in forced { serial.force_point(p) }
+    let want = serial.finish()
+
+    let workers: u64 = 3
+    let counted: Vec<NodeSearch> = []
+    for w in 0..workers {
+        let part = NodeSearch.new(points)
+        for i in 0..items.len() {
+            if i % workers == w { part.count(items[i].0.view_of()) }
+        }
+        counted.push(move part)
+    }
+    let merged = NodeSearch.new(0)
+    let first: bool = true
+    for part in move counted {
+        if first {
+            merged = move part
+            first = false
+        } else {
+            merged.merge_counts(move part)
+        }
+    }
+    merged.finish_counts()
+
+    let visited: Vec<NodeVisit> = []
+    for w in 0..workers {
+        let part: NodeVisit = merged.worker(workers)
+        for i in 0..items.len() {
+            if i % workers == w { part.visit(merged, items[i].0.view_of(), items[i].1) }
+        }
+        for i in 0..forced.len() {
+            if i % workers == w { part.force_point(forced[i]) }
+        }
+        visited.push(move part)
+    }
+    for part in move visited { merged.merge_visit(move part) }
+    let got = merged.finish()
+
+    assert got.places == want.places
+    for n in 1i64..9 {
+        assert got.has(at(n)) == want.has(at(n))
+        let over = geo.WorldPoint { x: at(n).x + geo.TILE_SPAN, y: at(n).y }
+        assert got.has(over) == want.has(over)
+    }
+}
+
+test "merging empty and no-repeat worker searches stays empty" {
+    let a = NodeSearch.new(8)
+    let b = NodeSearch.new(8)
+    a.count([at(1), at(2)])
+    b.count([at(3), at(4)])
+    a.merge_counts(move b)
+    a.finish_counts()
+    let v0: NodeVisit = a.worker(2)
+    let v1: NodeVisit = a.worker(2)
+    v0.visit(a, [at(1), at(2)], false)
+    v1.visit(a, [at(3), at(4)], true)
+    v1.force_point(at(6))
+    a.merge_visit(move v0)
+    a.merge_visit(move v1)
+    let nodes = a.finish()
+    assert nodes.has(at(6)) && !nodes.has(at(1)) && !nodes.has(at(3))
+}
+
+test "prepare_merge and Passes.merge pre-growth preserve all meetings across many workers" {
+    let lines: Vec<Vec<geo.WorldPoint>> = []
+    for i in 0..80i64 {
+        let base: i64 = i * 4
+        lines.push([at(base), at(base + 1), at(base + 2)])
+        lines.push([at(base), at(base + 1), at(base + 3)])
+    }
+    let points: u64 = lines.len() * 3
+    let serial = NodeSearch.new(points)
+    for line in lines { serial.count(line.view_of()) }
+    for line in lines { serial.visit(line.view_of(), false) }
+    let want = serial.finish()
+
+    // Test both with prepare_merge() and without (exercising Passes.merge pre-growth).
+    for pre in [true, false] {
+        let workers: u64 = 4
+        let merged = NodeSearch.new(points)
+        for line in lines { merged.count(line.view_of()) }
+        merged.finish_counts()
+        let visited: Vec<NodeVisit> = []
+        for w in 0..workers {
+            let part: NodeVisit = merged.worker(workers)
+            let from: u64 = lines.len() * w / workers
+            let to: u64 = lines.len() * (w + 1) / workers
+            for i in from..to { part.visit(merged, lines[i].view_of(), false) }
+            visited.push(move part)
+        }
+        if pre { merged.prepare_merge() }
+        for part in move visited { merged.merge_visit(move part) }
+        let got = merged.finish()
+        assert got.places == want.places
+    }
+}
