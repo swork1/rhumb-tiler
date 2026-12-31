@@ -3,6 +3,13 @@ namespace rhumb_tiler
 
 /// How many parts the features of a piece are split into for each core.
 const GROUPS_FOR_EACH: u64 = 4
+/// Fewest features in a piece worth splitting across cores.
+const MIN_PARALLEL_FEATURES: u64 = 128
+
+/// Whether a piece with `found` features should fan out across `width` cores.
+fn should_parallelize_piece(found: u64, width: u64) -> bool {
+    width > 1 && found >= MIN_PARALLEL_FEATURES
+}
 
 /// What came of a part of the features.
 priv struct Group {
@@ -42,8 +49,15 @@ fn read_geojson(input: Input, path: str, mut features: build.Features) needs { s
 /// Reads the features that the stream found on all cores, and adds them in order. Returns false, with nothing done, if any
 /// is unusual.
 priv fn add_found(mut stream: geojson.Stream, layer: str, mut features: build.Features) -> bool needs { std.tasks.Tasks } {
-    let count: u64 = std.tasks.Tasks.width() * GROUPS_FOR_EACH
     let all: u64 = stream.found.len()
+    let width: u64 = std.tasks.Tasks.width()
+    if !should_parallelize_piece(all, width) {
+        let .Some(g) = read_group(stream, mvt.Span { from: 0, to: all }, layer, features) else { return false }
+        features.add_all(g.arrivals)
+        stream.settle(g.notes.view_of())
+        return true
+    }
+    let count: u64 = std.num.min(width * GROUPS_FOR_EACH, all)
     let parts: Vec<mvt.Span> = [mvt.Span { from: all * i / count, to: all * (i + 1) / count } for i in 0..count]
     let groups: Vec<Option<Group>> = read_groups(stream, parts.view_of(), layer, features)
     if groups.any({ g => g is .None }) { return false }
