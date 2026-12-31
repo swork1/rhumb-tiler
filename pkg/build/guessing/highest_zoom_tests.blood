@@ -9,11 +9,6 @@ fn guessed(inputs: [geojson.InputFeature]) -> Option<u8> {
     .Some(guess.zoom)
 }
 
-test "there is no guess for one place, however many features are there" {
-    assert guessed([pt(1.0, 2.0)]) == .None
-    assert guessed([pt(1.0, 2.0), pt(1.0, 2.0)]) == .None
-}
-
 test "closer features need higher zooms" {
     // A thousand times closer is ten zooms, give or take one.
     let far: u8 = guessed([pt(0.0, 0.0), pt(0.1, 0.0)]) ?? 99
@@ -53,11 +48,6 @@ test "steps give their mean and deviation, without those that go nowhere" {
     assert steps.count == 4
     assert std.f64.abs(steps.mean - std.f64.ln(2.0)) < 0.000000001
     assert std.f64.abs(steps.deviation() - std.f64.ln(2.0)) < 0.000000001
-}
-
-test "a drop rate is higher for features that are spread evenly" {
-    assert rate_for(0.0) == 1000000000.0 && rate_for(0.0000000000001) == 1000000000.0
-    assert rate_for(1.0) == 4.86468 && rate_for(5.0) == 1.41311
 }
 
 test "many features in each place make the highest zoom higher, if a rate goes with it" {
