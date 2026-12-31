@@ -60,47 +60,10 @@ priv fn layout_of(view: str) -> Layout {
 
 priv fn words_of(text: str) -> Vec<str> { [w.clone() for w in text.split_whitespace()] }
 
-/// A non-null SQLite value used in an image lookup key.
-@derive(Eq, Hash)
-priv enum KeyVal {
-    Int(i64),
-    Real(u64),
-    Text(Vec<u8>),
-    Blob(Vec<u8>),
-}
-
-/// A join key matching an `images` row or a `tiles_data` row.
-@derive(Eq, Hash)
-priv enum JoinKey {
-    Image(KeyVal, KeyVal),
-    Shallow(KeyVal),
-}
-
-priv fn key_val(value: bsqlite.OwnedVal) -> Option<KeyVal> {
-    match value {
-        .Null => .None,
-        .Int(n) => .Some(.Int(n)),
-        .Real(x) => if x != x { .None } else { .Some(.Real((if x == 0.0 { 0.0 } else { x }).to_bits())) },
-        .Text(bytes) => .Some(.Text(bytes.clone())),
-        .Blob(bytes) => .Some(.Blob(bytes.clone())),
-    }
-}
-
-priv fn image_key(zoom: bsqlite.OwnedVal, id: bsqlite.OwnedVal) -> Option<JoinKey> {
-    let z: KeyVal = key_val(zoom) ?? return .None
-    let t: KeyVal = key_val(id) ?? return .None
-    .Some(.Image(move z, move t))
-}
-
-priv fn shallow_key(id: bsqlite.OwnedVal) -> Option<JoinKey> {
-    let t: KeyVal = key_val(id) ?? return .None
-    .Some(.Shallow(move t))
-}
-
 /// Every tile row by zoom, then column, then from south to north, keeping its SQLite `rowid` when available.
 pub fn Reader.listed(mut r: Reader, zooms: Option<(u8, u8)>) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
     if zooms is .Some((minzoom, maxzoom)) && minzoom > maxzoom { return [] }
-    let keys: Option<std.Map<JoinKey, bool>> = r.valid_keys(zooms)?
+    let keys: Option<ValidKeys> = r.valid_keys(zooms)?
     // Sorted here, because bsqlite stops with an error when it has to sort a few hundred thousand rows.
     let found: Vec<Found> = if r.layout != .Shallow {
         r.scan_listed(true, keys, zooms) catch {
@@ -115,7 +78,7 @@ pub fn Reader.listed(mut r: Reader, zooms: Option<(u8, u8)>) -> Vec<Found> needs
 }
 
 /// Valid join keys from `images` or `tiles_data`, or nothing for a single `tiles` table.
-priv fn Reader.valid_keys(mut r: Reader, zooms: Option<(u8, u8)>) -> Option<std.Map<JoinKey, bool>> needs { std.sys.Fs } fails { bsqlite.Error } {
+priv fn Reader.valid_keys(mut r: Reader, zooms: Option<(u8, u8)>) -> Option<ValidKeys> needs { std.sys.Fs } fails { bsqlite.Error } {
     let sql: str = match r.layout {
         .Single => return .None,
         .Images if zooms is .Some(_) => "SELECT zoom_level, tile_id FROM images WHERE zoom_level BETWEEN ? AND ?",
@@ -125,15 +88,15 @@ priv fn Reader.valid_keys(mut r: Reader, zooms: Option<(u8, u8)>) -> Option<std.
     let rows = r.db.prepare(sql)?
     defer finish(move rows, mut r.db)
     if r.layout == .Images { bind_zooms(mut rows, zooms)? }
-    let keys: std.Map<JoinKey, bool> = std.Map.new()
+    let keys: ValidKeys = ValidKeys.new()
     while rows.step(mut r.db)? == .Row {
-        let key: Option<JoinKey> = if r.layout == .Images {
-            image_key(rows.column(0)?, rows.column(1)?)
+        if r.layout == .Images {
+            keys.add_image(rows.column(0)?, rows.column(1)?)
         } else {
-            shallow_key(rows.column(0)?)
+            keys.add_shallow(rows.column(0)?)
         }
-        if key is .Some(k) { let _ = keys.put(move k, true) }
     }
+    keys.finish()
     .Some(move keys)
 }
 
@@ -155,24 +118,22 @@ priv fn list_query(layout: Layout, with_rowid: bool, bounded: bool) -> str {
 }
 
 /// Scans the tile index table for coordinates, skipping rows missing from `keys`.
-priv fn Reader.scan_listed(mut r: Reader, with_rowid: bool, keys: Option<std.Map<JoinKey, bool>>, zooms: Option<(u8, u8)>) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
+priv fn Reader.scan_listed(mut r: Reader, with_rowid: bool, keys: Option<ValidKeys>, zooms: Option<(u8, u8)>) -> Vec<Found> needs { std.sys.Fs } fails { bsqlite.Error, Impossible } {
     let rows = r.db.prepare(list_query(r.layout, with_rowid, zooms is .Some(_)))?
     defer finish(move rows, mut r.db)
     bind_zooms(mut rows, zooms)?
     let base: u32 = if with_rowid { 1 } else { 0 }
     let found: Vec<Found> = []
+    let probe: std.bytes.Bytes = std.bytes.Bytes.new()
     while rows.step(mut r.db)? == .Row {
         let z_val = rows.column(base)?
         if keys is .Some(valid) {
-            let key: Option<JoinKey> = match r.layout {
-                .Images => image_key(z_val, rows.column(base + 3)?),
-                .Shallow => shallow_key(rows.column(base + 3)?),
-                .Single => .None,
+            let ok: bool = match r.layout {
+                .Images => valid.contains_image(mut probe, z_val, rows.column(base + 3)?),
+                .Shallow => valid.contains_shallow(mut probe, rows.column(base + 3)?),
+                .Single => false,
             }
-            match key {
-                .Some(k) if valid.contains(k) => {}
-                _ => continue,
-            }
+            if !ok { continue }
         }
         let place: Place = place_of(whole(z_val), whole(rows.column(base + 1)?), whole(rows.column(base + 2)?))?
         let rowid: Option<i64> = if with_rowid { rowid_of(rows.column(0)?) } else { .None }
