@@ -156,15 +156,18 @@ priv fn write_zooms(o: Options, move features: build.Features, range: build.Zoom
     let progress: Progress = o.progress
     if o.quiet && progress.shape == .Line { progress.shape = .Hidden }
     let count: u64 = 0
+    let prev_reduced: Option<build.Reduced> = .None
     while z <= all.max {
         if features.is_too_wide_at(z, all.max) {
             fail command.Stop { status: command.TOO_BIG, message: "zoom $z: a feature is too wide for a tile to hold all of it. Choose a lower highest zoom or less detail, or cut features to their tiles by leaving out -pc and -pD." }
         }
-        let tiles = build.place_features(mut features, all, z)
+        let cache_alone: bool = build.may_exceed_limits(o.limits(), features, z, prev_reduced)
+        let tiles = build.place_features_with(mut features, all, z, cache_alone)
         let fit = build.ZoomFit.new(o.limits(), all, z)
         write_zoom(mut fit, mut tiles, mut features, o, mut progress, mut count, mut w)?
         all = fit.range
         shown = all
+        prev_reduced = .Some(fit.reduced.clone())
         zooms.push(.Some(LeftOut { thinned_out: tiles.thinned_out + fit.reduced.thinned_out, tiny_polygons: tiles.tiny_polygons, reduced: fit.reduced.clone() }))
         if z == all.max {
             tiles.count_past_end(mut features)

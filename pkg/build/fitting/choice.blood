@@ -83,8 +83,8 @@ priv struct Chooser {
     joined: u64 = 0,
     taken: Vec<Taken> = [],
     fates: Vec<Fate> = [],
-    /// What may have to be drawn again.
-    parts: Vec<Part> = [],
+    /// Compact plans for polygons that may have to be drawn again.
+    plans: Vec<PolygonPlan> = [],
     ahead: RawAhead = RawAhead {},
     lines: Vec<MergedLines> = [],
     tiny: Tiny = NO_TINY,
@@ -170,6 +170,7 @@ priv fn ZoomTiles.go_through(t: ZoomTiles, tile: u64, placements: Vec<Placement>
             t.keep(mut c, candidate, features)
         }
     }
+    c.ahead.parts = []
     c
 }
 
@@ -270,11 +271,20 @@ priv fn Chooser.keep_polygon(mut c: Chooser, candidate: Candidate, polygons: Pol
         c.note_kept(candidate)
         return
     }
+    if !polygons.reduces && candidate.drawn {
+        if !c.take(candidate) { return }
+        let simplify: bool = polygons.simplifies()
+        c.plans.push(PolygonPlan { rank: candidate.rank, layer: candidate.layer, merged: false, merged_ranks: [], reduced: false, simplify, waits: simplify && features.style.keeps_nodes, rings: .None })
+        c.note_kept(candidate)
+        return
+    }
     let part: Part = c.ahead.take(candidate.rank) ?? polygons.raw_part(c.tile, candidate, features)
+    let raw_len: u64 = part.rings.len()
     if polygons.reduces { part.reduce(polygons.tiny_side(features), mut c.tiny) }
     if part.rings.len() == 0 || too_small(part.rings.view_of(), polygons.z, polygons.detail) { return }
     if !c.take(candidate) { return }
-    c.parts.push(part)
+    let kept: Option<Vec<repair.Ring>> = if part.reduced || part.rings.len() != raw_len { .Some(std.mem.take(mut part.rings)) } else { .None }
+    c.plans.push(PolygonPlan { rank: part.rank, layer: part.layer, merged: false, merged_ranks: [], reduced: part.reduced, simplify: part.simplify, waits: part.waits, rings: move kept })
     c.note_kept(candidate)
 }
 
@@ -293,10 +303,14 @@ priv fn Chooser.let_go(mut c: Chooser, candidate: Candidate, into: u32, polygons
     if c.shrink == .MergeSmallest { c.merged_area += candidate.score.to_f64() }
     if !c.shrink.merges() { return }
     if candidate.kind == .Polygon {
+        let i: u64 = c.plans.view_of().partition_point(|p: PolygonPlan| -> bool { p.rank < into })
+        c.plans[i].merged = true
+        if !polygons.reduces && candidate.drawn {
+            c.plans[i].merged_ranks.push(candidate.rank)
+            return
+        }
         let part: Part = c.ahead.take(candidate.rank) ?? polygons.raw_part(c.tile, candidate, features)
-        let i: u64 = c.parts.view_of().partition_point(|p: Part| -> bool { p.rank < into })
-        c.parts[i].merged = true
-        if !too_small(part.rings.view_of(), polygons.z, polygons.detail) { c.parts[i].rings.append_move(part.rings) }
+        if !too_small(part.rings.view_of(), polygons.z, polygons.detail) { c.plans[i].merged_ranks.push(candidate.rank) }
     } else if candidate.kind == .Point {
         c.fates.push(Fate { rank: candidate.rank, into })
     } else {
@@ -329,26 +343,11 @@ priv fn ZoomTiles.place_in_cluster(t: ZoomTiles, clusters: Vec<Cluster>, p: Plac
 /// Draws the polygons that others are merged into, tiny ones, and those that shared a node with one that
 /// goes. The rest can stay as they were.
 priv fn Chooser.redraw_polygons(mut c: Chooser, polygons: Polygons, features: Features, mut out: Vec<(Placement, u32)>) -> Drawings needs { std.tasks.Tasks } {
-    let packed: Drawings = Drawings.new()
+    let plans: Vec<PolygonPlan> = std.mem.take(mut c.plans)
     if features.style.shares_borders {
-        let drawn: Vec<Option<Placement>> = polygons.drawn_together(mut c.parts, features, mut packed, polygons.packed.end())
-        for d in drawn { if d is .Some(p) { out.push((p, p.rank)) } }
-        return packed
+        return redraw_shared_border_plans(move plans, c.tile, polygons, features, mut out)
     }
-    // Where polygons that go crossed the edges of the tile, there are no nodes any more.
-    let left: EdgeNodes = polygons.edges.without(c.tile, c.absent)
-    let changed: Vec<Part> = []
-    for part in mut c.parts {
-        if !part.reduced && !part.merged && !(part.waits && part.loses_node(polygons.edges, left)) {
-            c.fates.push(Fate { rank: part.rank, into: part.rank })
-        } else {
-            changed.push(part.taken())
-        }
-    }
-    let drawn: Vec<Placement> = []
-    polygons.draw_into(changed, left, features, mut packed, mut drawn)
-    for p in drawn { out.push((p, p.rank)) }
-    packed
+    redraw_standard_plans(move plans, c.tile, c.absent, polygons, features, mut c.fates, mut out)
 }
 
 /// Draws the lines that others are merged into. If nothing is left of those once they are simplified, they do

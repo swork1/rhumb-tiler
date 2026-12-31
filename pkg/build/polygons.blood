@@ -206,13 +206,18 @@ fn Polygons.tiny_side(p: Polygons, features: Features) -> f64 { unit_at(p.z, p.d
 
 /// What `tile` holds of a polygon before tiny rings are reduced. It may have no rings.
 fn Polygons.raw_part(p: Polygons, tile: u64, polygon: Candidate, features: Features) -> Part {
-    let rings: Vec<repair.Ring> = p.raw.find(tile, polygon.rank)
-    if rings.len() == 0 {
-        let cuts: Vec<repair.Cut> = features.polygon_cuts(features.head(features.at(polygon.rank)), p.z, false)
-        for c in mut cuts { if tile_key(c.tile) == tile { rings = std.mem.take(mut c.rings) } }
-    }
+    let rings: Vec<repair.Ring> = p.raw_rings(tile, polygon.rank, features)
     let simplify: bool = p.simplifies()
     Part { tile: tile_id(p.z, tile), rank: polygon.rank, layer: polygon.layer, rings, simplify, waits: simplify && features.style.keeps_nodes, reduced: false, merged: false }
+}
+
+/// The raw rings that `tile` holds of the polygon at `rank`, from `p.raw` or re-cut on demand.
+fn Polygons.raw_rings(p: Polygons, tile: u64, rank: u32, features: Features) -> Vec<repair.Ring> {
+    let rings: Vec<repair.Ring> = p.raw.find(tile, rank)
+    if rings.len() > 0 { return rings }
+    let cuts: Vec<repair.Cut> = features.polygon_cuts(features.head(features.at(rank)), p.z, false)
+    for c in mut cuts { if tile_key(c.tile) == tile { return std.mem.take(mut c.rings) } }
+    []
 }
 
 /// Replaces the tiny rings of a part with squares, or with nothing until there are enough of them.
