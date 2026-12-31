@@ -23,10 +23,10 @@ struct Worker {
 const TILES_FOR_EACH: u64 = 32
 
 /// As they are stored, per core. Their text can be 20 times as long.
-const BYTES_FOR_EACH: u64 = 32_768
+const BYTES_FOR_EACH: u64 = 131_072
 
 /// Smallest batch of stored tile bytes across all workers.
-const LEAST_BYTES: u64 = 65_536
+const LEAST_BYTES: u64 = 262_144
 
 /// With one core, one tile is done at a time.
 pub fn Crew.new(o: Options) -> Crew needs { std.tasks.Tasks } {

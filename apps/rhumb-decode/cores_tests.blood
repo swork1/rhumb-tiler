@@ -143,8 +143,8 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
 }
 
 test "single-tile flushes use the main printer and keep worker caps within tightened limits" {
-    assert BYTES_FOR_EACH == 32_768
-    assert LEAST_BYTES == 65_536
+    assert BYTES_FOR_EACH == 131_072
+    assert LEAST_BYTES == 262_144
     assert KEEP_WORKER_TEXT == 1_048_576
 
     provide { std.tasks.PoolTasks, std.sys.Stdio.Capture } {
