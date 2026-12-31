@@ -172,7 +172,7 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
         // A command can leave nothing of the tile.
         let nothing: bool = features.runs_commands() && encoded.is_empty()
         let too_many: bool = over && !nothing
-        if !made && !too_many && !nothing { data = f.packed(encoded) }
+        if !made && !too_many && !nothing { data = f.packed(move encoded) }
         let size: u64 = tally.estimate(data.len())
         if !nothing && (too_many || tally.is_too_large(size)) {
             let raised: Option<f64> = if features.style.raises_gamma { raised_gamma(std.num.max(features.style.gamma, squeeze.gamma)) } else { .None }
@@ -214,7 +214,7 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
 }
 
 /// The bytes of a tile, compressed if the limits say so.
-fn ZoomFit.packed(mut f: ZoomFit, encoded: std.bytes.Bytes) -> Vec<u8> { if f.limits.compress { f.packer.pack(encoded.view_of()) } else { encoded.view_of().to_vec() } }
+fn ZoomFit.packed(mut f: ZoomFit, move encoded: std.bytes.Bytes) -> Vec<u8> { if f.limits.compress { f.packer.pack(encoded.view_of()) } else { encoded.into_vec() } }
 
 /// Counts what a finished tile did with its features, even if it draws none.
 fn ZoomFit.count(mut f: ZoomFit, tile: Tile, tiles: ZoomTiles, mut features: Features) {

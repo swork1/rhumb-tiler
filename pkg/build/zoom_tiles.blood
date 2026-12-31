@@ -29,10 +29,19 @@ pub struct ZoomTiles {
 
 /// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles needs { std.tasks.Tasks } {
+    place_features_with(mut features, range, z, true)
+}
+
+/// The same, gating single-tile polygon raw caching on `cache_alone`.
+pub fn place_features_with(mut features: Features, range: ZoomRange, z: u8, cache_alone: bool) -> ZoomTiles needs { std.tasks.Tasks } {
     let grids: Grids = features.grids_at(z, range.max)
     features.forget_input_order()
     features.forget_unused(range, z)
-    if features.commands.before is .Some(_) { cut_features(features, z, grids) } else { place_on(mut features, range, z, grids) }
+    if features.commands.before is .Some(_) {
+        cut_features(features, z, grids)
+    } else {
+        place_on_with(mut features, range, z, grids, if cache_alone { RAW_ALONE_LIMIT } else { 0 })
+    }
 }
 
 /// Releases `keys` and `lowest` once no remaining zoom thins features and no option reads them.
@@ -80,7 +89,7 @@ fn place_on_with(mut features: Features, range: ZoomRange, z: u8, grids: Grids, 
     let polygons = Polygons.new(z, grids, tolerance, reduces)
     polygons.stairs = stairs
     polygons.raw_limit = raw_limit
-    polygons.caches_alone = looks.wanted && (features.shrink_at(z).merges() || features.style.shares_borders)
+    polygons.caches_alone = raw_limit > 0 && looks.wanted && (features.shrink_at(z).merges() || features.style.shares_borders)
     if reduces && looks.wanted && features.polygon_points > 0 { polygons.reduced = Vec.filled((count + 63) / 64, 0) }
     let filtered: Filtered = features.filter_at(z)
     // If more points stay than the drop rate allows, each tile chooses them later.
@@ -310,15 +319,18 @@ priv fn ZoomTiles.draw_all(t: ZoomTiles, mut tile: Tile, placements: [Placement]
 priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placement], mut next: u64, features: Features, cap: u64, local_polygons: Drawings, local_lines: Drawings) {
     let first: Placement = placements[next]
     let place: u64 = first.layer.to_u64()
-    let layer = mvt.Layer.new(features.layers[place].name, 1u32 << t.grids.drawn)
+    let end: u64 = next + 1
+    while end < placements.len() && placements[end].layer == first.layer { end += 1 }
+    let arranges: bool = features.arranges()
+    let expected: u64 = if arranges { end - next } else { std.num.min(end - next, cap) }
+    let layer = mvt.Layer.with_capacity(features.layers[place].name, 1u32 << t.grids.drawn, expected)
     // Never a rank, so the first placement starts a feature.
     let rank: u64 = features.starts.len()
     let kind: mvt.GeometryType = .Point
     let capped: bool = false
     let combined: Vec<Combined> = []
-    let arranges: bool = features.arranges()
     let members: Vec<Member> = []
-    while next < placements.len() && placements[next].layer == first.layer {
+    while next < end {
         let p: Placement = placements[next]
         next += 1
         if p.rank.to_u64() != rank {

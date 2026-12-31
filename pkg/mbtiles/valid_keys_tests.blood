@@ -1,0 +1,96 @@
+namespace mbtiles
+
+fn text_val(s: str) -> bsqlite.OwnedVal {
+    bsqlite.OwnedVal.Text(std.bytes.of_str(s))
+}
+
+fn blob_val(s: str) -> bsqlite.OwnedVal {
+    bsqlite.OwnedVal.Blob(std.bytes.of_str(s))
+}
+
+test "ValidKeys separates Int, Real, Text, and Blob types" {
+    let keys: ValidKeys = ValidKeys.new()
+    keys.add_shallow(bsqlite.OwnedVal.Int(42))
+    keys.add_shallow(text_val("42"))
+    keys.finish()
+
+    let probe: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert keys.contains_shallow(mut probe, bsqlite.OwnedVal.Int(42))
+    assert keys.contains_shallow(mut probe, text_val("42"))
+    assert !keys.contains_shallow(mut probe, bsqlite.OwnedVal.Real(42.0))
+    assert !keys.contains_shallow(mut probe, blob_val("42"))
+
+    let typed: ValidKeys = ValidKeys.new()
+    typed.add_shallow(bsqlite.OwnedVal.Real(42.0))
+    typed.add_shallow(blob_val("42"))
+    typed.finish()
+
+    assert typed.contains_shallow(mut probe, bsqlite.OwnedVal.Real(42.0))
+    assert typed.contains_shallow(mut probe, blob_val("42"))
+    assert !typed.contains_shallow(mut probe, bsqlite.OwnedVal.Int(42))
+    assert !typed.contains_shallow(mut probe, text_val("42"))
+}
+
+test "ValidKeys normalizes -0.0 to 0.0 and rejects NaN and Null" {
+    let nan: f64 = 0.0 / 0.0
+    let neg_zero: f64 = -0.0
+
+    let keys: ValidKeys = ValidKeys.new()
+    keys.add_shallow(bsqlite.OwnedVal.Real(neg_zero))
+    keys.add_shallow(bsqlite.OwnedVal.Real(nan))
+    keys.add_shallow(bsqlite.OwnedVal.Null)
+    keys.add_image(bsqlite.OwnedVal.Int(0), bsqlite.OwnedVal.Null)
+    keys.add_image(bsqlite.OwnedVal.Int(0), bsqlite.OwnedVal.Real(nan))
+    keys.add_image(bsqlite.OwnedVal.Null, text_val("z"))
+    keys.finish()
+
+    assert keys.spans.len() == 1
+    let probe: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert keys.contains_shallow(mut probe, bsqlite.OwnedVal.Real(0.0))
+    assert keys.contains_shallow(mut probe, bsqlite.OwnedVal.Real(neg_zero))
+    assert !keys.contains_shallow(mut probe, bsqlite.OwnedVal.Real(nan))
+    assert !keys.contains_shallow(mut probe, bsqlite.OwnedVal.Null)
+    assert !keys.contains_image(mut probe, bsqlite.OwnedVal.Int(0), bsqlite.OwnedVal.Null)
+    assert !keys.contains_image(mut probe, bsqlite.OwnedVal.Int(0), bsqlite.OwnedVal.Real(nan))
+
+    let pos: ValidKeys = ValidKeys.new()
+    pos.add_shallow(bsqlite.OwnedVal.Real(0.0))
+    pos.finish()
+    assert pos.contains_shallow(mut probe, bsqlite.OwnedVal.Real(neg_zero))
+}
+
+test "ValidKeys looks up Images and Shallow keys across values and boundaries" {
+    let images: ValidKeys = ValidKeys.new()
+    images.add_image(bsqlite.OwnedVal.Int(14), text_val("tile-b"))
+    images.add_image(bsqlite.OwnedVal.Int(-1), blob_val(""))
+    images.add_image(bsqlite.OwnedVal.Int(0), text_val("tile-a"))
+    images.add_image(bsqlite.OwnedVal.Int(0), text_val("tile-a"))
+    images.add_image(text_val("ab"), text_val("c"))
+    images.finish()
+
+    let probe: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert images.contains_image(mut probe, bsqlite.OwnedVal.Int(0), text_val("tile-a"))
+    assert images.contains_image(mut probe, bsqlite.OwnedVal.Int(14), text_val("tile-b"))
+    assert images.contains_image(mut probe, bsqlite.OwnedVal.Int(-1), blob_val(""))
+    assert images.contains_image(mut probe, text_val("ab"), text_val("c"))
+    assert !images.contains_image(mut probe, text_val("a"), text_val("bc"))
+    assert !images.contains_image(mut probe, bsqlite.OwnedVal.Int(1), text_val("tile-a"))
+    assert !images.contains_image(mut probe, bsqlite.OwnedVal.Int(-1), text_val(""))
+
+    let shallow: ValidKeys = ValidKeys.new()
+    shallow.add_shallow(bsqlite.OwnedVal.Int(std.i64.MIN))
+    shallow.add_shallow(bsqlite.OwnedVal.Int(99))
+    shallow.add_shallow(text_val(""))
+    shallow.finish()
+
+    assert shallow.contains_shallow(mut probe, bsqlite.OwnedVal.Int(std.i64.MIN))
+    assert shallow.contains_shallow(mut probe, bsqlite.OwnedVal.Int(99))
+    assert shallow.contains_shallow(mut probe, text_val(""))
+    assert !shallow.contains_shallow(mut probe, bsqlite.OwnedVal.Int(0))
+    assert !shallow.contains_shallow(mut probe, blob_val(""))
+
+    let empty: ValidKeys = ValidKeys.new()
+    empty.finish()
+    assert !empty.contains_shallow(mut probe, bsqlite.OwnedVal.Int(0))
+    assert !empty.contains_image(mut probe, bsqlite.OwnedVal.Int(0), text_val("a"))
+}

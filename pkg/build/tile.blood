@@ -100,7 +100,9 @@ fn Tile.drop_drawn(mut t: Tile) -> u64 {
 
 /// Encodes the tile, without layers that merging left empty. `features` are those it was made from.
 pub fn Tile.encode(t: Tile, features: Features) -> std.bytes.Bytes {
-    let out = std.bytes.Bytes.new()
+    let bytes: u64 = 0
+    for l in t.layers { if l.drawn.len() > 0 { bytes += l.drawn.byte_count() } }
+    let out = std.bytes.Bytes.with_capacity(bytes / 2)
     for l in t.layers { if l.drawn.len() > 0 { mvt.push_layer(mut out, l.drawn, features.layers[l.place].names.view_of()) } }
     out
 }

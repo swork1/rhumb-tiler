@@ -18,12 +18,11 @@ struct Feature {
     parts: u64,
 }
 
-/// One property: which key, and where its encoded value is in the layer's `values`.
+/// One property: which key, and which value in the layer's `distinct`.
 @derive(Copy)
 struct Tag {
-    key: u64,
-    from: u64,
-    to: u64,
+    key: u32,
+    value: u32,
 }
 
 /// Where the points of one part are in the layer's `points`. Points of a MultiPoint share one part;
