@@ -109,3 +109,27 @@ test "a table or column that is not there stops" {
         assert status == command.BAD_DATABASE
     }
 }
+
+test "text and numeric keys with the same text do not share cached answers" {
+    let int_only: [str] = ["CREATE TABLE t (key, v)", "INSERT INTO t VALUES (1, 'int_row')"]
+    assert answers(int_only, ["-x", "key"], [.String("1"), .Int(1)])? == ["7 k=1", "7 k=1 v=int_row"]
+    assert answers(int_only, ["-x", "key", "-i"], [.String("1"), .Int(1)])? == ["7 k=1 v=int_row"]
+    assert answers(int_only, ["-x", "key"], [.Int(1), .String("1")])? == ["7 k=1 v=int_row", "7 k=1"]
+    assert answers(int_only, ["-x", "key", "-i"], [.Int(1), .String("1")])? == ["7 k=1 v=int_row"]
+
+    let real_only: [str] = ["CREATE TABLE t (key, v)", "INSERT INTO t VALUES (1.5, 'real_row')"]
+    assert answers(real_only, ["-x", "key"], [.String("1.5"), .Double(1.5), .Float(1.5)])? == [
+        "7 k=1.5",
+        "7 k=1.5 v=real_row",
+        "7 k=1.5 v=real_row",
+    ]
+    assert answers(real_only, ["-x", "key", "-i"], [.String("1.5"), .Double(1.5)])? == ["7 k=1.5 v=real_row"]
+
+    let view: [str] = ["CREATE TABLE u (key, v)", "INSERT INTO u VALUES (1, 'int_row')", "CREATE VIEW t AS SELECT * FROM u"]
+    assert answers(view, ["-x", "key"], [.String("1"), .Int(1)])? == ["7 k=1", "7 k=1 v=int_row"]
+    assert answers(view, ["-x", "key", "-i"], [.String("1"), .Int(1)])? == ["7 k=1 v=int_row"]
+
+    let both: [str] = ["CREATE TABLE t (key, v)", "INSERT INTO t VALUES ('1', 'text_row'), (1, 'int_row')"]
+    assert answers(both, ["-x", "key"], [.String("1"), .Int(1)])? == ["7 k=1 v=text_row", "7 k=1 v=int_row"]
+    assert answers(both, ["-x", "key"], [.Int(1), .String("1")])? == ["7 k=1 v=int_row", "7 k=1 v=text_row"]
+}
