@@ -127,6 +127,21 @@ pub fn local(p: WorldPoint, t: TileId, detail: u8) -> TilePoint {
     }
 }
 
+/// Whether `p`'s position inside tile `t`, which is `2^detail` units across, fits in signed 32-bit
+/// tile units without wrapping.
+@inline
+pub fn local_fits(p: WorldPoint, t: TileId, detail: u8) -> bool {
+    let shift: u8 = 32 - t.z - detail
+    let span: i64 = TILE_SPAN >> t.z.to_i64()
+    let ox: i64 = t.x.to_i64() * span
+    let oy: i64 = t.y.to_i64() * span
+    let x: i64 = round_local(p.x - ox, shift)
+    let y: i64 = round_local(p.y - oy, shift)
+    let min: i64 = std.i32.MIN.to_i64()
+    let max: i64 = std.i32.MAX.to_i64()
+    x >= min && x <= max && y >= min && y <= max
+}
+
 /// Rounds a tile-local position in world units to tile units at zoom `z`, with exact halves away
 /// from zero.
 @inline

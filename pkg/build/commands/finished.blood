@@ -12,7 +12,7 @@ priv struct ReturnedLayer {
 fn Features.finish(mut fs: Features, tile: Tile, detail: u8) -> std.bytes.Bytes needs { Shell } fails { BadCommand } {
     let .Some(command) = fs.commands.after else { return tile.encode(fs) }
     let layers: Vec<ReturnedLayer> = []
-    for f in features_from(command, tile.id, tile.text(fs, detail))?.features { fs.draw_returned(mut layers, f, tile.id, detail) }
+    for f in features_from(command, tile.id, tile.text(fs, detail))?.features { fs.draw_returned(mut layers, f, tile.id, detail, command)? }
     layers.sort_by { (a: ReturnedLayer, b: ReturnedLayer) -> std.Ordering => summary.compare_str(a.drawn.name, b.drawn.name) }
     let out = std.bytes.Bytes.new()
     for l in layers { mvt.push_layer(mut out, l.drawn, fs.returned[l.place].names.view_of()) }
@@ -45,8 +45,16 @@ priv fn Tile.text(t: Tile, fs: Features, detail: u8) -> std.bytes.Bytes {
 }
 
 /// Draws a feature that the command gave back, unless nothing of it shows, and counts it in the statistics.
-priv fn Features.draw_returned(mut fs: Features, mut layers: Vec<ReturnedLayer>, f: geojson.InputFeature, tile: geo.TileId, detail: u8) {
-    let parts: Vec<Vec<geo.TilePoint>> = drawn_parts([[fs.projection.place(p.lon, p.lat) for p in part] for part in f.geometry.parts], f.geometry, tile, detail)
+priv fn Features.draw_returned(mut fs: Features, mut layers: Vec<ReturnedLayer>, f: geojson.InputFeature, tile: geo.TileId, detail: u8, command: str) fails { BadCommand } {
+    let world: Vec<Vec<geo.WorldPoint>> = [[fs.projection.place(p.lon, p.lat) for p in part] for part in f.geometry.parts]
+    for part in world {
+        for p in part {
+            if !geo.local_fits(p, tile, detail) {
+                fail BadCommand { tile, command: command.clone(), problem: "a feature reaches too far from the tile to fit in 32-bit tile coordinates" }
+            }
+        }
+    }
+    let parts: Vec<Vec<geo.TilePoint>> = drawn_parts(world, f.geometry, tile, detail)
     if parts.len() == 0 { return }
     let place: u64 = fs.returned_layer(f.settings.layer ?? NO_LAYER)
     let i: u64 = 0
