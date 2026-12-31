@@ -65,7 +65,7 @@ fn ZoomFit.fit_last(mut f: ZoomFit, id: geo.TileId, mut tiles: ZoomTiles, mut fe
         return .Failed
     }
     if !features.runs_commands() { encoded = tile.encode(features) }
-    let data: Vec<u8> = f.packed(encoded)
+    let data: Vec<u8> = f.packed(move encoded)
     let size: u64 = tile.tally.estimate(data.len())
     if tile.tally.is_too_large(size) {
         f.note_too_big(TooBig { id, size, limit: 0, bytes: true })

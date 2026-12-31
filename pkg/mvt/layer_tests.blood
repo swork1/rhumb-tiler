@@ -61,3 +61,89 @@ test "layer matches Tippecanoe for integer value ordering" {
     push_layer(mut got, layer, names)
     assert same_hex(got, "1a6878020a04696e74732880201a01611a01621a01631a01641a01651a01661a01671a01682202207f22032080012203208002220420808001220320ac02220320c801220320ff01220320ff7f121b18011210000001010205030604020504060307072205099a12e62d")
 }
+
+test "repeated property values are deduplicated in byte_count and encode identically" {
+    let repeated = value(.String("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"))
+    let bare = Layer.new("dup", 4096)
+    let with_props = Layer.new("dup", 4096)
+    for i in 0..200 {
+        let p = point(i.to_i32(), i.to_i32())
+        bare.start_feature(.None, .Point)
+        bare.start_part()
+        bare.add_point(p)
+        with_props.start_feature(.None, .Point)
+        with_props.add_property(0, repeated.view_of())
+        with_props.start_part()
+        with_props.add_point(p)
+    }
+    let prop_bytes: u64 = with_props.byte_count() - bare.byte_count()
+    assert prop_bytes < 4000
+
+    let small = Layer.new("d", 4096)
+    let v_a = value(.String("a"))
+    let v_b = value(.String("b"))
+    for v in [v_b.view_of(), v_a.view_of(), v_b.view_of()] {
+        small.start_feature(.None, .Point)
+        small.add_property(0, v)
+        small.start_part()
+        small.add_point(point(1, 2))
+    }
+    let got = std.bytes.Bytes.new()
+    push_layer(mut got, small, ["k"])
+    assert same_hex(got, "1a3c78020a01642880201a016b22030a016122030a0162120b1801120200012203090204120b1801120200002203090204120b1801120200012203090204")
+}
+
+test "value table handles short values, shared prefixes, hash growth, and property round-trips" {
+    let layer = Layer.new("mix", 4096)
+    let samples: Vec<std.bytes.Bytes> = [
+        value(.String("")),
+        value(.String("x")),
+        value(.String("123456")),
+        value(.Bool(false)),
+        value(.Bool(true)),
+        value(.Int(0)),
+        value(.String("shared_prefix_0001_alpha")),
+        value(.String("shared_prefix_0001_beta")),
+        value(.String("shared_prefix_0001_gamma")),
+        value(.String("shared_prefix_0001_alpha")),
+        value(.String("x")),
+    ]
+    for i in 0..100 {
+        samples.push(value(.String("shared_prefix_grow_$i")))
+    }
+    // Repeat earlier values after hash-table growth.
+    samples.push(value(.String("shared_prefix_0001_beta")))
+    samples.push(value(.String("shared_prefix_grow_0")))
+    samples.push(value(.String("shared_prefix_grow_99")))
+
+    layer.start_feature(.None, .Point)
+    for i in 0..samples.len() {
+        layer.add_property(i % 4, samples[i].view_of())
+    }
+    layer.start_part()
+    layer.add_point(point(10, 20))
+
+    assert layer.property_count(0) == samples.len()
+    let raw: [u8] = layer.property_values()
+    for i in 0..samples.len() {
+        let (key, at) = layer.property(0, i)
+        assert key == i % 4
+        assert std.bytes.cmp(raw[at.from..at.to], samples[i].view_of()) == .Equal
+    }
+
+    let tile = std.bytes.Bytes.new()
+    push_layer(mut tile, layer, ["k0", "k1", "k2", "k3"])
+    let decoded: Vec<StoredLayer> = read_layers(tile.view_of())?
+    assert decoded.len() == 1
+    assert decoded[0].values.len() == 109
+    assert decoded[0].features.len() == 1
+    let f = StoredFeature.new()
+    f.read(tile.view_of(), decoded[0].features[0])?
+    assert f.tags.len() == samples.len() * 2
+    for i in 0..samples.len() {
+        let val_idx: u32 = f.tags[i * 2 + 1]
+        let span: Span = decoded[0].encoded[val_idx]
+        assert std.bytes.cmp(tile.view_of()[span.from..span.to], samples[i].view_of()) == .Equal
+    }
+}
+
