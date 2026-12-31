@@ -25,39 +25,78 @@ fn PointTable.find(header: Vec<csv.Field>, o: Options) -> Option<PointTable> {
     .Some(PointTable { names, lon: lon ?? return .None, lat: lat ?? return .None, skip_empty: o.skip_empty })
 }
 
-/// The point that a row describes, or nothing if it has no position.
-fn PointTable.point(t: PointTable, row: Vec<csv.Field>) -> Option<geojson.InputFeature> {
-    let at = geojson.LonLat { lon: coordinate(row[t.lon].text) ?? return .None, lat: coordinate(row[t.lat].text) ?? return .None }
-    let properties: Vec<geojson.Property> = []
-    for i in 0..row.len() {
+/// Builds one reusable property list with each attribute column's name cloned once.
+fn PointTable.make_properties(t: PointTable) -> Vec<geojson.Property> {
+    let out: Vec<geojson.Property> = []
+    for i in 0..t.names.len() {
         if i == t.lon || i == t.lat { continue }
-        properties.push(t.property(i, row[i].text))
+        out.push(geojson.Property { key: t.names[i].clone(), value: .None, written: .None })
     }
-    .Some(geojson.InputFeature {
-        id: .None,
-        text_id: .None,
-        geometry: geojson.Geometry { kind: .Point, parts: [[at]], outers: [] },
-        properties,
-        settings: geojson.Settings.none(),
-    })
+    out
 }
 
-/// The attribute in one column. It is a number if it is written like one in JSON.
-priv fn PointTable.property(t: PointTable, column: u64, text: str) -> geojson.Property {
-    let key: str = t.names[column].clone()
-    if text == "" && t.skip_empty { return geojson.Property { key, value: .None, written: .None } }
-    if geojson.number_in(text) is .Some(number) { return geojson.Property { key, value: .Some(build.number_from(number)), written: .Some(text.clone()) } }
-    geojson.Property { key, value: .Some(.String(text.clone())), written: .None }
+/// Parses the point in `row` and fills `properties` in place, or returns nothing if it has no position.
+fn PointTable.fill_point(t: PointTable, row: csv.Row, line: [u8], mut properties: Vec<geojson.Property>) -> Option<geojson.LonLat> {
+    let at = geojson.LonLat {
+        lon: coordinate(row.bytes_in(line, t.lon)) ?? return .None,
+        lat: coordinate(row.bytes_in(line, t.lat)) ?? return .None,
+    }
+    let slot: u64 = 0
+    for i in 0..row.len() {
+        if i == t.lon || i == t.lat { continue }
+        t.fill_property(row.bytes_in(line, i), mut properties[slot])
+        slot += 1
+    }
+    .Some(at)
+}
+
+/// Updates one attribute in place from its UTF-8 field bytes. It is a number if it is written like one in JSON.
+priv fn PointTable.fill_property(t: PointTable, bytes: [u8], mut property: geojson.Property) {
+    if bytes.len() == 0 {
+        property.value = if t.skip_empty { .None } else { .Some(.String("")) }
+        property.written = .None
+        return
+    }
+    if is_plain_number(bytes) {
+        let u: u64 = 0
+        for b in bytes { u = u * 10 + (b - '0').to_u64() }
+        property.value = .Some(mvt.whole_value(u))
+        property.written = .None
+        return
+    }
+    let text: str = std.bytes.to_str(bytes) ?? ""
+    if geojson.number_in(text) is .Some(number) {
+        property.value = .Some(build.number_from(number))
+        property.written = .Some(move text)
+    } else {
+        property.value = .Some(.String(move text))
+        property.written = .None
+    }
+}
+
+/// Whether `bytes` is a short unsigned integer with no leading zero, whose text is identical to `mvt.whole_value`.
+priv fn is_plain_number(bytes: [u8]) -> bool {
+    if bytes.len() == 0 || bytes.len() > 18 || (bytes[0] == '0' && bytes.len() > 1) { return false }
+    for b in bytes { if b < '0' || b > '9' { return false } }
+    true
 }
 
 /// The number in a column for the position. It can be "nan" or "inf", which is a place off the map.
-priv fn coordinate(text: str) -> Option<f64> {
-    .Some(std.num.parse_f64(std.text.trim(text)) catch { std.Malformed { .. } => return .None })
+priv fn coordinate(bytes: [u8]) -> Option<f64> {
+    let from: u64 = 0
+    let to: u64 = bytes.len()
+    while from < to && is_space(bytes[from]) { from += 1 }
+    while to > from && is_space(bytes[to - 1]) { to -= 1 }
+    if from == to { return .None }
+    .Some(std.num.parse_f64_bytes(bytes[from..to]) catch { std.Malformed { .. } => return .None })
+}
+
+priv fn is_space(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 11 || b == 12
 }
 
 /// Whether all of a point's position is on or near the map, and not "nan" or "inf".
-priv fn has_place(f: geojson.InputFeature) -> bool {
-    let at: geojson.LonLat = f.geometry.parts[0][0]
+priv fn has_place(at: geojson.LonLat) -> bool {
     at.lon.is_finite() && at.lat.is_finite()
 }
 
@@ -83,24 +122,26 @@ enum BadRow {
 fn PointTable.points(t: PointTable, text: [u8], layer: str, features: build.Features) -> Points {
     let out = Points {}
     let rows = csv.Rows {}
+    let row = csv.Row.new()
+    let properties: Vec<geojson.Property> = t.make_properties()
     loop {
-        let next: Option<Vec<csv.Field>> = rows.next(text) catch {
+        let next: Option<[u8]> = rows.next_into(text, mut row) catch {
             problem => {
                 out.problem = .Some(.Broken(problem))
                 .None
             }
         }
         out.lines = rows.lines
-        let .Some(row) = next else { return out }
+        let .Some(line) = next else { return out }
         if row.len() != t.names.len() {
             out.problem = .Some(.Columns(row.len()))
             return out
         }
         let placed: bool = false
-        if t.point(row) is .Some(point) {
-            placed = has_place(point)
+        if t.fill_point(row, line, mut properties) is .Some(at) {
+            placed = has_place(at)
             // Without a place it is not drawn, but the metadata counts it, as in Tippecanoe.
-            out.arrivals.push(features, point, layer)
+            out.arrivals.push_point(features, at, properties, layer)
         }
         if !placed {
             if out.missing == 0 { out.first = rows.lines }

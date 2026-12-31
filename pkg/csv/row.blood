@@ -7,35 +7,113 @@ pub struct Field {
     pub quoted: bool,
 }
 
-/// Splits a line without its line break. Commas in quotes are part of a field, and so is a quote written
-/// twice in there. Spaces after a comma are left out. An empty line has no fields.
-pub fn split(bytes: [u8]) -> Vec<Field> fails { Problem } {
-    let fields: Vec<Field> = []
-    if bytes.len() == 0 { return fields }
+/// Where one field's UTF-8 bytes live: in `Row.scratch` if `quoted`, otherwise in the input line.
+@derive(Copy)
+priv struct Cell {
+    from: u64,
+    to: u64,
+    quoted: bool,
+}
+
+/// Reusable storage for the fields of one CSV line.
+pub struct Row {
+    cells: Vec<Cell> = [],
+    /// Unescaped text of quoted fields, one after another.
+    scratch: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+pub fn Row.new() -> Row { Row {} }
+
+pub fn Row.len(r: Row) -> u64 { r.cells.len() }
+
+pub fn Row.is_quoted(r: Row, column: u64) -> bool { r.cells[column].quoted }
+
+/// The UTF-8 bytes of field `column` in `line`, which must be the line last passed to `Row.split`.
+pub fn Row.bytes_in(r: Row, line: [u8], column: u64) -> [u8] from { r, line } {
+    let cell: Cell = r.cells[column]
+    if cell.quoted { r.scratch.view_range(cell.from, cell.to) } else { line[cell.from..cell.to] }
+}
+
+/// Splits a line without its line break into `r`, reusing its buffers. Commas in quotes are part of a field,
+/// and so is a quote written twice in there. Spaces after a comma are left out. An empty line has no fields.
+pub fn Row.split(mut r: Row, bytes: [u8]) fails { Problem } {
+    r.cells.clear()
+    r.scratch.clear()
+    if bytes.len() == 0 { return }
     let at: u64 = 0
     loop {
-        let text = std.bytes.Bytes.new()
-        let quoted: bool = false
-        let inside: bool = false
-        while at < bytes.len() && (inside || bytes[at] != ',') {
-            let c: u8 = bytes[at]
-            at += 1
-            if c != '"' {
-                text.push_byte(c)
-            } else if inside && at < bytes.len() && bytes[at] == '"' {
-                text.push_byte('"')
-                at += 1
-            } else {
-                inside = !inside
-                quoted = true
-            }
+        let stop: u64 = std.bytes.find_byte2(bytes, at, bytes.len(), ',', '"')
+        if stop == bytes.len() || bytes[stop] == ',' {
+            if !std.bytes.is_valid_utf8_range(bytes, at, stop) { fail .Encoding }
+            r.cells.push(Cell { from: at, to: stop, quoted: false })
+            at = stop
+        } else {
+            at = r.scan_quoted(bytes, at, stop)?
         }
-        if inside { fail .OpenQuote }
-        fields.push(Field { text: text.into_str() ?? fail .Encoding, quoted })
-        if at == bytes.len() { return fields }
+        if at == bytes.len() { return }
         at += 1
         while at < bytes.len() && (bytes[at] == ' ' || bytes[at] == '\t') { at += 1 }
     }
+}
+
+/// Scans a field that contains at least one quote (first at `first_quote`), appending unescaped bytes to `r.scratch`.
+priv fn Row.scan_quoted(mut r: Row, bytes: [u8], start: u64, first_quote: u64) -> u64 fails { Problem } {
+    let from: u64 = r.scratch.len()
+    if first_quote > start { r.scratch.push_bytes(bytes[start..first_quote]) }
+    let at: u64 = first_quote
+    let inside: bool = false
+    while at < bytes.len() && (inside || bytes[at] != ',') {
+        if inside {
+            let next: u64 = std.bytes.find_byte(bytes, at, bytes.len(), '"')
+            if next > at { r.scratch.push_bytes(bytes[at..next]) }
+            if next == bytes.len() {
+                at = next
+                break
+            }
+            at = next + 1
+            if at < bytes.len() && bytes[at] == '"' {
+                r.scratch.push_byte('"')
+                at += 1
+            } else {
+                inside = false
+            }
+        } else {
+            let next: u64 = std.bytes.find_byte2(bytes, at, bytes.len(), ',', '"')
+            if next > at { r.scratch.push_bytes(bytes[at..next]) }
+            at = next
+            if at < bytes.len() && bytes[at] == '"' {
+                inside = true
+                at += 1
+            }
+        }
+    }
+    if inside { fail .OpenQuote }
+    let to: u64 = r.scratch.len()
+    if !std.bytes.is_valid_utf8(r.scratch.view_range(from, to)) { fail .Encoding }
+    r.cells.push(Cell { from, to, quoted: true })
+    at
+}
+
+/// The UTF-8 text of field `column` in `line`, which must be the line last passed to `Row.split`.
+pub fn Row.text_in(r: Row, line: [u8], column: u64) -> str {
+    std.bytes.to_str(r.bytes_in(line, column)) ?? ""
+}
+
+/// Copies the fields currently in `r` into owned `Field` values.
+pub fn Row.to_fields(r: Row, line: [u8]) -> Vec<Field> {
+    let fields: Vec<Field> = Vec.with_capacity(r.cells.len())
+    for i in 0..r.cells.len() {
+        fields.push(Field { text: r.text_in(line, i), quoted: r.cells[i].quoted })
+    }
+    fields
+}
+
+/// Splits a line without its line break. Commas in quotes are part of a field, and so is a quote written
+/// twice in there. Spaces after a comma are left out. An empty line has no fields.
+pub fn split(bytes: [u8]) -> Vec<Field> fails { Problem } {
+    let row = Row.new()
+    row.split(bytes)?
+    row.to_fields(bytes)
 }
 
 /// Goes over the rows of a text. Quotes do not go past the end of a line.
@@ -46,15 +124,26 @@ pub struct Rows {
     pub lines: u64 = 0,
 }
 
-/// The next row, or nothing at the end. Empty lines are passed over.
-pub fn Rows.next(mut r: Rows, text: [u8]) -> Option<Vec<Field>> fails { Problem } {
+/// Splits the next non-empty line into `row` and returns that line's bytes, or nothing at the end.
+pub fn Rows.next_into(mut r: Rows, text: [u8], mut row: Row) -> Option<[u8]> fails { Problem } {
     while r.at < text.len() {
         let start: u64 = r.at
         let end: u64 = if std.bytes.find_byte_opt(text[start..], '\n') is .Some(n) { start + n } else { text.len() }
         r.at = end + 1
         r.lines += 1
         if end > start && text[end - 1] == '\r' { end -= 1 }
-        if end > start { return .Some(split(text[start..end])?) }
+        if end > start {
+            let line: [u8] = text[start..end]
+            row.split(line)?
+            return .Some(line)
+        }
     }
     .None
+}
+
+/// The next row, or nothing at the end. Empty lines are passed over.
+pub fn Rows.next(mut r: Rows, text: [u8]) -> Option<Vec<Field>> fails { Problem } {
+    let row = Row.new()
+    let .Some(line) = r.next_into(text, mut row)? else { return .None }
+    .Some(row.to_fields(line))
 }

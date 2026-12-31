@@ -51,6 +51,45 @@ pub fn Arrivals.push(mut a: Arrivals, fs: Features, f: geojson.InputFeature, lay
     if !placed.is_empty() { a.push_placed(fs, f, layer, placed) }
 }
 
+/// Places a single point directly without allocating an `InputFeature` or `Placed` wrapper.
+pub fn Arrivals.push_point(mut a: Arrivals, fs: Features, at: geojson.LonLat, properties: Vec<geojson.Property>, layer: str) {
+    let p: geo.WorldPoint = fs.projection.place(at.lon, at.lat)
+    a.reach.add_given(p)
+    if fs.boxes.len() > 0 {
+        let u: geo.WorldPoint = fs.grid.to_units(p)
+        for b in fs.boxes {
+            let ub = geo.Box { min: fs.grid.to_units(b.min), max: fs.grid.to_units(b.max) }
+            if !ub.reaches(u) { return }
+        }
+        p = fs.grid.from_units(u)
+    }
+    a.reach.add_kept(p)
+    let key: u64 = fs.grid.curve.key_between(p, p)
+    let last: geo.WorldPoint = ORIGIN
+    push_position(mut a.geometry, fs.grid.to_units(p), mut last)
+    let number: u64 = a.gathered.numbers.find(mut a.gathered.layers, layer)
+    a.gathered.layers[number].kinds.add(.Point)
+    let id: Option<u64> = if fs.style.shows_index {
+        a.gathered.pack_properties(fs, with_index(properties, key), number)
+    } else {
+        a.gathered.pack_properties(fs, properties, number)
+    }
+    a.list.push(Arrival {
+        kind: .Point,
+        id,
+        layer: number.to_u32(),
+        minzoom: .None,
+        maxzoom: .None,
+        key,
+        label: 0,
+        one: true,
+        simple: geo.is_on_map(p),
+        points: 1,
+        properties: a.gathered.properties.len(),
+        geometry: a.geometry.len(),
+    })
+}
+
 /// The same for a feature that is `placed` already, with something left of it.
 fn Arrivals.push_placed(mut a: Arrivals, fs: Features, f: geojson.InputFeature, layer: str, placed: Placed) {
     let kind: mvt.GeometryType = f.geometry.kind

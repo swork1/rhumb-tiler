@@ -3,11 +3,15 @@ namespace rhumb_tiler
 fn fields(line: str) -> Vec<csv.Field> fails { csv.Problem } { csv.split(std.bytes.of_str(line))? }
 
 /// The point in `row` under these column names, as its position and attributes.
-fn point_in(args: [str], header: str, row: str) -> str fails { command.Stop, csv.Problem } {
+fn point_in(args: [str], header: str, row_text: str) -> str fails { command.Stop, csv.Problem } {
     let table = PointTable.find(fields(header)?, options_of(args)?) ?? return "no columns"
-    let f = table.point(fields(row)?) ?? return "no position"
-    let out: str = "${mvt.float_text(f.geometry.parts[0][0].lon)} ${mvt.float_text(f.geometry.parts[0][0].lat)}"
-    for p in f.properties {
+    let line: [u8] = std.bytes.of_str(row_text)
+    let row = csv.Row.new()
+    row.split(line)?
+    let properties: Vec<geojson.Property> = table.make_properties()
+    let at: geojson.LonLat = table.fill_point(row, line, mut properties) ?? return "no position"
+    let out: str = "${mvt.float_text(at.lon)} ${mvt.float_text(at.lat)}"
+    for p in properties {
         let value: str = match p.value {
             .Some(.String(s)) => "'$s'",
             .Some(v) => mvt.float_text(v.number() ?? 0.0),
@@ -35,4 +39,112 @@ test "a column is a number if it is written like one in JSON" {
     assert point_in(["-oo"], "a,b,c,lat,lon", "-1.50,007,\"5\",1,2")? == "2 1 a=-1.5 b='007' c=5"
     assert point_in(["-oo"], "a,b,lat,lon", ",\"\",1,2")? == "2 1 a='' b=''"
     assert point_in(["-oo", "-pe"], "a,b,lat,lon", "\"\",,1,2")? == "2 1 a=null b=null"
+}
+
+/// Builds a `geojson.InputFeature` from `fields` the legacy way, to check parity with `Arrivals.push_point`.
+priv fn legacy_feature(table: PointTable, row: Vec<csv.Field>) -> Option<geojson.InputFeature> {
+    let lon: f64 = std.num.parse_f64(std.text.trim(row[table.lon].text)) catch { std.Malformed { .. } => return .None }
+    let lat: f64 = std.num.parse_f64(std.text.trim(row[table.lat].text)) catch { std.Malformed { .. } => return .None }
+    let properties: Vec<geojson.Property> = []
+    for i in 0..row.len() {
+        if i == table.lon || i == table.lat { continue }
+        let key: str = table.names[i].clone()
+        let text: str = row[i].text
+        let prop: geojson.Property = if text == "" && table.skip_empty {
+            geojson.Property { key, value: .None, written: .None }
+        } else if geojson.number_in(text) is .Some(number) {
+            geojson.Property { key, value: .Some(build.number_from(number)), written: .Some(text.clone()) }
+        } else {
+            geojson.Property { key, value: .Some(.String(text.clone())), written: .None }
+        }
+        properties.push(prop)
+    }
+    .Some(geojson.InputFeature {
+        id: .None,
+        text_id: .None,
+        geometry: geojson.Geometry { kind: .Point, parts: [[geojson.LonLat { lon, lat }]], outers: [] },
+        properties,
+        settings: geojson.Settings.none(),
+    })
+}
+
+/// Builds a folder tileset in memory at zoom 4 and returns its metadata and raw tile bytes.
+priv fn tileset_fingerprint(o: Options, move fs: build.Features) -> Vec<u8> fails { command.Stop, std.sys.IoError } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, NoShell } {
+        let range = build.ZoomRange { min: 4, max: 4 }
+        fs.sort(o.order)
+        let count: u64 = fs.len()
+        write_tileset(o, move fs, range, ["rhumb-tiler"])?
+        let out = std.bytes.Bytes.new()
+        out.push_str("n=$count\nmeta=")
+        out.push_bytes(std.sys.Fs.read("/out/metadata.json")?.view_of())
+        for x in 0..16 {
+            for y in 0..16 {
+                let path: str = "/out/4/$x/$y.pbf"
+                if !std.sys.Fs.exists(path)? { continue }
+                let data: Vec<u8> = std.sys.Fs.read(path)?
+                out.push_str("\n4/$x/$y:")
+                out.push_bytes(data.view_of())
+            }
+        }
+        out.into_vec()
+    }
+}
+
+priv fn parity_features(o: Options, cut: Option<(f64, f64, f64, f64)>) -> build.Features {
+    let fs = build.Features.new(o.attributes.clone(), o.projection, 4)
+    fs.style = o.style.clone()
+    if cut is .Some(b) { fs.cut_to(b.0, b.1, b.2, b.3) }
+    fs
+}
+
+/// Checks that `PointTable.points` (using `Arrivals.push_point`) produces identical tiles, metadata, and
+/// missing-position counts to `Arrivals.push`.
+priv fn assert_push_point_parity(args: [str], header: str, body: str, cut: Option<(f64, f64, f64, f64)>) fails { command.Stop, csv.Problem, std.sys.IoError } {
+    let full: Vec<str> = ["-e", "/out", "-z", "4", "-q", "--no-tile-compression"]
+    for a in args { full.push(a.clone()) }
+    let o: Options = options_of(full.view_of())?
+    let table: PointTable = PointTable.find(fields(header)?, o) ?? fail command.Stop { status: command.BAD_CSV, message: "no columns" }
+    let fs_fast = parity_features(o, cut)
+    let got: Points = table.points(std.bytes.of_str(body), "pts", fs_fast)
+    assert got.problem is .None
+    fs_fast.add_all(got.arrivals)
+
+    let fs_ref = parity_features(o, cut)
+    let ref_arrivals = build.Arrivals.new()
+    let rows = csv.Rows {}
+    let ref_missing: u64 = 0
+    let ref_first: u64 = 0
+    while rows.next(std.bytes.of_str(body))? is .Some(row) {
+        let placed: bool = false
+        if legacy_feature(table, row) is .Some(f) {
+            let at: geojson.LonLat = f.geometry.parts[0][0]
+            placed = at.lon.is_finite() && at.lat.is_finite()
+            ref_arrivals.push(fs_ref, f, "pts")
+        }
+        if !placed {
+            if ref_missing == 0 { ref_first = rows.lines }
+            ref_missing += 1
+        }
+    }
+    fs_ref.add_all(ref_arrivals)
+
+    assert got.missing == ref_missing
+    assert got.first == ref_first
+    assert tileset_fingerprint(o, move fs_fast)? == tileset_fingerprint(o, move fs_ref)?
+}
+
+test "single-point arrival path matches Arrivals.push for normal points, numbers, and -pe" {
+    let header: str = "lon,lat,n,f,s,empty"
+    let body: str = "1.5,2.5,0,-1.50,\"a,b\",\n-10,20,42,1e3,007,\"\"\n0,0,999999999999999999,3.14,\"x\"\"y\",ok\n"
+    assert_push_point_parity([], header, body, .None)?
+    assert_push_point_parity(["-pe"], header, body, .None)?
+    assert_push_point_parity(["--calculate-feature-index"], header, body, .None)?
+}
+
+test "single-point arrival path matches Arrivals.push for clipped boxes and non-finite coordinates" {
+    let header: str = "lon,lat,name"
+    let body: str = "5,5,in\n40,5,out\n22.5,0,edge\nnan,1,nan_lon\n1,inf,inf_lat\n,2,missing\n"
+    assert_push_point_parity([], header, body, .Some((-22.5, -10.0, 22.5, 10.0)))?
+    assert_push_point_parity(["--calculate-feature-index"], header, body, .None)?
 }
