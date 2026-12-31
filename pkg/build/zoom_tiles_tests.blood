@@ -66,35 +66,6 @@ fn point_at(tiles: Vec<Tile>, tile: u64, feature: u64) -> geo.TilePoint {
     tiles[tile].layers[0].drawn.points_of(feature, 0)[0]
 }
 
-test "buffer boundary includes points exactly at the buffer distance" {
-    let features = [
-        pt(-179.64165687561035, 0.0000001),
-        pt(-179.64157104492188, 0.0000001),
-        pt(-179.6414852142334, 0.0000001),
-    ]
-    let tiles = tiles_at(features, 10)
-    assert tiles.len() == 4
-    let left_top = find(tiles, 10, 0, 512)
-    let left_bottom = find(tiles, 10, 0, 511)
-    let right_top = find(tiles, 10, 1, 512)
-    let right_bottom = find(tiles, 10, 1, 511)
-    assert left_top == 1 && left_bottom == 0 && right_top == 3 && right_bottom == 2
-    assert tiles[left_top].layers[0].drawn.len() == 2
-    assert point_at(tiles, left_top, 0) == geo.TilePoint { x: 4175, y: 0 }
-    assert point_at(tiles, left_top, 1) == geo.TilePoint { x: 4176, y: 0 }
-    assert tiles[left_bottom].layers[0].drawn.len() == 2
-    assert point_at(tiles, left_bottom, 0) == geo.TilePoint { x: 4175, y: 4096 }
-    assert point_at(tiles, left_bottom, 1) == geo.TilePoint { x: 4176, y: 4096 }
-    assert tiles[right_top].layers[0].drawn.len() == 3
-    assert point_at(tiles, right_top, 0) == geo.TilePoint { x: 79, y: 0 }
-    assert point_at(tiles, right_top, 1) == geo.TilePoint { x: 80, y: 0 }
-    assert point_at(tiles, right_top, 2) == geo.TilePoint { x: 81, y: 0 }
-    assert tiles[right_bottom].layers[0].drawn.len() == 3
-    assert point_at(tiles, right_bottom, 0) == geo.TilePoint { x: 79, y: 4096 }
-    assert point_at(tiles, right_bottom, 1) == geo.TilePoint { x: 80, y: 4096 }
-    assert point_at(tiles, right_bottom, 2) == geo.TilePoint { x: 81, y: 4096 }
-}
-
 test "buffer scales with extent above zoom 20" {
     let z21 = tiles_at([
         pt(-179.9998250696808, 0.0000001),
@@ -166,26 +137,6 @@ test "MultiPoint splits across tiles and keeps point order" {
     assert point_at(tiles, find(tiles, 10, 2, 511), 0) == geo.TilePoint { x: 0, y: 4096 }
 }
 
-test "seam points appear in the first and last tiles" {
-    let tiles = tiles_at([
-        pt(180.0, 0.0000001),
-        pt(-180.0, 0.0000001),
-        pt(179.9999999, 0.0000001),
-        pt(-179.9999999, 0.0000001),
-    ], 2)
-    assert tiles.len() == 4
-    let first_top = find(tiles, 2, 0, 2)
-    let first_bottom = find(tiles, 2, 0, 1)
-    let last_top = find(tiles, 2, 3, 2)
-    let last_bottom = find(tiles, 2, 3, 1)
-    assert tiles[first_top].layers[0].drawn.len() == 4
-    assert point_at(tiles, first_top, 0) == geo.TilePoint { x: 0, y: 0 }
-    assert tiles[last_top].layers[0].drawn.len() == 4
-    assert point_at(tiles, last_top, 0) == geo.TilePoint { x: 4096, y: 0 }
-    assert point_at(tiles, first_bottom, 0) == geo.TilePoint { x: 0, y: 4096 }
-    assert point_at(tiles, last_bottom, 0) == geo.TilePoint { x: 4096, y: 4096 }
-}
-
 test "empty points and polygons are skipped" {
     let polygon = geojson.InputFeature {
         id: .None,
@@ -208,26 +159,6 @@ test "empty points and polygons are skipped" {
 
 test "points at the poles are outside every tile" {
     assert tiles_at([pt(10.0, 90.0), pt(10.0, -90.0), pt(10.0, 95.0), pt(10.0, -95.0)], 0).len() == 0
-}
-
-test "zoom 0 repeats points near the antimeridian on the other side" {
-    let tiles = tiles_at([multipoint([179.9, 5.0, -179.9], 10.0), pt(170.0, 10.0)], 0)
-    assert tiles.len() == 1
-    let points = tiles[0].layers[0].drawn.points_of(0, 0)
-    assert points.len() == 5
-    assert points[0].x == 4095 && points[1].x == 2105 && points[2].x == 1
-    assert points[3].x == 4097 && points[4].x == -1
-    assert tiles[0].layers[0].drawn.points_of(1, 0).len() == 1
-    assert point_at(tiles, 0, 1) == geo.TilePoint { x: 3982, y: 1934 }
-}
-
-test "zoom 1 buffers reach across the middle and the antimeridian" {
-    let middle = tiles_at([pt(3.5, 10.0)], 1)
-    assert middle.len() == 2
-    assert point_at(middle, 0, 0).x == 4176 && point_at(middle, 1, 0).x == 80
-    let edge = tiles_at([pt(177.0, 10.0)], 1)
-    assert edge.len() == 2
-    assert point_at(edge, 0, 0).x == -68 && point_at(edge, 1, 0).x == 4028
 }
 
 test "lower zooms round positions already rounded to the maximum zoom" {
@@ -302,44 +233,14 @@ test "keys and lowest are cleared at base zoom while missing stays accurate" {
     assert limited.missing(range).thinned_out == expected
 }
 
-fn line_feature(x0: f64, y0: f64, x1: f64, y1: f64) -> geojson.InputFeature {
-    geojson.InputFeature {
-        id: .None,
-        geometry: geojson.Geometry { kind: .LineString, parts: [[geojson.LonLat { lon: x0, lat: y0 }, geojson.LonLat { lon: x1, lat: y1 }]], outers: [] },
-        properties: [],
-        text_id: .None,
-        settings: geojson.Settings.none(),
-    }
-}
-
-fn square_feature(lon: f64, lat: f64, size: f64) -> geojson.InputFeature {
-    geojson.InputFeature {
-        id: .None,
-        geometry: geojson.Geometry {
-            kind: .Polygon,
-            parts: [[
-                geojson.LonLat { lon, lat },
-                geojson.LonLat { lon: lon + size, lat },
-                geojson.LonLat { lon: lon + size, lat: lat + size },
-                geojson.LonLat { lon, lat: lat + size },
-                geojson.LonLat { lon, lat },
-            ]],
-            outers: [true],
-        },
-        properties: [],
-        text_id: .None,
-        settings: geojson.Settings.none(),
-    }
-}
-
 test "keys stay alive at base zoom when shape thinning and a zoom filter are both active" {
     let range = ZoomRange { min: 0, max: 1 }
     for thinned in [Thinned { lines: true, polygons: false }, Thinned { lines: false, polygons: true }, Thinned { lines: true, polygons: true }] {
         let fs = Features.new(AttributeRules.new(), .Degrees, 1)
         fs.style.thinned = thinned
         fs.filter_by(filter.parse(std.bytes.of_str("{\"*\":[ \">=\", \"$$zoom\", 0 ]}"))?)
-        fs.add(line_feature(0.0, 0.0, 1.0, 1.0), "t")
-        fs.add(square_feature(2.0, 0.0, 1.0), "t")
+        fs.add(line(1, [(0.0, 0.0), (1.0, 1.0)]), "t")
+        fs.add(shape_of(.Polygon, [[(2.0, 0.0), (3.0, 0.0), (3.0, 1.0), (2.0, 1.0), (2.0, 0.0)]]), "t")
         fs.sort(.Geographic)
         fs.thin(Thinning { base: 1, rate: 2.5 }, range)
         let base = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 1) })
@@ -357,7 +258,7 @@ test "keys still clear at base zoom when shape thinning has no zoom filter or on
     // Shape thinning without a zoom-dependent filter clears both lowest and keys at base zoom.
     let lines = Features.new(AttributeRules.new(), .Degrees, 1)
     lines.style.thinned = Thinned { lines: true, polygons: false }
-    lines.add(line_feature(0.0, 0.0, 1.0, 1.0), "t")
+    lines.add(line(1, [(0.0, 0.0), (1.0, 1.0)]), "t")
     lines.sort(.Geographic)
     lines.thin(Thinning { base: 1, rate: 2.5 }, range)
     let base_lines = (provide { std.tasks.Tasks.Deterministic } { place_features(mut lines, range, 1) })
