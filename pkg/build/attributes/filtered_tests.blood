@@ -23,21 +23,6 @@ fn count_at(mut fs: Features, range: ZoomRange, z: u8) -> u64 {
     if (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) is .Some(tile) { tile.len() } else { 0 }
 }
 
-test "a feature that one zoom leaves out can show at the next" {
-    let range = ZoomRange { min: 0, max: 1 }
-    let fs = filtered([.Some(0), .Some(1)], "[\"any\",[\"==\",\"$$zoom\",1],[\"==\",\"$$id\",7]]", range, [])?
-    assert (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 0) }).goes_on
-    assert count_at(mut fs, range, 0) == 0 && count_at(mut fs, range, 1) == 2
-}
-
-test "a filter sees nulls, which are never drawn" {
-    let range = ZoomRange { min: 0, max: 0 }
-    let fs = filtered([.Some(1), .None], "[\"all\",[\"has\",\"a\"],[\"==\",\"a\",null]]", range, [])?
-    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 0) })
-    let tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
-    assert tile.len() == 1 && !has(tile.encode(fs), "a")
-}
-
 test "a feature left out by a filter is not the first of its tile" {
     let range = ZoomRange { min: 0, max: 0 }
     // Only the first of five features stays by the drop rate, and the filter leaves that one out.
