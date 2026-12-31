@@ -88,22 +88,17 @@ priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader, kind:
         // The tileset names this tile but has no data for it.
         let data: Vec<u8> = stored ?? continue
         if crew.would_overflow(tiles.len(), bytes, data.len()) {
-            crew.work(o, std.mem.take(mut tiles))
-            crew.take(o, mut p)?
+            crew.flush(o, mut p, std.mem.take(mut tiles))?
             bytes = 0
         }
         bytes += data.len()
         tiles.push((at, move data))
         if crew.is_busy(tiles.len(), bytes) {
-            crew.work(o, std.mem.take(mut tiles))
-            crew.take(o, mut p)?
+            crew.flush(o, mut p, std.mem.take(mut tiles))?
             bytes = 0
         }
     }
-    if tiles.len() > 0 {
-        crew.work(o, move tiles)
-        crew.take(o, mut p)?
-    }
+    if tiles.len() > 0 { crew.flush(o, mut p, move tiles)? }
     if problem is .Some(stop) {
         write_out(mut p)?
         fail command.Stop { status: stop.status, message: stop.message.clone() }
@@ -134,9 +129,9 @@ fn push_metadata(mut out: std.bytes.Bytes, rows: [mbtiles.Entry], hidden: [std.b
 const KEEP_TEXT: u64 = 262_144
 
 /// Largest worker text buffer capacity kept between batches, in bytes.
-/// Keeping normal batch and low-zoom tile buffers avoids repeated multi-megabyte frees
-/// across worker threads that inflate per-thread allocator arenas.
-const KEEP_WORKER_TEXT: u64 = 16_777_216
+/// Keeping normal batch buffers avoids repeated frees across worker threads
+/// while capping per-worker retention to 1 MiB.
+const KEEP_WORKER_TEXT: u64 = 1_048_576
 
 fn reset_text(mut p: Printer, keep: u64) {
     if p.text.cap() > keep { p.text = std.bytes.Bytes.new() } else { p.text.clear() }

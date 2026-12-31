@@ -23,10 +23,10 @@ struct Worker {
 const TILES_FOR_EACH: u64 = 32
 
 /// As they are stored, per core. Their text can be 20 times as long.
-const BYTES_FOR_EACH: u64 = 131_072
+const BYTES_FOR_EACH: u64 = 32_768
 
 /// Smallest batch of stored tile bytes across all workers.
-const LEAST_BYTES: u64 = 262_144
+const LEAST_BYTES: u64 = 65_536
 
 /// With one core, one tile is done at a time.
 pub fn Crew.new(o: Options) -> Crew needs { std.tasks.Tasks } {
@@ -44,6 +44,33 @@ pub fn Crew.is_busy(c: Crew, tiles: u64, bytes: u64) -> bool { tiles >= c.most |
 /// Whether adding a tile of `next_bytes` would push a non-empty batch past `most_bytes`.
 pub fn Crew.would_overflow(c: Crew, tiles: u64, bytes: u64, next_bytes: u64) -> bool {
     tiles > 0 && bytes + next_bytes > c.most_bytes
+}
+
+/// Decodes `tiles` and writes them in order. Single-tile batches run on the main printer
+/// so oversized tiles do not inflate worker buffers.
+pub fn Crew.flush(mut c: Crew, o: Options, mut p: Printer, move tiles: Vec<(geo.TileId, Vec<u8>)>) needs { std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
+    if tiles.len() == 0 { return }
+    if tiles.len() == 1 {
+        let (at, data) = tiles.pop() ?? return
+        let whole: u64 = p.text.len()
+        if o.shape == .Lines {
+            p.on_line = c.started
+        } else if c.started {
+            p.text.push_str(",\n")
+        }
+        p.push_tile(o, at, data.view_of()) catch {
+            stop => {
+                p.text.truncate(whole)
+                write_out(mut p)?
+                fail command.Stop { status: stop.status, message: stop.message.clone() }
+            }
+        }
+        if p.text.len() > whole { c.started = true }
+        if p.text.len() >= BATCH { write_out(mut p)? }
+        return
+    }
+    c.work(o, move tiles)
+    c.take(o, mut p)?
 }
 
 /// Writes `tiles`, for `take`.
