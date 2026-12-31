@@ -207,3 +207,65 @@ test "draw_ahead draws polygon tiles needing choice identically to draw_from" {
         assert ahead_tile.encode(fs).view_of().to_vec() == from_tile.encode(fs).view_of().to_vec()
     }
 }
+
+/// Fitted tile bytes of zoom 2 under `limits`, running on whatever `Tasks` provider is active.
+priv fn fit_zoom2_bytes(inputs: [(geojson.InputFeature, str)], shrink: Shrink, shares_borders: bool, keeps_nodes: bool, tiny_mode: TinyMode, cache_alone: bool, move limits: Limits) -> (u64, Vec<Vec<u8>>) needs { std.tasks.Tasks } fails { TooBig, BadCommand } {
+    let range = ZoomRange { min: 2, max: 2 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    fs.style.shrink = shrink
+    fs.style.shares_borders = shares_borders
+    if keeps_nodes { fs.keep_nodes() }
+    fs.style.tiny_mode = tiny_mode
+    for (f, layer) in inputs { fs.add(f, layer) }
+    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    fs.sort(.Geographic)
+    let tiles = place_features_with(mut fs, range, 2, cache_alone)
+    let stored: u64 = tiles.polygons.raw.list.len()
+    let fit = ZoomFit.new(move limits, range, 2)
+    let out: Vec<Vec<u8>> = []
+    loop {
+        out.clear()
+        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { out.push(tile.data) }
+        if !fit.again(mut tiles, mut fs) { return (stored, out) }
+    }
+}
+
+test "non-coalescing zooms skip single-tile raw polygon caching while unexpected overflow falls back identically" {
+    let small: Vec<(geojson.InputFeature, str)> = [(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5), "t") for i in 0..20]
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    for (f, layer) in small { fs.add(f, layer) }
+    fs.style.shrink = .MergeSmallest
+    fs.style.tiny_mode = .Never
+    assert !may_exceed_limits(FREE, fs, 2, .None)
+    let capped = Limits { features: .Some(10), ..FREE }
+    assert may_exceed_limits(capped, fs, 2, .None)
+    assert !may_exceed_limits(capped, fs, 2, .Some(Reduced.none()))
+    assert may_exceed_limits(capped, fs, 2, .Some(Reduced { merged: 5, ..Reduced.none() }))
+    let (uncached_stored, uncached_tiles) = provide { std.tasks.Tasks.Deterministic } { fit_zoom2_bytes(small.view_of(), .MergeSmallest, false, false, .Never, false, Limits { features: .Some(10), ..FREE })? }
+    let (cached_stored, cached_tiles) = provide { std.tasks.Tasks.Deterministic } { fit_zoom2_bytes(small.view_of(), .MergeSmallest, false, false, .Never, true, Limits { features: .Some(10), ..FREE })? }
+    assert uncached_stored == 0 && cached_stored == 20
+    assert uncached_tiles.len() > 0 && uncached_tiles == cached_tiles
+}
+
+test "compact merge plans match bit-for-bit across one core and all cores" {
+    let inputs: Vec<(geojson.InputFeature, str)> = []
+    for i in 0..30 {
+        let x: f64 = 10.0 + (i % 6).to_f64() * 0.8 + (i / 6).to_f64() * 0.05
+        let y: f64 = 10.0 + (i / 6).to_f64() * 0.8
+        let size: f64 = 0.4 + (i % 7).to_f64() * 0.05
+        let layer: str = if i % 2 == 0 { "a" } else { "b" }
+        inputs.push((square_at(x, y, size), layer))
+    }
+    for i in 0..10 { inputs.push((square_at(20.0 + i.to_f64() * 0.25, 20.0, 0.02), "a")) }
+    let cases: Vec<(Shrink, bool, bool, TinyMode)> = [
+        (.MergeDensest, false, false, .Never),
+        (.MergeSmallest, false, true, .Always),
+        (.MergeDensest, true, false, .Always),
+    ]
+    for (shrink, shares_borders, keeps_nodes, tiny_mode) in cases {
+        let (_, one_cached) = provide { std.tasks.Tasks.Deterministic } { fit_zoom2_bytes(inputs.view_of(), shrink, shares_borders, keeps_nodes, tiny_mode, true, Limits { features: .Some(15), ..FREE })? }
+        let (_, all_cached) = provide { std.tasks.PoolTasks } { fit_zoom2_bytes(inputs.view_of(), shrink, shares_borders, keeps_nodes, tiny_mode, true, Limits { features: .Some(15), ..FREE })? }
+        let (_, all_uncached) = provide { std.tasks.PoolTasks } { fit_zoom2_bytes(inputs.view_of(), shrink, shares_borders, keeps_nodes, tiny_mode, false, Limits { features: .Some(15), ..FREE })? }
+        assert one_cached.len() > 0 && one_cached == all_cached && one_cached == all_uncached
+    }
+}

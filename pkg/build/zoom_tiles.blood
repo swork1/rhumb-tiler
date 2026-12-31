@@ -29,10 +29,19 @@ pub struct ZoomTiles {
 
 /// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles needs { std.tasks.Tasks } {
+    place_features_with(mut features, range, z, true)
+}
+
+/// The same, gating single-tile polygon raw caching on `cache_alone`.
+pub fn place_features_with(mut features: Features, range: ZoomRange, z: u8, cache_alone: bool) -> ZoomTiles needs { std.tasks.Tasks } {
     let grids: Grids = features.grids_at(z, range.max)
     features.forget_input_order()
     features.forget_unused(range, z)
-    if features.commands.before is .Some(_) { cut_features(features, z, grids) } else { place_on(mut features, range, z, grids) }
+    if features.commands.before is .Some(_) {
+        cut_features(features, z, grids)
+    } else {
+        place_on_with(mut features, range, z, grids, if cache_alone { RAW_ALONE_LIMIT } else { 0 })
+    }
 }
 
 /// Releases `keys` and `lowest` once no remaining zoom thins features and no option reads them.
@@ -80,7 +89,7 @@ fn place_on_with(mut features: Features, range: ZoomRange, z: u8, grids: Grids, 
     let polygons = Polygons.new(z, grids, tolerance, reduces)
     polygons.stairs = stairs
     polygons.raw_limit = raw_limit
-    polygons.caches_alone = looks.wanted && (features.shrink_at(z).merges() || features.style.shares_borders)
+    polygons.caches_alone = raw_limit > 0 && looks.wanted && (features.shrink_at(z).merges() || features.style.shares_borders)
     if reduces && looks.wanted && features.polygon_points > 0 { polygons.reduced = Vec.filled((count + 63) / 64, 0) }
     let filtered: Filtered = features.filter_at(z)
     // If more points stay than the drop rate allows, each tile chooses them later.

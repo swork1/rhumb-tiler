@@ -24,7 +24,7 @@ fn RawAhead.read(mut a: RawAhead, polygons: Polygons, tile: u64, candidates: Vec
         return
     }
     let to: u64 = std.num.min(a.end + cores * AHEAD_FOR_EACH, candidates.len())
-    let wanted: Vec<Candidate> = [c for c in candidates.view_of()[a.end..to] if c.kind == .Polygon && (shrink.merges() || (!shrink.takes(c.score, 0.0, after) && !polygons.can_reuse(c, shrink, features)))]
+    let wanted: Vec<Candidate> = [c for c in candidates.view_of()[a.end..to] if c.kind == .Polygon && (polygons.reduces || !c.drawn) && (shrink.merges() || (!shrink.takes(c.score, 0.0, after) && !polygons.can_reuse(c, shrink, features)))]
     a.end = to
     if wanted.len() > 0 { a.parts = std.tasks.par_map_dynamic(wanted.view_of(), 8, { c => polygons.raw_part(tile, c, features) }) }
 }

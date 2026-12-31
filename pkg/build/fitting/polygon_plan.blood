@@ -1,0 +1,90 @@
+/// Compact plan for a kept polygon during tile fitting. Holds only metadata and merged ranks
+/// until redraw, keeping unpacked rings only when tiny-polygon reduction altered them.
+namespace build
+
+/// How many polygon plans are materialized and drawn in one batch during redraw.
+const REDRAW_BATCH: u64 = 512
+
+struct PolygonPlan {
+    rank: u32,
+    layer: u32,
+    merged: bool,
+    merged_ranks: Vec<u32>,
+    reduced: bool,
+    simplify: bool,
+    waits: bool,
+    /// Only kept when tiny-polygon reduction altered the rings (including dropping zero-area rings).
+    rings: Option<Vec<repair.Ring>>,
+}
+
+/// Builds a `Part` with unpacked rings for `plan` in `tile`.
+priv fn PolygonPlan.materialize(plan: PolygonPlan, tile: u64, polygons: Polygons, features: Features) -> Part {
+    let rings: Vec<repair.Ring> = if plan.rings is .Some(kept) { kept.clone() } else { polygons.raw_rings(tile, plan.rank, features) }
+    for other in plan.merged_ranks {
+        let extra: Vec<repair.Ring> = polygons.raw_rings(tile, other, features)
+        if extra.len() > 0 { rings.append_move(extra) }
+    }
+    Part { tile: tile_id(polygons.z, tile), rank: plan.rank, layer: plan.layer, rings, simplify: plan.simplify, waits: plan.waits, reduced: plan.reduced, merged: plan.merged }
+}
+
+/// Materializes a batch of plans in order, using all cores when available.
+priv fn materialize_batch(plans: [PolygonPlan], tile: u64, polygons: Polygons, features: Features) -> Vec<Part> needs { std.tasks.Tasks } {
+    if plans.len() <= 1 || std.tasks.Tasks.width() == 1 {
+        return [plan.materialize(tile, polygons, features) for plan in plans]
+    }
+    std.tasks.par_map_dynamic(plans, 8, { plan => plan.materialize(tile, polygons, features) })
+}
+
+/// Redraws standard (non-shared-border) polygon plans in bounded batches.
+fn redraw_standard_plans(move plans: Vec<PolygonPlan>, tile: u64, absent: Vec<u32>, polygons: Polygons, features: Features, mut fates: Vec<Fate>, mut out: Vec<(Placement, u32)>) -> Drawings needs { std.tasks.Tasks } {
+    let packed: Drawings = Drawings.new()
+    let left: EdgeNodes = polygons.edges.without(tile, absent)
+    let pending: Vec<PolygonPlan> = []
+    let drawn: Vec<Placement> = []
+    for plan in move plans {
+        if !plan.reduced && !plan.merged && !plan.waits {
+            fates.push(Fate { rank: plan.rank, into: plan.rank })
+            continue
+        }
+        pending.push(move plan)
+        if pending.len() == REDRAW_BATCH {
+            flush_plan_batch(mut pending, tile, polygons, left, features, mut fates, mut packed, mut drawn)
+        }
+    }
+    if pending.len() > 0 {
+        flush_plan_batch(mut pending, tile, polygons, left, features, mut fates, mut packed, mut drawn)
+    }
+    for p in drawn { out.push((p, p.rank)) }
+    packed
+}
+
+priv fn flush_plan_batch(mut pending: Vec<PolygonPlan>, tile: u64, polygons: Polygons, left: EdgeNodes, features: Features, mut fates: Vec<Fate>, mut packed: Drawings, mut drawn: Vec<Placement>) needs { std.tasks.Tasks } {
+    let parts: Vec<Part> = materialize_batch(pending.view_of(), tile, polygons, features)
+    pending.clear()
+    let changed: Vec<Part> = []
+    for part in mut parts {
+        if !part.reduced && !part.merged && !part.loses_node(polygons.edges, left) {
+            fates.push(Fate { rank: part.rank, into: part.rank })
+        } else {
+            changed.push(part.taken())
+        }
+    }
+    if changed.len() > 0 { polygons.draw_into(changed, left, features, mut packed, mut drawn) }
+}
+
+/// Redraws shared-border polygon plans one layer at a time so only one layer's rings are live.
+fn redraw_shared_border_plans(move plans: Vec<PolygonPlan>, tile: u64, polygons: Polygons, features: Features, mut out: Vec<(Placement, u32)>) -> Drawings needs { std.tasks.Tasks } {
+    let packed: Drawings = Drawings.new()
+    plans.sort_by { (a: PolygonPlan, b: PolygonPlan) -> std.Ordering => a.layer.cmp(b.layer).then(a.rank.cmp(b.rank)) }
+    let from: u64 = 0
+    while from < plans.len() {
+        let layer: u32 = plans[from].layer
+        let to: u64 = from + 1
+        while to < plans.len() && plans[to].layer == layer { to += 1 }
+        let parts: Vec<Part> = materialize_batch(plans.view_of()[from..to], tile, polygons, features)
+        let drawn: Vec<Option<Placement>> = polygons.drawn_together(mut parts, features, mut packed, polygons.packed.end())
+        for d in drawn { if d is .Some(p) { out.push((p, p.rank)) } }
+        from = to
+    }
+    packed
+}
