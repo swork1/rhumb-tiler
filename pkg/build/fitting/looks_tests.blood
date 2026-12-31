@@ -46,13 +46,13 @@ test "chunked looks merge matches serial sort across ties and stray flags" {
                 chunk.sort_by { (a: Seen, b: Seen) -> std.Ordering => a.compare(b) }
             })
         }
-        let merged: Vec<Seen> = merge_seen_chunks(chunked.view_of(), chunk_len)
+        let merged: Vec<Seen> = merge_chunks(chunked.view_of(), chunk_len)
         assert seen_text(merged.view_of()) == seen_text(want.view_of())
     }
 }
 
 test "looks sort handles sizes below and above parallel threshold" {
-    for n in [PAR_LOOKS_MIN - 1, PAR_LOOKS_MIN + 257] {
+    for n in [PAR_SORT_MIN - 1, PAR_SORT_MIN + 257] {
         let l = Looks.new(true)
         l.seen.reserve(n)
         for i in 0..n {
