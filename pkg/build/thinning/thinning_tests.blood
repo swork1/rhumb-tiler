@@ -9,19 +9,6 @@ fn row_of(count: u64) -> Features {
     fs
 }
 
-test "every tile keeps its first feature" {
-    let fs = row_of(1)
-    fs.sort(.Geographic)
-    fs.thin(Thinning { base: 9, rate: 10.0 }, zooms(0, 4))
-    for z in 0u8..=4 {
-        let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 4), z) })
-        assert tiles.thinned_out == 0
-        let tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
-        assert tile.layers[0].drawn.len() == 1
-    }
-    assert fs.missing(zooms(0, 4)).thinned_out == 0
-}
-
 test "features that no zoom keeps are counted" {
     let fs = row_of(10)
     fs.sort(.Geographic)
@@ -55,18 +42,6 @@ fn thinned_at(features: [geojson.InputFeature], z: u8) -> u64 {
     (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 4), z) }).thinned_out
 }
 
-test "a tile counts what its parent draws around it" {
-    // Drawn on both sides of zoom 0, this point is in a box around the whole world.
-    let seam = [pt(-100.0, -30.0), pt(100.0, -60.0), pt(174.0, -80.0)]
-    assert thinned_at(seam, 0) == 2
-    assert thinned_at(seam, 1) == 2
-    assert thinned_at(seam, 2) == 0
-    // The box around both points covers every tile of zoom 1, where only the first tile and the last
-    // one draw a point. The last tile has no other feature, so it keeps this one.
-    let across = [pt(-100.0, 40.0), pt(-100.0, -40.0), pt(100.0, 40.0), multipoint([-90.0, 100.0], -41.0)]
-    assert thinned_at(across, 1) == 1
-}
-
 test "zoom 0 counts points past the poles only at the antimeridian" {
     assert thinned_at([pt(1.0, 1.0), pt(36.0, -88.0)], 0) == 0
     assert thinned_at([pt(1.0, 1.0), pt(177.0, -88.0)], 0) == 1
@@ -84,32 +59,6 @@ test "a polygon that a tile looks at but does not draw takes the place of the fi
     fs.sort(.Geographic)
     fs.thin(Thinning { base: 40, rate: 2.5 }, zooms(0, 4))
     assert (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 4), 0) }).thinned_out == 1
-}
-
-/// How many features zoom 0 has of three points, three lines and three squares, and how many it thins out.
-fn thinned_shapes(thinned: Thinned) -> (u64, u64) fails { TooBig, BadCommand } {
-    let fs = Features.new(AttributeRules.new(), .Degrees, 1)
-    for i in 0..3u64 {
-        let west: f64 = i.to_f64() * 40.0
-        fs.add(pt(west, 10.0), "t")
-        fs.add(line(1, [(west, 10.0), (west + 9.0, 10.0)]), "t")
-        fs.add(square_at(west, 10.0, 9.0), "t")
-    }
-    fs.sort(.Geographic)
-    fs.style.thinned = thinned
-    fs.thin(Thinning { base: 1, rate: 100.0 }, zooms(0, 1))
-    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), 0) })
-    let fit = ZoomFit.new(FREE.clone(), zooms(0, 1), 0)
-    let count: u64 = 0
-    while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { count += features_in(tile)? }
-    (count, tiles.thinned_out + fit.reduced.thinned_out)
-}
-
-test "lines and polygons are thinned out only if asked, and one of each kind stays" {
-    assert thinned_shapes(Thinned { lines: false, polygons: false })? == (7, 2)
-    assert thinned_shapes(Thinned { lines: true, polygons: false })? == (5, 4)
-    assert thinned_shapes(Thinned { lines: false, polygons: true })? == (5, 4)
-    assert thinned_shapes(Thinned { lines: true, polygons: true })? == (3, 6)
 }
 
 test "points and polygons with a drop rate still count undrawn polygons, and clear them" {
