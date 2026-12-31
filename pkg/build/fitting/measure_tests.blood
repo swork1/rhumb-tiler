@@ -12,3 +12,24 @@ test "a polygon that is all hole has an area below 0" {
     }
     assert areas[0] > 0 && areas[1] == -areas[0]
 }
+
+test "drop-smallest defers measures until overflow while prefilter commands keep areas for extent_of" {
+    let poly = pt(0.0, 0.0)
+    poly.geometry = geojson.Geometry { kind: .Polygon, parts: [square(10.0, 10.0, 20.0, 20.0)], outers: [true] }
+
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    fs.style.shrink = .DropSmallest
+    fs.add(poly, "t")
+    fs.sort(.Geographic)
+    assert fs.measures.len() == 0
+    fs.ensure_measures()
+    assert fs.measures.len() == 1 && fs.measures[0] > 0
+
+    let with_cmd = Features.new(AttributeRules.new(), .Degrees, 2)
+    with_cmd.style.shrink = .DropSmallest
+    with_cmd.commands.before = .Some("cat")
+    with_cmd.add(poly, "t")
+    with_cmd.sort(.Geographic)
+    assert with_cmd.measures.len() == 1
+    assert with_cmd.extent_of(0) == fs.measures[0].to_i64()
+}

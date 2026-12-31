@@ -4,9 +4,21 @@ namespace build
 
 /// Measures every feature, if that is needed to choose. Features have to be in geographic order.
 fn Features.measure(mut fs: Features) {
-    fs.measures = if fs.style.shrink.is_densest() { fs.world_gaps() } else if fs.style.shrink.is_smallest() { [at_least_0(a) for a in fs.areas()] } else { [] }
+    fs.measures = if fs.style.shrink.is_densest() {
+        fs.world_gaps()
+    } else if fs.style.shrink.is_smallest() && (fs.commands.before is .Some(_) || fs.depth.most is .Some(_)) {
+        [at_least_0(a) for a in fs.areas()]
+    } else {
+        []
+    }
     fs.sizes = if fs.style.arrangement.by_size() { fs.areas() } else { [] }
     fs.gaps.wanted = fs.style.shrink.is_densest() && fs.can_part()
+}
+
+/// Computes feature areas for smallest-first shrinking on demand, if not done yet.
+fn Features.ensure_measures(mut fs: Features) {
+    if !fs.style.shrink.is_smallest() || fs.measures.len() > 0 || fs.starts.len() == 0 { return }
+    fs.measures = if fs.sizes.len() > 0 { [at_least_0(a) for a in fs.sizes] } else { [at_least_0(a) for a in fs.areas()] }
 }
 
 /// The area of each feature. A line counts as a circle that it goes across. Points get 0 here, because
@@ -15,19 +27,27 @@ fn Features.measure(mut fs: Features) {
 fn Features.areas(fs: Features) -> Vec<i64> {
     let areas: Vec<i64> = Vec.with_capacity(fs.starts.len())
     let shape = Shape.new()
-    for at in fs.starts {
-        let head: Head = fs.head(at)
-        let area: f64 = 0.0
-        if head.kind() == .Polygon {
-            fs.read_polygons(head, mut shape.rings)
-            area = repair.area(shape.rings.view_of())
-        } else if head.kind() == .LineString {
-            fs.read_lines(head, mut shape.lines)
-            area = circle(length(shape.lines))
-        }
-        areas.push(whole(area))
-    }
+    for at in fs.starts { areas.push(fs.area_with(at, mut shape)) }
     areas
+}
+
+/// The area of the feature at `rank`, computed on demand.
+fn Features.area_of(fs: Features, rank: u32) -> i64 {
+    let shape = Shape.new()
+    fs.area_with(fs.starts[rank.to_u64()], mut shape)
+}
+
+priv fn Features.area_with(fs: Features, at: u64, mut shape: Shape) -> i64 {
+    let head: Head = fs.head(at)
+    let area: f64 = 0.0
+    if head.kind() == .Polygon {
+        fs.read_polygons(head, mut shape.rings)
+        area = repair.area(shape.rings.view_of())
+    } else if head.kind() == .LineString {
+        fs.read_lines(head, mut shape.lines)
+        area = circle(length(shape.lines))
+    }
+    whole(area)
 }
 
 priv fn length(lines: clip.Pieces) -> f64 {

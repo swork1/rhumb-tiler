@@ -161,8 +161,7 @@ priv fn write_zooms(o: Options, move features: build.Features, range: build.Zoom
         if features.is_too_wide_at(z, all.max) {
             fail command.Stop { status: command.TOO_BIG, message: "zoom $z: a feature is too wide for a tile to hold all of it. Choose a lower highest zoom or less detail, or cut features to their tiles by leaving out -pc and -pD." }
         }
-        let cache_alone: bool = build.may_exceed_limits(o.limits(), features, z, prev_reduced)
-        let tiles = build.place_features_with(mut features, all, z, cache_alone)
+        let tiles = build.place_features_for(mut features, all, z, o.limits(), prev_reduced)
         let fit = build.ZoomFit.new(o.limits(), all, z)
         write_zoom(mut fit, mut tiles, mut features, o, mut progress, mut count, mut w)?
         all = fit.range

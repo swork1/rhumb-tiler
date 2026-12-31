@@ -6,7 +6,13 @@ const ZOOM_SHIFT: u64 = 59
 
 /// The score of the feature at `rank`: how much room it has, how big it is, or its drop order.
 fn Features.score(fs: Features, rank: u32) -> u64 {
-    if fs.measures.len() > 0 { fs.measures[rank.to_u64()] } else { fs.drop_order(rank) }
+    if fs.measures.len() > 0 {
+        fs.measures[rank.to_u64()]
+    } else if fs.style.shrink.is_smallest() {
+        at_least_0(fs.area_of(rank))
+    } else {
+        fs.drop_order(rank)
+    }
 }
 
 /// The place of the feature at `rank` in the order to drop features in, lowest first. Those that only
