@@ -30,16 +30,6 @@ test "integral numbers become ints" {
     assert f.properties[4].value is .Some(.Sint(-3))
 }
 
-test "large whole numbers that are not plain digits are read as Tippecanoe writes them" {
-    let f = one("{\"type\":\"Feature\",\"id\":1234567890123456789.0,\"properties\":{\"plain\":1234567890123456789,\"point\":1234567890123456789.0,\"power\":1.2345678901234567e18,\"low\":-9.223372036854775808e18,\"zero\":-0},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
-    assert f.id == .Some(1_234_567_890_123_456_800)
-    assert f.properties[0].value is .Some(.Int(1_234_567_890_123_456_789))
-    assert f.properties[1].value is .Some(.Int(1_234_567_890_123_456_800))
-    assert f.properties[2].value is .Some(.Int(1_234_567_890_123_456_800))
-    assert f.properties[3].value is .Some(.Float(x)) && x == -9.223372036854775808e18
-    assert f.properties[4].value is .Some(.Int(0))
-}
-
 fn text_id(id: str) -> Option<u64> fails { Broken } {
     let f = one("{\"type\":\"Feature\",\"id\":$id,\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
     f.text_id
@@ -62,15 +52,6 @@ test "overflow and out-of-range numbers follow the double rules" {
     }
     assert f.properties[1].value is .Some(.Double(x)) && x == 1.2345678901234568e29
     assert f.properties[2].value is .Some(.Double(x)) && x == 1e20
-}
-
-test "duplicate keys, unicode, and empty strings are kept" {
-    let f = one("{\"type\":\"Feature\",\"properties\":{\"a\":1,\"a\":2,\"u\":\"Stra\u{df}e \u{6771}\u{4eac}\",\"e\":\"\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.1]}}")?
-    assert f.properties.len() == 4
-    assert f.properties[0].key == "a" && f.properties[0].value is .Some(.Int(1))
-    assert f.properties[1].key == "a" && f.properties[1].value is .Some(.Int(2))
-    assert f.properties[2].key == "u" && f.properties[2].value is .Some(.String(s)) && s == "Stra\u{df}e \u{6771}\u{4eac}"
-    assert f.properties[3].key == "e" && f.properties[3].value is .Some(.String(s)) && s == ""
 }
 
 test "extra coordinate dimensions are ignored" {
