@@ -36,17 +36,63 @@ pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTi
 pub fn place_features_with(mut features: Features, range: ZoomRange, z: u8, cache_alone: bool) -> ZoomTiles needs { std.tasks.Tasks } {
     let grids: Grids = features.grids_at(z, range.max)
     features.forget_input_order()
-    features.forget_unused(range, z)
+    features.forget_unused(range, z, true)
     if features.commands.before is .Some(_) {
         cut_features(features, z, grids)
     } else {
-        place_on_with(mut features, range, z, grids, if cache_alone { RAW_ALONE_LIMIT } else { 0 })
+        place_on_with_looks(mut features, range, z, grids, if cache_alone { RAW_ALONE_LIMIT } else { 0 }, cache_alone && features.uses_places())
     }
 }
 
+/// The same for a zoom fitted under `limits`, deferring `Looks` and releasing `keys` when safe.
+pub fn place_features_for(mut features: Features, range: ZoomRange, z: u8, limits: Limits, prev_reduced: Option<Reduced>) -> ZoomTiles needs { std.tasks.Tasks } {
+    let grids: Grids = features.grids_at(z, range.max)
+    features.forget_input_order()
+    features.forget_unused(range, z, limits.has_any())
+    if features.commands.before is .Some(_) {
+        cut_features(features, z, grids)
+    } else {
+        let prev_did_reduce: bool = prev_reduced is .Some(prev) && prev.was_reduced()
+        let raw_limit: u64 = if may_exceed_limits(limits, features, z, prev_reduced) { RAW_ALONE_LIMIT } else { 0 }
+        place_on_with_looks(mut features, range, z, grids, raw_limit, prev_did_reduce)
+    }
+}
+
+/// Whether zoom `z` needs `Looks` before any tile overflows.
+fn Features.needs_looks_upfront(fs: Features, z: u8) -> bool {
+    fs.style.clustering.gap_at(z) > 0
+        || fs.style.gamma > 0.0
+        || fs.thins_in_tiles()
+        || fs.rules.combines()
+        || (fs.style.arrangement.by_size() && fs.uses_places())
+        || fs.style.shows_density
+        || fs.commands.before is .Some(_)
+        || (fs.runs_commands() && fs.shrink_at(z) != .Coarser)
+        || fs.depth.most is .Some(_)
+        || fs.gaps.wanted
+}
+
+/// Whether zoom `z` or any higher zoom may still read `keys` or `lowest` (besides `thins_in_tiles`, checked after `lowest` clears).
+priv fn Features.keeps_keys_or_lowest(fs: Features, z: u8, has_limits: bool) -> bool {
+    fs.thins_at(z)
+        || fs.commands.before is .Some(_)
+        || (fs.runs_commands() && fs.style.shrink != .Coarser)
+        || fs.depth.most is .Some(_)
+        || fs.gaps.wanted
+        || fs.style.clustering.gap_at(z) > 0
+        || fs.style.gamma > 0.0
+        || fs.style.shows_density
+        || fs.multiplies()
+        || fs.style.labels
+        || fs.rules.combines()
+        || fs.style.arrangement.merges
+        || ((fs.style.arrangement.groups || fs.style.arrangement.by.len() > 0) && fs.uses_places())
+        || (has_limits && (fs.style.shrink != .Coarser || fs.style.raises_gamma))
+}
+
 /// Releases `keys` and `lowest` once no remaining zoom thins features and no option reads them.
-priv fn Features.forget_unused(mut fs: Features, range: ZoomRange, z: u8) {
-    if fs.thins_at(z) || fs.commands.before is .Some(_) || fs.depth.most is .Some(_) || fs.uses_places() || fs.rules.combines() || fs.style.arrangement.merges { return }
+priv fn Features.forget_unused(mut fs: Features, range: ZoomRange, z: u8, has_limits: bool) {
+    if fs.keeps_keys_or_lowest(z, has_limits) { return }
     let freed: bool = false
     if fs.lowest.len() > 0 && (fs.filter is .None || fs.steady is .Some(_)) {
         if fs.has_zooms { fs.thinned_missing = fs.missing(range).thinned_out }
@@ -70,6 +116,11 @@ fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> Zo
 
 /// The same with a byte cap on single-tile polygons kept in `polygons.raw`.
 fn place_on_with(mut features: Features, range: ZoomRange, z: u8, grids: Grids, raw_limit: u64) -> ZoomTiles needs { std.tasks.Tasks } {
+    place_on_with_looks(mut features, range, z, grids, raw_limit, features.uses_places())
+}
+
+/// The same, optionally forcing `Looks` even when no upfront consumer requires them.
+fn place_on_with_looks(mut features: Features, range: ZoomRange, z: u8, grids: Grids, raw_limit: u64, force_looks: bool) -> ZoomTiles needs { std.tasks.Tasks } {
     let count: u64 = features.starts.len()
     let compact: bool = features.only_points && grids.drawn <= 14 && features.grid.only is .None && features.grid.share == .Part
     let placements: Placements = if features.only_points { Placements.for_points(count, compact) } else { Placements.for_features(count) }
@@ -77,10 +128,10 @@ fn place_on_with(mut features: Features, range: ZoomRange, z: u8, grids: Grids, 
     let tolerance: Option<f64> = features.tolerance.at(z, range)
     // Most features are in one tile. Growing these lists would hold them twice for a moment.
     let most: u64 = count + count / 4
-    let looks = Looks.new(features.uses_places() || features.thins_in_tiles() || features.rules.combines() || features.style.arrangement.merges || features.depth.most is .Some(_))
+    let looks = Looks.new(force_looks || features.needs_looks_upfront(z))
     looks.strays = features.gaps.wanted
     if looks.wanted { looks.seen.reserve(most) }
-    let lines = Lines.new(z, grids, tolerance, features.grid.share, looks.wanted)
+    let lines = Lines.new(z, grids, tolerance, features.grid.share, looks.wanted || features.uses_places() || features.style.arrangement.merges)
     lines.wants_strays = looks.strays
     lines.stairs = stairs && !grids.whole
     lines.simplifier.method = features.method_at(z)
@@ -245,7 +296,7 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, squeeze: Squeeze, room: 
 /// Draws the tile `number`, which has these `placements` or none. Features go as far as `squeeze` says. If all
 /// stay, the tile only notes what it could drop if it has to `choose` or could have more than there is `room` for.
 fn ZoomTiles.draw_from(t: ZoomTiles, number: u64, placements: Vec<Placement>, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile needs { std.tasks.Tasks } {
-    if t.needs_no_choice(number, placements.len(), features, squeeze, room, choose) { return t.draw_whole(number, placements, features, room) }
+    if !t.looks.wanted || t.needs_no_choice(number, placements.len(), features, squeeze, room, choose) { return t.draw_whole(number, placements, features, room) }
     let choice: Choice = t.choose(number, placements, squeeze, room, features)
     t.draw_choice(number, placements, choice, features, room)
 }
@@ -258,9 +309,21 @@ fn ZoomTiles.draw_ahead(t: ZoomTiles, run: u64, features: Features, squeeze: Squ
     provide { std.tasks.Tasks.Deterministic } { t.draw_from(number, placements, features, squeeze, room, false) }
 }
 
+/// How many placements `id` has in this zoom.
+fn ZoomTiles.drawn_in(t: ZoomTiles, id: geo.TileId) -> u64 {
+    let key: u64 = tile_key(id)
+    let first: u64 = t.placements.find(key)
+    if first >= t.placements.end() || t.placements.tile(first) != key { return 0 }
+    let end: u64 = first
+    t.placements.pass_tile(mut end)
+    t.placements.count_between(first, end)
+}
+
 /// Whether all features stay in a tile, for sure.
 fn ZoomTiles.needs_no_choice(t: ZoomTiles, number: u64, drawn: u64, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> bool {
-    squeeze.after == 0 && !choose && features.style.clustering.gap_at(t.z) == 0 && features.style.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !features.style.shows_density && !room.may_overflow(std.num.min(t.looks.count_in(number), drawn + t.lines.hollow_count_in(number)))
+    let may_draw: u64 = drawn + t.lines.hollow_count_in(number)
+    let count: u64 = if t.looks.wanted { std.num.min(t.looks.count_in(number), may_draw) } else { may_draw }
+    squeeze.after == 0 && !choose && features.style.clustering.gap_at(t.z) == 0 && features.style.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !features.style.shows_density && !room.may_overflow(count)
 }
 
 /// Draws a tile with all of its features.

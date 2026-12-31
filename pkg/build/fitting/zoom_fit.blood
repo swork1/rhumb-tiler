@@ -55,14 +55,16 @@ pub fn ZoomFit.next(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features
         let next: u64 = tiles.done
         tiles.placements.pass_tile(mut next)
         f.get_ready(mut tiles, mut features)
-        let packed: Option<Packed> = f.fit_next(tile_id(f.z, tiles.placements.tile(tiles.done)), tiles.grids, mut tiles, mut features)?
+        let id: geo.TileId = tile_id(f.z, tiles.placements.tile(tiles.done))
+        let grids: Grids = tiles.grids
+        let packed: Option<Packed> = f.fit_next(id, grids, mut tiles, mut features)?
         tiles.done = next
         if packed is .Some(p) { return .Some(p) }
     }
     while tiles.cuts.next() is .Some(tile) {
         if f.fit_remade(tile, mut tiles, mut features)? is .Some(packed) { return .Some(packed) }
     }
-    if features.commands.before is .None && !f.is_spoiled() { f.count_undrawn(mut tiles, mut features) }
+    if features.commands.before is .None && !f.is_spoiled() && tiles.looks.wanted { f.count_undrawn(mut tiles, mut features) }
     .None
 }
 
@@ -154,6 +156,9 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
     // Whether the tile has to say what it could drop. If it runs a command, it does so from the start, so that no try
     // only finds out that it has to.
     let choose: bool = features.runs_commands() && shrink != .Coarser
+    if !tiles.looks.wanted && (shrink != .Coarser || features.style.raises_gamma) && f.room().may_overflow(tiles.drawn_in(id) + tiles.lines.hollow_count_in(tile_key(id))) {
+        f.enable_looks(mut tiles, mut features)
+    }
     let ready: Option<Ready> = f.take_ready(id)
     loop {
         f.tries += 1
@@ -176,6 +181,9 @@ fn ZoomFit.fit_next(mut f: ZoomFit, id: geo.TileId, grids: Grids, mut tiles: Zoo
         let size: u64 = tally.estimate(data.len())
         if !nothing && (too_many || tally.is_too_large(size)) {
             let raised: Option<f64> = if features.style.raises_gamma { raised_gamma(std.num.max(features.style.gamma, squeeze.gamma)) } else { .None }
+            if raised is .Some(_) || shrink != .Coarser {
+                if !tiles.looks.wanted { f.enable_looks(mut tiles, mut features) } else { features.ensure_measures() }
+            }
             if raised is .None && shrink != .Coarser && tile.samples is .None {
                 if !f.sample(mut tile, grids.coarser(lower), mut tiles, features) {
                     choose = true
@@ -229,9 +237,24 @@ fn ZoomFit.count(mut f: ZoomFit, tile: Tile, tiles: ZoomTiles, mut features: Fea
     features.mark_taken(tile.taken)
 }
 
+/// Rebuilds `tiles` with `Looks` enabled and computes deferred area measures on first overflow.
+priv fn ZoomFit.enable_looks(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) needs { std.tasks.Tasks } {
+    f.ready.clear()
+    features.ensure_measures()
+    if tiles.looks.wanted { return }
+    let fullest: Option<geo.TileId> = tiles.fullest
+    let most: u64 = tiles.most
+    let done: u64 = tiles.done
+    tiles = place_on_with_looks(mut features, f.range, f.z, tiles.grids, RAW_ALONE_LIMIT, true)
+    tiles.fullest = fullest
+    tiles.most = most
+    tiles.done = done
+}
+
 /// Counts the same for the tiles that looked at features without a part of any to draw. As in Tippecanoe, those
 /// drop and merge features like the others.
 priv fn ZoomFit.count_undrawn(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) needs { std.tasks.Tasks } {
+    if !tiles.looks.wanted { return }
     let from: u64 = 0
     while tiles.looks.next_tile(from) is .Some(tile) {
         from = tile + 1

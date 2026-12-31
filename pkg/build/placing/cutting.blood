@@ -33,7 +33,8 @@ priv fn Features.cut_some(fs: Features, batch: [ToCut], p: Polygons, looks: Look
     let out = SomeCuts {}
     let finds_specks: bool = p.reduces && !fs.style.labels
     let cache_alone: bool = p.caches_alone && p.raw.bytes() < p.raw_limit
-    let may_pack: bool = looks.wanted && !fs.style.labels
+    let needs_raw: bool = p.reduces || fs.shrink_at(p.z).merges() || fs.style.shares_borders || (p.simplifies() && fs.style.keeps_nodes)
+    let may_pack: bool = looks.wanted && !fs.style.labels && needs_raw
     for c in batch {
         let cuts: Vec<repair.Cut> = fs.polygon_cuts(c.head, p.z, looks.strays)
         out.counts.push(cuts.len().to_u32())

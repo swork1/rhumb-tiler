@@ -120,6 +120,14 @@ pub struct Reduced {
 
 fn Reduced.none() -> Reduced { Reduced { dropped: 0, merged: 0, clustered: 0, spaced_out: 0, gamma: 0.0, thinned_out: 0, tiny: 0, capped: 0, coarser: 0, ended: 0, bytes: 0, features: 0 } }
 
+/// Whether any tile in this zoom exceeded limits or reduced features.
+fn Reduced.was_reduced(r: Reduced) -> bool {
+    r.bytes > 0 || r.features > 0 || r.dropped > 0 || r.merged > 0 || r.clustered > 0 || r.spaced_out > 0 || r.gamma > 0.0 || r.coarser > 0
+}
+
+/// Whether either a byte or feature limit is active.
+fn Limits.has_any(l: Limits) -> bool { l.bytes is .Some(_) || l.features is .Some(_) }
+
 /// Whether zoom `z` may need single-tile polygon raw rings cached for retrying oversized or
 /// otherwise chosen tiles. Uses `limits` and the previous zoom's `Reduced` counts; unexpected
 /// overflows still fall back to `Polygons.raw_part`.
@@ -132,5 +140,5 @@ pub fn may_exceed_limits(limits: Limits, features: Features, z: u8, prev_reduced
         if features.len() <= most { return false }
     }
     let .Some(prev) = prev_reduced else { return true }
-    prev.bytes > 0 || prev.features > 0 || prev.dropped > 0 || prev.merged > 0 || prev.clustered > 0 || prev.spaced_out > 0 || prev.gamma > 0.0 || prev.coarser > 0
+    prev.was_reduced()
 }

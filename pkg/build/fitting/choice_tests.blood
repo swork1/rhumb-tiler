@@ -269,3 +269,76 @@ test "compact merge plans match bit-for-bit across one core and all cores" {
         assert one_cached.len() > 0 && one_cached == all_cached && one_cached == all_uncached
     }
 }
+
+test "drop-smallest defers looks, measures, and raw polygons when no tile overflows" {
+    let range = ZoomRange { min: 2, max: 2 }
+    // Polygons straddling zoom-2 tile boundaries (lon=0, lat=0) produce multi-tile cuts.
+    let multi: Vec<geojson.InputFeature> = [square_at(-10.0 + i.to_f64() * 2.0, -10.0 + i.to_f64() * 2.0, 25.0) for i in 0..8]
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    fs.style.shrink = .DropSmallest
+    fs.style.tiny_mode = .NotAtMax
+    for f in multi { fs.add(f, "t") }
+    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    fs.sort(.Geographic)
+    assert fs.measures.len() == 0
+    let generous = Limits { bytes: .Some(500_000), features: .Some(200_000), ..FREE }
+    let tiles = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut fs, range, 2, generous, .None) }
+    assert !tiles.looks.wanted && tiles.looks.seen.len() == 0
+    assert tiles.polygons.raw.list.len() == 0
+    assert fs.measures.len() == 0
+    assert fs.keys.len() == 8
+    let fit = ZoomFit.new(generous, range, 2)
+    let count: u64 = 0
+    while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(_) { count += 1 }
+    assert count > 0 && !tiles.looks.wanted && tiles.looks.seen.len() == 0 && fs.measures.len() == 0
+
+    // With no active limits (-pk -pf), keys are released too.
+    let unlimited = Features.new(AttributeRules.new(), .Degrees, 2)
+    unlimited.style.shrink = .DropSmallest
+    unlimited.style.tiny_mode = .NotAtMax
+    for f in multi { unlimited.add(f, "t") }
+    unlimited.sort(.Geographic)
+    let ut = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut unlimited, range, 2, FREE, .None) }
+    assert !ut.looks.wanted && ut.looks.seen.len() == 0 && unlimited.keys.len() == 0 && unlimited.measures.len() == 0
+}
+
+/// Fitted tile bytes of zoom 2 using either deferred (`place_features_for`) or eager (`place_features`) Looks.
+priv fn fit_zoom2_deferred(inputs: [(geojson.InputFeature, str)], shrink: Shrink, deferred: bool, move limits: Limits) -> (bool, Vec<Vec<u8>>) needs { std.tasks.Tasks } fails { TooBig, BadCommand } {
+    let range = ZoomRange { min: 2, max: 2 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 2)
+    fs.style.shrink = shrink
+    fs.style.tiny_mode = .NotAtMax
+    for (f, layer) in inputs { fs.add(f, layer) }
+    fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
+    fs.sort(.Geographic)
+    let tiles = if deferred { place_features_for(mut fs, range, 2, limits.clone(), .None) } else { place_features(mut fs, range, 2) }
+    let initial_looks: bool = tiles.looks.wanted
+    let fit = ZoomFit.new(move limits, range, 2)
+    let out: Vec<Vec<u8>> = []
+    loop {
+        out.clear()
+        while (provide { Unchanged } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { out.push(tile.data) }
+        if !fit.again(mut tiles, mut fs) { return (initial_looks, out) }
+    }
+}
+
+test "overflow on a zoom placed without looks matches eager looks bit-for-bit on one and multiple cores" {
+    let inputs: Vec<(geojson.InputFeature, str)> = []
+    for i in 0..40 {
+        let x: f64 = -30.0 + (i % 10).to_f64() * 8.0 + (i / 10).to_f64() * 0.5
+        let y: f64 = -20.0 + (i / 10).to_f64() * 12.0
+        let size: f64 = 1.0 + (i % 7).to_f64() * 0.4
+        inputs.push((square_at(x, y, size), "t"))
+    }
+    let limits_list: Vec<Limits> = [
+        Limits { features: .Some(5), ..FREE },
+        Limits { bytes: .Some(180), ..FREE },
+    ]
+    for lim in limits_list {
+        let (eager_init, eager_one) = provide { std.tasks.Tasks.Deterministic } { fit_zoom2_deferred(inputs.view_of(), .DropSmallest, false, lim.clone())? }
+        let (def_init_one, def_one) = provide { std.tasks.Tasks.Deterministic } { fit_zoom2_deferred(inputs.view_of(), .DropSmallest, true, lim.clone())? }
+        let (def_init_all, def_all) = provide { std.tasks.PoolTasks } { fit_zoom2_deferred(inputs.view_of(), .DropSmallest, true, lim.clone())? }
+        assert eager_init && !def_init_one && !def_init_all
+        assert eager_one.len() > 0 && def_one == eager_one && def_all == eager_one
+    }
+}
