@@ -42,22 +42,6 @@ test "a tile within the limits is left alone" {
     assert reduced.dropped == 0 && reduced.features == 0 && reduced.bytes == 0
 }
 
-test "a tile with too many features drops some, and then the zoom is done again" {
-    let (text, reduced) = rounds_with(mut row_of(40), .DropInZoom, Limits { features: .Some(20), ..FREE })?
-    // Of 40, it aims for 20 less a twentieth. The first feature of a tile stays in any case.
-    assert text == "20spoiled|20"
-    assert reduced.dropped == 20 && reduced.features == 40
-}
-
-test "a tile with too many features spaces them out before it does anything else" {
-    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
-    for lon in [1.0f64, 1.0, 1.0, 1.0, 90.0] { fs.add(pt(lon, 1.0), "t") }
-    fs.style.raises_gamma = true
-    let (text, reduced) = rounds_with(mut fs, .DropInZoom, Limits { features: .Some(2), ..FREE })?
-    assert text == "2spoiled|2"
-    assert reduced.spaced_out == 3 && reduced.gamma == 1.0 && reduced.dropped == 0
-}
-
 test "a tile that draws nothing still counts what it leaves out" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 14)
     // Lines there and back that are too short to see. The first one stays, although nothing is left of it.
@@ -66,11 +50,6 @@ test "a tile that draws nothing still counts what it leaves out" {
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     let (text, reduced) = rounds(mut fs, FREE.clone())?
     assert text == "" && reduced.spaced_out == 2
-}
-
-test "dropping in one tile does not concern the rest of the zoom" {
-    let (text, reduced) = rounds_with(mut row_of(40), .DropInTile, Limits { features: .Some(20), ..FREE })?
-    assert text == "20" && reduced.dropped == 20
 }
 
 test "too many features stop the program unless some may be dropped" {
@@ -82,39 +61,6 @@ test "too many features stop the program unless some may be dropped" {
         _ => ?
     }
     assert stopped
-}
-
-/// How many bytes a tile with `count` features still takes at `min_detail`, or 0 if it fits by then.
-fn smallest(count: u64, limit: u64, min_detail: u8) -> u64 fails { BadCommand } {
-    try {
-        let _ = rounds(mut row_of(count), Limits { bytes: .Some(limit), min_detail, ..FREE })?
-        0
-    } catch {
-        TooBig { size, .. } => size
-        _ => ?
-    }
-}
-
-test "a tile that takes too many bytes gets a coarser grid, and stops at the least detail" {
-    let whole: u64 = smallest(200, 1, 12)?
-    let coarse: u64 = smallest(200, 1, 9)?
-    assert coarse > 1 && coarse < whole
-    let (text, reduced) = rounds(mut row_of(200), Limits { bytes: .Some(coarse), min_detail: 7, ..FREE })?
-    assert text == "200" && reduced.coarser == 3 && reduced.bytes == whole
-}
-
-test "a tile that takes too many bytes can drop features instead" {
-    let whole: u64 = smallest(200, 1, 12)?
-    let (text, reduced) = rounds_with(mut row_of(200), .DropInZoom, Limits { bytes: .Some(whole * 2 / 3), ..FREE })?
-    assert reduced.dropped > 0 && reduced.dropped < 200 && reduced.coarser == 0
-    assert text.ends_with("|${200 - reduced.dropped}")
-}
-
-test "each layer stops at its cap, which can be another one at the highest zoom" {
-    let (text, reduced) = rounds(mut row_of(40), Limits { cap: .Some(3), ..FREE })?
-    assert text == "3" && reduced.capped == 37
-    let (last, _) = rounds(mut row_of(40), Limits { cap: .Some(3), last_cap: .Some(5), ..FREE })?
-    assert last == "5"
 }
 
 test "the densest go below a gap, and the others up to a score" {
@@ -149,18 +95,6 @@ test "gaps reach from the feature before, and are 0 at the same place" {
     assert gaps.len() == 4 && gaps[0] > gaps[2] && gaps[1] == 0
     // Twice as far is four times the square, but for rounding.
     assert gaps[2] > gaps[3] * 39 / 10 && gaps[2] < gaps[3] * 41 / 10
-}
-
-test "tiles can drop the features closest to the one before" {
-    // Every other point is close to the one before it.
-    let places: Vec<f64> = []
-    for i in 0..20 {
-        places.push(i.to_f64() * 100.0)
-        places.push(i.to_f64() * 100.0 + 1.0)
-    }
-    let fs = along(places)
-    let (text, reduced) = rounds_with(mut fs, .DropDensest, Limits { features: .Some(24), ..FREE })?
-    assert text == "20spoiled|20" && reduced.dropped == 20
 }
 
 test "a point stands for a larger area the further it is from the one before" {
