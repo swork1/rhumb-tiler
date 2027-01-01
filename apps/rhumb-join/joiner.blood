@@ -44,6 +44,19 @@ pub struct Made {
     pub unchanged: bool,
 }
 
+/// One tile of a stack after the parallel pre-decode pass for SQLite joins.
+pub enum PreparedTile {
+    Ready(Vec<mvt.StoredLayer>),
+    BadGzip,
+    BadTile,
+}
+
+/// Pre-decoded layers and lookup keys extracted from one `Stack`.
+pub struct PreparedStack {
+    pub tiles: Vec<PreparedTile>,
+    pub keys: Vec<(AnswerKey, bsqlite.OwnedVal)>,
+}
+
 pub fn Joiner.new(o: Options, move chosen: Option<filter.Filter>, move table: Table) -> Joiner {
     Joiner {
         layer_rules: o.layers.clone(),
@@ -89,19 +102,46 @@ pub fn Joiner.join(j: Joiner, stack: Stack, answers: Answers, mut done: Joined) 
             j.add_layers(mut tile, data.view_of(), answers, mut done)?
         }
     }
+    j.finish_tile(tile, done, before.view_of())
+}
+
+/// Puts one pre-decoded tile together from its prepared layers. Nothing if no features are left.
+pub fn Joiner.join_prepared(j: Joiner, stack: Stack, prepared: [PreparedTile], answers: Answers, mut done: Joined) -> Option<Made> fails { command.Stop } {
+    let name: str = "${stack.at.z}/${stack.at.x}/${stack.at.y}"
+    let tile = JoinedTile { at: stack.at, places: [], layers: [] }
+    for i in 0..prepared.len() {
+        match prepared[i] {
+            .BadGzip => fail command.Stop { status: command.BAD_GZIP, message: "Couldn't unpack tile $name" },
+            .BadTile => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile $name" },
+            .Ready(layers) => j.add_stored_layers(mut tile, stack.tiles[i].view_of(), layers, answers, mut done)?,
+        }
+    }
+    j.finish_tile(tile, done, [])
+}
+
+/// Encodes the assembled layers of `tile` into a `Made` tile, or nothing if empty.
+priv fn Joiner.finish_tile(j: Joiner, tile: JoinedTile, done: Joined, before: [u8]) -> Option<Made> {
     let out = std.bytes.Bytes.new()
     for i in 0..tile.layers.len() {
         if tile.layers[i].len() > 0 { mvt.push_layer(mut out, tile.layers[i], done.layers[tile.places[i]].names) }
     }
     if out.is_empty() { return .None }
-    let unchanged: bool = out.view_of() == before.view_of()
+    let unchanged: bool = out.view_of() == before
     .Some(Made { bytes: move out, unchanged })
 }
 
 /// Adds everything in an unpacked tile.
 priv fn Joiner.add_layers(j: Joiner, mut tile: JoinedTile, data: [u8], answers: Answers, mut done: Joined) fails { command.Stop } {
+    let layers: Vec<mvt.StoredLayer> = mvt.read_layers(data) catch {
+        mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile ${tile.at.z}/${tile.at.x}/${tile.at.y}" }
+    }
+    j.add_stored_layers(mut tile, data, layers, answers, mut done)?
+}
+
+/// Adds already-parsed layers of an unpacked tile.
+priv fn Joiner.add_stored_layers(j: Joiner, mut tile: JoinedTile, data: [u8], layers: [mvt.StoredLayer], answers: Answers, mut done: Joined) fails { command.Stop } {
     try {
-        for stored in mvt.read_layers(data)? {
+        for stored in layers {
             let old: str = std.text.from_utf8_lossy(data[stored.name.from..stored.name.to])
             if j.layer_rules.new_name(old) is .Some(name) { j.add_layer(mut tile, data, stored, name, answers, mut done)? }
         }
@@ -174,18 +214,35 @@ fn JoinedLayer.number_of(mut l: JoinedLayer, name: str, room: u64) -> u64 {
     n
 }
 
-/// Unpacks a tile, and finds the rows of the database for its features. If something is wrong with it, `join` says so.
-pub fn Joiner.look_up(j: Joiner, mut stack: Stack, mut database: Database) needs { std.sys.Fs } fails { command.Stop } {
+/// Unpacks a tile, parses its layers once, and collects SQLite lookup keys for matching layers.
+/// Any `mvt.Damaged` error is deferred in `PreparedStack` so `join_prepared` reports it in order.
+pub fn Joiner.prepare(j: Joiner, mut stack: Stack, answers: Answers, mut feature: mvt.StoredFeature) -> PreparedStack {
+    let tiles: Vec<PreparedTile> = []
+    let keys: Vec<(AnswerKey, bsqlite.OwnedVal)> = []
     for i in 0..stack.tiles.len() {
-        try {
-            if mvt.is_packed(stack.tiles[i].view_of()) { stack.tiles[i] = mvt.unpack(stack.tiles[i].view_of())? }
-            let data: [u8] = stack.tiles[i].view_of()
-            for stored in mvt.read_layers(data)? {
-                if j.layer_rules.new_name(std.text.from_utf8_lossy(data[stored.name.from..stored.name.to])) is .Some(_) { database.prepare_for(data, stored)? }
+        if mvt.is_packed(stack.tiles[i].view_of()) {
+            let unpacked: Vec<u8> = mvt.unpack(stack.tiles[i].view_of()) catch {
+                mvt.Damaged {} => {
+                    tiles.push(.BadGzip)
+                    break
+                }
             }
-        } catch {
-            command.Stop { status, message } => fail command.Stop { status, message }
-            mvt.Damaged {} => return
+            stack.tiles[i] = move unpacked
         }
+        let data: [u8] = stack.tiles[i].view_of()
+        let layers: Vec<mvt.StoredLayer> = mvt.read_layers(data) catch {
+            mvt.Damaged {} => {
+                tiles.push(.BadTile)
+                break
+            }
+        }
+        let broken: bool = for stored in layers {
+            if j.layer_rules.new_name(std.text.from_utf8_lossy(data[stored.name.from..stored.name.to])) is .Some(_) {
+                answers.collect_keys(data, stored, mut feature, mut keys) catch { mvt.Damaged {} => break true }
+            }
+        } else { false }
+        tiles.push(.Ready(move layers))
+        if broken { break }
     }
+    PreparedStack { tiles: move tiles, keys: move keys }
 }

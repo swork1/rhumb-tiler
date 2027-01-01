@@ -33,8 +33,10 @@ fn answers_for_tile(sql: [str], more: [str], move tile: Vec<u8>) -> Vec<str> fai
         defer Database.close(move table)
         let j = Joiner.new(o, .None, Table.new())
         let stack = Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [move tile] }
-        j.look_up(mut stack, mut table)?
-        let .Some(joined) = j.join(stack, table.answers, mut Joined {})? else { return [] }
+        let feature = mvt.StoredFeature.new()
+        let prepared: PreparedStack = j.prepare(mut stack, table.answers, mut feature)
+        table.resolve_keys(move prepared.keys)?
+        let .Some(joined) = j.join_prepared(stack, prepared.tiles, table.answers, mut Joined {})? else { return [] }
         let data: [u8] = joined.bytes.view_of()
         let f = mvt.StoredFeature.new()
         for layer in mvt.read_layers(data)? {
@@ -211,4 +213,100 @@ test "distinct non-UTF-8 and embedded-NUL string keys do not collide" {
         "7 v=matched_ff",
         "7 v=matched_fe",
     ]
+}
+
+@budget(max_heap_allocs: 1600)
+priv fn resolve_keys_rowid_budgeted(mut table: Database, move keys: Vec<(AnswerKey, bsqlite.OwnedVal)>) needs { std.sys.Fs } fails { command.Stop } {
+    table.resolve_keys(move keys)?
+}
+
+@budget(max_heap_allocs: 2500)
+priv fn resolve_keys_scan_budgeted(mut table: Database, move keys: Vec<(AnswerKey, bsqlite.OwnedVal)>) needs { std.sys.Fs } fails { command.Stop } {
+    table.resolve_keys(move keys)?
+}
+
+fn make_lookup_keys(count: u64) -> Vec<(AnswerKey, bsqlite.OwnedVal)> {
+    let keys: Vec<(AnswerKey, bsqlite.OwnedVal)> = []
+    for i in 0..count {
+        let bytes: Vec<u8> = std.bytes.of_str("key-$i")
+        keys.push((AnswerKey { kind: .Text, bytes: bytes.clone() }, bsqlite.OwnedVal.Text(move bytes)))
+    }
+    keys
+}
+
+test "prepared statement reuse stays within allocation budget across table kinds" {
+    let schemas: [Vec<str>; 3] = [
+        ["CREATE TABLE t (key TEXT, v TEXT)"],
+        ["CREATE TABLE t (key TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID"],
+        ["CREATE TABLE u (key TEXT, v TEXT)", "CREATE VIEW t AS SELECT * FROM u"],
+    ]
+    for idx in 0..schemas.len() {
+        let insert_table: str = if idx == 2 { "u" } else { "t" }
+        let count: u64 = if idx == 0 { 40 } else { 20 }
+        let o = options_of(["-o", "out", "--join-sqlite", "x.db", "--join-table", "t", "--join-table-expression", "key", "--join-tile-attribute", "k", "in"])?
+        let .Some(lookup) = o.lookup else { fail command.unsupported("no lookup") }
+        provide { std.sys.MemFs } {
+            {
+                let db = bsqlite.Database.open_rw("x.db")?
+                defer bsqlite.Database.close(move db)
+                for s in schemas[idx] { let _ = db.exec(s)? }
+                for i in 0..count { let _ = db.exec("INSERT INTO $insert_table VALUES ('key-$i', 'val-$i')")? }
+            }
+            let table: Database = Database.open(lookup)?
+            defer Database.close(move table)
+            if idx == 0 {
+                resolve_keys_rowid_budgeted(mut table, make_lookup_keys(count))?
+            } else {
+                resolve_keys_scan_budgeted(mut table, make_lookup_keys(count))?
+            }
+            assert table.answers.places.len() == count
+            assert table.answers.rows.len() == count
+        }
+    }
+}
+
+test "prepared statement resets cleanly after join-count-limit early breaks and cache eviction" {
+    let schemas: [Vec<str>; 2] = [
+        ["CREATE TABLE t (key TEXT, v TEXT)"],
+        ["CREATE TABLE u (key TEXT, v TEXT)", "CREATE VIEW t AS SELECT * FROM u"],
+    ]
+    for idx in 0..schemas.len() {
+        let insert_table: str = if idx == 1 { "u" } else { "t" }
+        let o = options_of(["-o", "out", "--join-sqlite", "x.db", "--join-table", "t", "--join-table-expression", "key", "--join-tile-attribute", "k", "--join-count-limit=2", "-X", "-y", "v", "in"])?
+        let .Some(lookup) = o.lookup else { fail command.unsupported("no lookup") }
+        provide { std.sys.MemFs } {
+            {
+                let db = bsqlite.Database.open_rw("x.db")?
+                defer bsqlite.Database.close(move db)
+                for s in schemas[idx] { let _ = db.exec(s)? }
+                for i in 0u64..5 {
+                    let _ = db.exec("INSERT INTO $insert_table VALUES ('a', 'a$i'), ('b', 'b$i')")?
+                }
+                let _ = db.exec("INSERT INTO $insert_table VALUES ('c', 'c0'), ('c', 'c1')")?
+            }
+            let table: Database = Database.open(lookup)?
+            defer Database.close(move table)
+            let j = Joiner.new(o, .None, Table.new())
+            let feature = mvt.StoredFeature.new()
+            let stack1 = Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [tile_of([.String("a"), .String("b"), .String("c")])] }
+            let prep1: PreparedStack = j.prepare(mut stack1, table.answers, mut feature)
+            table.resolve_keys(move prep1.keys)?
+            assert table.answers.places.len() == 3
+            assert table.answers.rows.len() == 6
+            let .Some(made1) = j.join_prepared(stack1, prep1.tiles, table.answers, mut Joined {})? else { fail command.unsupported("empty tile") }
+
+            // Trigger MOST_ANSWERS eviction and verify prepared statement still resolves cleanly.
+            while table.answers.rows.len() <= MOST_ANSWERS { table.answers.rows.push([]) }
+            table.make_room()
+            assert table.answers.places.len() == 0 && table.answers.rows.len() == 0
+
+            let stack2 = Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [tile_of([.String("a"), .String("b"), .String("c")])] }
+            let prep2: PreparedStack = j.prepare(mut stack2, table.answers, mut feature)
+            table.resolve_keys(move prep2.keys)?
+            assert table.answers.places.len() == 3
+            assert table.answers.rows.len() == 6
+            let .Some(made2) = j.join_prepared(stack2, prep2.tiles, table.answers, mut Joined {})? else { fail command.unsupported("empty tile") }
+            assert made1.bytes.view_of() == made2.bytes.view_of()
+        }
+    }
 }

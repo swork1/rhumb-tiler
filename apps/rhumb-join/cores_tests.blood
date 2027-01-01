@@ -195,3 +195,156 @@ test "rhumb tilesets are joined identically on one core and on all" {
     assert one.all({ file => file.len() > 2_000 })
     assert one == all
 }
+
+@budget(max_heap_allocs: 4000)
+priv fn run_sqlite_batch_budgeted(mut c: Crew, joiner: Joiner, mut table: Database, move stacks: Vec<Stack>) needs { std.sys.Fs } {
+    c.share_out(move stacks)
+    for w in mut c.workers { w.prepare(joiner, table.answers) }
+    c.look_up_prepared(mut table)
+    for w in mut c.workers { w.work(joiner, table.answers, false) }
+}
+
+test "multi-tile SQLite batch decodes each tile once within allocation budget" {
+    let o = options_of(["-o", "out", "--join-sqlite", "/batch.db", "--join-table", "t", "--join-table-expression", "k", "--join-tile-attribute", "k", "in"])?
+    let .Some(lookup) = o.lookup else { fail command.unsupported("no lookup") }
+    let j = Joiner.new(o, .None, Table.new())
+    provide { std.sys.MemFs } {
+        {
+            let db = bsqlite.Database.open_rw("/batch.db")?
+            defer bsqlite.Database.close(move db)
+            let _ = db.exec("CREATE TABLE t (k TEXT, more TEXT)")?
+            for i in 0u32..16 { let _ = db.exec("INSERT INTO t VALUES ('k-$i', 'v-$i')")? }
+        }
+        let table: Database = Database.open(lookup)?
+        defer Database.close(move table)
+        let stacks: Vec<Stack> = [Stack { at: geo.TileId { z: 6, x: i, y: 0 }, tiles: [tile_naming("k", "a", 10, 1, "k-$i")] } for i in 0u32..16]
+        let c = Crew { workers: [Worker {} for _ in 0..4], most: 64 }
+        run_sqlite_batch_budgeted(mut c, j, mut table, move stacks)
+        let (tiles, problem) = c.take()
+        assert problem is .None
+        assert tiles.len() == 16
+        assert table.answers.places.len() == 16
+    }
+}
+
+test "SQLite join reports the first damaged tile in order across workers" {
+    let o = options_of(["-o", "out", "--join-sqlite", "/dmg.db", "--join-table", "t", "--join-table-expression", "k", "--join-tile-attribute", "k", "in"])?
+    let .Some(lookup) = o.lookup else { fail command.unsupported("no lookup") }
+    let j = Joiner.new(o, .None, Table.new())
+    let cases: [(Vec<u8>, u8); 2] = [
+        ([0x1fu8, 0x8b, 0x08, 0x00, 0x00], command.BAD_GZIP),
+        ([0x1au8, 9], command.BAD_TILE),
+    ]
+    for (bad_bytes, expected_status) in cases {
+        for width in [1u64, 8] {
+            provide { std.sys.MemFs } {
+                {
+                    let db = bsqlite.Database.open_rw("/dmg.db")?
+                    defer bsqlite.Database.close(move db)
+                    let _ = db.exec("CREATE TABLE t (k TEXT, more TEXT)")?
+                    let _ = db.exec("INSERT INTO t VALUES ('x', 'ok')")?
+                }
+                let table: Database = Database.open(lookup)?
+                defer Database.close(move table)
+                let stacks: Vec<Stack> = [Stack {
+                    at: geo.TileId { z: 6, x: i, y: 0 },
+                    tiles: [if i == 15 || i == 30 { bad_bytes.clone() } else { tile_with("a", 10, 1, "x") }],
+                } for i in 0u32..40]
+                let c = Crew { workers: [Worker {} for _ in 0..width], most: 100 }
+                c.share_out(move stacks)
+                for w in mut c.workers { w.prepare(j, table.answers) }
+                c.look_up_prepared(mut table)
+                for w in mut c.workers { w.work(j, table.answers, false) }
+                let (tiles, problem) = c.take()
+                assert tiles.len() == 15 && tiles[14].0.x == 14
+                let .Some(stop) = problem else { fail command.unsupported("missing damaged tile error") }
+                assert stop.status == expected_status && stop.message.contains("6/15/0")
+            }
+        }
+    }
+}
+
+test "SQLite database error mid-batch truncates later tiles across workers" {
+    let o = options_of(["-o", "out", "--join-sqlite", "/dberr.db", "--join-table", "t", "--join-table-expression", "k", "--join-tile-attribute", "k", "in"])?
+    let .Some(lookup) = o.lookup else { fail command.unsupported("no lookup") }
+    let j = Joiner.new(o, .None, Table.new())
+    for width in [1u64, 8] {
+        provide { std.sys.MemFs } {
+            {
+                let db = bsqlite.Database.open_rw("/dberr.db")?
+                defer bsqlite.Database.close(move db)
+                let _ = db.exec("CREATE TABLE t (k TEXT, more TEXT)")?
+                let _ = db.exec("INSERT INTO t VALUES ('cached', 'ok'), ('boom', 'err')")?
+            }
+            let table: Database = Database.open(lookup)?
+            defer Database.close(move table)
+            // Pre-cache 'cached' so tiles 0..15 succeed before tile 15 triggers a database error on 'boom'.
+            let cached_bytes: Vec<u8> = std.bytes.of_str("cached")
+            table.resolve_keys([(AnswerKey { kind: .Text, bytes: cached_bytes.clone() }, bsqlite.OwnedVal.Text(move cached_bytes))])?
+            // Replace the 2-parameter prepared statement with a 1-parameter statement so the next rowid bind fails.
+            let old: bsqlite.Statement = table.open[0].query.try_pop() ?? fail command.unsupported("missing statement")
+            end(move old, mut table.open[0].db)
+            let broken: bsqlite.Statement = table.open[0].db.prepare("SELECT k, more, k FROM t WHERE k = ?")?
+            table.open[0].query.push(move broken)
+
+            let stacks: Vec<Stack> = [Stack {
+                at: geo.TileId { z: 6, x: i, y: 0 },
+                tiles: [tile_with("a", 10, 1, if i < 15 { "cached" } else { "boom" })],
+            } for i in 0u32..40]
+            let c = Crew { workers: [Worker {} for _ in 0..width], most: 100 }
+            c.share_out(move stacks)
+            for w in mut c.workers { w.prepare(j, table.answers) }
+            c.look_up_prepared(mut table)
+            for w in mut c.workers { w.work(j, table.answers, false) }
+            let (tiles, problem) = c.take()
+            assert tiles.len() == 15 && tiles[14].0.x == 14
+            let .Some(stop) = problem else { fail command.unsupported("missing database error") }
+            assert stop.status == command.BAD_DATABASE
+        }
+    }
+}
+
+test "SQLite join parity holds for without-rowid tables, views, and join-count-limit" {
+    let outcomes: Vec<Vec<Vec<u8>>> = []
+    for parallel in [false, true] {
+        let ways: Vec<Vec<str>> = [
+            ["--join-sqlite", "/extra.db", "--join-table", "t_norowid", "--join-table-expression", "k", "--join-tile-attribute", "k"],
+            ["--join-sqlite", "/extra.db", "--join-table", "v_view", "--join-table-expression", "k", "--join-tile-attribute", "k", "--join-count-limit=2"],
+        ]
+        let out: Vec<Vec<u8>> = if parallel {
+            provide { std.tasks.PoolTasks } { sqlite_extra_made(ways)? }
+        } else {
+            provide { std.tasks.Tasks.Deterministic } { sqlite_extra_made(ways)? }
+        }
+        outcomes.push(move out)
+    }
+    assert outcomes[0].all({ file => file.len() > 2_000 })
+    assert outcomes[0] == outcomes[1]
+}
+
+fn sqlite_extra_made(ways: Vec<Vec<str>>) -> Vec<Vec<u8>> needs { std.tasks.Tasks } fails { bsqlite.Error, mbtiles.AlreadyThere, command.Stop, std.sys.IoError } {
+    let out: Vec<Vec<u8>> = []
+    for more in ways {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+            write_inputs()?
+            {
+                let db = bsqlite.Database.open_rw("/extra.db")?
+                defer bsqlite.Database.close(move db)
+                let _ = db.exec("CREATE TABLE t_norowid (k TEXT PRIMARY KEY, more INT) WITHOUT ROWID")?
+                let _ = db.exec("CREATE TABLE u_multi (k TEXT, more INT)")?
+                let _ = db.exec("CREATE VIEW v_view AS SELECT * FROM u_multi")?
+                for (path, from) in [("/a", 0u32), ("/b", 200)] {
+                    for i in from..from + 400 {
+                        let _ = db.exec("INSERT INTO t_norowid VALUES ('$path $i', ${i * i})")?
+                        let _ = db.exec("INSERT INTO u_multi VALUES ('$path $i', ${i}), ('$path $i', ${i + 1}), ('$path $i', ${i + 2})")?
+                    }
+                }
+            }
+            let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(w)) for w in ["-o", "/out.pmtiles", "/a", "/b"]]
+            for m in more { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(m))) }
+            run(words)?
+            out.push(std.sys.Fs.read("/out.pmtiles")?)
+        }
+    }
+    out
+}
