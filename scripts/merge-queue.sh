@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Merges open pull requests into main, oldest first, and deletes their branches.
+# Stitch pull requests wait for an approval from swork1 on their latest commit before merging.
 # One that conflicts or fails a check gets a comment, once per problem and commit, and does not hold up the rest.
 # Comments use COMMENT_TOKEN, the maintainer's, because Stitch acts on comments from people.
 #
@@ -41,16 +42,19 @@ output() { # links to failed jobs, one per line
   done <<<"$1"
 }
 
-look() { # reads the pull request into: sha branch fork mergeable state running failed links
+look() { # reads the pull request into: sha branch fork mergeable state running approved failed links
   local fields
-  fields=$(gh pr view "$pr" --json headRefOid,headRefName,isCrossRepository,mergeable,mergeStateStatus,statusCheckRollup --jq '
-    [.statusCheckRollup[] | select(.workflowName == "'"$CHECKS"'")] as $checks
+  fields=$(gh pr view "$pr" --json headRefOid,headRefName,isCrossRepository,mergeable,mergeStateStatus,statusCheckRollup,reviews --jq '
+    .headRefOid as $sha
+    | [.statusCheckRollup[] | select(.workflowName == "'"$CHECKS"'")] as $checks
     | [$checks[] | select(.conclusion | IN("FAILURE", "TIMED_OUT", "STARTUP_FAILURE"))] as $failed
+    | [.reviews[] | select(.author.login == "swork1" and (.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED")))] as $decisions
     | .headRefOid, .headRefName, .isCrossRepository, .mergeable, .mergeStateStatus,
       (if ($checks | length) == 0 or any($checks[]; .status != "COMPLETED") then "yes" else "no" end),
+      (if ($decisions | length) > 0 and $decisions[-1].state == "APPROVED" and $decisions[-1].commit.oid == $sha then "yes" else "no" end),
       ([$failed[].name | "`" + . + "`"] | join(", ")),
       ($failed[].detailsUrl)')
-  { read -r sha; read -r branch; read -r fork; read -r mergeable; read -r state; read -r running; read -r failed; links=$(cat); } <<<"$fields"
+  { read -r sha; read -r branch; read -r fork; read -r mergeable; read -r state; read -r running; read -r approved; read -r failed; links=$(cat); } <<<"$fields"
 }
 
 handle() { # returns 0 once the pull request is merged or closed
@@ -73,6 +77,10 @@ handle() { # returns 0 once the pull request is merged or closed
       return 1
     fi
     case $state in CLEAN | UNSTABLE | HAS_HOOKS) ;; *) continue ;; esac # Checks just passed and GitHub is catching up.
+    if [[ $author == *google-labs-stitch* ]] && [ "$approved" != yes ]; then
+      say "waiting for approval from swork1"
+      return 1
+    fi
     if [ -n "$dry_run" ]; then say "would merge"; return 0; fi
     if ! gh pr merge "$pr" --squash --match-head-commit "$sha"; then continue; fi
     say "merged"
