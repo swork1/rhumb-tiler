@@ -303,3 +303,56 @@ test "get_ready batches more than 16 small tiles per core under PoolTasks" {
     assert fit.ready.len() > cores * 16
     assert fit.ready.len() >= want
 }
+
+/// 16 zoom-4 tiles with wide attributes (~25 MiB total) so `get_ready` splits them across multiple batches.
+fn wide_zoom_four() -> Features {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
+    let wide: str = "0123456789abcdef"
+    for _ in 0..10u64 { wide = "$wide$wide" }
+    for col in 0..16u64 {
+        let lon: f64 = -175.0 + col.to_f64() * 22.5
+        for i in 0..100u64 {
+            let f = pt(lon + i.to_f64() * 0.001, 10.0)
+            f.properties.push(geojson.Property { key: "blob", value: .Some(.String(wide.clone())), written: .None })
+            fs.add(f, "t")
+        }
+    }
+    fs.sort(.Geographic)
+    fs
+}
+
+test "get_ready reuses ready_workers across consecutive batches and matches deterministic output" {
+    let cores: u64 = provide { std.tasks.PoolTasks } { std.tasks.Tasks.width() }
+    let range = ZoomRange { min: 4, max: 4 }
+    let fs = wide_zoom_four()
+    let tiles = (provide { std.tasks.PoolTasks } { place_features(mut fs, range, 4) })
+    let fit = ZoomFit.new(FREE.clone(), range, 4)
+    provide { std.tasks.PoolTasks } { fit.get_ready(mut tiles, mut fs) }
+    let first_batch: u64 = fit.ready.len()
+    assert first_batch > 1 && first_batch < 16
+    let workers_first: u64 = fs.ready_workers.len()
+    assert workers_first == std.num.min(first_batch, cores * 2)
+    for w in fs.ready_workers { assert w.runs.len() == 0 && w.done.len() == 0 }
+
+    let multi_tiles: Vec<Packed> = []
+    for _ in 0..first_batch {
+        if (provide { Unchanged, std.tasks.PoolTasks } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { multi_tiles.push(tile) }
+    }
+    assert fit.ready.len() == 0
+    provide { std.tasks.PoolTasks } { fit.get_ready(mut tiles, mut fs) }
+    let second_batch: u64 = fit.ready.len()
+    assert second_batch > 1
+    assert fs.ready_workers.len() <= cores * 2
+    assert fs.ready_workers.len() == std.num.max(workers_first, std.num.min(second_batch, cores * 2))
+    for w in fs.ready_workers { assert w.runs.len() == 0 && w.done.len() == 0 }
+
+    while (provide { Unchanged, std.tasks.PoolTasks } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { multi_tiles.push(tile) }
+    assert multi_tiles.len() == 16
+
+    let fs_one = wide_zoom_four()
+    let tiles_one = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs_one, range, 4) })
+    let fit_one = ZoomFit.new(FREE.clone(), range, 4)
+    let one_tiles: Vec<Packed> = []
+    while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit_one.next(mut tiles_one, mut fs_one)? }) is .Some(tile) { one_tiles.push(tile) }
+    assert same_tiles(multi_tiles, one_tiles)
+}

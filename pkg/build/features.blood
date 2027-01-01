@@ -76,6 +76,8 @@ pub struct Features {
     parent_cuts_limit: u64 = PARENT_CUTS_LIMIT,
     /// Reusable line-placement worker pool carried across zooms.
     line_workers: Vec<SomeLines> = [],
+    /// Reusable tile-packing worker pool carried across batches and zooms.
+    ready_workers: Vec<ReadyWorker> = [],
 }
 
 pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxzoom: u8) -> Features {
