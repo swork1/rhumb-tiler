@@ -170,3 +170,103 @@ test "finished features do not stay in memory" {
     assert features.len() == 101
     assert s.text.len() == 0
 }
+
+priv fn assert_stream_clean(s: Stream) {
+    assert s.text.len() == 0
+    assert s.at == 0
+    assert s.line == 1
+    assert s.open.len() == 0
+    assert s.skipped.start == 0
+    assert s.skipped.line == 1
+    assert !s.skipped.feature
+    assert s.skipped.depth == 0
+    assert !s.skipped.quoted
+    assert !s.skipped.escaped
+    assert !s.any_feature
+    assert s.notes.len() == 0
+    assert !s.finds
+    assert s.by_line
+    assert !s.last_line
+    assert s.found.len() == 0
+    assert s.before.at == 0
+    assert s.before.line == 1
+    assert s.before.open.len() == 0
+    assert s.before.skipped.start == 0
+    assert s.before.skipped.line == 1
+    assert !s.before.skipped.feature
+    assert s.before.skipped.depth == 0
+    assert !s.before.skipped.quoted
+    assert !s.before.skipped.escaped
+    assert !s.before.any_feature
+}
+
+test "Stream.reset clears all parser state across valid, bare, noted, malformed, and find inputs" {
+    let s = Stream.new()
+    let features: Vec<InputFeature> = []
+
+    // 1. Valid multi-line features + a note (sets any_feature, line > 1, notes).
+    let first: Vec<u8> = std.bytes.of_str("${point(1)}\n{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}\n")
+    s.feed(first.view_of(), mut features)?
+    s.finish(mut features)?
+    assert features.len() == 1 && s.any_feature && s.notes.len() == 1 && s.line > 1
+
+    s.reset()
+    assert_stream_clean(s)
+
+    // 2. Bare geometry must be accepted (any_feature did not leak).
+    features.clear()
+    let bare: Vec<u8> = std.bytes.of_str("{\"type\":\"Point\",\"coordinates\":[1,1]}\n")
+    s.feed(bare.view_of(), mut features)?
+    s.finish(mut features)?
+    assert features.len() == 1 && s.notes.len() == 0
+
+    s.reset()
+    assert_stream_clean(s)
+
+    // 3. Cut-off JSON inside an open collection and skipped feature string with escape.
+    features.clear()
+    let cut: Vec<u8> = std.bytes.of_str("{\"type\":\"FeatureCollection\",\"features\":[\n{\"type\":\"Feature\",\"properties\":{\"a\":\"x\\")
+    let cut_err: bool = try {
+        s.feed(cut.view_of(), mut features)?
+        s.finish(mut features)?
+        false
+    } catch {
+        Broken { problem: .CutOff, .. } => true
+        Broken { .. } => false
+    }
+    assert cut_err && s.open.len() > 0 && s.skipped.depth > 0 && s.skipped.quoted && s.skipped.escaped
+
+    s.reset()
+    assert_stream_clean(s)
+
+    // 4. Valid input after malformed input, then verify line numbering starts at 1.
+    features.clear()
+    let ok: Vec<u8> = std.bytes.of_str("${point(7)}\n")
+    s.feed(ok.view_of(), mut features)?
+    s.finish(mut features)?
+    assert features.len() == 1 && features[0].id == .Some(7) && s.notes.len() == 0
+
+    s.reset()
+    assert_stream_clean(s)
+
+    let bad_line: u64 = 0
+    let bad: Vec<u8> = std.bytes.of_str("${point(2)}\nhello\n")
+    s.feed(bad.view_of(), mut features) catch { Broken { line, .. } => { bad_line = line } }
+    assert bad_line == 2
+
+    s.reset()
+    assert_stream_clean(s)
+
+    // 5. Passage-finding state (find + find_again modifies by_line, found, before).
+    let lines: Vec<u8> = std.bytes.of_str("{\"type\":\"FeatureCollection\",\"features\":[\n${point(3)}\n]}\n")
+    assert s.find(lines.view_of())
+    assert s.find_again()
+    assert !s.by_line && s.found.len() == 1
+
+    s.reset()
+    assert_stream_clean(s)
+
+    let single: Vec<u8> = std.bytes.of_str("${point(4)}\n")
+    assert s.find(single.view_of())
+    assert s.by_line && s.found.len() == 1
+}
