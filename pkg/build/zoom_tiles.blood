@@ -151,7 +151,8 @@ fn place_on_with_looks(mut features: Features, range: ZoomRange, z: u8, grids: G
     let goes_on: bool = place_polygons(mut polygons, features, mut from_polygons, mut looks, filtered)
     let next_polygon: u64 = 0
     let p = PointPlacer { z, detail: grids.drawn, thins, inner: if thins { Inner.new(features, z, looks) } else { Inner {} }, thinner: Thinner.new(features) }
-    let ahead = LinesAhead.new(features, z, thins)
+    let prev_cuts: ParentCuts = features.take_parent_cuts(z, lines.wants_strays)
+    let ahead = LinesAhead.new(mut features, lines, looks, z, range.max, thins)
     let points_ahead = PointsAhead.new(features, z, grids.drawn, thins)
     if thins { for l in polygons.undrawn { if !features.starts_itself(l.rank) { p.thinner.look(l) } } }
     polygons.undrawn = []
@@ -176,7 +177,7 @@ fn place_on_with_looks(mut features: Features, range: ZoomRange, z: u8, grids: G
             }
             if head.kind() == .LineString {
                 // Lines are not thinned out here; --drop-lines thins them per tile in ZoomTiles.choose.
-                ahead.take(rank, mut lines, mut p.latest, mut p.thinner, mut looks, features, filtered, polygons.edges)
+                ahead.take(rank, mut lines, mut p.latest, mut p.thinner, mut looks, features, filtered, polygons.edges, prev_cuts)
                 placements.add(p.latest)
                 continue
             }
@@ -191,7 +192,8 @@ fn place_on_with_looks(mut features: Features, range: ZoomRange, z: u8, grids: G
         }
     }
     if ahead.goes_on || points_ahead.goes_on { goes_on = true }
-    ahead.finish()
+    prev_cuts = ParentCuts.empty()
+    ahead.finish(mut features, z < range.max)
     points_ahead.finish()
     placements.sort()
     // Lists that grew left holes behind, which would stay with the program. With few features they are small.

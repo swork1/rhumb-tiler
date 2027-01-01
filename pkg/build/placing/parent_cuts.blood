@@ -1,0 +1,213 @@
+/// Compact, byte-bounded cache of snapped zoom `z - 1` line cuts carried forward to zoom `z`.
+///
+/// Only multi-tile lines are stored, because `clip.Pieces.enter` already jumps directly to `z` for
+/// single-tile lines. Coordinates are delta- and zigzag-varint-encoded in grid units.
+namespace build
+
+/// Maximum memory budget for cached parent-zoom line cuts (24 MiB).
+const PARENT_CUTS_LIMIT: u64 = 24 * 1024 * 1024
+
+/// Index entry locating one cached feature's packed `clip.Pieces` by geographic rank.
+@derive(Copy)
+struct CutEntry {
+    rank: u32,
+    at: u64,
+}
+
+/// Snapped zoom `z - 1` cuts for multi-tile line features, sorted by geographic rank.
+struct ParentCuts {
+    zoom: Option<u8>,
+    shift: u8,
+    buffer: u8,
+    share: geo.Share,
+    has_passed: bool,
+    has_kept: bool,
+    entries: Vec<CutEntry>,
+    packed: std.bytes.Bytes,
+}
+
+fn ParentCuts.empty() -> ParentCuts {
+    ParentCuts {
+        zoom: .None,
+        shift: 0,
+        buffer: 0,
+        share: .Part,
+        has_passed: false,
+        has_kept: false,
+        entries: [],
+        packed: std.bytes.Bytes.new(),
+    }
+}
+
+fn ParentCuts.for_zoom(z: u8, features: Features) -> ParentCuts {
+    ParentCuts {
+        zoom: .Some(z),
+        shift: features.grid.shift,
+        buffer: features.grid.buffer,
+        share: features.grid.share,
+        has_passed: features.gaps.wanted,
+        has_kept: features.nodes is .Some(_),
+        entries: [],
+        packed: std.bytes.Bytes.new(),
+    }
+}
+
+/// Approximate memory held by this cache in bytes.
+fn ParentCuts.bytes(c: ParentCuts) -> u64 { c.packed.len() + c.entries.len() * 16 }
+
+/// Number of cached multi-tile line features.
+fn ParentCuts.len(c: ParentCuts) -> u64 { c.entries.len() }
+
+/// Clears cached entries while retaining buffer capacities for worker reuse.
+fn ParentCuts.clear(mut c: ParentCuts) {
+    c.entries.clear()
+    c.packed.clear()
+}
+
+/// Reconfigures a reusable cache buffer for zoom `z` while retaining buffer capacities.
+fn ParentCuts.reconfigure(mut c: ParentCuts, z: u8, features: Features) {
+    c.zoom = .Some(z)
+    c.shift = features.grid.shift
+    c.buffer = features.grid.buffer
+    c.share = features.grid.share
+    c.has_passed = features.gaps.wanted
+    c.has_kept = features.nodes is .Some(_)
+    c.entries.clear()
+    c.packed.clear()
+}
+
+/// Reserves capacity for additional entries and packed bytes.
+fn ParentCuts.reserve(mut c: ParentCuts, more_entries: u64, more_bytes: u64) {
+    c.entries.reserve(more_entries)
+    c.packed.reserve(more_bytes)
+}
+
+/// Whether this cache holds valid zoom `z - 1` cuts for `grid` and `wants_strays`.
+fn ParentCuts.usable_for(c: ParentCuts, z: u8, grid: geo.Grid, wants_strays: bool) -> bool {
+    let .Some(cached) = c.zoom else { return false }
+    if z == 0 || cached + 1 != z || c.entries.len() == 0 { return false }
+    if grid.only is .Some(_) || grid.share == .Once { return false }
+    if c.shift != grid.shift || c.buffer != grid.buffer || c.share != grid.share { return false }
+    !wants_strays || c.has_passed
+}
+
+/// Snaps and packs `pieces` for `rank` in grid units if it fits within `limit` bytes.
+/// Skips empty tiles (`from == to`), which neither `cut_next_zoom` nor `strays` use.
+fn ParentCuts.pack(mut c: ParentCuts, rank: u32, pieces: clip.Pieces, grid: geo.Grid, limit: u64) {
+    if c.bytes() >= limit { return }
+    let non_empty: u64 = 0
+    for i in 0..pieces.tile_count() {
+        let (from, to) = pieces.lines_in(i)
+        if from < to { non_empty += 1 }
+    }
+    if non_empty == 0 { return }
+    let before_entries: u64 = c.entries.len()
+    let at: u64 = c.packed.len()
+    c.entries.push(CutEntry { rank, at })
+    let shift: i64 = grid.shift.to_i64()
+    mvt.push_varint(mut c.packed, non_empty)
+    let last: geo.WorldPoint = ORIGIN
+    for i in 0..pieces.tile_count() {
+        let (from, to) = pieces.lines_in(i)
+        if from == to { continue }
+        let (x, y) = pieces.tile_at(i)
+        mvt.push_varint(mut c.packed, x.to_u64())
+        mvt.push_varint(mut c.packed, y.to_u64())
+        if c.has_passed {
+            let passed: geo.Box = pieces.passed_at(i)
+            let p_last: geo.WorldPoint = ORIGIN
+            push_position(mut c.packed, geo.WorldPoint { x: passed.min.x >> shift, y: passed.min.y >> shift }, mut p_last)
+            push_position(mut c.packed, geo.WorldPoint { x: passed.max.x >> shift, y: passed.max.y >> shift }, mut p_last)
+        }
+        mvt.push_varint(mut c.packed, to - from)
+        for l in from..to {
+            let pts: [geo.WorldPoint] = pieces.points_of(l)
+            mvt.push_varint(mut c.packed, pts.len())
+            if c.has_kept { pack_kept(mut c.packed, pieces.kept_of(l)) }
+            for pt in pts {
+                push_position(mut c.packed, grid.to_units(pt), mut last)
+            }
+        }
+    }
+    if c.bytes() > limit {
+        c.packed.truncate(at)
+        c.entries.truncate(before_entries)
+    }
+}
+
+/// Unpacks cached zoom `z - 1` `Pieces` for `rank` into `out`. Returns false on a cache miss.
+fn ParentCuts.unpack(c: ParentCuts, rank: u32, grid: geo.Grid, mut out: clip.Pieces) -> bool {
+    if c.entries.len() == 0 { return false }
+    let idx: u64 = c.entries.view_of().partition_point(|e: CutEntry| -> bool { e.rank < rank })
+    if idx >= c.entries.len() || c.entries[idx].rank != rank { return false }
+    out.clear()
+    let packed: [u8] = c.packed.view_of()
+    let next: u64 = c.entries[idx].at
+    let unit: i64 = grid.unit()
+    let tiles: u64 = mvt.read_varint(packed, mut next)
+    let last: geo.WorldPoint = ORIGIN
+    for _ in 0..tiles {
+        let x: u32 = mvt.read_varint(packed, mut next).to_u32()
+        let y: u32 = mvt.read_varint(packed, mut next).to_u32()
+        let passed: Option<geo.Box> = if c.has_passed {
+            let p_last: geo.WorldPoint = ORIGIN
+            read_position(packed, mut next, mut p_last)
+            let min = geo.WorldPoint { x: p_last.x * unit, y: p_last.y * unit }
+            read_position(packed, mut next, mut p_last)
+            let max = geo.WorldPoint { x: p_last.x * unit, y: p_last.y * unit }
+            .Some(geo.Box { min, max })
+        } else {
+            .None
+        }
+        let from: u64 = out.len()
+        let lines: u64 = mvt.read_varint(packed, mut next)
+        for _ in 0..lines {
+            let count: u64 = mvt.read_varint(packed, mut next)
+            let kept_at: u64 = next
+            if c.has_kept { next += (count + 7) / 8 }
+            out.start_line()
+            out.reserve_points(count)
+            for k in 0..count {
+                read_position(packed, mut next, mut last)
+                let stays: bool = c.has_kept && ((packed[kept_at + (k >> 3)] >> (k & 7).to_u8()) & 1u8 != 0)
+                out.add_point(geo.WorldPoint { x: last.x * unit, y: last.y * unit }, stays)
+            }
+        }
+        out.add_tile(x, y, from, passed)
+    }
+    true
+}
+
+/// Appends entries from `more` in rank order without exceeding `limit` bytes.
+fn ParentCuts.append(mut c: ParentCuts, more: ParentCuts, limit: u64) {
+    if more.entries.len() == 0 || c.bytes() >= limit { return }
+    if c.bytes() + more.bytes() <= limit {
+        let before: u64 = c.packed.len()
+        c.packed.push_bytes(more.packed.view_of())
+        c.entries.reserve(more.entries.len())
+        for e in more.entries { c.entries.push(CutEntry { rank: e.rank, at: e.at + before }) }
+        return
+    }
+    let src: [u8] = more.packed.view_of()
+    for i in 0..more.entries.len() {
+        let from: u64 = more.entries[i].at
+        let to: u64 = if i + 1 < more.entries.len() { more.entries[i + 1].at } else { src.len() }
+        if c.bytes() + (to - from) + 16 > limit { return }
+        let at: u64 = c.packed.len()
+        c.packed.push_bytes(src[from..to])
+        c.entries.push(CutEntry { rank: more.entries[i].rank, at })
+    }
+}
+
+priv fn pack_kept(mut out: std.bytes.Bytes, kept: [bool]) {
+    let i: u64 = 0
+    while i < kept.len() {
+        let byte: u8 = 0
+        let end: u64 = std.num.min(i + 8, kept.len())
+        for k in i..end {
+            if kept[k] { byte = byte | (1u8 << (k - i).to_u8()) }
+        }
+        out.push_byte(byte)
+        i = end
+    }
+}

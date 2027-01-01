@@ -95,6 +95,12 @@ fn Drawings.add(mut d: Drawings, points: [geo.TilePoint]) {
 
 fn Drawings.end(d: Drawings) -> u64 { d.packed.len() }
 
+/// Clears packed drawings while keeping buffer capacity.
+fn Drawings.clear(mut d: Drawings) {
+    d.packed.clear()
+    d.last = ORIGIN
+}
+
 /// Adds all of `more`. Returns where that starts.
 fn Drawings.append(mut d: Drawings, more: Drawings) -> u64 {
     let at: u64 = d.packed.len()

@@ -83,6 +83,34 @@ fn Lines.another(l: Lines, share: geo.Share) -> Lines {
     a
 }
 
+/// Clears per-batch output vectors while keeping scratch buffer capacities warm for reuse.
+fn Lines.reset(mut l: Lines) {
+    l.packed.clear()
+    l.raw.clear()
+    l.hollow.clear()
+    l.uncounted.clear()
+}
+
+/// Reconfigures a reusable `Lines` worker for a new zoom while keeping scratch buffer capacities warm.
+fn Lines.reconfigure(mut l: Lines, like: Lines) {
+    l.z = like.z
+    l.detail = like.detail
+    l.drawn_detail = like.drawn_detail
+    l.tolerance = like.tolerance
+    l.merged_tolerance = like.merged_tolerance
+    l.stairs = like.stairs
+    l.wants_strays = like.wants_strays
+    l.simplifier.method = like.simplifier.method
+    l.notes = like.notes
+    if l.turned != like.turned {
+        l.turned = .None
+        l.drawn = clip.Drawn.new()
+        l.simpler = clip.Drawn.new()
+        if like.turned is .Some(curve) { l.turn(curve) }
+    }
+    l.reset()
+}
+
 /// Adds what `more` drew and noted. Returns where its drawings start now.
 fn Lines.append(mut l: Lines, more: Lines) -> u64 {
     let before: u64 = l.packed.append(more.packed)
@@ -92,11 +120,16 @@ fn Lines.append(mut l: Lines, more: Lines) -> u64 {
     before
 }
 
-/// Cuts the feature that `head` starts to the tiles of the zoom. Returns whether any of them holds a
-/// part of it, even if that part is too small to draw.
-fn Lines.cut(mut l: Lines, features: Features, head: Head) -> bool {
-    features.read_lines(head, mut l.pieces)
-    l.pieces.cut_to_tiles(mut l.spare, l.z, features.grid)
+/// Cuts the feature that `head` starts to the tiles of the zoom, advancing cached zoom `z - 1` cuts
+/// when available and falling back to full ancestor cutting otherwise. Returns whether any tile holds
+/// a part of it, even if that part is too small to draw.
+fn Lines.cut(mut l: Lines, features: Features, head: Head, rank: u32, prev_cuts: ParentCuts) -> bool {
+    if prev_cuts.unpack(rank, features.grid, mut l.pieces) {
+        l.pieces.cut_next_zoom(mut l.spare, l.z, features.grid)
+    } else {
+        features.read_lines(head, mut l.pieces)
+        l.pieces.cut_to_tiles(mut l.spare, l.z, features.grid)
+    }
     if l.wants_strays { l.strays = l.pieces.strays(l.spare, l.z, features.grid) }
     let ended: Ended = features.depth.ended.clone()
     if !ended.is_empty() {

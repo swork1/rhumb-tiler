@@ -21,15 +21,33 @@ struct LinesAhead {
     cores: u64,
     /// Whether the next zoom can have any lines to draw.
     goes_on: bool = false,
+    /// Reusable batch list and worker slots for multi-core placement.
+    pending: Vec<ToCut> = [],
+    workers: Vec<SomeLines> = [],
+    /// Whether to cache snapped multi-tile cuts for zoom `z + 1`, and their byte cap.
+    builds_next: bool,
+    cuts_limit: u64,
+    next_cuts: ParentCuts,
 }
 
 /// What came of a few lines. Places in `lines` start at its own beginning.
-priv struct SomeLines {
+struct SomeLines {
     lines: Lines,
     seen: Looks,
     placements: Vec<Placement> = [],
     looks: Vec<Look> = [],
+    next_cuts: ParentCuts,
+    part: mvt.Span = mvt.Span { from: 0, to: 0 },
     goes_on: bool = false,
+}
+
+priv fn SomeLines.reset(mut s: SomeLines) {
+    s.lines.reset()
+    s.seen.seen.clear()
+    s.placements.clear()
+    s.looks.clear()
+    s.next_cuts.clear()
+    s.goes_on = false
 }
 
 /// About how many points, output placements, and packed bytes go to a core or a batch. That keeps what a batch is cut
@@ -40,24 +58,48 @@ const LINE_PLACEMENTS_IN_BATCH: u64 = 32_768
 const LINE_BYTES_IN_BATCH: u64 = 4_194_304
 const INITIAL_LINE_BATCH: u64 = 1_024
 
-fn LinesAhead.new(features: Features, z: u8, thins: bool) -> LinesAhead needs { std.tasks.Tasks } {
+fn LinesAhead.new(mut features: Features, lines: Lines, seen: Looks, z: u8, maxzoom: u8, thins: bool) -> LinesAhead needs { std.tasks.Tasks } {
     let each: u64 = std.num.max(features.line_points / std.num.max(features.starts.len(), 1), 1)
     let group: u64 = std.num.clamp(LINE_POINTS_AT_ONCE / each, 1, 256)
     let cores: u64 = std.tasks.Tasks.width()
     let max_batch: u64 = if cores == 1 { group } else { std.num.clamp(LINE_POINTS_IN_BATCH / each, cores * 2, 65_536) }
     let batch: u64 = if cores == 1 { group } else { std.num.min(max_batch, std.num.max(cores * 4, INITIAL_LINE_BATCH)) }
-    LinesAhead { thins, saves: features.shrink_at(z).merges(), group, batch, max_batch, cores }
+    let builds_next: bool = z < maxzoom && features.line_points > 0 && features.parent_cuts_limit > 0 && features.grid.only is .None && features.grid.share != .Once && features.commands.before is .None
+    let next_cuts: ParentCuts = if builds_next { ParentCuts.for_zoom(z, features) } else { ParentCuts.empty() }
+    let workers: Vec<SomeLines> = []
+    std.mem.swap(mut workers, mut features.line_workers)
+    for w in mut workers {
+        w.lines.reconfigure(lines)
+        w.seen.wanted = seen.wanted
+        w.seen.strays = seen.strays
+        w.seen.seen.clear()
+        w.placements.clear()
+        w.looks.clear()
+        w.goes_on = false
+        if builds_next { w.next_cuts.reconfigure(z, features) } else { w.next_cuts.clear() }
+    }
+    LinesAhead { thins, saves: features.shrink_at(z).merges(), group, batch, max_batch, cores, workers, builds_next, cuts_limit: features.parent_cuts_limit, next_cuts }
 }
 
-/// Releases the buffered placements and looks once all lines have been taken.
-fn LinesAhead.finish(mut a: LinesAhead) {
+/// Releases buffered placements/looks and returns cached parent cuts (and warm workers if `keep_workers`).
+fn LinesAhead.finish(mut a: LinesAhead, mut features: Features, keep_workers: bool) {
     a.placements = []
     a.looks = []
+    a.pending = []
+    if keep_workers {
+        std.mem.swap(mut features.line_workers, mut a.workers)
+    } else {
+        a.workers = []
+        features.line_workers = []
+    }
+    let out: ParentCuts = ParentCuts.empty()
+    std.mem.swap(mut out, mut a.next_cuts)
+    features.parent_cuts = move out
 }
 
 /// Adds the placements of the line at `rank` to `out`. Lines have to come in geographic order.
-fn LinesAhead.take(mut a: LinesAhead, rank: u32, mut lines: Lines, mut out: Vec<Placement>, mut thinner: Thinner, mut seen: Looks, features: Features, filtered: Filtered, edges: EdgeNodes) needs { std.tasks.Tasks } {
-    if rank.to_u64() >= a.next { a.fill(mut lines, mut seen, features, filtered, edges) }
+fn LinesAhead.take(mut a: LinesAhead, rank: u32, mut lines: Lines, mut out: Vec<Placement>, mut thinner: Thinner, mut seen: Looks, features: Features, filtered: Filtered, edges: EdgeNodes, prev_cuts: ParentCuts) needs { std.tasks.Tasks } {
+    if rank.to_u64() >= a.next { a.fill(mut lines, mut seen, features, filtered, edges, prev_cuts) }
     while a.placed < a.placements.len() && a.placements[a.placed].rank == rank {
         out.push(a.placements[a.placed])
         a.placed += 1
@@ -69,12 +111,14 @@ fn LinesAhead.take(mut a: LinesAhead, rank: u32, mut lines: Lines, mut out: Vec<
 }
 
 /// Places the next batch.
-priv fn LinesAhead.fill(mut a: LinesAhead, mut lines: Lines, mut seen: Looks, features: Features, filtered: Filtered, edges: EdgeNodes) needs { std.tasks.Tasks } {
+priv fn LinesAhead.fill(mut a: LinesAhead, mut lines: Lines, mut seen: Looks, features: Features, filtered: Filtered, edges: EdgeNodes, prev_cuts: ParentCuts) needs { std.tasks.Tasks } {
     a.placements.clear()
     a.looks.clear()
     a.placed = 0
     a.looked = 0
     let batch: Vec<ToCut> = []
+    std.mem.swap(mut batch, mut a.pending)
+    batch.clear()
     while a.next < features.starts.len() && batch.len() < a.batch {
         let head: Head = features.head(features.starts[a.next])
         if head.kind() == .LineString && lines.z <= head.zooms.max {
@@ -82,43 +126,95 @@ priv fn LinesAhead.fill(mut a: LinesAhead, mut lines: Lines, mut seen: Looks, fe
         }
         a.next += 1
     }
-    let chunk: u64 = if a.cores > 1 { std.num.clamp(batch.len() / (a.cores * 4), 1, a.group) } else { a.group }
-    let starts: Vec<u64> = [i * chunk for i in 0..(batch.len() + chunk - 1) / chunk]
-    let all: Vec<SomeLines> = std.tasks.par_map_dynamic(starts.view_of(), 1, { from =>
-        place_some(lines, batch.view_of()[from..std.num.min(from + chunk, batch.len())], a, seen, features, edges)
+    if batch.len() == 0 {
+        a.pending = move batch
+        return
+    }
+    let budget: u64 = if a.builds_next && a.cuts_limit > a.next_cuts.bytes() { a.cuts_limit - a.next_cuts.bytes() } else { 0 }
+    if a.cores <= 1 || batch.len() == 1 {
+        a.place_direct(mut lines, mut seen, batch.view_of(), features, edges, prev_cuts)
+        a.pending = move batch
+        return
+    }
+    let slots: u64 = std.num.min(batch.len(), a.cores * 2)
+    while a.workers.len() < slots {
+        let next_cuts: ParentCuts = if a.builds_next { ParentCuts.for_zoom(lines.z, features) } else { ParentCuts.empty() }
+        a.workers.push(SomeLines { lines: lines.another(features.grid.share), seen: Looks { wanted: seen.wanted, strays: seen.strays, seen: [] }, next_cuts })
+    }
+    let n: u64 = batch.len()
+    for i in 0..slots { a.workers[i].part = mvt.Span { from: n * i / slots, to: n * (i + 1) / slots } }
+    let saves: bool = a.saves
+    let thins: bool = a.thins
+    let builds_next: bool = a.builds_next
+    std.tasks.par_for_chunks_mut(mut a.workers[..slots], 1, { (_: u64, mut some: [SomeLines]) -> () =>
+        for w in mut some {
+            w.place_chunk(batch.view_of()[w.part.from..w.part.to], saves, thins, features, edges, prev_cuts, builds_next, budget)
+        }
     })
     let total_placements: u64 = 0
-    for some in all.view_of() { total_placements += some.placements.len() }
-    a.placements.reserve(total_placements)
-    let bytes_before: u64 = lines.packed.end()
-    for some in move all {
-        let before: u64 = lines.append(some.lines)
-        for p in some.placements { a.placements.push(Placement { at: p.at + before, ..p }) }
-        for l in some.looks { a.looks.push(l) }
-        for s in some.seen.seen { seen.seen.push(s) }
-        if some.goes_on { a.goes_on = true }
+    let total_cut_entries: u64 = 0
+    let total_cut_bytes: u64 = 0
+    for i in 0..slots {
+        total_placements += a.workers[i].placements.len()
+        total_cut_entries += a.workers[i].next_cuts.entries.len()
+        total_cut_bytes += a.workers[i].next_cuts.packed.len()
     }
-    if batch.len() > 0 && a.cores > 1 {
-        let bytes_added: u64 = lines.packed.end() - bytes_before
-        let by_placements: u64 = if a.placements.len() > 0 { LINE_PLACEMENTS_IN_BATCH * batch.len() / a.placements.len() } else { a.max_batch }
-        let by_bytes: u64 = if bytes_added > 0 { LINE_BYTES_IN_BATCH * batch.len() / bytes_added } else { a.max_batch }
-        a.batch = std.num.clamp(std.num.min(by_placements, by_bytes), a.cores * 2, a.max_batch)
+    a.placements.reserve(total_placements)
+    if a.builds_next && total_cut_entries > 0 && a.next_cuts.bytes() < a.cuts_limit {
+        let room: u64 = a.cuts_limit - a.next_cuts.bytes()
+        a.next_cuts.reserve(total_cut_entries, std.num.min(total_cut_bytes, room))
+    }
+    let bytes_before: u64 = lines.packed.end()
+    for i in 0..slots {
+        let before: u64 = lines.append(a.workers[i].lines)
+        for p in a.workers[i].placements { a.placements.push(Placement { at: p.at + before, ..p }) }
+        for l in a.workers[i].looks { a.looks.push(l) }
+        for s in a.workers[i].seen.seen { seen.seen.push(s) }
+        if a.builds_next { a.next_cuts.append(a.workers[i].next_cuts, a.cuts_limit) }
+        if a.workers[i].goes_on { a.goes_on = true }
+        a.workers[i].reset()
+    }
+    let bytes_added: u64 = lines.packed.end() - bytes_before
+    let by_placements: u64 = if a.placements.len() > 0 { LINE_PLACEMENTS_IN_BATCH * n / a.placements.len() } else { a.max_batch }
+    let by_bytes: u64 = if bytes_added > 0 { LINE_BYTES_IN_BATCH * n / bytes_added } else { a.max_batch }
+    a.batch = std.num.clamp(std.num.min(by_placements, by_bytes), a.cores * 2, a.max_batch)
+    a.pending = move batch
+}
+
+/// Single-core fast path: cuts, places, and caches directly into `lines`, `seen`, and `a`.
+priv fn LinesAhead.place_direct(mut a: LinesAhead, mut lines: Lines, mut seen: Looks, some: [ToCut], features: Features, edges: EdgeNodes, prev_cuts: ParentCuts) {
+    for c in some {
+        let anywhere: bool = lines.cut(features, c.head, c.rank, prev_cuts)
+        if anywhere && lines.z < c.head.zooms.max { a.goes_on = true }
+        lines.note(mut seen, c.rank)
+        if !c.over {
+            lines.place(mut a.placements, c.rank, c.layer, edges, features)
+            if a.saves { lines.save(c.rank) }
+            if a.thins && !features.starts_itself(c.rank) {
+                for tile in lines.undrawn { a.looks.push(Look { group: Group { tile, layer: c.layer }, rank: c.rank, thinned: false }) }
+            }
+        }
+        if a.builds_next && anywhere && lines.z < c.head.zooms.max && lines.pieces.tile_count() > 1 && a.next_cuts.bytes() < a.cuts_limit {
+            a.next_cuts.pack(c.rank, lines.pieces, features.grid, a.cuts_limit)
+        }
     }
 }
 
-/// Places a few lines the way that `like` does. `seen` only says what to note.
-priv fn place_some(like: Lines, some: [ToCut], a: LinesAhead, seen: Looks, features: Features, edges: EdgeNodes) -> SomeLines {
-    let out = SomeLines { lines: like.another(features.grid.share), seen: Looks { wanted: seen.wanted, strays: seen.strays, seen: [] } }
+/// Worker-slot path: cuts, places, and caches `some` into `w`.
+priv fn SomeLines.place_chunk(mut w: SomeLines, some: [ToCut], saves: bool, thins: bool, features: Features, edges: EdgeNodes, prev_cuts: ParentCuts, builds_next: bool, cuts_limit: u64) {
     for c in some {
-        // A tile can look at a line that no tile holds a part of.
-        if out.lines.cut(features, c.head) && like.z < c.head.zooms.max { out.goes_on = true }
-        out.lines.note(mut out.seen, c.rank)
-        if c.over { continue }
-        out.lines.place(mut out.placements, c.rank, c.layer, edges, features)
-        if a.saves { out.lines.save(c.rank) }
-        if a.thins && !features.starts_itself(c.rank) {
-            for tile in out.lines.undrawn { out.looks.push(Look { group: Group { tile, layer: c.layer }, rank: c.rank, thinned: false }) }
+        let anywhere: bool = w.lines.cut(features, c.head, c.rank, prev_cuts)
+        if anywhere && w.lines.z < c.head.zooms.max { w.goes_on = true }
+        w.lines.note(mut w.seen, c.rank)
+        if !c.over {
+            w.lines.place(mut w.placements, c.rank, c.layer, edges, features)
+            if saves { w.lines.save(c.rank) }
+            if thins && !features.starts_itself(c.rank) {
+                for tile in w.lines.undrawn { w.looks.push(Look { group: Group { tile, layer: c.layer }, rank: c.rank, thinned: false }) }
+            }
+        }
+        if builds_next && anywhere && w.lines.z < c.head.zooms.max && w.lines.pieces.tile_count() > 1 && w.next_cuts.bytes() < cuts_limit {
+            w.next_cuts.pack(c.rank, w.lines.pieces, features.grid, cuts_limit)
         }
     }
-    out
 }

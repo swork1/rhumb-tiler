@@ -1,0 +1,78 @@
+namespace build
+
+/// Encodes every tile of zooms `0..=maxzoom` into one deterministic byte stream.
+fn render_all_zooms(mut fs: Features, maxzoom: u8) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let range = ZoomRange { min: 0, max: maxzoom }
+    for z in 0u8..=maxzoom {
+        let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, z) })
+        while (provide { std.tasks.Tasks.Deterministic } { placed.next(fs) }) is .Some(tile) {
+            out.push_str("${tile.id.z}/${tile.id.x}/${tile.id.y}:")
+            out.push_bytes(tile.encode(fs).view_of())
+        }
+    }
+    out.into_vec()
+}
+
+/// Builds a multi-line dataset with long lines spanning many tiles across zooms 0..=5.
+fn multi_tile_lines(limit: u64) -> Features {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 5)
+    fs.parent_cuts_limit = limit
+    for i in 0u64..12 {
+        let lat: f64 = -40.0 + i.to_f64() * 7.5
+        fs.add(line(i + 1, [(-175.0, lat), (-60.0, lat + 5.0), (45.0, lat - 3.0), (175.0, lat + 2.0)]), "roads")
+    }
+    fs.sort(.Geographic)
+    fs
+}
+
+test "parent-cut cache produces identical output when uncapped, tiny-capped, and disabled" {
+    let full: Vec<u8> = render_all_zooms(mut multi_tile_lines(PARENT_CUTS_LIMIT), 5)
+    let tiny: Vec<u8> = render_all_zooms(mut multi_tile_lines(128), 5)
+    let off: Vec<u8> = render_all_zooms(mut multi_tile_lines(0), 5)
+    assert full.len() > 1_000
+    assert full == tiny
+    assert full == off
+}
+
+test "parent-cut cache enforces its byte budget and drops after maxzoom" {
+    let fs: Features = multi_tile_lines(512)
+    let range = ZoomRange { min: 0, max: 5 }
+    for z in 0u8..=4 {
+        let _ = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, z) })
+        assert fs.parent_cuts.bytes() <= 512
+        if z >= 1 {
+            assert fs.parent_cuts.zoom == .Some(z)
+            assert fs.parent_cuts.len() > 0
+            if z >= 3 { assert fs.parent_cuts.len() < 12 }
+        }
+    }
+    // At maxzoom, zoom 4's cache is consumed and no zoom 5 cache is kept.
+    let _ = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 5) })
+    assert fs.parent_cuts.len() == 0
+    assert fs.parent_cuts.zoom is .None
+}
+
+test "zoom retries fall back cleanly when cached_zoom + 1 != z" {
+    let fs: Features = multi_tile_lines(PARENT_CUTS_LIMIT)
+    let range = ZoomRange { min: 0, max: 5 }
+    let _ = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 0) })
+    let _ = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 1) })
+    let _ = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
+    assert fs.parent_cuts.zoom == .Some(2)
+    // Re-running zoom 2 (retry) must ignore zoom 2's cache and match an uncached zoom 2 build.
+    let retry_placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
+    let retry_bytes = std.bytes.Bytes.new()
+    while (provide { std.tasks.Tasks.Deterministic } { retry_placed.next(fs) }) is .Some(tile) {
+        retry_bytes.push_str("${tile.id.z}/${tile.id.x}/${tile.id.y}:")
+        retry_bytes.push_bytes(tile.encode(fs).view_of())
+    }
+    let fresh: Features = multi_tile_lines(0)
+    let fresh_placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fresh, range, 2) })
+    let fresh_bytes = std.bytes.Bytes.new()
+    while (provide { std.tasks.Tasks.Deterministic } { fresh_placed.next(fresh) }) is .Some(tile) {
+        fresh_bytes.push_str("${tile.id.z}/${tile.id.x}/${tile.id.y}:")
+        fresh_bytes.push_bytes(tile.encode(fresh).view_of())
+    }
+    assert retry_bytes.view_of() == fresh_bytes.view_of()
+}

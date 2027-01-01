@@ -23,6 +23,13 @@ fn RawShapes.new() -> RawShapes { RawShapes { list: [], packed: std.bytes.Bytes.
 /// About how many bytes `r` holds.
 fn RawShapes.bytes(r: RawShapes) -> u64 { r.packed.len() + r.list.len() * 16 }
 
+/// Clears saved shapes while keeping buffer capacities.
+fn RawShapes.clear(mut r: RawShapes) {
+    r.list.clear()
+    r.packed.clear()
+    r.last = ORIGIN
+}
+
 /// Starts what `tile` has of the feature at `rank`. Then `add` each of its `parts`. Call `sort` after the
 /// last feature.
 fn RawShapes.start(mut r: RawShapes, tile: u64, rank: u32, parts: u64) {
