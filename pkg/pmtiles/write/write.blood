@@ -55,13 +55,13 @@ pub fn Writer.keep_first(mut w: Writer, count: u64) needs { std.sys.Fs } fails {
 }
 
 /// Puts the file together and gives it its name. `metadata` is JSON. Call it once, after the last tile.
-pub fn Writer.finish(mut w: Writer, view: pmtiles.View, metadata: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn Writer.finish(mut w: Writer, view: pmtiles.View, metadata: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     w.waiting.flush()?
     w.tiles.sort_by_key(|t| t.number)
     // The data to take, in order, and where each tile finds its own.
-    let taken: Vec<Waiting> = []
-    let places: std.Map<Digest, u64> = std.Map.new()
-    let entries: Vec<pmtiles.Entry> = []
+    let taken: Vec<Waiting> = Vec.with_capacity(w.tiles.len())
+    let places: std.Map<Digest, u64> = std.Map.with_capacity(w.tiles.len())
+    let entries: Vec<pmtiles.Entry> = Vec.with_capacity(w.tiles.len())
     let end: u64 = 0
     for t in w.tiles {
         let known: Option<u64> = places.get_cloned(t.digest)

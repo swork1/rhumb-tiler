@@ -5,7 +5,7 @@ const WORLD: pmtiles.View = pmtiles.View { min_zoom: 0, max_zoom: 1, west: -180.
 fn at_zoom_1(x: u32, y: u32) -> geo.TileId { geo.TileId { z: 1, x, y } }
 
 /// Writes some tiles, and finishes the file or not.
-fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn write_some(finish: bool) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let w = Writer.create("/t.pmtiles", true)?
     defer Writer.close(move w)
     w.add_tile(geo.TileId { z: 0, x: 0, y: 0 }, [9, 9])?
@@ -20,7 +20,7 @@ fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
 fn number_in(file: Vec<u8>, at: u64) -> u64 { std.bytes.load_u64_le(file.view_of(), at) }
 
 test "tiles are in order of number, and the same data is there once" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         write_some(true)?
         let file: Vec<u8> = std.sys.Fs.read("/t.pmtiles")?
         // Zoom 0, then the two in a row that are the same, and then one that is the same as zoom 0.
@@ -34,7 +34,7 @@ test "tiles are in order of number, and the same data is there once" {
 }
 
 test "only a finished file gets the name, and then the others are gone" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         write_some(false)?
         assert !std.sys.Fs.exists("/t.pmtiles")?
         std.sys.Fs.remove("/t.pmtiles$WAITING")?
@@ -45,7 +45,7 @@ test "only a finished file gets the name, and then the others are gone" {
 }
 
 test "a file that is there already is left alone" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         std.sys.Fs.write("/t.pmtiles$WAITING", [1])?
         assert (try write_some(true)) is .Err(_)
         assert std.sys.Fs.read("/t.pmtiles$WAITING")? == [1]

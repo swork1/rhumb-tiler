@@ -26,25 +26,57 @@ const FIRST_READ: u64 = 16_384
 /// How many tiles go in each of the other lists. If that makes the first one too long, twice as many.
 const LEAF_ENTRIES: u64 = 4096
 
+/// How many leading entries to probe before compressing a whole large list into a root that would be discarded.
+const ROOT_PROBE_ENTRIES: u64 = 16_384
+
 /// Packs the entries, which are in order of number.
-pub fn pack_directories(entries: [Entry]) -> Directories {
-    let root: Vec<u8> = packed_list(entries)
+pub fn pack_directories(entries: [Entry]) -> Directories needs { std.tasks.Tasks } {
+    let max_root: u64 = FIRST_READ - HEADER_LENGTH
+    let root: Vec<u8> = []
+    let need_leaves: bool = entries.len() > ROOT_PROBE_ENTRIES && packed_list(entries[0..ROOT_PROBE_ENTRIES]).len() > max_root
+    if !need_leaves {
+        root = packed_list(entries)
+        need_leaves = root.len() > max_root
+    }
     let leaves: Vec<u8> = []
     let each: u64 = LEAF_ENTRIES
-    while root.len() > FIRST_READ - HEADER_LENGTH {
-        leaves.clear()
-        let lists: Vec<Entry> = []
-        let from: u64 = 0
-        while from < entries.len() {
-            let leaf: Vec<u8> = packed_list(entries[from..std.num.min(from + each, entries.len())])
-            lists.push(Entry { number: entries[from].number, run: 0, at: leaves.len(), len: leaf.len() })
-            leaves.append_move(leaf)
-            from += each
-        }
+    while need_leaves {
+        let (lists, next_leaves): (Vec<Entry>, Vec<u8>) = pack_leaves(entries, each)
+        leaves = move next_leaves
         root = packed_list(lists.view_of())
+        need_leaves = root.len() > max_root
         each *= 2
     }
     Directories { root, leaves }
+}
+
+/// Compresses each `each`-entry slice in parallel when several cores are available, then joins them in order.
+priv fn pack_leaves(entries: [Entry], each: u64) -> (Vec<Entry>, Vec<u8>) needs { std.tasks.Tasks } {
+    let count: u64 = (entries.len() + each - 1) / each
+    let starts: Vec<u64> = Vec.with_capacity(count)
+    let from: u64 = 0
+    while from < entries.len() {
+        starts.push(from)
+        from += each
+    }
+    let packed: Vec<Vec<u8>> = if starts.len() > 1 && std.tasks.Tasks.width() > 1 {
+        std.tasks.par_map_dynamic(starts.view_of(), 1, { start => packed_list(entries[start..std.num.min(start + each, entries.len())]) })
+    } else {
+        let out: Vec<Vec<u8>> = Vec.with_capacity(starts.len())
+        for start in starts { out.push(packed_list(entries[start..std.num.min(start + each, entries.len())])) }
+        out
+    }
+    let total: u64 = 0
+    for leaf in packed { total += leaf.len() }
+    let leaves: Vec<u8> = Vec.with_capacity(total)
+    let lists: Vec<Entry> = Vec.with_capacity(starts.len())
+    let i: u64 = 0
+    for leaf in move packed {
+        lists.push(Entry { number: entries[starts[i]].number, run: 0, at: leaves.len(), len: leaf.len() })
+        leaves.append_move(leaf)
+        i += 1
+    }
+    (lists, leaves)
 }
 
 /// The entries of a list that is not compressed any more.
@@ -83,7 +115,7 @@ pub fn sum(a: u64, b: u64) -> u64 fails { Damaged } {
 /// One list: how many entries it has, then each field of all of them. Numbers are counted from the entry before, and
 /// a place right after the entry before is 0.
 priv fn packed_list(entries: [Entry]) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
+    let out = std.bytes.Bytes.with_capacity(entries.len() * 4 + 8)
     mvt.push_varint(mut out, entries.len())
     let before: u64 = 0
     for e in entries {

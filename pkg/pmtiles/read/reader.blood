@@ -12,6 +12,7 @@ const DEEPEST: u64 = 3
 /// A PMTiles file being read. `close` it on every path, or the compiler objects.
 pub linear struct Reader {
     file: std.os.Fd,
+    size: u64,
     header: pmtiles.Header,
 }
 
@@ -26,12 +27,13 @@ pub struct Found {
 pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError, pmtiles.Damaged, Unreadable } {
     let file: std.os.Fd = std.sys.Fs.open(path, .Read)?
     errdefer std.sys.Fs.close_quiet(move file)
+    let size: u64 = std.sys.Fs.size(file)?
     let start = std.bytes.Bytes.new()
-    read_all_at(file, pmtiles.Part { at: 0, len: pmtiles.HEADER_LENGTH }, mut start)?
+    read_all_at(file, size, pmtiles.Part { at: 0, len: pmtiles.HEADER_LENGTH }, mut start)?
     let header: pmtiles.Header = pmtiles.read_header(start.view_of())?
     if !header.vector { fail Unreadable { what: "tiles that are not vector tiles" } }
     if header.packing == .Other || header.packing == .Unknown || header.tile_packing == .Other { fail Unreadable { what: "compression other than gzip" } }
-    Reader { file: move file, header }
+    Reader { file: move file, size, header }
 }
 
 pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
@@ -85,7 +87,7 @@ pub fn Reader.find(r: Reader, tile: geo.TileId) -> Option<Found> needs { std.sys
 /// The data of a tile, as it is in the file.
 pub fn Reader.data(r: Reader, found: Found) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, pmtiles.Damaged } {
     let out = std.bytes.Bytes.new()
-    read_all_at(r.file, pmtiles.Part { at: found.at, len: found.len }, mut out)?
+    read_all_at(r.file, r.size, pmtiles.Part { at: found.at, len: found.len }, mut out)?
     out.into_vec()
 }
 
@@ -96,7 +98,7 @@ priv fn Reader.entries(r: Reader, list: pmtiles.Part) -> Vec<pmtiles.Entry> need
 /// A list or the metadata, not compressed any more.
 fn Reader.unpacked(r: Reader, part: pmtiles.Part) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, pmtiles.Damaged } {
     let packed = std.bytes.Bytes.new()
-    read_all_at(r.file, part, mut packed)?
+    read_all_at(r.file, r.size, part, mut packed)?
     if r.header.packing == .Plain { return packed.into_vec() }
     std.compress.gzip.decompress(packed.view_of(), std.u64.MAX) catch { _ => fail pmtiles.Damaged {} }
 }
@@ -108,8 +110,7 @@ priv fn inside(part: pmtiles.Part, e: pmtiles.Entry) -> pmtiles.Part fails { pmt
 }
 
 /// Adds a part of the file to `out`. A file that is too short for that is damaged.
-priv fn read_all_at(file: std.os.Fd, part: pmtiles.Part, mut out: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError, pmtiles.Damaged } {
-    let size: u64 = std.sys.Fs.size(file)?
+priv fn read_all_at(file: std.os.Fd, size: u64, part: pmtiles.Part, mut out: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError, pmtiles.Damaged } {
     if part.at > size || part.len > size - part.at { fail pmtiles.Damaged {} }
     let done: u64 = 0
     while done < part.len {
