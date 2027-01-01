@@ -166,10 +166,28 @@ fn Features.read_polygons(fs: Features, head: Head, mut out: Vec<repair.Ring>) {
 /// Cuts the rings of the polygon that `head` starts to the tiles of zoom `z`.
 fn Features.polygon_cuts(fs: Features, head: Head, z: u8, strays: bool) -> Vec<repair.Cut> {
     let raw: Vec<repair.Ring> = []
-    fs.read_polygons(head, mut raw)
-    let cuts: Vec<repair.Cut> = repair.cut_to_zoom(move raw, z, fs.grid, repair.Extras { crossings: fs.style.keeps_nodes, strays })
-    if !fs.depth.ended.is_empty() { cuts.retain({ c => !fs.depth.ended.is_past(c.tile) }) }
+    let pool: Vec<Vec<geo.WorldPoint>> = []
+    let cuts: Vec<repair.Cut> = []
+    fs.polygon_cuts_into(head, z, strays, mut raw, mut pool, mut cuts)
     cuts
+}
+
+/// Cuts the rings of the polygon that `head` starts to the tiles of zoom `z` into `cuts`,
+/// decoding into `raw` with warm point buffers from `pool`.
+fn Features.polygon_cuts_into(
+    fs: Features,
+    head: Head,
+    z: u8,
+    strays: bool,
+    mut raw: Vec<repair.Ring>,
+    mut pool: Vec<Vec<geo.WorldPoint>>,
+    mut cuts: Vec<repair.Cut>,
+) {
+    raw.clear()
+    let next: u64 = head.geometry
+    read_rings_pooled(fs.packed.view_of(), mut next, fs.grid.unit(), mut pool, mut raw)
+    repair.cut_to_zoom_into(std.mem.take(mut raw), z, fs.grid, repair.Extras { crossings: fs.style.keeps_nodes, strays }, mut cuts)
+    if !fs.depth.ended.is_empty() { cuts.retain({ c => !fs.depth.ended.is_past(c.tile) }) }
 }
 
 /// Replaces `out` with all positions of the feature that `head` starts, or with none if it is not
