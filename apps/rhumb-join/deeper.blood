@@ -7,8 +7,17 @@ pub struct Deeper {
     due: Vec<Due>,
     /// The tiles one zoom further that would have something in them.
     after: Vec<Due>,
+    /// Ready tiles from the current batch, last one first.
+    ready: Vec<(geo.TileId, Vec<u8>)>,
+    /// What went wrong after the tiles in `ready`.
+    problem: Option<command.Stop>,
     /// How far features go past the sides of tiles, in parts of 256 to a tile.
     buffer: u32,
+    /// Do not batch past this zoom so `first_at` sees the same state.
+    maxzoom: u8,
+    /// How many tiles to take on at once, unless they have too many bytes before that.
+    most: u64,
+    workers: Vec<DeeperWorker>,
     /// The latest unpacked tiles, with their places in the tileset. The oldest one makes way first.
     unpacked: Vec<(u64, Vec<u8>)>,
     oldest: u64,
@@ -23,15 +32,38 @@ priv struct Due {
     place: u64,
 }
 
+/// One built overzoom tile and its non-empty children at the next zoom.
+priv struct Built {
+    at: geo.TileId,
+    data: Vec<u8>,
+    children: Vec<Due>,
+}
+
+/// Builds a part of a zoom-level batch on one worker core, reusing its `Overzoom` buffers.
+priv struct DeeperWorker {
+    overzoom: overzoom.Overzoom,
+    todo: Vec<(Due, u64)>,
+    done: Vec<Built>,
+    stopped: Option<command.Stop>,
+}
+
+priv fn DeeperWorker.new() -> DeeperWorker {
+    let origin = geo.TileId { z: 0, x: 0, y: 0 }
+    DeeperWorker { overzoom: overzoom.Overzoom.new(overzoom.Settings.usual(origin)), todo: [], done: [], stopped: .None }
+}
+
 /// How many unpacked tiles to keep. Tiles from the same one are close to each other, but not in a row.
-const MOST_UNPACKED: u64 = 32
+const MOST_UNPACKED: u64 = 64
 
 /// Tiles cannot be smaller than those at this zoom.
 const DEEPEST: u8 = 31
 
 /// Goes on from `tiles`, which are all of the ones at the highest zoom, with their places in the tileset.
-pub fn Deeper.new(tiles: [(u64, geo.TileId)], buffer: u32) -> Deeper {
-    let d = Deeper { due: [], after: [], buffer, unpacked: [], oldest: 0 }
+pub fn Deeper.new(tiles: [(u64, geo.TileId)], buffer: u32, maxzoom: u8) -> Deeper needs { std.tasks.Tasks } {
+    let cores: u64 = std.tasks.Tasks.width()
+    let workers: Vec<DeeperWorker> = [DeeperWorker.new() for _ in 0..if cores == 1 { 1 } else { cores * 2 }]
+    let most: u64 = if cores == 1 { 1 } else { cores * TILES_FOR_EACH }
+    let d = Deeper { due: [], after: [], ready: [], problem: .None, buffer, maxzoom, most, workers, unpacked: [], oldest: 0 }
     // Any of the tiles below them can have something in it.
     for (place, source) in tiles { for at in below(source) { d.after.push(Due { at, source, place }) } }
     d
@@ -45,13 +77,106 @@ priv fn below(t: geo.TileId) -> Vec<geo.TileId> {
 
 /// The next tile by zoom, then column, then from south to north, not compressed. It can be empty. Nothing if there is
 /// nothing more to see at any zoom.
-pub fn Deeper.next(mut d: Deeper, mut reader: tileset.Reader) -> Option<(geo.TileId, Vec<u8>)> needs { std.sys.Fs } fails { command.Stop } {
+pub fn Deeper.next(mut d: Deeper, mut reader: tileset.Reader) -> Option<(geo.TileId, Vec<u8>)> needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } {
+    if d.ready.try_pop() is .Some(tile) { return .Some(tile) }
+    if std.mem.take(mut d.problem) is .Some(stop) { fail stop }
+    d.refill(mut reader)
+    if d.ready.try_pop() is .Some(tile) { return .Some(tile) }
+    if std.mem.take(mut d.problem) is .Some(stop) { fail stop }
+    .None
+}
+
+/// Builds a bounded zoom-level batch of tiles across worker cores and fills `d.ready` in exact `d.due` order.
+priv fn Deeper.refill(mut d: Deeper, mut reader: tileset.Reader) needs { std.sys.Fs, std.tasks.Tasks } {
     if d.due.len() == 0 {
         d.due = std.mem.take(mut d.after)
         d.due.sort_by { (a: Due, b: Due) -> std.Ordering => b.at.x.cmp(a.at.x).then(a.at.y.cmp(b.at.y)) }
     }
-    let .Some(due) = d.due.try_pop() else { return .None }
-    .Some((due.at, d.make(mut reader, due)?))
+    if d.due.len() == 0 { return }
+    let limit: u64 = if d.due[d.due.len() - 1].at.z > d.maxzoom { 1 } else { d.most }
+    let max_bytes: u64 = std.num.max(d.workers.len() / 2, 1) * BYTES_FOR_EACH + 1
+    let (batch, unpack_problem) = d.take_batch(mut reader, limit, max_bytes)
+    if batch.len() == 0 {
+        d.problem = unpack_problem
+        return
+    }
+    d.share_out(batch)
+    let unpacked: [(u64, Vec<u8>)] = d.unpacked.view_of()
+    let buffer: u32 = d.buffer
+    std.tasks.par_for_chunks_mut(mut d.workers[..], 1, |_: u64, mut some: [DeeperWorker]| -> () { for w in mut some { w.work(unpacked, buffer) } })
+    d.merge_batch(unpack_problem)
+}
+
+/// Pops a bounded batch from `d.due` and unpacks its source tiles on the main thread.
+priv fn Deeper.take_batch(mut d: Deeper, mut reader: tileset.Reader, limit: u64, max_bytes: u64) -> (Vec<(Due, u64)>, Option<command.Stop>) needs { std.sys.Fs } {
+    let batch: Vec<(Due, u64)> = []
+    let used: Vec<bool> = Vec.filled(MOST_UNPACKED, false)
+    let bytes: u64 = 0
+    while batch.len() < limit && (batch.len() == 0 || bytes < max_bytes) && d.due.len() > 0 {
+        let next: Due = d.due[d.due.len() - 1]
+        if d.would_evict(next.place, used) { break }
+        let _ = d.due.try_pop()
+        let slot: u64 = d.unpack_due(mut reader, next) catch { stop => return (batch, .Some(stop)) }
+        used[slot] = true
+        bytes += d.unpacked[slot].1.len() + 100
+        batch.push((next, slot))
+    }
+    (batch, .None)
+}
+
+/// Whether unpacking `place` would overwrite a cache slot already used by the current batch.
+priv fn Deeper.would_evict(d: Deeper, place: u64, used: [bool]) -> bool {
+    for i in 0..d.unpacked.len() { if d.unpacked[i].0 == place { return false } }
+    d.unpacked.len() == MOST_UNPACKED && used[d.oldest]
+}
+
+/// Gives each worker about as many source tile bytes, in order.
+priv fn Deeper.share_out(mut d: Deeper, batch: [(Due, u64)]) {
+    let total: u64 = 0
+    for (_, slot) in batch { total += d.unpacked[slot].1.len() + 100 }
+    for w in mut d.workers {
+        w.todo.clear()
+        w.done.clear()
+        w.stopped = .None
+    }
+    let before: u64 = 0
+    for (due, slot) in batch {
+        let size: u64 = d.unpacked[slot].1.len() + 100
+        d.workers[before * d.workers.len() / total].todo.push((due, slot))
+        before += size
+    }
+}
+
+/// Merges worker outputs in exact `d.due` order, stopping at the first error.
+priv fn Deeper.merge_batch(mut d: Deeper, move unpack_problem: Option<command.Stop>) {
+    let built: Vec<(geo.TileId, Vec<u8>)> = []
+    let worker_problem: Option<command.Stop> = .None
+    for w in mut d.workers {
+        for item in mut w.done {
+            built.push((item.at, std.mem.take(mut item.data)))
+            for child in item.children { d.after.push(child) }
+        }
+        w.done.clear()
+        if std.mem.take(mut w.stopped) is .Some(stop) {
+            worker_problem = .Some(stop)
+            break
+        }
+    }
+    built.reverse()
+    d.ready = move built
+    d.problem = if worker_problem is .Some(_) { worker_problem } else { unpack_problem }
+}
+
+priv fn DeeperWorker.work(mut w: DeeperWorker, unpacked: [(u64, Vec<u8>)], buffer: u32) {
+    for (due, slot) in w.todo {
+        let built: Built = build_one(mut w.overzoom, due, unpacked[slot].1.view_of(), buffer) catch {
+            stop => {
+                w.stopped = .Some(stop)
+                return
+            }
+        }
+        w.done.push(move built)
+    }
 }
 
 /// How many tiles to try on the way to the first one of a zoom. The edge of a polygon can have many that end up empty.
@@ -70,11 +195,13 @@ pub fn Deeper.first_at(mut d: Deeper, mut reader: tileset.Reader, z: u8) -> Opti
         let due: Due = left[best]
         left[best] = left[left.len() - 1]
         let _ = left.try_pop()
-        let data: Vec<u8> = d.make(mut reader, due)?
+        let slot: u64 = d.unpack_due(mut reader, due)?
+        let built: Built = build_one(mut d.workers[0].overzoom, due, d.unpacked[slot].1.view_of(), d.buffer)?
+        for child in built.children { d.after.push(child) }
         tried += 1
         if due.at.z >= z || tried == MOST_TRIED {
             let (x, y) = due.corner(z)
-            return .Some((geo.TileId { z, x: x.to_u32(), y: y.to_u32() }, data))
+            return .Some((geo.TileId { z, x: x.to_u32(), y: y.to_u32() }, built.data))
         }
     }
 }
@@ -92,31 +219,34 @@ priv fn Due.corner(d: Due, z: u8) -> (u64, u64) {
     (d.at.x.to_u64() * across, (d.at.y.to_u64() + 1) * across - 1)
 }
 
-/// Makes one tile, which can be empty, and notes the ones below it.
-priv fn Deeper.make(mut d: Deeper, mut reader: tileset.Reader, due: Due) -> Vec<u8> needs { std.sys.Fs } fails { command.Stop } {
+/// Builds one overzoom tile and probes its four child quadrants in a single pass.
+priv fn build_one(mut o: overzoom.Overzoom, due: Due, data: [u8], buffer: u32) -> Built fails { command.Stop } {
     try {
-        let i: u64 = d.unpack(mut reader, due.place)?
-        let .Some(made) = zoomed(due.at, d.buffer, false, due.source, d.unpacked[i].1.view_of())? else { return [] }
-        for at in below(due.at) {
-            if zoomed(at, d.buffer, true, due.at, made.view_of())? is .Some(_) { d.after.push(Due { at, source: due.source, place: due.place }) }
+        let settings = overzoom.Settings.usual(due.at)
+        settings.detail = .None
+        settings.buffer = buffer
+        o.reset(move settings)
+        o.add(due.source, data)?
+        let .Some(made) = o.finish()? else { return Built { at: due.at, data: [], children: [] } }
+        let children: Vec<Due> = []
+        if due.at.z < DEEPEST {
+            for at in o.non_empty_children(due.at, made.view_of(), below(due.at), buffer)? {
+                children.push(Due { at, source: due.source, place: due.place })
+            }
         }
-        made.into_vec()
+        Built { at: due.at, data: made.into_vec(), children }
     } catch {
         mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile ${due.source.z}/${due.source.x}/${due.source.y}" }
         overzoom.TooFar {} => fail command.Stop { status: command.BAD_TILE, message: "tile ${due.source.z}/${due.source.x}/${due.source.y} has something too far from tile ${due.at.z}/${due.at.x}/${due.at.y}" }
-        command.Stop { status, message } => fail command.Stop { status, message: message.clone() }
     }
 }
 
-/// The tile `at` from another one, or nothing if it is empty. If it is only `to_see` whether it is, it has one feature.
-priv fn zoomed(at: geo.TileId, buffer: u32, to_see: bool, source: geo.TileId, data: [u8]) -> Option<std.bytes.Bytes> fails { mvt.Damaged, overzoom.TooFar } {
-    let settings = overzoom.Settings.usual(at)
-    settings.detail = .None
-    settings.buffer = buffer
-    settings.first_only = to_see
-    let o = overzoom.Overzoom.new(move settings)
-    o.add(source, data)?
-    o.finish()?
+/// Unpacks the source tile for `due`, mapping damaged-tile errors to `command.Stop`.
+priv fn Deeper.unpack_due(mut d: Deeper, mut reader: tileset.Reader, due: Due) -> u64 needs { std.sys.Fs } fails { command.Stop } {
+    d.unpack(mut reader, due.place) catch {
+        mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile ${due.source.z}/${due.source.x}/${due.source.y}" }
+        command.Stop { status, message } => fail command.Stop { status, message: message.clone() }
+    }
 }
 
 /// Unpacks the tile at `place` in the tileset, unless it still is. Returns where it is in `unpacked`.

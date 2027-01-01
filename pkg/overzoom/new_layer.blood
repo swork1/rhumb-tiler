@@ -18,6 +18,14 @@ fn NewLayer.new(name: str, version: u32, extent: u32) -> NewLayer {
     NewLayer { layer, names: [], numbers: std.Map.new(), order: [], used: std.Map.new() }
 }
 
+fn NewLayer.reset(mut l: NewLayer, name: str, version: u32, extent: u32) {
+    l.layer.reset(name, extent, version)
+    l.names.clear()
+    l.numbers.clear()
+    l.order.clear()
+    l.used.clear()
+}
+
 fn NewLayer.number_of(mut l: NewLayer, name: str) -> u64 {
     if l.numbers.get_cloned(name) is .Some(n) { return n }
     let n: u64 = l.names.len()

@@ -17,20 +17,32 @@ pub struct TooFar {}
 
 /// Rounds a shape, measured from the corner of the new tile, to tile units. `unit` is how many world units those
 /// are. Unless it is `exact` already, what rounding spoils is repaired.
-fn Shape.round(mut s: Shape, unit: f64, exact: bool) -> Vec<Vec<geo.TilePoint>> fails { TooFar } {
+fn Shape.round(mut s: Shape, unit: f64, exact: bool, mut moving: Vec<Node>, mut lines: Vec<Node>) -> Vec<Vec<geo.TilePoint>> fails { TooFar } {
     for i in 0..s.nodes.len() { s.nodes[i].at = rounded(s.nodes[i].at, unit)? }
     let parts: Vec<Vec<geo.TilePoint>> = []
     if s.kind == .Polygon {
         for r in s.rings { parts.push([in_tile(rounded(p, unit)?) for p in r.points]) }
         return if exact { parts } else { repair.union_again(parts.view_of()) }
     }
-    if !exact { s.tidy() }
+    if !exact { s.tidy(mut moving, mut lines) }
     for n in s.nodes {
         // Points are all in one part.
         if parts.len() == 0 || (n.starts && s.kind == .LineString) { parts.push([]) }
         parts[parts.len() - 1].push(in_tile(n.at))
     }
     parts
+}
+
+/// Whether `Shape.round` would leave at least one drawn part, with the same `TooFar` checks.
+fn Shape.has_drawn(mut s: Shape, unit: f64, exact: bool, mut moving: Vec<Node>, mut lines: Vec<Node>) -> bool fails { TooFar } {
+    if s.kind == .Polygon {
+        let parts: Vec<Vec<geo.TilePoint>> = []
+        for r in s.rings { parts.push([in_tile(rounded(p, unit)?) for p in r.points]) }
+        return if exact { parts.len() > 0 } else { repair.union_again(parts.view_of()).len() > 0 }
+    }
+    for i in 0..s.nodes.len() { s.nodes[i].at = rounded(s.nodes[i].at, unit)? }
+    if !exact { s.tidy(mut moving, mut lines) }
+    s.nodes.len() > 0
 }
 
 /// A place in units of the new tile.

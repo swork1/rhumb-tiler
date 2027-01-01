@@ -9,7 +9,6 @@ const SEQUENCE: str = "tippecanoe:retain_points_multiplier_sequence"
 /// One old layer, and what is known about its features.
 struct Old {
     tile: geo.TileId,
-    stored: mvt.StoredLayer,
     detail: u8,
     /// The new number of each key, or nothing for those that are left out.
     numbers: Vec<Option<u64>>,
@@ -28,9 +27,9 @@ struct Old {
 enum Mark { None, First, Sequence }
 
 /// `data` is the tile that the layer is in, and `into` the new layer for its features.
-fn Old.new(settings: Settings, tile: geo.TileId, move stored: mvt.StoredLayer, detail: u8, data: [u8], mut into: NewLayer) -> Old {
+fn Old.new(settings: Settings, tile: geo.TileId, stored: mvt.StoredLayer, detail: u8, data: [u8], mut into: NewLayer) -> Old {
     let keys: Vec<str> = [std.text.from_utf8_lossy(data[k.from..k.to]) for k in stored.keys]
-    let old = Old { tile, stored: move stored, detail, numbers: [], methods: [], ways: [], asked: [], marks: [], tiny_area: 0.0 }
+    let old = Old { tile, detail, numbers: [], methods: [], ways: [], asked: [], marks: [], tiny_area: 0.0 }
     for key in keys {
         let keeps: bool = settings.names.keeps(key)
         old.numbers.push(if keeps { .Some(into.number_of(key)) } else { .None })

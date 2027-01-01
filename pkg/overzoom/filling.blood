@@ -39,6 +39,8 @@ priv struct Bin {
 priv struct Filling {
     /// The new layer.
     made: NewLayer,
+    /// The stored layers of bins, and then those of features.
+    stored: Vec<mvt.StoredLayer>,
     /// The layers of bins, and then those of features.
     layers: Vec<Old>,
     bins: Vec<Bin>,
@@ -52,9 +54,9 @@ fn Bins.fill(b: Bins, settings: Settings, name: str, tile: [u8]) -> Filled fails
     let all: std.bytes.Bytes = b.data.clone()
     all.push_bytes(tile)
     let data: [u8] = all.view_of()
-    let f = Filling { made: NewLayer.new(name, 2, (1u64 << b.detail).to_u32()), layers: [], bins: [], features: [], left_out: 0 }
-    let layers: Vec<mvt.StoredLayer> = mvt.read_layers(data)?
-    for stored in move layers { f.layers.push(Old.new(settings, settings.tile, move stored, b.detail, data, mut f.made)) }
+    let f = Filling { made: NewLayer.new(name, 2, (1u64 << b.detail).to_u32()), stored: [], layers: [], bins: [], features: [], left_out: 0 }
+    mvt.read_layers_into(data, true, mut f.stored)?
+    for i in 0..f.stored.len() { f.layers.push(Old.new(settings, settings.tile, f.stored[i], b.detail, data, mut f.made)) }
     f.find(b.layers, settings, data)?
     // As in Tippecanoe, bins come in the order that they start in on the curve.
     f.bins.sort_by_key(|bin| bin.place.from)
@@ -69,8 +71,10 @@ fn Bins.fill(b: Bins, settings: Settings, name: str, tile: [u8]) -> Filled fails
 /// A shape in a tile that is `2^detail` units across, in those units.
 priv fn shape_in_units(feature: mvt.StoredFeature, detail: u8) -> Shape fails { mvt.Damaged } {
     let .Some(kind) = mvt.geometry_kind(feature.kind) else { fail mvt.Damaged {} }
+    let shape: Shape = Shape.empty()
     // The first tile at this zoom is as many world units across as ours has units.
-    Shape.read(kind, feature.steps, geo.TileId { z: 32 - detail, x: 0, y: 0 }, (1u64 << detail).to_u32())?
+    shape.read_into(kind, feature.steps, geo.TileId { z: 32 - detail, x: 0, y: 0 }, (1u64 << detail).to_u32())?
+    shape
 }
 
 /// Finds all bins and features. The first `bin_layers` have bins.
@@ -79,7 +83,7 @@ priv fn Filling.find(mut f: Filling, bin_layers: u64, settings: Settings, data: 
     let tile: geo.Box = geo.Box.from_tile(settings.tile)
     for layer in 0..f.layers.len() {
         let old: Old = f.layers[layer]
-        for message in old.stored.features {
+        for message in f.stored[layer].features {
             feature.read(data, message)?
             let shape: Shape = shape_in_units(feature, old.detail)?
             let .Some((first, box)) = shape.measure() else { continue }
@@ -87,7 +91,7 @@ priv fn Filling.find(mut f: Filling, bin_layers: u64, settings: Settings, data: 
             let (from, to) = CURVE.keys_around(in_world)
             let place = Place { layer, message, id: feature.id, first, from, to }
             if layer < bin_layers {
-                let attributes: Merged = Merged.start(feature.tags.view_of(), data, old, settings.numeric is .Some(_))
+                let attributes: Merged = Merged.start(feature.tags.view_of(), data, old, f.stored[layer], settings.numeric is .Some(_))
                 f.bins.push(Bin { place, shape, box, attributes, count: 0 })
             } else {
                 f.features.push(place)
@@ -124,7 +128,7 @@ priv fn Filling.gather_by_id(mut f: Filling, attribute: str, data: [u8]) fails {
 /// The ids in the first `attribute` of a bin.
 priv fn Filling.ids_of(f: Filling, bin: u64, attribute: str, data: [u8]) -> Vec<u64> fails { mvt.Damaged } {
     let place: Place = f.bins[bin].place
-    let stored: mvt.StoredLayer = f.layers[place.layer].stored
+    let stored: mvt.StoredLayer = f.stored[place.layer]
     let feature = mvt.StoredFeature.new()
     feature.read(data, place.message)?
     for t in 0..feature.tags.len() / 2 {
@@ -188,7 +192,8 @@ priv fn Filling.gather_by_place(mut f: Filling, data: [u8]) fails { mvt.Damaged 
 priv fn Filling.put(mut f: Filling, bin: u64, i: u64, data: [u8]) fails { mvt.Damaged } {
     let feature = mvt.StoredFeature.new()
     feature.read(data, f.features[i].message)?
-    f.bins[bin].attributes.add(feature.tags.view_of(), data, f.layers[f.features[i].layer])
+    let layer: u64 = f.features[i].layer
+    f.bins[bin].attributes.add(feature.tags.view_of(), data, f.layers[layer], f.stored[layer])
     f.bins[bin].count += 1
 }
 
@@ -202,16 +207,17 @@ priv fn Filling.draw(mut f: Filling, settings: Settings, data: [u8]) fails { Too
     let own = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: side, y: side } }
     let areas: Vec<Area> = [Area.from_box(own.grown(settings.buffer.to_i64() * side / 256))]
     for a in settings.areas { areas.push(a.in_units(tile.min, unit)?) }
+    let scratch: ShapeScratch = ShapeScratch.new()
     for bin in mut f.bins {
         if bin.count == 0 { continue }
         for i in 0..areas.len() {
-            if i == 1 { bin.shape.tidy() }
-            bin.shape.cut_to(areas[i])
+            if i == 1 { bin.shape.tidy(mut scratch.moving, mut scratch.lines) }
+            bin.shape.cut_to(areas[i], mut scratch.cut)
         }
-        let parts: Vec<Vec<geo.TilePoint>> = bin.shape.round(1.0, false)?
+        let parts: Vec<Vec<geo.TilePoint>> = bin.shape.round(1.0, false, mut scratch.moving, mut scratch.lines)?
         if parts.len() == 0 { continue }
         let more: Vec<(u64, mvt.Value)> = if counts is .Some(number) { [(number, .Uint(bin.count))] } else { [] }
         let drawn = Drawn { id: bin.place.id, kind: bin.shape.kind, parts, attributes: std.mem.take(mut bin.attributes), order: 0 }
-        f.made.add(drawn, data, f.layers[bin.place.layer].stored, settings.numeric, more)
+        f.made.add(drawn, data, f.stored[bin.place.layer], settings.numeric, more)
     }
 }

@@ -58,3 +58,87 @@ test "the first broken tile is the one to hear about" {
         assert stop.message.contains("6/20/0")
     }
 }
+
+/// Two tilesets with different maximum zooms (z4 and z6) for overzoom parity tests.
+fn write_overzoom_inputs() needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.AlreadyThere } {
+    let low = mbtiles.Writer.create("/low")?
+    defer mbtiles.Writer.close(move low)
+    for x in 0u32..8 {
+        for y in 0u32..8 {
+            let layer: str = if (x + y) % 3 == 0 { "rare" } else { "common" }
+            low.add_tile(mbtiles.TileRow { z: 4, x, y, data: tile_naming("k", layer, 4096, ((x * 521 + y * 317) % 4096).to_i32(), "low $x $y") })?
+        }
+    }
+    low.finish([mbtiles.Entry { name: "name", value: "low" }])?
+    let high = mbtiles.Writer.create("/high")?
+    defer mbtiles.Writer.close(move high)
+    for x in 0u32..32 {
+        for y in 0u32..4 {
+            high.add_tile(mbtiles.TileRow { z: 6, x, y, data: tile_naming("k", "common", 4096, ((x * 131 + y * 97) % 4096).to_i32(), "high $x $y") })?
+        }
+    }
+    high.finish([mbtiles.Entry { name: "name", value: "high" }])?
+}
+
+fn overzoom_made(ways: Vec<Vec<str>>) -> Vec<Vec<u8>> needs { std.tasks.Tasks } fails { bsqlite.Error, mbtiles.AlreadyThere, command.Stop, std.sys.IoError } {
+    let out: Vec<Vec<u8>> = []
+    for more in ways {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+            write_overzoom_inputs()?
+            let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(w)) for w in ["-O", "-o", "/out.pmtiles", "/low", "/high"]]
+            for m in more { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(m))) }
+            run(words)?
+            out.push(std.sys.Fs.read("/out.pmtiles")?)
+        }
+    }
+    out
+}
+
+test "overzoomed tilesets are joined the same on one core and on all" {
+    let ways: Vec<Vec<str>> = [[], ["-pC"], ["-z", "5"]]
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { overzoom_made(ways)? }
+    let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { overzoom_made(ways)? }
+    assert one.all({ file => file.len() > 2_000 })
+    assert one == all
+}
+
+test "overzoom reports the first broken source tile in order on one core and on all" {
+    let outcomes: Vec<(Vec<str>, str)> = []
+    for parallel in [false, true] {
+        let run_case: (Vec<str>, str) = if parallel {
+            provide { std.tasks.PoolTasks } { damaged_overzoom()? }
+        } else {
+            provide { std.tasks.Tasks.Deterministic } { damaged_overzoom()? }
+        }
+        outcomes.push(move run_case)
+    }
+    assert outcomes[0].1.contains("4/3/0")
+    assert outcomes[0] == outcomes[1]
+}
+
+fn damaged_overzoom() -> (Vec<str>, str) needs { std.tasks.Tasks } fails { bsqlite.Error, mbtiles.AlreadyThere } {
+    provide { std.sys.MemFs } {
+        let low = mbtiles.Writer.create("/low")?
+        defer mbtiles.Writer.close(move low)
+        for x in 0u32..8 {
+            let data: Vec<u8> = if x == 3 || x == 5 { [0x1au8, 9] } else { tile_with("a", 4096, 2047, "ok") }
+            low.add_tile(mbtiles.TileRow { z: 4, x, y: 0, data })?
+        }
+        low.finish([])?
+        let high = mbtiles.Writer.create("/high")?
+        defer mbtiles.Writer.close(move high)
+        high.add_tile(mbtiles.TileRow { z: 5, x: 0, y: 0, data: tile_with("a", 4096, 2047, "ok") })?
+        high.finish([])?
+        let paths: Vec<std.path.OsPath> = [std.path.OsPath.from_bytes(std.bytes.of_str(f)) for f in ["/low", "/high"]]
+        let seen: Vec<str> = []
+        let err: str = ""
+        try {
+            let sources = Sources.open(paths, 0, 5, .Some(5))?
+            defer Sources.close(move sources)
+            while sources.next()? is .Some(stack) { seen.push("${stack.at.z}/${stack.at.x}/${stack.at.y}") }
+        } catch {
+            stop => err = stop.message.clone()
+        }
+        (seen, err)
+    }
+}

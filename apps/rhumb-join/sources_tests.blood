@@ -16,17 +16,19 @@ fn stacks(files: [str], minzoom: u8, maxzoom: u8, overzoom: Option<u32>) -> Vec<
 
 /// The same, and the tilesets in the order in which their metadata counts.
 fn stacks_and_order(files: [str], minzoom: u8, maxzoom: u8, overzoom: Option<u32>) -> (Vec<(str, u64)>, Vec<str>) needs { std.sys.Fs } fails { command.Stop } {
-    let paths: Vec<std.path.OsPath> = [std.path.OsPath.from_bytes(std.bytes.of_str(f)) for f in files]
-    let sources = Sources.open(paths, minzoom, maxzoom, overzoom)?
-    defer Sources.close(move sources)
-    let out: Vec<(str, u64)> = []
-    while sources.next()? is .Some(stack) {
-        let full: u64 = 0
-        for t in stack.tiles { if t.len() > 0 { full += 1 } }
-        if full > 0 { out.push(("${stack.at.z}/${stack.at.x}/${stack.at.y}", full)) }
+    provide { std.tasks.Tasks.Deterministic } {
+        let paths: Vec<std.path.OsPath> = [std.path.OsPath.from_bytes(std.bytes.of_str(f)) for f in files]
+        let sources = Sources.open(paths, minzoom, maxzoom, overzoom)?
+        defer Sources.close(move sources)
+        let out: Vec<(str, u64)> = []
+        while sources.next()? is .Some(stack) {
+            let full: u64 = 0
+            for t in stack.tiles { if t.len() > 0 { full += 1 } }
+            if full > 0 { out.push(("${stack.at.z}/${stack.at.x}/${stack.at.y}", full)) }
+        }
+        let order: Vec<str> = [path.clone() for (path, _) in sources.metadata()?]
+        (out, order)
     }
-    let order: Vec<str> = [path.clone() for (path, _) in sources.metadata()?]
-    (out, order)
 }
 
 test "a tileset that ends early goes on as far as the others, where it has something" {
