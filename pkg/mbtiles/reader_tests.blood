@@ -456,3 +456,29 @@ test "mixed integer and real join keys match in shallow layout" {
         }
     }
 }
+
+test "reader holds a read transaction until close" {
+    provide { std.sys.MemFs } {
+        write_two(true)?
+        {
+            let r = Reader.open("/t.mbtiles")?
+            defer Reader.close(move r)
+            assert r.db.is_in_transaction()
+            let rows: Vec<Found> = r.listed(.None)?
+            assert rows.len() == 2
+            assert r.db.is_in_transaction()
+            assert r.data(rows[0])? is .Some(_)
+            assert r.db.is_in_transaction()
+            assert r.tile(Place { z: 2, x: 3, y: 0 })? is .Some(_)
+            assert r.db.is_in_transaction()
+            assert r.metadata()?.len() == 2
+            assert r.db.is_in_transaction()
+        }
+        exec_db("/t.mbtiles", ["INSERT INTO metadata (name, value) VALUES ('after', 'close')"])?
+        {
+            let r = Reader.open("/t.mbtiles")?
+            defer Reader.close(move r)
+            assert r.metadata()?.len() == 3
+        }
+    }
+}

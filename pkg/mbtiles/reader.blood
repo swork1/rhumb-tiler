@@ -48,6 +48,7 @@ pub linear struct Reader {
 pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { bsqlite.Error } {
     let r = Reader { db: bsqlite.Database.open(path)?, layout: .Single }
     errdefer Reader.close(move r)
+    let _ = r.db.exec("BEGIN")?
     let view: Option<bsqlite.OwnedVal> = r.first("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'tiles'", [])?
     if view is .Some(.Text(sql)) { r.layout = layout_of(std.text.from_utf8_lossy(sql.view_of())) }
     r
@@ -233,6 +234,9 @@ priv fn text_of(value: bsqlite.OwnedVal) -> str fails { bsqlite.Error, std.Malfo
 
 pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
     let Reader { db, .. } = move r
+    if db.is_in_transaction() {
+        match (try db.exec("ROLLBACK")) { .Ok(_) | .Err(_) => {} }
+    }
     bsqlite.Database.close(move db)
 }
 
