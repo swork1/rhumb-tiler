@@ -12,6 +12,20 @@ fn box_around(degrees: f64) -> geojson.InputFeature {
 /// The gap that a tile found for the second feature.
 fn second_gap(fs: Features, z: u8, x: u32, y: u32) -> Option<u64> { fs.gaps.find(z, tile_key(geo.TileId { z, x, y }), 1) }
 
+/// How many distinct non-stray features `tile` looked at.
+priv fn rank_count_in(l: Looks, tile: u64) -> u64 {
+    let count: u64 = 0
+    let has_prev: bool = false
+    let prev: u32 = 0
+    for s in l.seen_in(tile) {
+        if s.stray || (has_prev && s.rank == prev) { continue }
+        has_prev = true
+        prev = s.rank
+        count += 1
+    }
+    count
+}
+
 test "a feature gets a gap in the first tile without the one at the same place, and keeps it further down" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 5)
     fs.style.shrink = .DropDensest
@@ -35,7 +49,7 @@ test "a point just past the buffer of a tile is still the one before" {
     assert !tiles.looks.seen.any({ s => s.stray })
     fs.gaps.wanted = true
     tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 1, max: 1 }, 1) })
-    assert tiles.looks.seen.any({ s => s.stray && s.tile == 0 }) && tiles.looks.ranks_in(0).len() == 1
+    assert tiles.looks.seen.any({ s => s.stray && s.tile == 0 }) && rank_count_in(tiles.looks, 0) == 1
 }
 
 test "a tile looks at a dot on its edge although it holds nothing of it" {
@@ -43,7 +57,7 @@ test "a tile looks at a dot on its edge although it holds nothing of it" {
     fs.style.shrink = .ClusterDensest
     fs.sort(.Geographic)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 2, max: 2 }, 2) })
-    for x in [2u32, 3] { assert tiles.looks.ranks_in(tile_key(geo.TileId { z: 2, x, y: 1 })).len() == 1 }
+    for x in [2u32, 3] { assert rank_count_in(tiles.looks, tile_key(geo.TileId { z: 2, x, y: 1 })) == 1 }
 }
 
 test "the first tile is passed nothing that is not near it, even close to the antimeridian" {

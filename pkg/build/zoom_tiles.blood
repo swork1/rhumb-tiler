@@ -403,7 +403,9 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
     let rank: u64 = features.starts.len()
     let kind: mvt.GeometryType = .Point
     let capped: bool = false
-    let combined: Vec<Combined> = []
+    let stats = TileStats.new()
+    std.mem.swap(mut tile.stats, mut stats)
+    let scratch = std.bytes.Bytes.new()
     let members: Vec<Member> = []
     while next < end {
         let p: Placement = placements[next]
@@ -413,12 +415,12 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
             capped = !arranges && layer.len() >= cap
             if capped {
                 tile.capped += 1
-                t.combine_unseen(tile, p.rank, place, features, mut combined)
+                t.combine_unseen(tile, p.rank, place, features, mut stats, mut scratch)
             } else {
                 let late: u64 = 0
-                kind = t.start(mut layer, tile, p.rank, place, features, mut combined, mut late)
+                kind = t.start(mut layer, tile, p.rank, place, features, mut stats, mut late, mut scratch)
                 if kind == .Point { layer.start_part() }
-                if arranges { members.push(Member { rank: p.rank, late }) } else { features.add_density(mut layer, place, tile.densities, p.rank, mut combined) }
+                if arranges { members.push(Member { rank: p.rank, late }) } else { features.add_density(mut layer, place, tile.densities, p.rank, mut stats, mut scratch) }
             }
         }
         if capped { continue }
@@ -430,8 +432,9 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
             read_drawing(t.polygons.packed, local_polygons, p.at, mut layer)
         }
     }
-    if arranges { layer = t.arrange(layer, members, features, mut tile, place, cap, mut combined) }
-    tile.layers.push(TileLayer { place, drawn: move layer, combined: move combined })
+    if arranges { layer = t.arrange(layer, members, features, mut tile, place, cap, mut stats, mut scratch) }
+    std.mem.swap(mut tile.stats, mut stats)
+    tile.layers.push(TileLayer { place, drawn: move layer })
 }
 
 /// Reads a drawing from `local` when `at` is at or above `base.end()`, and from `base` otherwise.

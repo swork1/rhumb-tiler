@@ -37,7 +37,13 @@ fn ZoomTiles.given_to_command(t: ZoomTiles, tile: u64, mut features: Features) -
     let out = std.bytes.Bytes.new()
     let standings = Standings.new(features, t.z)
     let places = geojson.InWorld.whole(features.projection)
-    for rank in t.looks.ranks_in(tile) {
+    let has_prev: bool = false
+    let prev: u32 = 0
+    for seen in t.looks.seen_in(tile) {
+        if seen.stray || (has_prev && seen.rank == prev) { continue }
+        has_prev = true
+        prev = seen.rank
+        let rank: u32 = seen.rank
         let place: u64 = rank.to_u64()
         let key: u64 = features.keys[place]
         let head: Head = features.head(features.starts[place])

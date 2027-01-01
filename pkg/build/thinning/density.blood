@@ -55,8 +55,8 @@ fn Features.name_density(mut fs: Features) {
 
 /// Adds the density of the feature at `rank` to the latest one in `layer`, whose place is `place`. As in
 /// Tippecanoe, it goes after all other attributes, and only features that the tile has in the end count.
-fn Features.add_density(fs: Features, mut layer: mvt.Layer, place: u64, densities: Vec<Density>, rank: u32, mut combined: Vec<Combined>) {
+fn Features.add_density(fs: Features, mut layer: mvt.Layer, place: u64, densities: Vec<Density>, rank: u32, mut stats: TileStats, mut packed: std.bytes.Bytes) {
     let .Some(number) = fs.layers[place].density_number else { return }
     let i: u64 = densities.view_of().partition_point(|d: Density| -> bool { d.rank < rank })
-    add_mark(mut layer, number, .Sint(densities[i].value), mut combined)
+    add_mark(mut layer, place, number, .Sint(densities[i].value), fs, mut stats, mut packed)
 }

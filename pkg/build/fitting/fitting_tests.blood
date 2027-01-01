@@ -247,7 +247,7 @@ test "ready tiles drop drawn layers while keeping counts, steps, and combined st
         assert r.tile.len() == 2
         assert r.tile.step_count() == 2
         assert r.bytes > 0
-        assert r.tile.unseen.len() == 1
+        assert r.tile.stats.entries.len() == 1
     }
     let multi_tiles: Vec<Packed> = []
     while (provide { Unchanged, std.tasks.PoolTasks } { fit.next(mut tiles, mut fs)? }) is .Some(tile) { multi_tiles.push(tile) }

@@ -6,11 +6,47 @@ namespace build
 /// As in Tippecanoe, `true` counts as 0 here.
 const TRUTH: f64 = 0.0
 
-/// A value worked out for one feature of a tile.
-struct Combined {
-    /// The number of the attribute's name.
+/// One attribute's folded statistics for a single tile.
+struct TileStat {
+    place: u64,
     number: u64,
-    written: Written,
+    attribute: summary.Attribute,
+}
+
+/// Sparse per-tile folded attribute summaries.
+struct TileStats {
+    entries: Vec<TileStat>,
+}
+
+fn TileStats.new() -> TileStats { TileStats { entries: [] } }
+
+priv fn TileStats.slot(mut s: TileStats, place: u64, number: u64, features: Features) -> u64 {
+    for i in 0..s.entries.len() {
+        if s.entries[i].place == place && s.entries[i].number == number { return i }
+    }
+    let attr = summary.Attribute.new("", features.rules.summary.limits.remembered())
+    attr.go_after(features.layers[place].attributes[number])
+    s.entries.push(TileStat { place, number, attribute: move attr })
+    s.entries.len() - 1
+}
+
+fn TileStats.mark_seen(mut s: TileStats, place: u64, number: u64, features: Features) {
+    let i: u64 = s.slot(place, number, features)
+    s.entries[i].attribute.seen = true
+}
+
+fn TileStats.add_written(mut s: TileStats, place: u64, number: u64, value: mvt.Value, text: str, features: Features) {
+    let i: u64 = s.slot(place, number, features)
+    s.entries[i].attribute.add_written(value, text)
+}
+
+fn TileStats.add_value(mut s: TileStats, place: u64, number: u64, value: mvt.Value, features: Features) {
+    if features.rules.summary.limits.remembered() == 0 {
+        s.mark_seen(place, number, features)
+        return
+    }
+    let i: u64 = s.slot(place, number, features)
+    s.entries[i].attribute.add(value)
 }
 
 /// The features that pass values on, sorted by the one that gets them. `placements` are all that `at`
@@ -24,21 +60,29 @@ fn ZoomTiles.passed_on(t: ZoomTiles, at: u64, placements: [Placement], gone: Vec
         out.sort_by { (a: Fate, b: Fate) -> std.Ordering => a.compare(b) }
         return out
     }
-    let drawn: Vec<u32> = [p.rank for p in placements]
-    drawn.sort()
+    let sorted: bool = placements_by_rank(placements)
+    let drawn: Vec<u32> = if sorted { [] } else { [p.rank for p in placements] }
+    if !sorted { drawn.sort() }
     // For each layer, the latest point that stayed, and whether any feature came before. The first one is
     // never thinned out, even if the tile draws nothing of it.
     let latest: Vec<Option<u32>> = Vec.filled(features.layers.len(), .None)
     let begun: Vec<bool> = Vec.filled(features.layers.len(), false)
     let next: u64 = 0
-    for rank in t.looks.ranks_in(at) {
+    let has_prev: bool = false
+    let prev: u32 = 0
+    for seen in t.looks.seen_in(at) {
+        if seen.stray || (has_prev && seen.rank == prev) { continue }
+        has_prev = true
+        prev = seen.rank
+        let rank: u32 = seen.rank
         let head: Head = features.head(features.starts[rank.to_u64()])
         if t.passes_over(rank, head) { continue }
         let layer: u64 = head.layer.to_u64()
         if next < gone.len() && gone[next].rank == rank {
             next += 1
         } else if head.kind() == .Point && !has_rank(absent, rank) {
-            if has_rank(drawn, rank) {
+            let is_drawn: bool = if sorted { has_placement_rank(placements, rank) } else { has_rank(drawn, rank) }
+            if is_drawn {
                 latest[layer] = .Some(rank)
             } else if features.is_thinned(rank, t.z) && begun[layer] {
                 if latest[layer] is .Some(into) { out.push(Fate { rank, into }) }
@@ -62,10 +106,10 @@ fn passed_to(passed: Vec<Fate>, rank: u32) -> [Fate] {
 }
 
 /// Starts the feature at `rank` in `layer`, whose place is `place`, with all that `tile` adds to its
-/// attributes. What has to be worked out for that also goes into `combined`. Attributes that got a value
+/// attributes. What has to be worked out for that is folded into `stats`. Attributes that got a value
 /// come last, and `late` is set to how many those are. In what a command gave back, those that the feature
 /// had stay where they are. Returns its kind.
-fn ZoomTiles.start(t: ZoomTiles, mut layer: mvt.Layer, tile: Tile, rank: u32, place: u64, features: Features, mut combined: Vec<Combined>, mut late: u64) -> mvt.GeometryType {
+fn ZoomTiles.start(t: ZoomTiles, mut layer: mvt.Layer, tile: Tile, rank: u32, place: u64, features: Features, mut stats: TileStats, mut late: u64, mut scratch: std.bytes.Bytes) -> mvt.GeometryType {
     let givers: [Fate] = passed_to(tile.passed, rank)
     let taken: Option<Taken> = if features.has_groups() { taken_at(tile.taken, rank) } else { .None }
     let mark: Option<u64> = if taken is .Some(k) && k.leads { .Some(features.layers[place].group_numbers[0]) } else { .None }
@@ -73,18 +117,18 @@ fn ZoomTiles.start(t: ZoomTiles, mut layer: mvt.Layer, tile: Tile, rank: u32, pl
     let kind: mvt.GeometryType = if givers.len() == 0 && mark is .None {
         features.start_in(mut layer, features.at(rank), t.filtered.hidden_from(rank))
     } else {
-        features.start_combined(mut layer, rank, givers, mark, t.filtered, mut combined, mut late)
+        features.start_combined(mut layer, rank, place, givers, mark, t.filtered, mut stats, mut late, mut scratch)
     }
     if taken is .Some(k) {
-        add_mark(mut layer, features.layers[place].group_numbers[1], mvt.whole_value(k.sequence), mut combined)
+        add_mark(mut layer, place, features.layers[place].group_numbers[1], mvt.whole_value(k.sequence), features, mut stats, mut scratch)
         late += 1
     }
-    if cluster_at(tile.clusters, rank) is .Some(c) { late += add_counts(mut layer, features.layers[place].count_numbers, c.others + 1, mut combined) }
+    if cluster_at(tile.clusters, rank) is .Some(c) { late += add_counts(mut layer, place, features.layers[place].count_numbers, c.others + 1, features, mut stats, mut scratch) }
     kind
 }
 
 /// The same for the values that `givers` pass on, and the attribute `mark` if there is one.
-priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, givers: [Fate], mark: Option<u64>, filtered: Filtered, mut combined: Vec<Combined>, mut late: u64) -> mvt.GeometryType {
+priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, place: u64, givers: [Fate], mark: Option<u64>, filtered: Filtered, mut stats: TileStats, mut late: u64, mut scratch: std.bytes.Bytes) -> mvt.GeometryType {
     let packed: [u8] = fs.packed.view_of()
     let head: Head = fs.head(fs.at(rank))
     let own: Vec<PackedProperty> = []
@@ -102,43 +146,51 @@ priv fn Features.start_combined(fs: Features, mut layer: mvt.Layer, rank: u32, g
     layer.start_feature(head.id, kind)
     for p in own {
         if totals.find_index({ t => t.number == p.number }) is .Some(i) {
-            fs.add_total(mut layer, head, totals[i], mut combined)
+            fs.add_total(mut layer, head, place, totals[i], mut stats, mut scratch)
         } else {
             layer.add_property(p.number, packed[p.value.from..p.value.to])
         }
     }
     if mark is .Some(number) {
-        add_mark(mut layer, number, .Bool(true), mut combined)
+        add_mark(mut layer, place, number, .Bool(true), fs, mut stats, mut scratch)
         late += 1
     }
-    for total in totals { if own.find_index({ p => p.number == total.number }) is .None { fs.add_total(mut layer, head, total, mut combined) } }
+    for total in totals { if own.find_index({ p => p.number == total.number }) is .None { fs.add_total(mut layer, head, place, total, mut stats, mut scratch) } }
     kind
 }
 
 /// Adds what `total` comes to as an attribute of the feature that `head` starts.
-priv fn Features.add_total(fs: Features, mut layer: mvt.Layer, head: Head, total: combine.Total, mut combined: Vec<Combined>) {
+priv fn Features.add_total(fs: Features, mut layer: mvt.Layer, head: Head, place: u64, total: combine.Total, mut stats: TileStats, mut scratch: std.bytes.Bytes) {
     let packed: [u8] = fs.packed.view_of()
     let outcome: combine.Outcome = total.outcome()
+    let track: bool = fs.rules.summary.limits.remembered() > 0
     if outcome is .One(at) {
         layer.add_property(total.number, packed[at.from..at.to])
         // The statistics have the value unless its attribute is new or they leave out the input. They have the whole text, but not what is
         // left of it here.
         if fs.is_new(head, total.number) || fs.runs_commands() {
-            combined.push(Combined { number: total.number, written: as_written(value_in(packed, at)) })
+            if track { stats.add_value(place, total.number, value_in(packed, at), fs) } else { stats.mark_seen(place, total.number, fs) }
         } else if fs.rules.longest_text != summary.NO_LIMIT && mvt.stored_value(packed, at) is .Text(s) {
-            combined.push(Combined { number: total.number, written: as_written(.String(std.text.from_utf8_lossy(packed[s.from..s.to]))) })
+            if track { stats.add_value(place, total.number, .String(std.text.from_utf8_lossy(packed[s.from..s.to])), fs) } else { stats.mark_seen(place, total.number, fs) }
         }
         return
     }
-    let written: Written = match outcome {
-        .Text(text) => Written { value: .String(text.clone()), text: text.clone() },
-        .Number(n) => from_number(n),
-        .One(at) => as_written(value_in(packed, at)),
+    scratch.clear()
+    match outcome {
+        .Text(text) => {
+            let value: mvt.Value = .String(text.clone())
+            mvt.push_value(mut scratch, value)
+            layer.add_property(total.number, scratch.view_of())
+            if track { stats.add_written(place, total.number, value, text, fs) } else { stats.mark_seen(place, total.number, fs) }
+        }
+        .Number(n) => {
+            let value: mvt.Value = mvt.number_value(n)
+            mvt.push_value(mut scratch, value)
+            layer.add_property(total.number, scratch.view_of())
+            if track { stats.add_written(place, total.number, value, mvt.float_text(n), fs) } else { stats.mark_seen(place, total.number, fs) }
+        }
+        .One(_) => {}
     }
-    let value = std.bytes.Bytes.new()
-    mvt.push_value(mut value, written.value)
-    layer.add_property(total.number, value.view_of())
-    combined.push(Combined { number: total.number, written })
 }
 
 /// A packed value as it was before.
@@ -192,42 +244,43 @@ priv fn add_value(number: u64, p: PackedProperty, method: combine.Method, packed
     totals[i].add(p.value, method, packed)
 }
 
-/// Values worked out for a feature in the layer at `place` in the tileset that a tile does not show.
-struct Unseen {
-    place: u64,
-    combined: Vec<Combined>,
-}
-
 /// Works out what the feature at `rank` gets, whose layer is at `place`, without drawing it. As in Tippecanoe, statistics count that too.
-fn ZoomTiles.combine_unseen(t: ZoomTiles, tile: Tile, rank: u32, place: u64, features: Features, mut combined: Vec<Combined>) {
+fn ZoomTiles.combine_unseen(t: ZoomTiles, tile: Tile, rank: u32, place: u64, features: Features, mut stats: TileStats, mut scratch: std.bytes.Bytes) {
     if !features.has_groups() && passed_to(tile.passed, rank).len() == 0 && cluster_at(tile.clusters, rank) is .None { return }
     let nowhere = mvt.Layer.new("", 1)
     let late: u64 = 0
-    let _ = t.start(mut nowhere, tile, rank, place, features, mut combined, mut late)
+    let _ = t.start(mut nowhere, tile, rank, place, features, mut stats, mut late, mut scratch)
 }
 
 /// Notes what the features get that `tile` takes in although it draws nothing of them.
 fn ZoomTiles.note_unseen(t: ZoomTiles, mut tile: Tile, placements: Vec<Placement>, features: Features) {
-    let drawn: Vec<u32> = [p.rank for p in placements]
-    drawn.sort()
+    let has_cluster: bool = tile.clusters.any({ c => c.others > 0 })
+    if tile.passed.len() == 0 && !has_cluster && (!features.has_groups() || tile.taken.len() == 0) { return }
     let ranks: Vec<u32> = [f.into for f in tile.passed]
     for c in tile.clusters { if c.others > 0 { ranks.push(c.rank) } }
     if features.has_groups() { for k in tile.taken { ranks.push(k.rank) } }
+    if ranks.len() == 0 { return }
     ranks.sort()
     ranks.dedup()
+    let sorted: bool = placements_by_rank(placements.view_of())
+    let drawn: Vec<u32> = if sorted { [] } else { [p.rank for p in placements] }
+    if !sorted { drawn.sort() }
+    let stats = TileStats.new()
+    std.mem.swap(mut tile.stats, mut stats)
+    let scratch = std.bytes.Bytes.new()
     for rank in ranks {
-        if has_rank(drawn, rank) { continue }
+        let is_drawn: bool = if sorted { has_placement_rank(placements.view_of(), rank) } else { has_rank(drawn, rank) }
+        if is_drawn { continue }
         let place: u64 = features.places[features.head(features.at(rank)).layer.to_u64()].to_u64()
-        let combined: Vec<Combined> = []
-        t.combine_unseen(tile, rank, place, features, mut combined)
-        tile.unseen.push(Unseen { place, combined })
+        t.combine_unseen(tile, rank, place, features, mut stats, mut scratch)
     }
+    std.mem.swap(mut tile.stats, mut stats)
 }
 
-/// Counts the values worked out for `tile` in the statistics.
+/// Counts the folded values worked out for `tile` in the statistics.
 fn Features.count_combined(mut fs: Features, tile: Tile) {
-    for l in tile.layers {
-        for c in l.combined { fs.layers[l.place].attributes[c.number].add_written(c.written.value, c.written.text) }
+    for entry in tile.stats.entries {
+        if entry.attribute.seen { fs.layers[entry.place].attributes[entry.number].seen = true }
+        fs.layers[entry.place].attributes[entry.number].absorb(entry.attribute)
     }
-    for u in tile.unseen { for c in u.combined { fs.layers[u.place].attributes[c.number].add_written(c.written.value, c.written.text) } }
 }

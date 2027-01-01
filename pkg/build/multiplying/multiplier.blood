@@ -36,9 +36,9 @@ fn Features.name_groups(mut fs: Features) {
 }
 
 /// Adds the attribute `number` to the latest feature in `layer`.
-fn add_mark(mut layer: mvt.Layer, number: u64, value: mvt.Value, mut combined: Vec<Combined>) {
-    let packed = std.bytes.Bytes.new()
+fn add_mark(mut layer: mvt.Layer, place: u64, number: u64, value: mvt.Value, features: Features, mut stats: TileStats, mut packed: std.bytes.Bytes) {
+    packed.clear()
     mvt.push_value(mut packed, value)
     layer.add_property(number, packed.view_of())
-    combined.push(Combined { number, written: as_written(value) })
+    stats.add_value(place, number, value, features)
 }
