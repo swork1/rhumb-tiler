@@ -47,3 +47,62 @@ test "a polygon shifted two worlds west is preserved at zoom 0" {
         geo.WorldPoint { x: q, y: 2 * q },
     ]
 }
+
+@budget(max_heap_allocs: 0)
+priv fn cut_single_tile_no_alloc(move rings: Vec<Ring>, z: u8, grid: geo.Grid, extras: Extras, mut out: Vec<Cut>) {
+    cut_to_zoom_into(move rings, z, grid, extras, mut out)
+}
+
+priv fn square_in_tile(z: u8, tx: i64, ty: i64) -> Ring {
+    let span: i64 = geo.TILE_SPAN >> z.to_i64()
+    let x0: i64 = tx * span + span / 4
+    let y0: i64 = ty * span + span / 4
+    let side: i64 = span / 4
+    Ring {
+        points: [
+            geo.WorldPoint { x: x0, y: y0 },
+            geo.WorldPoint { x: x0 + side, y: y0 },
+            geo.WorldPoint { x: x0 + side, y: y0 + side },
+            geo.WorldPoint { x: x0, y: y0 + side },
+        ],
+        outer: true,
+    }
+}
+
+test "single-tile cut_to_zoom_into allocates nothing with pre-reserved output" {
+    let grid: geo.Grid = geo.Grid.standard(4)
+    let extras = Extras { crossings: false, strays: false }
+    let ring: Ring = square_in_tile(4, 5, 6)
+    let expected: Vec<Cut> = cut_to_zoom([ring.clone()], 4, grid, extras)
+    let rings: Vec<Ring> = [ring]
+    let out: Vec<Cut> = Vec.with_capacity(1)
+    cut_single_tile_no_alloc(move rings, 4, grid, extras, mut out)
+    assert out.len() == 1 && expected.len() == 1
+    assert out[0].tile == geo.TileId { z: 4, x: 5, y: 6 }
+    assert out[0].tile == expected[0].tile && out[0].reached == expected[0].reached && !out[0].stray
+    assert out[0].rings.len() == 1 && out[0].rings[0].points == expected[0].rings[0].points
+}
+
+test "grid.only single-tile cut_to_zoom_into allocates nothing and strays come first" {
+    let grid: geo.Grid = geo.Grid.standard(4)
+    grid.only = .Some(geo.TileId { z: 4, x: 5, y: 6 })
+    let extras = Extras { crossings: false, strays: false }
+    let ring: Ring = square_in_tile(4, 5, 6)
+    let rings: Vec<Ring> = [ring.clone()]
+    let out: Vec<Cut> = Vec.with_capacity(1)
+    cut_single_tile_no_alloc(move rings, 4, grid, extras, mut out)
+    assert out.len() == 1 && out[0].tile == geo.TileId { z: 4, x: 5, y: 6 } && out[0].reached
+
+    // With strays enabled, stray cuts are emitted before the polygon's own tile cut.
+    let stray_grid: geo.Grid = geo.Grid.standard(4)
+    let stray_extras = Extras { crossings: false, strays: true }
+    let near_edge: Ring = square_in_tile(4, 5, 6)
+    let into_out: Vec<Cut> = []
+    cut_to_zoom_into([near_edge.clone()], 4, stray_grid, stray_extras, mut into_out)
+    let direct: Vec<Cut> = cut_to_zoom([near_edge], 4, stray_grid, stray_extras)
+    assert into_out.len() == direct.len() && into_out.len() >= 1
+    assert !into_out[into_out.len() - 1].stray
+    for i in 0..into_out.len() {
+        assert into_out[i].tile == direct[i].tile && into_out[i].stray == direct[i].stray && into_out[i].reached == direct[i].reached
+    }
+}

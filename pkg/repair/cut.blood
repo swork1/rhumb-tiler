@@ -37,13 +37,22 @@ struct Shape {
 
 /// The tiles of zoom `z` that the box around the polygon made of `rings` reaches. Each holds the rings it draws.
 pub fn cut_to_zoom(move rings: Vec<Ring>, z: u8, grid: geo.Grid, extras: Extras) -> Vec<Cut> {
+    let out: Vec<Cut> = []
+    cut_to_zoom_into(move rings, z, grid, extras, mut out)
+    out
+}
+
+/// Replaces `out` with the tiles of zoom `z` that the box around the polygon made of `rings` reaches.
+pub fn cut_to_zoom_into(move rings: Vec<Ring>, z: u8, grid: geo.Grid, extras: Extras, mut out: Vec<Cut>) {
+    out.clear()
     if grid.only is .None && grid.root is .None && grid.share == .Once && z > 0 {
         // Tippecanoe loses these at zoom 0 if each feature is in one tile only.
         rings.retain({ ring => !is_dot(ring) })
     }
-    let extent: geo.Box = bounds(rings.view_of()) ?? return []
+    let extent: geo.Box = bounds(rings.view_of()) ?? return
     if grid.only is .Some(tile) {
-        return [Shape { x: tile.x.to_i64(), y: tile.y.to_i64(), rings: move rings, crossings: [], passed: extent }.cut(z)]
+        push_whole_cut(move rings, geo.TileId { z, x: tile.x, y: tile.y }, mut out)
+        return
     }
     let reach0: i64 = grid.reach(0)
     let current: Vec<Shape> = []
@@ -65,8 +74,11 @@ pub fn cut_to_zoom(move rings: Vec<Ring>, z: u8, grid: geo.Grid, extras: Extras)
         0
     } else {
         let (start, x, y) = enter_tile(extent, z, grid)
+        if start > z {
+            push_entered_whole(move rings, extent, geo.TileId { z, x: x.to_u32(), y: y.to_u32() }, grid, extras, mut out)
+            return
+        }
         current.push(Shape { x, y, rings: move rings, crossings: [], passed: extent })
-        if extras.strays && start > z { grid.strays_of_whole(extent, z, mut strays) }
         start
     }
     for zoom in start..=z {
@@ -85,9 +97,34 @@ pub fn cut_to_zoom(move rings: Vec<Ring>, z: u8, grid: geo.Grid, extras: Extras)
         }
         current = next
     }
-    let out: Vec<Cut> = [Cut { tile, rings: [], crossings: [], reached: false, stray: true } for tile in strays]
+    out.reserve(strays.len() + current.len())
+    for tile in strays { out.push(Cut { tile, rings: [], crossings: [], reached: false, stray: true }) }
     for shape in move current { out.push(shape.cut(z)) }
-    out
+}
+
+/// Emits any stray tiles for a whole polygon in `tile`, then shifts `rings` in place and pushes its single cut.
+priv fn push_entered_whole(move rings: Vec<Ring>, extent: geo.Box, tile: geo.TileId, grid: geo.Grid, extras: Extras, mut out: Vec<Cut>) {
+    if extras.strays {
+        let strays: Vec<geo.TileId> = []
+        grid.strays_of_whole(extent, tile.z, mut strays)
+        out.reserve(strays.len() + 1)
+        for stray in strays { out.push(Cut { tile: stray, rings: [], crossings: [], reached: false, stray: true }) }
+    }
+    push_whole_cut(move rings, tile, mut out)
+}
+
+/// Shifts `rings` into `tile`-local coordinates in place and appends the resulting cut to `out`.
+priv fn push_whole_cut(move rings: Vec<Ring>, tile: geo.TileId, mut out: Vec<Cut>) {
+    let reached: bool = shift_rings(mut rings, tile)
+    out.push(Cut { tile, rings, crossings: [], reached, stray: false })
+}
+
+/// Shifts `rings` into `tile`-local world units in place and returns whether any ring has points.
+priv fn shift_rings(mut rings: Vec<Ring>, tile: geo.TileId) -> bool {
+    let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
+    let reached: bool = any_points(rings.view_of())
+    for ring in mut rings { for p in mut ring.points { p = geo.WorldPoint { x: p.x - corner.x, y: p.y - corner.y } } }
+    reached
 }
 
 /// Whether a ring is in one place only.
@@ -119,9 +156,7 @@ priv fn held(rings: [Ring], around: geo.Box, tile: geo.TileId, grid: geo.Grid, m
 priv fn Shape.cut(move s: Shape, z: u8) -> Cut {
     let Shape { x, y, rings, crossings, .. } = move s
     let tile = geo.TileId { z, x: x.to_u32(), y: y.to_u32() }
-    let corner: geo.WorldPoint = geo.Box.from_tile(tile).min
-    let reached: bool = any_points(rings.view_of())
-    for ring in mut rings { for p in mut ring.points { p = geo.WorldPoint { x: p.x - corner.x, y: p.y - corner.y } } }
+    let reached: bool = shift_rings(mut rings, tile)
     Cut { tile, rings, crossings, reached, stray: false }
 }
 

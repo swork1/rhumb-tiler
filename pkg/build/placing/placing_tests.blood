@@ -70,3 +70,59 @@ test "detail 30 accepts short lines and rejects features wider than tile headroo
     assert too_wide_with([(-45.0, 0.0), (45.0, 0.0)], 30, geo.BUFFER, 2)
     assert too_wide_with([(-25.0, 0.0), (25.0, 0.0)], 30, 127, 2)
 }
+
+priv fn rect_feature(lon0: f64, lat0: f64, lon1: f64, lat1: f64) -> geojson.InputFeature {
+    shape_of(.Polygon, [[(lon0, lat0), (lon1, lat0), (lon1, lat1), (lon0, lat1)]])
+}
+
+priv fn same_in_tile(a: InTile, b: InTile) -> bool {
+    if a.cut.tile != b.cut.tile || a.cut.reached != b.cut.reached || a.cut.stray != b.cut.stray || a.may_share != b.may_share { return false }
+    if a.cut.crossings != b.cut.crossings || a.cut.rings.len() != b.cut.rings.len() { return false }
+    for i in 0..a.cut.rings.len() {
+        if a.cut.rings[i].outer != b.cut.rings[i].outer || a.cut.rings[i].points != b.cut.rings[i].points { return false }
+    }
+    match (a.speck, b.speck) {
+        (.None, .None) => true,
+        (.Some(sa), .Some(sb)) => sa.counts() == sb.counts(),
+        _ => false,
+    }
+}
+
+test "cut_some recycles scratch buffers identically across mixed polygon batches" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 6)
+    // 0: tiny speck in one tile; 1: single-tile marked over-zoom; 2: normal single-tile;
+    // 3: multi-tile crossing lon=0; 4: second speck; 5: second normal single-tile.
+    fs.add(rect_feature(10.0, 10.0, 10.001, 10.001), "t")
+    fs.add(rect_feature(11.0, 10.0, 12.0, 11.0), "t")
+    fs.add(rect_feature(13.0, 10.0, 14.0, 11.0), "t")
+    fs.add(rect_feature(-5.0, 10.0, 5.0, 15.0), "t")
+    fs.add(rect_feature(15.0, 10.0, 15.001, 10.001), "t")
+    fs.add(rect_feature(16.0, 10.0, 17.0, 11.0), "t")
+    let batch: Vec<ToCut> = [
+        ToCut { head: fs.head(fs.starts[i]), rank: i.to_u32(), layer: 0, over: i == 1 }
+        for i in 0..fs.starts.len()
+    ]
+    let p = Polygons.new(4, Grids { detail: fs.detail.below, drawn: fs.detail.below, whole: false }, .None, true)
+    let looks = Looks.new(false)
+    let pooled: SomeCuts = fs.cut_some(batch.view_of(), p, looks)
+    assert pooled.counts.len() == batch.len()
+    let offset: u64 = 0
+    let saw_speck: bool = false
+    let saw_multi: bool = false
+    for i in 0..batch.len() {
+        let single: SomeCuts = fs.cut_some(batch.view_of()[i..i + 1], p, looks)
+        assert pooled.counts[i] == single.counts[0]
+        if single.counts[0] > 1 { saw_multi = true }
+        for j in 0..single.parts.len() {
+            let got: InTile = pooled.parts[offset + j]
+            assert same_in_tile(got, single.parts[j])
+            if got.speck is .Some(_) {
+                saw_speck = true
+                assert got.cut.rings.len() == 0
+            }
+            if i == 1 { assert got.cut.rings.len() == 0 }
+        }
+        offset += single.parts.len()
+    }
+    assert offset == pooled.parts.len() && saw_speck && saw_multi
+}

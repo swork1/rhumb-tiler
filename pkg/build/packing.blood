@@ -42,11 +42,20 @@ fn push_ring(mut out: std.bytes.Bytes, points: [geo.WorldPoint], outer: bool, mu
 
 /// Adds the lines or rings packed at `next`, after their number, to `out`.
 fn read_rings(packed: [u8], mut next: u64, unit: i64, mut out: Vec<repair.Ring>) {
+    let pool: Vec<Vec<geo.WorldPoint>> = []
+    read_rings_pooled(packed, mut next, unit, mut pool, mut out)
+}
+
+/// Adds the lines or rings packed at `next`, after their number, to `out`, reusing point buffers from `pool`.
+fn read_rings_pooled(packed: [u8], mut next: u64, unit: i64, mut pool: Vec<Vec<geo.WorldPoint>>, mut out: Vec<repair.Ring>) {
     let last: geo.WorldPoint = ORIGIN
-    for _ in 0..mvt.read_varint(packed, mut next) {
+    let count: u64 = mvt.read_varint(packed, mut next)
+    out.reserve(count)
+    for _ in 0..count {
         let outer: bool = packed[next] != 0
         next += 1
-        let points: Vec<geo.WorldPoint> = []
+        let points: Vec<geo.WorldPoint> = pool.pop() ?? []
+        points.clear()
         read_positions(packed, mut next, unit, mut last, mut points)
         out.push(repair.Ring { points, outer })
     }
