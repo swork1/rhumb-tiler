@@ -35,13 +35,30 @@ pub struct JoinedTile {
     /// Which layers these are, in the order they came.
     places: Vec<u64>,
     layers: Vec<mvt.Layer>,
+    /// How many entries in `layers` belong to the current tile.
+    active: u64,
 }
 
-/// A tile that was put together.
+/// Scratch buffers reused by one worker across tiles.
+pub struct JoinScratch {
+    unpacker: mvt.Unpacker = mvt.Unpacker.new(),
+    stored: Vec<mvt.StoredLayer> = [],
+    tile: JoinedTile = JoinedTile { at: geo.TileId { z: 0, x: 0, y: 0 }, places: [], layers: [], active: 0 },
+    source: Source = Source {},
+    pub out: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+/// A tile that was put together in `JoinScratch.out`.
+@derive(Copy)
 pub struct Made {
-    pub bytes: std.bytes.Bytes,
     /// Whether that is just what the only version of it had, packed with gzip.
     pub unchanged: bool,
+}
+
+priv fn JoinedTile.reset(mut t: JoinedTile, at: geo.TileId) {
+    t.at = at
+    t.places.clear()
+    t.active = 0
 }
 
 pub fn Joiner.new(o: Options, move chosen: Option<filter.Filter>, move table: Table) -> Joiner {
@@ -75,35 +92,36 @@ pub fn Joined.add_all(mut a: Joined, more: Joined, room: u64) {
     }
 }
 
-/// Puts one tile together from all its versions. Nothing if no features are left.
-pub fn Joiner.join(j: Joiner, stack: Stack, answers: Answers, mut done: Joined) -> Option<Made> fails { command.Stop } {
+/// Puts one tile together from all its versions into `scratch.out`. Nothing if no features are left.
+pub fn Joiner.join(j: Joiner, stack: Stack, answers: Answers, mut done: Joined, mut scratch: JoinScratch) -> Option<Made> fails { command.Stop } {
     let name: str = "${stack.at.z}/${stack.at.x}/${stack.at.y}"
-    let tile = JoinedTile { at: stack.at, places: [], layers: [] }
-    let before: Vec<u8> = []
+    scratch.tile.reset(stack.at)
+    scratch.out.clear()
+    let one_gzip: bool = false
     for data in stack.tiles {
         if mvt.is_packed(data.view_of()) {
-            let unpacked: Vec<u8> = mvt.unpack(data.view_of()) catch { mvt.Damaged {} => fail command.Stop { status: command.BAD_GZIP, message: "Couldn't unpack tile $name" } }
-            j.add_layers(mut tile, unpacked.view_of(), answers, mut done)?
-            if stack.tiles.len() == 1 && std.bytes.starts_with(data.view_of(), [0x1f, 0x8b]) { before = move unpacked }
+            scratch.unpacker.unpack(data.view_of()) catch { mvt.Damaged {} => fail command.Stop { status: command.BAD_GZIP, message: "Couldn't unpack tile $name" } }
+            j.add_layers(mut scratch.tile, scratch.unpacker.bytes(), mut scratch.stored, mut scratch.source, answers, mut done)?
+            if stack.tiles.len() == 1 && std.bytes.starts_with(data.view_of(), [0x1f, 0x8b]) { one_gzip = true }
         } else {
-            j.add_layers(mut tile, data.view_of(), answers, mut done)?
+            j.add_layers(mut scratch.tile, data.view_of(), mut scratch.stored, mut scratch.source, answers, mut done)?
         }
     }
-    let out = std.bytes.Bytes.new()
-    for i in 0..tile.layers.len() {
-        if tile.layers[i].len() > 0 { mvt.push_layer(mut out, tile.layers[i], done.layers[tile.places[i]].names) }
+    for i in 0..scratch.tile.active {
+        if scratch.tile.layers[i].len() > 0 { mvt.push_layer(mut scratch.out, scratch.tile.layers[i], done.layers[scratch.tile.places[i]].names) }
     }
-    if out.is_empty() { return .None }
-    let unchanged: bool = out.view_of() == before.view_of()
-    .Some(Made { bytes: move out, unchanged })
+    if scratch.out.is_empty() { return .None }
+    let unchanged: bool = one_gzip && scratch.out.view_of() == scratch.unpacker.bytes()
+    .Some(Made { unchanged })
 }
 
 /// Adds everything in an unpacked tile.
-priv fn Joiner.add_layers(j: Joiner, mut tile: JoinedTile, data: [u8], answers: Answers, mut done: Joined) fails { command.Stop } {
+priv fn Joiner.add_layers(j: Joiner, mut tile: JoinedTile, data: [u8], mut stored: Vec<mvt.StoredLayer>, mut source: Source, answers: Answers, mut done: Joined) fails { command.Stop } {
     try {
-        for stored in mvt.read_layers(data)? {
-            let old: str = std.text.from_utf8_lossy(data[stored.name.from..stored.name.to])
-            if j.layer_rules.new_name(old) is .Some(name) { j.add_layer(mut tile, data, stored, name, answers, mut done)? }
+        mvt.read_layers_into(data, true, mut stored)?
+        for layer in stored {
+            let old: str = std.text.from_utf8_lossy(data[layer.name.from..layer.name.to])
+            if j.layer_rules.new_name(old) is .Some(name) { j.add_layer(mut tile, data, layer, name, mut source, answers, mut done)? }
         }
     } catch {
         mvt.Damaged {} => fail command.Stop { status: command.BAD_TILE, message: "PBF decoding error in tile ${tile.at.z}/${tile.at.x}/${tile.at.y}" }
@@ -111,20 +129,25 @@ priv fn Joiner.add_layers(j: Joiner, mut tile: JoinedTile, data: [u8], answers: 
 }
 
 /// Adds a layer to those with the same `name`.
-priv fn Joiner.add_layer(j: Joiner, mut tile: JoinedTile, data: [u8], stored: mvt.StoredLayer, name: str, answers: Answers, mut done: Joined) fails { mvt.Damaged } {
+priv fn Joiner.add_layer(j: Joiner, mut tile: JoinedTile, data: [u8], stored: mvt.StoredLayer, name: str, mut source: Source, answers: Answers, mut done: Joined) fails { mvt.Damaged } {
     if stored.extent == 0 { fail mvt.Damaged {} }
     let place: u64 = done.place_of(name)
     let i: u64 = 0
-    while i < tile.places.len() && tile.places[i] != place { i += 1 }
-    if i == tile.places.len() {
+    while i < tile.active && tile.places[i] != place { i += 1 }
+    if i == tile.active {
         tile.places.push(place)
-        let layer = mvt.Layer.new(name, stored.extent)
-        layer.version = stored.version
-        tile.layers.push(move layer)
+        if i < tile.layers.len() {
+            tile.layers[i].reset(name, stored.extent, stored.version)
+        } else {
+            let layer = mvt.Layer.new(name, stored.extent)
+            layer.version = stored.version
+            tile.layers.push(move layer)
+        }
+        tile.active += 1
     }
     // The finer grid wins, because going to a coarser one could make shapes cross themselves.
     if stored.extent > tile.layers[i].extent { tile.layers[i].scale_to(stored.extent)? }
-    let source = Source.new(data, stored, j.rules, j.table, answers, j.filter, j.room, mut done.layers[place])
+    source.load(data, stored, j.rules, j.table, answers, j.filter, j.room, mut done.layers[place])
     for message in stored.features {
         done.feature.read(data, message)?
         let .Some(kind) = mvt.geometry_kind(done.feature.kind) else {

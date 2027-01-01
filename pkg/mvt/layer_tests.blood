@@ -147,3 +147,75 @@ test "value table handles short values, shared prefixes, hash growth, and proper
     }
 }
 
+test "Layer.reset clears state, enforces slot cap, and matches a fresh Layer" {
+    let reused = Layer.new("first", 4096)
+    reused.version = 1
+    reused.start_feature(.Some(99), .Polygon)
+    let v_old = value(.String("stale_value"))
+    let v_shared = value(.String("shared_value"))
+    reused.add_property(0, v_old.view_of())
+    reused.add_property(1, v_shared.view_of())
+    reused.start_part()
+    for p in [point(0, 0), point(10, 0), point(10, 10)] { reused.add_point(p) }
+
+    // Reset with a new name, extent, and version; verify all fields clear and output matches fresh Layer.
+    reused.reset("second", 2048, 2)
+    assert reused.len() == 0
+    assert reused.step_count() == 0
+    assert reused.name == "second" && reused.extent == 2048 && reused.version == 2
+
+    let fresh = Layer.new("second", 2048)
+    let v_new = value(.String("fresh_value"))
+    reused.start_feature(.Some(1), .Point)
+    reused.add_property(0, v_shared.view_of())
+    reused.add_property(1, v_new.view_of())
+    reused.start_part()
+    reused.add_point(point(3, 4))
+
+    fresh.start_feature(.Some(1), .Point)
+    fresh.add_property(0, v_shared.view_of())
+    fresh.add_property(1, v_new.view_of())
+    fresh.start_part()
+    fresh.add_point(point(3, 4))
+
+    let got_reused = std.bytes.Bytes.new()
+    let got_fresh = std.bytes.Bytes.new()
+    push_layer(mut got_reused, reused, ["k0", "k1"])
+    push_layer(mut got_fresh, fresh, ["k0", "k1"])
+    assert std.bytes.cmp(got_reused.view_of(), got_fresh.view_of()) == .Equal
+
+    // Grow past MAX_RETAINED_SLOTS (4096 slots -> >2048 distinct values -> 8192 slots).
+    reused.reset("outlier", 4096, 2)
+    reused.start_feature(.None, .Point)
+    for i in 0..2_200 {
+        let v = value(.String("outlier_val_$i"))
+        reused.add_property(0, v.view_of())
+    }
+    reused.start_part()
+    reused.add_point(point(1, 1))
+    assert reused.slots.len() > MAX_RETAINED_SLOTS
+
+    // Resetting after an outlier clears slots and resets slot_bits to 0.
+    reused.reset("small", 1024, 2)
+    assert reused.slots.len() == 0 && reused.slot_bits == 0
+
+    let small_fresh = Layer.new("small", 1024)
+    for _ in 0..2 {
+        reused.start_feature(.Some(5), .Point)
+        reused.add_property(0, v_new.view_of())
+        reused.start_part()
+        reused.add_point(point(7, 8))
+
+        small_fresh.start_feature(.Some(5), .Point)
+        small_fresh.add_property(0, v_new.view_of())
+        small_fresh.start_part()
+        small_fresh.add_point(point(7, 8))
+    }
+    assert reused.slots.len() == 16 && reused.slot_bits == 4
+    let out_reused = std.bytes.Bytes.new()
+    let out_fresh = std.bytes.Bytes.new()
+    push_layer(mut out_reused, reused, ["k"])
+    push_layer(mut out_fresh, small_fresh, ["k"])
+    assert std.bytes.cmp(out_reused.view_of(), out_fresh.view_of()) == .Equal
+}
+

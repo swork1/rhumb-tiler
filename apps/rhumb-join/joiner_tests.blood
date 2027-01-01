@@ -25,8 +25,9 @@ fn joiner_of(args: [str], table: Table) -> Joiner fails { command.Stop } {
 
 /// One tile from these, without a database.
 fn joined(j: Joiner, mut done: Joined, tiles: [Vec<u8>]) -> Option<std.bytes.Bytes> fails { command.Stop } {
-    let made: Option<Made> = j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.to_vec() }, Answers {}, mut done)?
-    if made is .Some(m) { .Some(m.bytes) } else { .None }
+    let scratch = JoinScratch {}
+    let .Some(_) = j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.to_vec() }, Answers {}, mut done, mut scratch)? else { return .None }
+    .Some(move scratch.out)
 }
 
 test "layers with the same name become one with the finer grid" {
@@ -85,7 +86,59 @@ test "a tile is unchanged only if it is all there is and nothing about it is new
     ]
     for (args, tiles, unchanged) in cases {
         let done = Joined {}
-        let .Some(made) = joiner_of(args, Table.new())?.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.clone() }, Answers {}, mut done)? else { fail command.unsupported("nothing is") }
+        let scratch = JoinScratch {}
+        let .Some(made) = joiner_of(args, Table.new())?.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: tiles.clone() }, Answers {}, mut done, mut scratch)? else { fail command.unsupported("nothing is") }
         assert made.unchanged == unchanged
     }
+}
+
+test "reusing one JoinScratch matches fresh scratches across multi-layer, unchanged, damaged, filtered, and CSV-joined tiles" {
+    let shared = JoinScratch {}
+
+    // 1. Multi-layer tile followed by fewer-layer tile and single-source unchanged gzip tile.
+    let j = joiner_of([], Table.new())?
+    let done_shared = Joined {}
+    let done_fresh = Joined {}
+    let gzip_a: Vec<u8> = std.compress.gzip.compress(tile_with("a", 4096, 12, "alpha"))
+    let multi: Vec<Vec<u8>> = [tile_with("a", 10, 3, "x"), std.compress.gzip.compress(tile_with("b", 20, 5, "y")), tile_with("c", 10, 1, "z")]
+    let stacks: Vec<(Vec<Vec<u8>>, bool)> = [
+        (multi, false),
+        ([gzip_a.clone()], true),
+        ([tile_with("b", 10, 4, "w")], false),
+        ([gzip_a.clone(), tile_with("a", 4096, 15, "beta")], false),
+    ]
+    for (tiles, want_unchanged) in stacks {
+        let stack = Stack { at: geo.TileId { z: 2, x: 1, y: 1 }, tiles: tiles.clone() }
+        let .Some(m_shared) = j.join(stack, Answers {}, mut done_shared, mut shared)? else { fail command.unsupported("missing shared") }
+        let fresh = JoinScratch {}
+        let .Some(m_fresh) = j.join(Stack { at: geo.TileId { z: 2, x: 1, y: 1 }, tiles: tiles.clone() }, Answers {}, mut done_fresh, mut fresh)? else { fail command.unsupported("missing fresh") }
+        assert m_shared.unchanged == want_unchanged
+        assert m_fresh.unchanged == want_unchanged
+        assert std.bytes.cmp(shared.out.view_of(), fresh.out.view_of()) == .Equal
+    }
+
+    // 2. Damaged gzip and damaged PBF tiles leave scratch clean for the next valid tile.
+    let bad_gzip: Vec<u8> = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 0xff, 0xff]
+    let valid: Vec<u8> = tile_with("a", 10, 3, "ok")
+    let bad_pbf: Vec<u8> = valid[0..valid.len() - 2].to_vec()
+    assert (try j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [bad_gzip] }, Answers {}, mut done_shared, mut shared)) is .Err(_)
+    assert (try j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [bad_pbf] }, Answers {}, mut done_shared, mut shared)) is .Err(_)
+    let .Some(after_err) = j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [gzip_a.clone()] }, Answers {}, mut done_shared, mut shared)? else { fail command.unsupported("missing after err") }
+    assert after_err.unchanged
+    let fresh_after = JoinScratch {}
+    let .Some(_) = j.join(Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [gzip_a.clone()] }, Answers {}, mut done_fresh, mut fresh_after)? else { fail command.unsupported("missing fresh after") }
+    assert std.bytes.cmp(shared.out.view_of(), fresh_after.out.view_of()) == .Equal
+
+    // 3. Filters and CSV joins reuse Source cleanly without leaking hidden or counted state.
+    let t = Table.new()
+    t.columns = ["k", "more"]
+    t.add_row([csv.Field { text: "keep", quoted: false }, csv.Field { text: "42", quoted: false }], false)
+    let jf = joiner_of(["-i", "-x", "k", "-j", "{\"a\":[\"==\",\"k\",\"keep\"]}"], t)?
+    let df_shared = Joined {}
+    let df_fresh = Joined {}
+    assert jf.join(Stack { at: geo.TileId { z: 1, x: 0, y: 0 }, tiles: [tile_with("a", 10, 1, "drop")] }, Answers {}, mut df_shared, mut shared)? is .None
+    let .Some(_) = jf.join(Stack { at: geo.TileId { z: 1, x: 0, y: 1 }, tiles: [tile_with("a", 10, 2, "keep")] }, Answers {}, mut df_shared, mut shared)? else { fail command.unsupported("missing csv match") }
+    let fresh_csv = JoinScratch {}
+    let .Some(_) = jf.join(Stack { at: geo.TileId { z: 1, x: 0, y: 1 }, tiles: [tile_with("a", 10, 2, "keep")] }, Answers {}, mut df_fresh, mut fresh_csv)? else { fail command.unsupported("missing fresh csv") }
+    assert std.bytes.cmp(shared.out.view_of(), fresh_csv.out.view_of()) == .Equal
 }
