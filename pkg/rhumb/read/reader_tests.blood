@@ -106,3 +106,147 @@ test "attributes that load later come back after the others, and those of langua
         assert r.map.file.about.languages == ["de", "fr"]
     }
 }
+
+/// Builds a tile with many points and distinct text properties so a multi-zoom map exceeds 1 MiB of tile data.
+fn dense_tile(seed: u32, count: u32) -> Vec<u8> {
+    let layer = mvt.Layer.new("roads", 4096)
+    let keys: [str] = ["label", "rank"]
+    for f in 0u32..count {
+        layer.start_feature(.Some((seed * 1000 + f).to_u64()), .LineString)
+        let label = std.bytes.Bytes.new()
+        mvt.push_value(mut label, .String("seg-${seed}-${f}-payload-for-size"))
+        layer.add_property(0, label.view_of())
+        let rank = std.bytes.Bytes.new()
+        mvt.push_value(mut rank, .Int((f % 17).to_i64()))
+        layer.add_property(1, rank.view_of())
+        layer.start_part()
+        for p in 0u32..6 {
+            let x: i32 = ((seed * 37 + f * 53 + p * 71) % 4096).to_i32()
+            let y: i32 = ((seed * 29 + f * 41 + p * 83) % 4096).to_i32()
+            layer.add_point(geo.TilePoint { x, y })
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    mvt.push_layer(mut out, layer, keys)
+    out.into_vec()
+}
+
+/// Writes a multi-zoom `.rhumb` archive exceeding 1 MiB of tile data at `/large.rhumb`.
+fn make_large_map() -> u64 needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, rhumb.Unfit } {
+    let w = rhumb.write.Writer.create("/large.rhumb", rhumb.Details {})?
+    defer rhumb.write.Writer.close(move w)
+    let raw_bytes: u64 = 0
+    let seed: u32 = 1
+    // Zooms 0..4 with dense tiles so total raw MVT data exceeds 1 MiB (KEPT).
+    let coords: Vec<geo.TileId> = [geo.TileId { z: 0, x: 0, y: 0 }]
+    for x in 0u32..2 { for y in 0u32..2 { coords.push(geo.TileId { z: 1, x, y }) } }
+    for x in 0u32..4 { for y in 0u32..4 { coords.push(geo.TileId { z: 2, x, y }) } }
+    for x in 0u32..8 { for y in 0u32..8 { coords.push(geo.TileId { z: 3, x, y }) } }
+    for x in 0u32..8 { for y in 0u32..8 { coords.push(geo.TileId { z: 4, x, y }) } }
+    for at in coords {
+        let tile: Vec<u8> = dense_tile(seed, 100)
+        raw_bytes += tile.len()
+        w.add_tile(at, tile.view_of())?
+        seed += 1
+    }
+    w.finish(rhumb.About {
+        min_zoom: 0, max_zoom: 4,
+        bounds: rhumb_tile.Bounds { west: -10.0, south: -10.0, east: 10.0, north: 10.0 },
+        center: rhumb_tile.Center { lon: 0.0, lat: 0.0, zoom: 2.0 },
+        name: .Some("Large"), credit: .None,
+    })?
+    raw_bytes
+}
+
+test "tile_batch matches Reader.tile byte-for-byte on a multi-zoom archive exceeding 1 MiB" {
+    provide { std.sys.MemFs } {
+        let raw_bytes: u64 = provide { std.tasks.Tasks.Deterministic } { make_large_map()? }
+        assert raw_bytes > KEPT
+
+        let places: Vec<geo.TileId> = []
+        let single_results: Vec<Option<Vec<u8>>> = []
+        {
+            let r = Reader.open("/large.rhumb")?
+            defer Reader.close(move r)
+            places = r.tiles()?
+            // Include a missing in-range tile and an out-of-range zoom tile to exercise .None handling.
+            places.push(geo.TileId { z: 4, x: 15, y: 15 })
+            places.push(geo.TileId { z: 7, x: 0, y: 0 })
+            for at in places { single_results.push(r.tile(at)?) }
+        }
+
+        let det_results: Vec<Option<Vec<u8>>> = provide { std.tasks.Tasks.Deterministic } {
+            let r = Reader.open("/large.rhumb")?
+            defer Reader.close(move r)
+            r.tile_batch(places.view_of())?
+        }
+        let pool_results: Vec<Option<Vec<u8>>> = provide { std.tasks.PoolTasks } {
+            let r = Reader.open("/large.rhumb")?
+            defer Reader.close(move r)
+            r.tile_batch(places.view_of())?
+        }
+        assert det_results == single_results
+        assert pool_results == single_results
+    }
+}
+
+test "tile_batch reports the first rhumb_tile.Bad error deterministically and detects truncated files" {
+    provide { std.sys.MemFs } {
+        provide { std.tasks.Tasks.Deterministic } { make()? }
+        let original: Vec<u8> = std.sys.Fs.read("/m.rhumb")?
+        let places: Vec<geo.TileId> = [geo.TileId { z: 0, x: 0, y: 0 }, geo.TileId { z: 2, x: 1, y: 3 }, geo.TileId { z: 2, x: 3, y: 1 }]
+
+        // Corrupt bytes near the end of the drawing section so decoding fails with rhumb_tile.Bad.
+        let damaged: Vec<u8> = original.clone()
+        let head: rhumb_tile.FileHead = rhumb_tile.FileHead.read(damaged.view_of())?
+        let pos: u64 = head.drawing.start
+        while pos < head.other.end {
+            damaged[pos] = damaged[pos] ^ 0xff
+            pos += 1
+        }
+        std.sys.Fs.write("/damaged.rhumb", damaged)?
+
+        let det_err: str = provide { std.tasks.Tasks.Deterministic } {
+            let r = Reader.open("/damaged.rhumb")?
+            defer Reader.close(move r)
+            try {
+                let _ = r.tile_batch(places.view_of())?
+                "ok"
+            } catch {
+                rhumb_tile.Bad { why } => why.clone()
+                _ => ?
+            }
+        }
+        let pool_err: str = provide { std.tasks.PoolTasks } {
+            let r = Reader.open("/damaged.rhumb")?
+            defer Reader.close(move r)
+            try {
+                let _ = r.tile_batch(places.view_of())?
+                "ok"
+            } catch {
+                rhumb_tile.Bad { why } => why.clone()
+                _ => ?
+            }
+        }
+        assert det_err != "ok" && det_err == pool_err
+
+        // Truncate the file after Reader.open so read_at hits EOF without calling Fs.size again.
+        std.sys.Fs.write("/trunc.rhumb", original)?
+        let trunc_err: str = provide { std.tasks.PoolTasks } {
+            let r = Reader.open("/trunc.rhumb")?
+            defer Reader.close(move r)
+            // Shrink the underlying file after open cached `r.size`.
+            let wfd: std.os.Fd = std.sys.Fs.open("/trunc.rhumb", .ReadWrite)?
+            defer std.sys.Fs.close_quiet(move wfd)
+            std.sys.Fs.truncate(wfd, head.tables.end)?
+            try {
+                let _ = r.tile_batch(places.view_of())?
+                "ok"
+            } catch {
+                rhumb_tile.Bad { why } => why.clone()
+                _ => ?
+            }
+        }
+        assert trunc_err == "file ends early"
+    }
+}

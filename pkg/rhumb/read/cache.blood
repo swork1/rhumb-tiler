@@ -1,0 +1,100 @@
+/// Bounded cache of raw file ranges for Rhumb Tile maps.
+namespace rhumb.read
+
+/// Maximum bytes of piece data ranges kept in memory per reader.
+const CACHE_LIMIT: u64 = 24 << 20
+
+/// Caches raw file ranges keyed by `(start, end)`. Index pages (`start < data_start`) are kept for the
+/// lifetime of the reader; tile-data ranges (`start >= data_start`) are bounded to `CACHE_LIMIT`.
+struct RangeCache {
+    data_start: u64,
+    pages: Map<(u64, u64), Vec<u8>>,
+    data: Map<(u64, u64), Vec<u8>>,
+    order: Vec<(u64, u64)>,
+    head: u64,
+    bytes: u64,
+}
+
+fn RangeCache.new(data_start: u64) -> RangeCache {
+    RangeCache {
+        data_start,
+        pages: Map.new(),
+        data: Map.new(),
+        order: [],
+        head: 0,
+        bytes: 0,
+    }
+}
+
+fn RangeCache.get(c: RangeCache, part: rhumb_tile.Range) -> Option<Vec<u8>> {
+    let key: (u64, u64) = (part.start, part.end)
+    if part.start < c.data_start { c.pages.get_cloned(key) } else { c.data.get_cloned(key) }
+}
+
+fn RangeCache.put(mut c: RangeCache, part: rhumb_tile.Range, move bytes: Vec<u8>) {
+    let key: (u64, u64) = (part.start, part.end)
+    if part.start < c.data_start {
+        if !c.pages.contains(key) { c.pages.insert(key, move bytes) }
+        return
+    }
+    let len: u64 = bytes.len()
+    if c.data.contains(key) || len > CACHE_LIMIT { return }
+    while c.bytes + len > CACHE_LIMIT && c.head < c.order.len() {
+        let victim: (u64, u64) = c.order[c.head]
+        c.head += 1
+        if c.data.remove(victim) is .Some(old) { c.bytes -= old.len() }
+    }
+    if c.head > 64 && c.head * 2 >= c.order.len() {
+        c.order = c.order[c.head..c.order.len()].to_vec()
+        c.head = 0
+    }
+    c.bytes += len
+    c.data.insert(key, move bytes)
+    c.order.push(key)
+}
+
+fn RangeCache.fetch(mut c: RangeCache, file: std.os.Fd, size: u64, part: rhumb_tile.Range) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, rhumb_tile.Bad } {
+    if c.get(part) is .Some(hit) { return hit }
+    let bytes: Vec<u8> = read_range(file, size, part)?
+    c.put(part, bytes.clone())
+    bytes
+}
+
+/// Ensures `part` is present in `c` (or `overflow` if evicted/oversized during this batch) without cloning.
+fn RangeCache.ensure(
+    mut c: RangeCache,
+    file: std.os.Fd,
+    size: u64,
+    part: rhumb_tile.Range,
+    mut overflow: Map<(u64, u64), Vec<u8>>,
+) needs { std.sys.Fs } fails { std.sys.IoError, rhumb_tile.Bad } {
+    let key: (u64, u64) = (part.start, part.end)
+    if part.start < c.data_start {
+        if c.pages.contains(key) { return }
+        let bytes: Vec<u8> = read_range(file, size, part)?
+        c.pages.insert(key, move bytes)
+        return
+    }
+    if c.data.contains(key) || overflow.contains(key) { return }
+    let bytes: Vec<u8> = read_range(file, size, part)?
+    let len: u64 = bytes.len()
+    if len > CACHE_LIMIT {
+        overflow.insert(key, move bytes)
+        return
+    }
+    while c.bytes + len > CACHE_LIMIT && c.head < c.order.len() {
+        let victim: (u64, u64) = c.order[c.head]
+        c.head += 1
+        if c.data.remove(victim) is .Some(old) {
+            c.bytes -= old.len()
+            overflow.insert(victim, move old)
+        }
+    }
+    if c.head > 64 && c.head * 2 >= c.order.len() {
+        c.order = c.order[c.head..c.order.len()].to_vec()
+        c.head = 0
+    }
+    c.bytes += len
+    c.data.insert(key, move bytes)
+    c.order.push(key)
+}

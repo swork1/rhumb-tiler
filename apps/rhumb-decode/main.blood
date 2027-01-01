@@ -77,25 +77,53 @@ priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader, kind:
     let bytes: u64 = 0
     let problem: Option<command.Stop> = .None
     let places: Vec<geo.TileId> = reader.tiles(.Some((o.minzoom, o.maxzoom)))?
-    for i in 0..places.len() {
-        let at: geo.TileId = places[i]
-        let stored: Option<Vec<u8>> = reader.data(i) catch {
-            stop => {
-                problem = .Some(stop)
-                break
+    let pos: u64 = 0
+    while pos < places.len() {
+        if kind == .Rhumb && crew.most > 1 {
+            let end: u64 = std.num.min(pos + crew.most, places.len())
+            let indices: Vec<u64> = [i for i in pos..end]
+            let batch: Vec<Option<Vec<u8>>> = reader.data_batch(indices.view_of()) catch {
+                stop => {
+                    problem = .Some(stop)
+                    break
+                }
             }
-        }
-        // The tileset names this tile but has no data for it.
-        let data: Vec<u8> = stored ?? continue
-        if crew.would_overflow(tiles.len(), bytes, data.len()) {
-            crew.flush(o, mut p, std.mem.take(mut tiles))?
-            bytes = 0
-        }
-        bytes += data.len()
-        tiles.push((at, move data))
-        if crew.is_busy(tiles.len(), bytes) {
-            crew.flush(o, mut p, std.mem.take(mut tiles))?
-            bytes = 0
+            for k in 0..batch.len() {
+                let at: geo.TileId = places[pos + k]
+                let .Some(data) = std.mem.take(mut batch[k]) else { continue }
+                if crew.would_overflow(tiles.len(), bytes, data.len()) {
+                    crew.flush(o, mut p, std.mem.take(mut tiles))?
+                    bytes = 0
+                }
+                bytes += data.len()
+                tiles.push((at, move data))
+                if crew.is_busy(tiles.len(), bytes) {
+                    crew.flush(o, mut p, std.mem.take(mut tiles))?
+                    bytes = 0
+                }
+            }
+            pos = end
+        } else {
+            let at: geo.TileId = places[pos]
+            let stored: Option<Vec<u8>> = reader.data(pos) catch {
+                stop => {
+                    problem = .Some(stop)
+                    break
+                }
+            }
+            pos += 1
+            // The tileset names this tile but has no data for it.
+            let data: Vec<u8> = stored ?? continue
+            if crew.would_overflow(tiles.len(), bytes, data.len()) {
+                crew.flush(o, mut p, std.mem.take(mut tiles))?
+                bytes = 0
+            }
+            bytes += data.len()
+            tiles.push((at, move data))
+            if crew.is_busy(tiles.len(), bytes) {
+                crew.flush(o, mut p, std.mem.take(mut tiles))?
+                bytes = 0
+            }
         }
     }
     if tiles.len() > 0 { crew.flush(o, mut p, move tiles)? }

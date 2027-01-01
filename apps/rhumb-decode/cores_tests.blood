@@ -291,3 +291,53 @@ test "folder tilesets still read metadata in lines and stats modes" {
         }
     }
 }
+
+/// Writes a multi-zoom `.rhumb` tileset at `/t.rhumb` with enough tiles to span multiple pieces and workers.
+fn write_rhumb_tiles() needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
+    let w = tileset.Writer.create(tileset.Output { path: "/t.rhumb", folder: false, replace: true, add: false }, false)?
+    errdefer tileset.Writer.give_up(move w)
+    for z in 0u8..4 {
+        let side: u32 = 1u32 << z.to_u32()
+        for x in 0u32..side {
+            for y in 0u32..side {
+                let tile: std.bytes.Bytes = tile_of(.Point, [[(((x * 13 + y * 7) % 100).to_i32(), ((x * 5 + y * 11) % 100).to_i32())]])
+                w.add_tile(geo.TileId { z, x, y }, tile.into_vec())?
+            }
+        }
+    }
+    w.finish([
+        mbtiles.Entry { name: "name", value: "made up" },
+        mbtiles.Entry { name: "minzoom", value: "0" },
+        mbtiles.Entry { name: "maxzoom", value: "3" },
+        mbtiles.Entry { name: "bounds", value: "-180,-85,180,85" },
+        mbtiles.Entry { name: "center", value: "0,0,0" },
+    ])?
+    tileset.Writer.close(move w)
+}
+
+fn rhumb_texts(ways: Vec<Vec<str>>) -> Vec<str> needs { std.tasks.Tasks } fails { command.Stop, std.Malformed } {
+    let out: Vec<str> = []
+    for way in ways {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+            write_rhumb_tiles()?
+            let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(w)) for w in way]
+            words.push(std.bytes.Bytes.from_vec(std.bytes.of_str("/t.rhumb")))
+            let err: str = ""
+            try {
+                let o: Options = parse_options(words)?
+                let p = Printer.new(o)
+                run(o, mut p)?
+            } catch { command.Stop { message, .. } => { err = message.clone() } }
+            out.push(if err != "" { "ERR:$err" } else { std.sys.Stdio.Capture.stdout_text()? })
+        }
+    }
+    out
+}
+
+test "rhumb tilesets decode identically on one core and on all" {
+    let ways: Vec<Vec<str>> = [["-f"], ["-f", "-c"], ["-S"], ["-f", "-c", "-Z", "2"]]
+    let one: Vec<str> = provide { std.tasks.Tasks.Deterministic } { rhumb_texts(ways)? }
+    let all: Vec<str> = provide { std.tasks.PoolTasks } { rhumb_texts(ways)? }
+    for i in 0..ways.len() { std.test.assert_eq_str("way $i", all[i], one[i]) }
+    assert one[1].split("\n").len() == 86
+}

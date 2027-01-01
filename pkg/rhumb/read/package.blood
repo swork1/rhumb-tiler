@@ -1,7 +1,7 @@
 /// `rhumb.read`: reads Rhumb Tile maps.
 Package {
     name: "rhumb.read"
-    caps: [.Fs]
+    caps: [.Fs, .Scheduler]
     deps: [
         Dep { name: "geo", caps: [] },
         Dep { name: "rhumb", caps: [] },
