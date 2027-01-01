@@ -140,10 +140,3 @@ pub fn Rows.next_into(mut r: Rows, text: [u8], mut row: Row) -> Option<[u8]> fai
     }
     .None
 }
-
-/// The next row, or nothing at the end. Empty lines are passed over.
-pub fn Rows.next(mut r: Rows, text: [u8]) -> Option<Vec<Field>> fails { Problem } {
-    let row = Row.new()
-    let .Some(line) = r.next_into(text, mut row)? else { return .None }
-    .Some(row.to_fields(line))
-}
