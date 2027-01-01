@@ -4,9 +4,6 @@ namespace build
 /// Maximum number of reusable `mvt.Layer` buffers kept per worker chunk.
 priv const MAX_SCRATCH_LAYERS: u64 = 16
 
-/// Maximum value hash-table slots kept across tiles inside one worker chunk (512 KiB).
-priv const MAX_SCRATCH_SLOTS: u64 = 131_072
-
 /// Maximum encoded MVT buffer capacity kept across tiles in a worker chunk (4 MiB).
 priv const MAX_RETAINED_ENCODED: u64 = 4_194_304
 
@@ -29,7 +26,7 @@ fn DrawScratch.take_layer(mut s: DrawScratch, name: str, extent: u32, expected: 
     if s.layers.len() > 0 {
         return try {
             let layer: mvt.Layer = s.layers.pop()?
-            layer.reset_with_slot_cap(name, extent, 2, MAX_SCRATCH_SLOTS)
+            layer.reset(name, extent, 2)
             layer.reserve(expected)
             layer
         } catch {
@@ -93,6 +90,7 @@ fn fill_chunk_with(
     mut dst: [Ready],
 ) {
     let n: u64 = runs.len()
+    let packer = mvt.Packer.new()
     for i in 0..n {
         let out_idx: u64 = n - 1 - i
         let tile: Tile = tiles.draw_ahead_with(runs[i], features, squeeze, room, mut scratch)
@@ -105,7 +103,6 @@ fn fill_chunk_with(
             scratch.reset_encoded()
             tile.encode_into(features, mut scratch.encoded, mut scratch.encode)
             let bytes: u64 = tile.drop_drawn_into(mut scratch)
-            let packer = mvt.Packer.new()
             let data: Vec<u8> = packer.pack(scratch.encoded.view_of())
             dst[out_idx] = Ready { tile: move tile, data, bytes }
         } else {

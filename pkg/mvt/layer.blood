@@ -48,11 +48,6 @@ priv const MAX_RETAINED_POINTS: u64 = 262_144
 
 /// Clears the layer for reuse with a new name, extent, and version, keeping bounded buffer capacity.
 pub fn Layer.reset(mut l: Layer, name: str, extent: u32, version: u32) {
-    l.reset_with_slot_cap(name, extent, version, MAX_RETAINED_SLOTS)
-}
-
-/// Clears the layer for reuse, keeping up to `max_slots` entries in the value hash table.
-pub fn Layer.reset_with_slot_cap(mut l: Layer, name: str, extent: u32, version: u32, max_slots: u64) {
     let used_slots: bool = l.distinct.len() >= LINEAR_VALUES
     if l.name != name { l.name = name.clone() }
     l.version = version
@@ -63,7 +58,7 @@ pub fn Layer.reset_with_slot_cap(mut l: Layer, name: str, extent: u32, version: 
     if l.distinct.cap() > MAX_RETAINED_DISTINCT { l.distinct = [] } else { l.distinct.clear() }
     if l.parts.cap() > MAX_RETAINED_PARTS { l.parts = [] } else { l.parts.clear() }
     if l.points.cap() > MAX_RETAINED_POINTS { l.points = [] } else { l.points.clear() }
-    l.reset_slots(used_slots, max_slots)
+    l.reset_slots(used_slots)
 }
 
 /// Ensures space for at least `features` features, tags, parts, and points.

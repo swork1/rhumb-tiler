@@ -18,11 +18,11 @@ priv const FREE: u32 = 0xffffffff
 const LINEAR_VALUES: u64 = 8
 
 /// Largest slot table kept across `Layer.reset` calls so one outlier tile does not slow small tiles.
-const MAX_RETAINED_SLOTS: u64 = 4_096
+priv const MAX_RETAINED_SLOTS: u64 = 4_096
 
-/// Clears the value hash table, keeping its capacity up to `max_slots`.
-fn Layer.reset_slots(mut l: Layer, used_slots: bool, max_slots: u64) {
-    if l.slots.len() > max_slots {
+/// Clears the value hash table, keeping its capacity up to `MAX_RETAINED_SLOTS`.
+fn Layer.reset_slots(mut l: Layer, used_slots: bool) {
+    if l.slots.len() > MAX_RETAINED_SLOTS {
         l.slots = []
         l.slot_bits = 0
         return
