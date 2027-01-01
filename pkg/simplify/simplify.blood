@@ -83,16 +83,74 @@ priv fn Simplifier.run_to(mut s: Simplifier, points: [geo.WorldPoint], tolerance
 /// The point farthest from the straight way between the ends, if that is farther than `least`. Of those
 /// equally far, it is the one with the smallest y, then x.
 priv fn Stretch.farthest(s: Stretch, points: [geo.WorldPoint], least: f64) -> Option<u64> {
+    if s.to <= s.from + 1 { return .None }
     // Always looking from the same end makes the direction of the line not matter.
     let forward: bool = is_before(points[s.from], points[s.to])
     let way: Way = if forward { Way.new(points[s.from], points[s.to]) } else { Way.new(points[s.to], points[s.from]) }
+    if way.length > 1.0e20 { return s.farthest_exact(points, least, forward, way) }
+    let best: Option<u64> = .None
+    let most: f64 = least
+    let near: f64 = surely_nearer(most)
+    if forward {
+        for at in (s.from + 1)..s.to {
+            let squared: f64 = way.squared_fast(points[at])
+            // Most points end here, without the slow root.
+            if squared < near { continue }
+            let scaled: f64 = std.f64.sqrt(squared) * 16.0 + 0.5
+            let floored: f64 = std.f64.floor(scaled)
+            let frac: f64 = scaled - floored
+            let d: f64 = if frac < 0.01 || frac > 0.99 || squared > 1.0e24 {
+                rounded_root(way.squared(points[at]))
+            } else {
+                floored / 16.0
+            }
+            let first: bool = match best {
+                .Some(b) => d == most && is_before(points[at], points[b]),
+                .None => false,
+            }
+            if d > most || first {
+                most = d
+                near = surely_nearer(most)
+                best = .Some(at)
+            }
+        }
+    } else {
+        let at: u64 = s.to
+        while at > s.from + 1 {
+            at -= 1
+            let squared: f64 = way.squared_fast(points[at])
+            // Most points end here, without the slow root.
+            if squared < near { continue }
+            let scaled: f64 = std.f64.sqrt(squared) * 16.0 + 0.5
+            let floored: f64 = std.f64.floor(scaled)
+            let frac: f64 = scaled - floored
+            let d: f64 = if frac < 0.01 || frac > 0.99 || squared > 1.0e24 {
+                rounded_root(way.squared(points[at]))
+            } else {
+                floored / 16.0
+            }
+            let first: bool = match best {
+                .Some(b) => d == most && is_before(points[at], points[b]),
+                .None => false,
+            }
+            if d > most || first {
+                most = d
+                near = surely_nearer(most)
+                best = .Some(at)
+            }
+        }
+    }
+    best
+}
+
+/// Exact fallback for stretches wide enough that reciprocal multiplication could exceed rounding margins.
+priv fn Stretch.farthest_exact(s: Stretch, points: [geo.WorldPoint], least: f64, forward: bool, way: Way) -> Option<u64> {
     let best: Option<u64> = .None
     let most: f64 = least
     let near: f64 = surely_nearer(most)
     for i in 1..s.to - s.from {
         let at: u64 = if forward { s.from + i } else { s.to - i }
         let squared: f64 = way.squared(points[at])
-        // Most points end here, without the slow root.
         if squared < near { continue }
         let d: f64 = rounded_root(squared)
         let first: bool = match best {
@@ -120,20 +178,30 @@ priv fn is_before(a: geo.WorldPoint, b: geo.WorldPoint) -> bool { a.y < b.y || (
 @derive(Copy)
 priv struct Way {
     start: geo.WorldPoint,
-    dx: i64,
-    dy: i64,
+    dx: f64,
+    dy: f64,
     /// Its length times half its length, both in the steps of `along`, or 0 for one too short to have any.
     length: f64,
+    inv_length: f64,
     /// Its steps of 8 each way.
     steps_x: f64,
     steps_y: f64,
 }
 
 priv fn Way.new(start: geo.WorldPoint, end: geo.WorldPoint) -> Way {
-    let dx: i64 = end.x - start.x
-    let dy: i64 = end.y - start.y
-    let w = Way { start, dx, dy, length: 0.0, steps_x: (dx / 8).to_f64(), steps_y: (dy / 8).to_f64() }
-    w.length = w.along(w.dx, w.dy)
+    let dx_i: i64 = end.x - start.x
+    let dy_i: i64 = end.y - start.y
+    let w = Way {
+        start,
+        dx: dx_i.to_f64(),
+        dy: dy_i.to_f64(),
+        length: 0.0,
+        inv_length: 0.0,
+        steps_x: (dx_i / 8).to_f64(),
+        steps_y: (dy_i / 8).to_f64(),
+    }
+    w.length = w.along(dx_i, dy_i)
+    w.inv_length = if w.length == 0.0 { 0.0 } else { 1.0 / w.length }
     w
 }
 
@@ -143,6 +211,18 @@ priv fn Way.new(start: geo.WorldPoint, end: geo.WorldPoint) -> Way {
 @inline
 priv fn Way.along(w: Way, x: i64, y: i64) -> f64 { (x / 4).to_f64() * w.steps_x + (y / 4).to_f64() * w.steps_y }
 
+/// Fast approximate squared distance from `p` to the nearest place on the way, using reciprocal length.
+@inline
+priv fn Way.squared_fast(w: Way, p: geo.WorldPoint) -> f64 {
+    let x: i64 = p.x - w.start.x
+    let y: i64 = p.y - w.start.y
+    let along: f64 = w.along(x, y)
+    let part: f64 = if along <= 0.0 { 0.0 } else if along >= w.length { 1.0 } else { along * w.inv_length }
+    let across_x: f64 = x.to_f64() - part * w.dx
+    let across_y: f64 = y.to_f64() - part * w.dy
+    across_x * across_x + across_y * across_y
+}
+
 /// The squared distance from `p` to the nearest place on the way.
 @inline
 priv fn Way.squared(w: Way, p: geo.WorldPoint) -> f64 {
@@ -151,8 +231,8 @@ priv fn Way.squared(w: Way, p: geo.WorldPoint) -> f64 {
     let along: f64 = w.along(x, y)
     // The place is `part` of the way from the start.
     let part: f64 = if along <= 0.0 || w.length == 0.0 { 0.0 } else if along >= w.length { 1.0 } else { along / w.length }
-    let across_x: f64 = x.to_f64() - part * w.dx.to_f64()
-    let across_y: f64 = y.to_f64() - part * w.dy.to_f64()
+    let across_x: f64 = x.to_f64() - part * w.dx
+    let across_y: f64 = y.to_f64() - part * w.dy
     across_x * across_x + across_y * across_y
 }
 

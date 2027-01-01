@@ -111,3 +111,75 @@ test "wide coordinates up to 1 << 48 simplify and measure without overflowing" {
     s.run(line, 9.0, mut kept)
     assert kept == [true, true, true]
 }
+
+test "rounded_root half-step boundaries and diagonal segments stay exact" {
+    // Odd multiples of 1/32 sit on the half-step rounding boundary to a 16th.
+    let half_low: f64 = 1.03125
+    assert rounded_root(half_low * half_low) == 1.0625
+    assert rounded_root((half_low - 1.0e-9) * (half_low - 1.0e-9)) == 1.0
+    let half_high: f64 = 8.03125
+    assert rounded_root(half_high * half_high) == 8.0625
+    assert rounded_root((half_high - 1.0e-9) * (half_high - 1.0e-9)) == 8.0
+
+    // Non-power-of-two diagonal segment exercises reciprocal multiplication vs exact division.
+    let a = geo.WorldPoint { x: 0, y: 0 }
+    let b = geo.WorldPoint { x: 240, y: 160 }
+    let mid = geo.WorldPoint { x: 100, y: 92 }
+    let d: f64 = distance(mid, a, b)
+    assert d > 1.0
+    assert left_at(1, [(0, 0), (100, 92), (240, 160)], d, []) == "0,0 240,160"
+    assert left_at(1, [(0, 0), (100, 92), (240, 160)], d - 0.0001, []) == "0,0 100,92 240,160"
+    assert left_at(1, [(240, 160), (100, 92), (0, 0)], d, []) == "240,160 0,0"
+    assert left_at(1, [(240, 160), (100, 92), (0, 0)], d - 0.0001, []) == "240,160 100,92 0,0"
+}
+
+test "duplicate-vertex tie-breaking matches in both directions" {
+    let fwd: [(i64, i64)] = [(0, 0), (3, 10), (7, 10), (3, 10), (10, 0)]
+    let rev: [(i64, i64)] = [(10, 0), (3, 10), (7, 10), (3, 10), (0, 0)]
+    // Forward keeps index 1 (first 3,10); reverse keeps index 3 (same physical vertex).
+    let s = Simplifier.new(.Distance)
+    let pts_f: Vec<geo.WorldPoint> = []
+    let pts_r: Vec<geo.WorldPoint> = []
+    for (x, y) in fwd { pts_f.push(geo.WorldPoint { x: x * 64, y: y * 64 }) }
+    for (x, y) in rev { pts_r.push(geo.WorldPoint { x: x * 64, y: y * 64 }) }
+    for tol in [1.0f64, 5.0, 9.0, 10.0, 11.0] {
+        let kf: Vec<bool> = Vec.filled(pts_f.len(), false)
+        let kr: Vec<bool> = Vec.filled(pts_r.len(), false)
+        s.run(pts_f.view_of(), tol * 64.0, mut kf)
+        s.run(pts_r.view_of(), tol * 64.0, mut kr)
+        let n: u64 = pts_f.len()
+        for i in 0..n { assert kf[i] == kr[n - 1 - i] }
+    }
+}
+
+test "adjacent kept points return none without dropping fixed or far points" {
+    assert left_of([(0, 0), (10, 0)], 5.0, []) == "0,0 10,0"
+    assert left_of([(10, 0), (0, 0)], 5.0, []) == "10,0 0,0"
+    assert left_of([(0, 0), (5, 1), (10, 0)], 5.0, [1]) == "0,0 5,1 10,0"
+    assert left_of([(0, 0), (10, 1), (20, 1), (50, 20), (100, 0)], 10.0, [1, 2]) == "0,0 10,1 20,1 50,20 100,0"
+    assert left_of([(100, 0), (50, 20), (20, 1), (10, 1), (0, 0)], 10.0, [2, 3]) == "100,0 50,20 20,1 10,1 0,0"
+}
+
+test "wide non-power-of-two coordinates up to 1 << 48 stay exact in both directions" {
+    let far: i64 = (1 << 48) - 1234567
+    let a = geo.WorldPoint { x: -far, y: -(far / 3) }
+    let b = geo.WorldPoint { x: far, y: far / 3 }
+    let mid = geo.WorldPoint { x: 12345, y: 67890 }
+    let d: f64 = distance(mid, a, b)
+    assert d > 1.0
+    let s = Simplifier.new(.Distance)
+    let fwd: [geo.WorldPoint; 3] = [a, mid, b]
+    let rev: [geo.WorldPoint; 3] = [b, mid, a]
+    let drop_f: Vec<bool> = Vec.filled(3, false)
+    let drop_r: Vec<bool> = Vec.filled(3, false)
+    s.run(fwd, d, mut drop_f)
+    s.run(rev, d, mut drop_r)
+    assert drop_f == [true, false, true]
+    assert drop_r == [true, false, true]
+    let keep_f: Vec<bool> = Vec.filled(3, false)
+    let keep_r: Vec<bool> = Vec.filled(3, false)
+    s.run(fwd, d - 0.0625, mut keep_f)
+    s.run(rev, d - 0.0625, mut keep_r)
+    assert keep_f == [true, true, true]
+    assert keep_r == [true, true, true]
+}
