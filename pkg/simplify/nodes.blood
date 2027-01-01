@@ -44,7 +44,7 @@ pub fn NodeSearch.new(points: u64) -> NodeSearch {
     NodeSearch { once: Bits.new(points * 8), again: Bits.new(points * 8), repeated: 0, passes: Passes.none(), copies: std.Map.new(), forced: [] }
 }
 
-/// The first round. Call it for every line and ring, and only then `visit`. No point repeats the one before.
+/// The first round. Call it for every line and ring, then `finish_counts` and `worker`. No point repeats the one before.
 pub fn NodeSearch.count(mut s: NodeSearch, line: [geo.WorldPoint]) {
     for p in line {
         let mixed: u64 = mix(place_of(p))
@@ -118,33 +118,6 @@ pub fn NodeSearch.merge_visit(mut s: NodeSearch, move worker: NodeVisit) {
     s.forced.append_move(move worker.forced)
 }
 
-/// The second round. Call it for every line and ring again, and then `finish`. A `ring` goes on from its last point to its
-/// first, which is not repeated.
-pub fn NodeSearch.visit(mut s: NodeSearch, line: [geo.WorldPoint], ring: bool) {
-    if line.len() == 0 { return }
-    if s.passes.slots.is_empty() {
-        s.passes = Passes.new(s.repeated)
-        // Only the first round needs these.
-        s.once = Bits.new(0)
-    }
-    let last: u64 = line.len() - 1
-    let before: u64 = if ring { mix(place_of(line[last])) } else { NOWHERE }
-    for i in 0..line.len() {
-        let mixed: u64 = mix(place_of(line[i]))
-        if s.again.has(mixed) {
-            let after: u64 = if i < last { mix(place_of(line[i + 1])) } else if ring { mix(place_of(line[0])) } else { NOWHERE }
-            s.pass(line[i], mixed, before.wrapping_add(after))
-        }
-        before = mixed
-    }
-}
-
-priv fn NodeSearch.pass(mut s: NodeSearch, at: geo.WorldPoint, mixed: u64, way: u64) {
-    let place: u64 = place_of(at)
-    if place != wrapped(at) { s.copies.insert(place, wrapped(at)) }
-    s.passes.add(place, mixed, way)
-}
-
 pub fn NodeSearch.finish(move s: NodeSearch) -> Nodes {
     let places: Vec<u64> = s.passes.meetings()
     s.passes = Passes.none()
@@ -180,9 +153,4 @@ priv fn mix(v: u64) -> u64 {
     let m: u64 = (v ^ (v >> 32)).wrapping_mul(0xd6e8feb86659fd93)
     m = (m ^ (m >> 32)).wrapping_mul(0xd6e8feb86659fd93)
     m ^ (m >> 32)
-}
-
-/// A place that is always a shared node, whether or not it appears in different vertex triples.
-pub fn NodeSearch.force_point(mut s: NodeSearch, p: geo.WorldPoint) {
-    s.forced.push(wrapped(p))
 }

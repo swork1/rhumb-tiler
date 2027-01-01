@@ -69,8 +69,7 @@ priv fn Features.find_nodes_serial(fs: Features, points: u64) -> simplify.Nodes 
     search.finish()
 }
 
-priv fn Features.count_range(fs: Features, from: u64, to: u64, points: u64) -> simplify.NodeSearch {
-    let search = simplify.NodeSearch.new(points)
+priv fn Features.scan_range(fs: Features, from: u64, to: u64, each: ([geo.WorldPoint], bool) -> ()) {
     let lines = clip.Pieces.new()
     let ring: Vec<geo.WorldPoint> = []
     let packed: [u8] = fs.packed.view_of()
@@ -79,43 +78,33 @@ priv fn Features.count_range(fs: Features, from: u64, to: u64, points: u64) -> s
         let head: Head = fs.head(fs.starts[i])
         if head.kind() == .LineString {
             fs.read_lines(head, mut lines)
-            for l in 0..lines.len() { search.count(lines.points_of(l)) }
+            for l in 0..lines.len() { each(lines.points_of(l), false) }
             continue
         }
         if head.kind() != .Polygon { continue }
         let next: u64 = head.geometry
         let last: geo.WorldPoint = ORIGIN
         for _ in 0..mvt.read_varint(packed, mut next) {
-            if read_ring_points(packed, mut next, unit, mut last, 3, mut ring) { search.count(ring.view_of()) }
+            if read_ring_points(packed, mut next, unit, mut last, 3, mut ring) { each(ring.view_of(), true) }
         }
     }
+}
+
+priv fn Features.count_range(fs: Features, from: u64, to: u64, points: u64) -> simplify.NodeSearch {
+    let search = simplify.NodeSearch.new(points)
+    fs.scan_range(from, to) { points, _ => search.count(points) }
     search
 }
 
 priv fn Features.visit_range(fs: Features, from: u64, to: u64, search: simplify.NodeSearch, workers: u64) -> simplify.NodeVisit {
     let visit: simplify.NodeVisit = search.worker(workers)
-    let lines = clip.Pieces.new()
-    let ring: Vec<geo.WorldPoint> = []
-    let packed: [u8] = fs.packed.view_of()
-    let unit: i64 = fs.grid.unit()
-    for i in from..to {
-        let head: Head = fs.head(fs.starts[i])
-        if head.kind() == .LineString {
-            fs.read_lines(head, mut lines)
-            for l in 0..lines.len() { visit.visit(search, lines.points_of(l), false) }
-            continue
-        }
-        if head.kind() != .Polygon { continue }
-        let next: u64 = head.geometry
-        let last: geo.WorldPoint = ORIGIN
-        for _ in 0..mvt.read_varint(packed, mut next) {
-            if !read_ring_points(packed, mut next, unit, mut last, 3, mut ring) { continue }
-            visit.visit(search, ring.view_of(), true)
-            visit.force_point(ring[0])
-            let which: u64 = furthest_from(ring.view_of())
-            visit.force_point(ring[which])
-            visit.force_point(ring[furthest_from_line(ring.view_of(), which)])
-        }
+    fs.scan_range(from, to) { points, is_ring =>
+        visit.visit(search, points, is_ring)
+        if !is_ring { return }
+        visit.force_point(points[0])
+        let which: u64 = furthest_from(points)
+        visit.force_point(points[which])
+        visit.force_point(points[furthest_from_line(points, which)])
     }
     visit
 }

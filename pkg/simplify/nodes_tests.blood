@@ -3,8 +3,8 @@ namespace simplify
 /// Place number `n` of a few on the world.
 fn at(n: i64) -> geo.WorldPoint { geo.WorldPoint { x: n * 1000003, y: n * 77 + 5 } }
 
-/// The numbers of the places where these lines meet, up to 8.
-fn nodes_of(lines: [[i64]]) -> Vec<i64> {
+/// The numbers of the places where these lines or rings meet, up to 8.
+fn find_nodes(lines: [[i64]], ring: bool, forced: [i64]) -> Vec<i64> {
     let drawn: Vec<Vec<geo.WorldPoint>> = []
     let points: u64 = 0
     for line in lines {
@@ -15,12 +15,19 @@ fn nodes_of(lines: [[i64]]) -> Vec<i64> {
     }
     let search = NodeSearch.new(points)
     for l in drawn { search.count(l.view_of()) }
-    for l in drawn { search.visit(l.view_of(), false) }
+    search.finish_counts()
+    let visit: NodeVisit = search.worker(1)
+    for l in drawn { visit.visit(search, l.view_of(), ring) }
+    for n in forced { visit.force_point(at(n)) }
+    search.merge_visit(move visit)
     let nodes = search.finish()
     let found: Vec<i64> = []
     for n in 1i64..9 { if nodes.has(at(n)) { found.push(n) } }
     found
 }
+
+fn nodes_of(lines: [[i64]]) -> Vec<i64> { find_nodes(lines, false, []) }
+fn ring_nodes_of(rings: [[i64]], forced: [i64]) -> Vec<i64> { find_nodes(rings, true, forced) }
 
 test "the same line again has no nodes, in either direction" {
     assert nodes_of([[1, 2, 3, 4], [1, 2, 3, 4]]) == []
@@ -38,7 +45,10 @@ test "a node is one in every copy of the world" {
     let search = NodeSearch.new(6)
     let lines: Vec<Vec<geo.WorldPoint>> = [[over[0], over[1], over[2]], [over[3], over[1], over[0]]]
     for l in lines { search.count(l.view_of()) }
-    for l in lines { search.visit(l.view_of(), false) }
+    search.finish_counts()
+    let visit: NodeVisit = search.worker(1)
+    for l in lines { visit.visit(search, l.view_of(), false) }
+    search.merge_visit(move visit)
     let nodes = search.finish()
     assert nodes.has(over[1]) && nodes.has(at(2))
     assert !nodes.has(over[2]) && !nodes.has(at(3))
@@ -49,26 +59,6 @@ test "a set of bits knows what it was given" {
     assert bits.mask == 127
     assert bits.add(5) && !bits.add(5) && !bits.add(133)
     assert bits.has(5) && !bits.has(6)
-}
-
-/// The numbers of the places that are nodes of these rings, up to 8.
-fn ring_nodes_of(rings: [[i64]], forced: [i64]) -> Vec<i64> {
-    let drawn: Vec<Vec<geo.WorldPoint>> = []
-    let points: u64 = 0
-    for ring in rings {
-        let r: Vec<geo.WorldPoint> = []
-        for n in ring { r.push(at(n)) }
-        points += r.len()
-        drawn.push(move r)
-    }
-    let search = NodeSearch.new(points)
-    for r in drawn { search.count(r.view_of()) }
-    for r in drawn { search.visit(r.view_of(), true) }
-    for n in forced { search.force_point(at(n)) }
-    let nodes = search.finish()
-    let found: Vec<i64> = []
-    for n in 1i64..9 { if nodes.has(at(n)) { found.push(n) } }
-    found
 }
 
 test "a corner of a ring is a node when another ring turns differently there" {
@@ -107,8 +97,11 @@ test "splitting lines, rings, antimeridian copies, and forced points across work
 
     let serial = NodeSearch.new(points)
     for (line, _) in items { serial.count(line.view_of()) }
-    for (line, ring) in items { serial.visit(line.view_of(), ring) }
-    for p in forced { serial.force_point(p) }
+    serial.finish_counts()
+    let single: NodeVisit = serial.worker(1)
+    for (line, ring) in items { single.visit(serial, line.view_of(), ring) }
+    for p in forced { single.force_point(p) }
+    serial.merge_visit(move single)
     let want = serial.finish()
 
     let workers: u64 = 3
@@ -182,7 +175,10 @@ test "prepare_merge and Passes.merge pre-growth preserve all meetings across man
     let points: u64 = lines.len() * 3
     let serial = NodeSearch.new(points)
     for line in lines { serial.count(line.view_of()) }
-    for line in lines { serial.visit(line.view_of(), false) }
+    serial.finish_counts()
+    let single: NodeVisit = serial.worker(1)
+    for line in lines { single.visit(serial, line.view_of(), false) }
+    serial.merge_visit(move single)
     let want = serial.finish()
 
     // Test both with prepare_merge() and without (exercising Passes.merge pre-growth).
