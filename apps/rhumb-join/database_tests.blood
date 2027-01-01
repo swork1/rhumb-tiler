@@ -16,8 +16,8 @@ fn tile_of(values: [mvt.Value]) -> Vec<u8> {
     out.into_vec()
 }
 
-/// What features get from a table "t" made with `sql`: the id and the attributes of each.
-fn answers(sql: [str], more: [str], values: [mvt.Value]) -> Vec<str> fails { bsqlite.Error, command.Stop, mvt.Damaged } {
+/// What features in `tile` get from a table "t" made with `sql`: the id and the attributes of each.
+fn answers_for_tile(sql: [str], more: [str], move tile: Vec<u8>) -> Vec<str> fails { bsqlite.Error, command.Stop, mvt.Damaged } {
     let words: Vec<str> = ["-o", "out", "--join-sqlite", "x.db", "--join-table", "t", "--join-table-expression", "key", "--join-tile-attribute", "k", "in"]
     for m in more { words.push(m.clone()) }
     let o = options_of(words)?
@@ -32,10 +32,10 @@ fn answers(sql: [str], more: [str], values: [mvt.Value]) -> Vec<str> fails { bsq
         let table: Database = Database.open(lookup)?
         defer Database.close(move table)
         let j = Joiner.new(o, .None, Table.new())
-        let stack = Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [tile_of(values)] }
+        let stack = Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [move tile] }
         j.look_up(mut stack, mut table)?
-        let .Some(tile) = j.join(stack, table.answers, mut Joined {})? else { return [] }
-        let data: [u8] = tile.bytes.view_of()
+        let .Some(joined) = j.join(stack, table.answers, mut Joined {})? else { return [] }
+        let data: [u8] = joined.bytes.view_of()
         let f = mvt.StoredFeature.new()
         for layer in mvt.read_layers(data)? {
             for message in layer.features {
@@ -50,6 +50,11 @@ fn answers(sql: [str], more: [str], values: [mvt.Value]) -> Vec<str> fails { bsq
         }
     }
     made
+}
+
+/// What features get from a table "t" made with `sql`: the id and the attributes of each.
+fn answers(sql: [str], more: [str], values: [mvt.Value]) -> Vec<str> fails { bsqlite.Error, command.Stop, mvt.Damaged } {
+    answers_for_tile(sql, more, tile_of(values))?
 }
 
 test "a feature is drawn once for each of its rows, up to the limit" {
@@ -132,4 +137,78 @@ test "text and numeric keys with the same text do not share cached answers" {
     let both: [str] = ["CREATE TABLE t (key, v)", "INSERT INTO t VALUES ('1', 'text_row'), (1, 'int_row')"]
     assert answers(both, ["-x", "key"], [.String("1"), .Int(1)])? == ["7 k=1 v=text_row", "7 k=1 v=int_row"]
     assert answers(both, ["-x", "key"], [.Int(1), .String("1")])? == ["7 k=1 v=int_row", "7 k=1 v=text_row"]
+}
+
+/// A tile with a point for each raw byte string of the attribute "k".
+fn tile_of_raw_strings(values: [Vec<u8>]) -> Vec<u8> {
+    let l = mvt.Layer.new("a", 10)
+    for raw in values {
+        let encoded = std.bytes.Bytes.new()
+        encoded.push_byte(0x0a)
+        encoded.push_byte(raw.len().to_u8())
+        encoded.push_bytes(raw)
+        l.start_feature(.Some(7), .Point)
+        l.add_property(0, encoded.view_of())
+        l.start_part()
+        l.add_point(geo.TilePoint { x: 1, y: 1 })
+    }
+    let out = std.bytes.Bytes.new()
+    mvt.push_layer(mut out, l, ["k"])
+    out.into_vec()
+}
+
+/// Like `answers`, for raw byte string values of the attribute "k".
+fn answers_raw(sql: [str], more: [str], values: [Vec<u8>]) -> Vec<str> fails { bsqlite.Error, command.Stop, mvt.Damaged } {
+    answers_for_tile(sql, more, tile_of_raw_strings(values))?
+}
+
+test "distinct non-UTF-8 and embedded-NUL string keys do not collide" {
+    let key_ff: Vec<u8> = [0x61, 0xff]
+    let key_fe: Vec<u8> = [0x61, 0xfe]
+    let key_fd: Vec<u8> = [0x61, 0xfd]
+    let key_nul_ff: Vec<u8> = [0x61, 0x00, 0xff]
+    let key_nul_fe: Vec<u8> = [0x61, 0x00, 0xfe]
+
+    let rowid_sql: [str] = [
+        "CREATE TABLE t (key TEXT, v TEXT)",
+        "INSERT INTO t VALUES (CAST(x'61ff' AS TEXT), 'matched_ff'), (CAST(x'61fe' AS TEXT), 'matched_fe'), (CAST(x'6100ff' AS TEXT), 'matched_nul_ff'), (CAST(x'6100fe' AS TEXT), 'matched_nul_fe')",
+    ]
+    assert answers_raw(rowid_sql, ["-X", "-y", "v"], [key_ff.clone(), key_fe.clone(), key_fd.clone()])? == [
+        "7 v=matched_ff",
+        "7 v=matched_fe",
+        "7",
+    ]
+    assert answers_raw(rowid_sql, ["-X", "-y", "v", "-i"], [key_ff.clone(), key_fe.clone(), key_fd.clone()])? == [
+        "7 v=matched_ff",
+        "7 v=matched_fe",
+    ]
+    assert answers_raw(rowid_sql, ["-X", "-y", "v"], [move key_nul_ff, move key_nul_fe])? == [
+        "7 v=matched_nul_ff",
+        "7 v=matched_nul_fe",
+    ]
+
+    let without_rowid_sql: [str] = [
+        "CREATE TABLE t (key TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID",
+        "INSERT INTO t VALUES (CAST(x'61ff' AS TEXT), 'matched_ff'), (CAST(x'61fe' AS TEXT), 'matched_fe')",
+    ]
+    assert answers_raw(without_rowid_sql, ["-X", "-y", "v"], [key_ff.clone(), key_fe.clone(), key_fd.clone()])? == [
+        "7 v=matched_ff",
+        "7 v=matched_fe",
+        "7",
+    ]
+
+    let view_sql: [str] = [
+        "CREATE TABLE u (key TEXT, v TEXT)",
+        "INSERT INTO u VALUES (CAST(x'61ff' AS TEXT), 'matched_ff'), (CAST(x'61fe' AS TEXT), 'matched_fe')",
+        "CREATE VIEW t AS SELECT * FROM u",
+    ]
+    assert answers_raw(view_sql, ["-X", "-y", "v"], [key_ff.clone(), key_fe.clone(), key_fd.clone()])? == [
+        "7 v=matched_ff",
+        "7 v=matched_fe",
+        "7",
+    ]
+    assert answers_raw(view_sql, ["-X", "-y", "v", "-i"], [move key_ff, move key_fe, move key_fd])? == [
+        "7 v=matched_ff",
+        "7 v=matched_fe",
+    ]
 }

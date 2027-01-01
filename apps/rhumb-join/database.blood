@@ -36,11 +36,11 @@ priv enum StorageClass {
     Real,
 }
 
-/// Cache key for SQLite answers, pairing the bound storage class with its canonical text.
+/// Cache key for SQLite answers, pairing the bound storage class with its canonical bytes.
 @derive(Eq, Hash)
 priv struct AnswerKey {
     kind: StorageClass,
-    text: str,
+    bytes: Vec<u8>,
 }
 
 /// What the table said so far. Most tiles ask for the same as others. All cores can read this at once.
@@ -103,8 +103,8 @@ priv fn Database.look(mut d: Database, lookup: Lookup) needs { std.sys.Fs } fail
     d.finder = .Some(move finder)
 }
 
-/// Different texts seldom get the same number.
-priv fn number_for(text: str) -> u64 { std.crypto.siphash13(0, 0, std.bytes.of_str(text)) }
+/// Different byte sequences seldom get the same number.
+priv fn number_for(bytes: [u8]) -> u64 { std.crypto.siphash13(0, 0, bytes) }
 
 priv fn stop_for(lookup: Lookup, problem: bsqlite.Error) -> command.Stop {
     command.Stop { status: command.BAD_DATABASE, message: "${lookup.file.to_str_lossy()}: cannot find \"${lookup.expression}\" in table \"${lookup.table}\": ${bsqlite.error_text(problem)}" }
@@ -127,16 +127,16 @@ pub fn Database.prepare_for(mut d: Database, data: [u8], stored: mvt.StoredLayer
     let feature = mvt.StoredFeature.new()
     for message in stored.features {
         feature.read(data, message)?
-        let .Some((text, value)) = d.answers.asked_by(data, stored, feature)? else { continue }
-        let key = AnswerKey { kind: storage_class_of(value), text: move text }
+        let .Some((bytes, value)) = d.answers.asked_by(data, stored, feature)? else { continue }
+        let key = AnswerKey { kind: storage_class_of(value), bytes: move bytes }
         if d.answers.places.contains(key) { continue }
         let .Some(lookup) = d.lookup.clone() else { return }
         d.ask(lookup, move key, value) catch { problem => fail stop_for(lookup, problem) }
     }
 }
 
-/// What a feature says that its rows should have, also as text. Nothing if it does not say.
-priv fn Answers.asked_by(a: Answers, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature) -> Option<(str, bsqlite.OwnedVal)> fails { mvt.Damaged } {
+/// What a feature says that its rows should have, also as raw bytes. Nothing if it does not say.
+priv fn Answers.asked_by(a: Answers, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature) -> Option<(Vec<u8>, bsqlite.OwnedVal)> fails { mvt.Damaged } {
     let .Some(attribute) = a.attribute else { return .None }
     let name: [u8] = std.bytes.of_str(attribute)
     for t in 0..feature.tags.len() / 2 {
@@ -144,10 +144,10 @@ priv fn Answers.asked_by(a: Answers, data: [u8], stored: mvt.StoredLayer, featur
         if key >= stored.keys.len() || value >= stored.values.len() { fail mvt.Damaged {} }
         if std.bytes.cmp(data[stored.keys[key].from..stored.keys[key].to], name) != .Equal { continue }
         return match stored.values[value] {
-            .Text(s) => .Some((std.text.from_utf8_lossy(data[s.from..s.to]), bsqlite.OwnedVal.Text(data[s.from..s.to].to_vec()))),
-            .Int(i) => .Some(("$i", .Int(i))),
-            .Uint(u) => .Some(("$u", if u <= std.i64.MAX.to_u64() { .Int(u.to_i64()) } else { bsqlite.OwnedVal.text("$u") })),
-            .Number(n) => if whole_in(n) is .Some(i) { .Some(("$i", .Int(i))) } else { .Some((mvt.Value.Double(n).text(), .Real(n))) },
+            .Text(s) => .Some((data[s.from..s.to].to_vec(), bsqlite.OwnedVal.Text(data[s.from..s.to].to_vec()))),
+            .Int(i) => .Some((std.bytes.of_str("$i"), .Int(i))),
+            .Uint(u) => .Some((std.bytes.of_str("$u"), if u <= std.i64.MAX.to_u64() { .Int(u.to_i64()) } else { bsqlite.OwnedVal.text("$u") })),
+            .Number(n) => if whole_in(n) is .Some(i) { .Some((std.bytes.of_str("$i"), .Int(i))) } else { .Some((std.bytes.of_str(mvt.Value.Double(n).text()), .Real(n))) },
             .Null | .Bool(_) => .None,
         }
     }
@@ -170,8 +170,8 @@ priv fn storage_class_of(value: bsqlite.OwnedVal) -> StorageClass {
 
 /// The rows for a feature of a layer that was prepared.
 pub fn Answers.rows_for(a: Answers, data: [u8], stored: mvt.StoredLayer, feature: mvt.StoredFeature) -> Vec<u64> fails { mvt.Damaged } {
-    let .Some((text, value)) = a.asked_by(data, stored, feature)? else { return [] }
-    a.places.get_cloned(AnswerKey { kind: storage_class_of(value), text: move text }) ?? []
+    let .Some((bytes, value)) = a.asked_by(data, stored, feature)? else { return [] }
+    a.places.get_cloned(AnswerKey { kind: storage_class_of(value), bytes: move bytes }) ?? []
 }
 
 /// The first place that has `number` or more.
@@ -189,25 +189,25 @@ priv fn Database.ask(mut d: Database, lookup: Lookup, move key: AnswerKey, value
     let query: str = "SELECT *, ${lookup.expression} ${lookup.source()} WHERE (${lookup.expression}) = ?"
     let found: Vec<u64> = []
     if d.finder is .Some(finder) {
-        let number: u64 = number_for(key.text)
+        let number: u64 = number_for(key.bytes)
         let i: u64 = first_of(finder, number)
         while i < finder.len() && finder[i].0 == number && found.len() < lookup.limit {
             let rows = d.open[0].query_params("$query AND _rowid_ = ?", [value.clone(), .Int(finder[i].1)])?
-            d.answers.keep(rows, d.columns, key.text, lookup.limit, mut found)
+            d.answers.keep(rows, d.columns, key.bytes, lookup.limit, mut found)
             i += 1
         }
     } else {
         let rows = d.open[0].query_params(query, [value.clone()])?
-        d.answers.keep(rows, d.columns, key.text, lookup.limit, mut found)
+        d.answers.keep(rows, d.columns, key.bytes, lookup.limit, mut found)
     }
     d.answers.places.insert(move key, move found)
 }
 
-/// Keeps the rows that have `text` in their last column. SQL can be less strict, such as about upper case.
-priv fn Answers.keep(mut a: Answers, given: bsqlite.RowSet, columns: [(str, u64)], text: str, limit: u64, mut found: Vec<u64>) {
+/// Keeps the rows that have `bytes` in their last column. SQL can be less strict, such as about upper case.
+priv fn Answers.keep(mut a: Answers, given: bsqlite.RowSet, columns: [(str, u64)], bytes: Vec<u8>, limit: u64, mut found: Vec<u64>) {
     for row in given.rows {
         if found.len() >= limit { return }
-        if !names_of(row.vals[columns.len()]).contains(text) { continue }
+        if !names_of(row.vals[columns.len()]).contains(bytes) { continue }
         found.push(a.rows.len())
         a.rows.push([cell_in(row.vals[column]) for (_, column) in columns])
     }
@@ -222,13 +222,13 @@ priv fn end(move statement: bsqlite.Statement, mut db: bsqlite.Database) needs {
     }
 }
 
-/// The texts that mean this value.
-priv fn names_of(value: bsqlite.OwnedVal) -> Vec<str> {
+/// The byte sequences that mean this value.
+priv fn names_of(value: bsqlite.OwnedVal) -> Vec<Vec<u8>> {
     match value {
         .Null => [],
-        .Int(i) => ["$i"],
-        .Real(n) => if whole_in(n) is .Some(i) { ["$i", "$i.0"] } else { [mvt.Value.Double(n).text()] },
-        .Text(bytes) | .Blob(bytes) => [std.text.from_utf8_lossy(bytes)],
+        .Int(i) => [std.bytes.of_str("$i")],
+        .Real(n) => if whole_in(n) is .Some(i) { [std.bytes.of_str("$i"), std.bytes.of_str("$i.0")] } else { [std.bytes.of_str(mvt.Value.Double(n).text())] },
+        .Text(bytes) | .Blob(bytes) => [bytes.clone()],
     }
 }
 
