@@ -59,7 +59,9 @@ priv fn NewLayer.add_bin(mut l: NewLayer, f: geojson.InputFeature, tile: geo.Til
     let box: geo.Box = geo.Box.from_tile(tile)
     let shape: Shape = shape_of(f.geometry)
     shape.move_to(box.min)
-    let parts: Vec<Vec<geo.TilePoint>> = shape.round((box.max.x - box.min.x).to_f64() / (1u64 << detail).to_f64(), false)?
+    let moving: Vec<Node> = []
+    let lines: Vec<Node> = []
+    let parts: Vec<Vec<geo.TilePoint>> = shape.round((box.max.x - box.min.x).to_f64() / (1u64 << detail).to_f64(), false, mut moving, mut lines)?
     if parts.len() == 0 { return }
     l.layer.start_feature(f.id, f.geometry.kind)
     for p in f.properties { if p.value is .Some(value) { l.add_value(l.number_of(p.key), value) } }

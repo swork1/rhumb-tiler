@@ -7,7 +7,11 @@ pub struct Overzoom {
     /// Whether the tile is all outside of a polygon to cut to.
     sees_nothing: bool,
     layers: Vec<NewLayer>,
+    /// How many entries in `layers` belong to the current tile.
+    active: u64,
+    stored: Vec<mvt.StoredLayer>,
     feature: mvt.StoredFeature,
+    scratch: ShapeScratch,
     /// Features left out because they are not points, lines or polygons.
     pub unknown: u64,
     /// Features that are in no bin because they come before all of them in geographic order.
@@ -15,6 +19,31 @@ pub struct Overzoom {
 }
 
 pub fn Overzoom.new(move settings: Settings) -> Overzoom {
+    let (s, sees_nothing) = prepare_settings(move settings)
+    Overzoom {
+        settings: move s,
+        sees_nothing,
+        layers: [],
+        active: 0,
+        stored: [],
+        feature: mvt.StoredFeature.new(),
+        scratch: ShapeScratch.new(),
+        unknown: 0,
+        unbinned: 0,
+    }
+}
+
+/// Resets `o` for a new tile while keeping its allocated buffers.
+pub fn Overzoom.reset(mut o: Overzoom, move settings: Settings) {
+    let (s, sees_nothing) = prepare_settings(move settings)
+    o.settings = move s
+    o.sees_nothing = sees_nothing
+    o.active = 0
+    o.unknown = 0
+    o.unbinned = 0
+}
+
+priv fn prepare_settings(move settings: Settings) -> (Settings, bool) {
     let s = move settings
     // Large shapes are simpler to cut to the new tile once more if they are not much larger than it.
     let reach: geo.Box = geo.Box.from_tile(s.tile).grown(s.reach())
@@ -23,22 +52,27 @@ pub fn Overzoom.new(move settings: Settings) -> Overzoom {
     let sees_nothing: bool = areas.len() < s.areas.len()
     s.areas = move areas
     if s.bins is .Some(b) { s.detail = .Some(b.detail) }
-    Overzoom { settings: move s, sees_nothing, layers: [], feature: mvt.StoredFeature.new(), unknown: 0, unbinned: 0 }
+    (s, sees_nothing)
 }
 
 /// Adds what the new tile shows of an unpacked tile.
 pub fn Overzoom.add(mut o: Overzoom, tile: geo.TileId, data: [u8]) fails { mvt.Damaged, TooFar } {
     if o.sees_nothing { return }
-    let layers: Vec<mvt.StoredLayer> = mvt.read_layers(data)?
-    for stored in move layers {
-        if stored.extent == 0 { fail mvt.Damaged {} }
-        let name: str = std.text.from_utf8_lossy(data[stored.name.from..stored.name.to])
-        let detail: u8 = o.settings.detail ?? nearest_detail(stored.extent)
-        let place: u64 = o.place_of(name, stored.version, detail)
-        let old: Old = Old.new(o.settings, tile, move stored, detail, data, mut o.layers[place])
-        o.add_features(mut old, data, place)?
-        if o.settings.first_only && o.layers[place].layer.len() > 0 { return }
+    let stored: Vec<mvt.StoredLayer> = std.mem.take(mut o.stored)
+    mvt.read_layers_into(data, true, mut stored)?
+    for i in 0..stored.len() {
+        if stored[i].extent == 0 {
+            o.stored = move stored
+            fail mvt.Damaged {}
+        }
+        let name: str = std.text.from_utf8_lossy(data[stored[i].name.from..stored[i].name.to])
+        let detail: u8 = o.settings.detail ?? nearest_detail(stored[i].extent)
+        let place: u64 = o.place_of(name, stored[i].version, detail)
+        let old: Old = Old.new(o.settings, tile, stored[i], detail, data, mut o.layers[place])
+        o.add_features(mut old, stored[i], data, place)?
+        if o.settings.first_only && o.layers[place].layer.len() > 0 { break }
     }
+    o.stored = move stored
 }
 
 /// How finely a tile this many units across is drawn, as a power of 2.
@@ -46,76 +80,88 @@ priv fn nearest_detail(extent: u32) -> u8 { std.f64.round(std.f64.ln(extent.to_f
 
 /// The place of the layer with this name in the new tile. The first old one decides how finely it is drawn.
 priv fn Overzoom.place_of(mut o: Overzoom, name: str, version: u32, detail: u8) -> u64 {
-    for i in 0..o.layers.len() { if o.layers[i].layer.name == name { return i } }
-    o.layers.push(NewLayer.new(name, version, (1u64 << detail).to_u32()))
-    o.layers.len() - 1
+    for i in 0..o.active { if o.layers[i].layer.name == name { return i } }
+    let extent: u32 = (1u64 << detail).to_u32()
+    if o.active < o.layers.len() {
+        o.layers[o.active].reset(name, version, extent)
+    } else {
+        o.layers.push(NewLayer.new(name, version, extent))
+    }
+    let place: u64 = o.active
+    o.active += 1
+    place
 }
 
-priv fn Overzoom.add_features(mut o: Overzoom, mut old: Old, data: [u8], place: u64) fails { mvt.Damaged, TooFar } {
+priv fn Overzoom.add_features(mut o: Overzoom, mut old: Old, stored: mvt.StoredLayer, data: [u8], place: u64) fails { mvt.Damaged, TooFar } {
     // The feature that its group keeps, if there is one yet.
     let waiting: Vec<Drawn> = []
-    for message in old.stored.features {
+    for message in stored.features {
         o.feature.read(data, message)?
         for i in 0..o.feature.tags.len() {
-            if o.feature.tags[i].to_u64() >= (if i % 2 == 0 { old.stored.keys.len() } else { old.stored.values.len() }) { fail mvt.Damaged {} }
+            if o.feature.tags[i].to_u64() >= (if i % 2 == 0 { stored.keys.len() } else { stored.values.len() }) { fail mvt.Damaged {} }
         }
         if o.feature.tags.len() % 2 == 1 { o.feature.tags.truncate(o.feature.tags.len() - 1) }
         let .Some(kind) = mvt.geometry_kind(o.feature.kind) else {
             o.unknown += 1
             continue
         }
-        let shape: Shape = Shape.read(kind, o.feature.steps, old.tile, old.stored.extent)?
-        o.cut(mut shape)
-        if shape.is_empty() {
+        o.scratch.shape.read_into(kind, o.feature.steps, old.tile, stored.extent)?
+        o.cut()
+        if o.scratch.shape.is_empty() {
             o.layers[place].use_id(o.feature.id)
             continue
         }
         let order: i64 = 0
-        if !o.settings.thins_groups || o.take_marks(old, mut order) {
-            for d in waiting { o.put(place, d, data, old) }
+        if !o.settings.thins_groups || o.take_marks(old, stored, mut order) {
+            for d in waiting { o.put(place, d, data, stored) }
             waiting.clear()
         }
         let drawn: Vec<Vec<geo.TilePoint>> = []
-        if o.passes(old, data, kind, place)? { drawn = o.draw(mut shape, mut old, place)? }
+        if o.passes(old, stored, data, kind, place)? { drawn = o.draw(mut old, stored, place)? }
         if drawn.len() == 0 {
             o.layers[place].use_id(o.feature.id)
             continue
         }
         if waiting.len() == 0 {
-            let attributes: Merged = Merged.start(o.feature.tags.view_of(), data, old, o.settings.numeric is .Some(_))
+            let attributes: Merged = Merged.start(o.feature.tags.view_of(), data, old, stored, o.settings.numeric is .Some(_))
             waiting.push(Drawn { id: o.feature.id, kind, parts: drawn, attributes, order })
         } else {
-            waiting[0].attributes.add(o.feature.tags.view_of(), data, old)
+            waiting[0].attributes.add(o.feature.tags.view_of(), data, old, stored)
         }
         if o.settings.first_only { break }
     }
-    for d in waiting { o.put(place, d, data, old) }
+    for d in waiting { o.put(place, d, data, stored) }
 }
 
-/// Cuts a shape to the areas and then to the new tile, and measures it from the corner of that.
-priv fn Overzoom.cut(o: Overzoom, mut shape: Shape) {
+/// Cuts the current shape to the areas and then to the new tile, and measures it from the corner of that.
+priv fn Overzoom.cut(mut o: Overzoom) {
     let tile: geo.Box = geo.Box.from_tile(o.settings.tile)
     // Bins that stick out of the tile count what is in all of them.
     if o.settings.bins is .Some(_) {
-        shape.move_to(tile.min)
+        o.scratch.shape.move_to(tile.min)
         return
     }
-    for area in o.settings.areas { shape.cut_to(area) }
-    shape.move_to(tile.min)
+    for area in o.settings.areas { o.scratch.shape.cut_to(area, mut o.scratch.cut) }
+    o.scratch.shape.move_to(tile.min)
     let side: i64 = tile.max.x - tile.min.x
     let own = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: side, y: side } }
     let box: geo.Box = own.grown(o.settings.reach())
-    if shape.is_near(box) { shape.cut(box) } else { shape = Shape { kind: shape.kind, nodes: [], rings: [] } }
+    if o.scratch.shape.is_near(box) {
+        o.scratch.shape.cut(box, mut o.scratch.cut)
+    } else {
+        o.scratch.shape.nodes.clear()
+        o.scratch.shape.rings.clear()
+    }
 }
 
 /// Takes the attributes with marks off the latest feature. Returns whether it is the first of its group.
-priv fn Overzoom.take_marks(mut o: Overzoom, old: Old, mut order: i64) -> bool {
+priv fn Overzoom.take_marks(mut o: Overzoom, old: Old, stored: mvt.StoredLayer, mut order: i64) -> bool {
     let first: bool = false
     let tags: Vec<u32> = []
     for t in 0..o.feature.tags.len() / 2 {
         let key: u32 = o.feature.tags[2 * t]
         let value: u32 = o.feature.tags[2 * t + 1]
-        match (old.marks[key.to_u64()], old.stored.values[value.to_u64()]) {
+        match (old.marks[key.to_u64()], stored.values[value.to_u64()]) {
             (.First, .Bool(true)) => first = true,
             (.Sequence, .Int(n)) => order = n,
             (.Sequence, .Uint(n)) => order = std.num.min(n, std.i64.MAX.to_u64()).to_i64(),
@@ -131,42 +177,42 @@ priv fn Overzoom.take_marks(mut o: Overzoom, old: Old, mut order: i64) -> bool {
 }
 
 /// Whether the filter lets the latest feature through.
-priv fn Overzoom.passes(o: Overzoom, old: Old, data: [u8], kind: mvt.GeometryType, place: u64) -> bool fails { mvt.Damaged } {
+priv fn Overzoom.passes(o: Overzoom, old: Old, stored: mvt.StoredLayer, data: [u8], kind: mvt.GeometryType, place: u64) -> bool fails { mvt.Damaged } {
     let .Some(f) = o.settings.filter else { return true }
     // As in Tippecanoe, it cannot hide attributes here.
     let hidden: Vec<u64> = []
-    f.keeps_stored(data, old.stored, o.feature, old.asked.view_of(), o.layers[place].layer.name, kind, o.settings.tile.z, mut hidden)?
+    f.keeps_stored(data, stored, o.feature, old.asked.view_of(), o.layers[place].layer.name, kind, o.settings.tile.z, mut hidden)?
 }
 
-/// Simplifies a shape and rounds it to the units of the new tile. Nothing is left if it is too small.
-priv fn Overzoom.draw(o: Overzoom, mut shape: Shape, mut old: Old, place: u64) -> Vec<Vec<geo.TilePoint>> fails { TooFar } {
+/// Simplifies the current shape and rounds it to the units of the new tile. Nothing is left if it is too small.
+priv fn Overzoom.draw(mut o: Overzoom, mut old: Old, stored: mvt.StoredLayer, place: u64) -> Vec<Vec<geo.TilePoint>> fails { TooFar } {
     let side: geo.Box = geo.Box.from_tile(o.settings.tile)
     let unit: f64 = (side.max.x - side.min.x).to_f64() / (1u64 << old.detail).to_f64()
     let simplifies: bool = o.settings.simplification > 0.0
-    if shape.kind == .Polygon && o.settings.tiny_size > 0.0 {
-        let reduced = repair.reduce_tiny(shape.rings.view_of(), unit * o.settings.tiny_size, mut old.tiny_area)
-        shape.rings = reduced.rings
+    if o.scratch.shape.kind == .Polygon && o.settings.tiny_size > 0.0 {
+        let reduced = repair.reduce_tiny(o.scratch.shape.rings.view_of(), unit * o.settings.tiny_size, mut old.tiny_area)
+        o.scratch.shape.rings = reduced.rings
         simplifies = simplifies && reduced.still
     }
-    if simplifies { shape.simplify(unit * o.settings.simplification) }
+    if simplifies { o.scratch.shape.simplify(unit * o.settings.simplification) }
     // What was drawn in the same tile at least as coarsely is fine as it is.
-    let exact: bool = old.tile == o.settings.tile && o.layers[place].layer.extent >= old.stored.extent
-    shape.round(unit, exact)?
+    let exact: bool = old.tile == o.settings.tile && o.layers[place].layer.extent >= stored.extent
+    o.scratch.shape.round(unit, exact, mut o.scratch.moving, mut o.scratch.lines)?
 }
 
 /// Adds a feature to the new tile, unless its id is taken.
-priv fn Overzoom.put(mut o: Overzoom, place: u64, d: Drawn, data: [u8], old: Old) {
+priv fn Overzoom.put(mut o: Overzoom, place: u64, d: Drawn, data: [u8], stored: mvt.StoredLayer) {
     if o.settings.unique_ids {
         if d.id is .Some(id) { if o.layers[place].used.contains(id) { return } }
         o.layers[place].use_id(d.id)
     }
-    o.layers[place].add(d, data, old.stored, o.settings.numeric, [])
+    o.layers[place].add(d, data, stored, o.settings.numeric, [])
 }
 
 /// The new tile, or nothing if there is nothing in it.
 pub fn Overzoom.finish(mut o: Overzoom) -> Option<std.bytes.Bytes> fails { mvt.Damaged, TooFar } {
     let out = std.bytes.Bytes.new()
-    for i in 0..o.layers.len() {
+    for i in 0..o.active {
         if o.layers[i].layer.len() == 0 { continue }
         if o.settings.restores_order { o.layers[i].restore_order() }
         mvt.push_layer(mut out, o.layers[i].layer, o.layers[i].names)

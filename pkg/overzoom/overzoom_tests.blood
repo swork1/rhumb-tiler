@@ -99,3 +99,79 @@ test "overzoom simplifies wide lines with a large buffer without overflowing" {
     assert features[0].0 == 1 && features[0].1 == [(-16000, 0), (16000, 0)]
     assert features[1].0 == 2 && features[1].1 == [(-16000, 0), (0, 100), (16000, 0)]
 }
+
+/// Runs four separate `first_only` `Overzoom` passes to find non-empty children, for parity testing.
+fn first_only_children(parent: geo.TileId, data: [u8], children: [geo.TileId], buffer: u32) -> Vec<geo.TileId> fails { mvt.Damaged, TooFar } {
+    let found: Vec<geo.TileId> = []
+    for child in children {
+        let settings = Settings.usual(child)
+        settings.detail = .None
+        settings.buffer = buffer
+        settings.first_only = true
+        let o = Overzoom.new(move settings)
+        o.add(parent, data)?
+        if o.finish()? is .Some(_) { found.push(child) }
+    }
+    found
+}
+
+/// Classifies the outcome of probing children: `"damaged"`, `"toofar"`, or the list of child indices.
+fn probe_outcome(parent: geo.TileId, data: [u8], children: [geo.TileId], buffer: u32, single_pass: bool, mut reused: Overzoom) -> str {
+    try {
+        let found: Vec<geo.TileId> = if single_pass {
+            reused.non_empty_children(parent, data, children, buffer)?
+        } else {
+            first_only_children(parent, data, children, buffer)?
+        }
+        let out: str = ""
+        for t in found { out = "$out${t.z}/${t.x}/${t.y}," }
+        out
+    } catch {
+        mvt.Damaged {} => "damaged"
+        TooFar {} => "toofar"
+    }
+}
+
+test "single-pass child probe matches four first_only Overzoom calls" {
+    let parent = geo.TileId { z: 2, x: 1, y: 1 }
+    let children: Vec<geo.TileId> = [geo.TileId { z: 3, x: 2 + i % 2, y: 2 + i / 2 } for i in 0u32..4]
+    let cases: Vec<Vec<u8>> = [
+        [],
+        tile_of([dot(1, 500, [("k", .Bool(true))])]),
+        // Point just inside left half; buffer 5 reaches right half too.
+        tile_of([dot(1, 2040, [])]),
+        // Line crossing diagonally across three quadrants.
+        tile_of([Made { id: 1, kind: .LineString, parts: [[(500, 500), (2048, 2048), (3500, 500)]], tags: [] }]),
+        // Polygon covering all four quadrants, and a tiny polygon in one corner.
+        tile_of([Made { id: 1, kind: .Polygon, parts: [[(100, 100), (3900, 100), (3900, 3900), (100, 3900), (100, 100)]], tags: [] }]),
+        tile_of([Made { id: 1, kind: .Polygon, parts: [[(100, 100), (100, 100), (100, 100)]], tags: [] }]),
+        // Mixed points, lines, and polygons in different quadrants.
+        tile_of([
+            dot(1, 3000, [("a", .String("x"))]),
+            Made { id: 2, kind: .LineString, parts: [[(200, 3000), (1500, 3500)]], tags: [] },
+            Made { id: 3, kind: .Polygon, parts: [[(2500, 2500), (3500, 2500), (3500, 3500), (2500, 3500), (2500, 2500)]], tags: [] },
+        ]),
+    ]
+    let reused = Overzoom.new(Settings.usual(parent))
+    for buffer in [0u32, 5, 64] {
+        for data in cases {
+            let want: str = probe_outcome(parent, data, children, buffer, false, mut reused)
+            let got: str = probe_outcome(parent, data, children, buffer, true, mut reused)
+            assert got == want
+        }
+    }
+    // Damaged tiles and TooFar coordinates must also match.
+    let base: Vec<u8> = tile_of([
+        dot(1, 500, [("k", .Bool(true))]),
+        Made { id: 2, kind: .Polygon, parts: [[(0, 0), (2147483647, 0), (5, 5)]], tags: [] },
+    ])
+    for at in 0..base.len() {
+        for bad in [0u8, 127, 255] {
+            let damaged: Vec<u8> = base.clone()
+            damaged[at] = bad
+            let want: str = probe_outcome(parent, damaged, children, 5, false, mut reused)
+            let got: str = probe_outcome(parent, damaged, children, 5, true, mut reused)
+            assert got == want
+        }
+    }
+}

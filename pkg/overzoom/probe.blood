@@ -1,0 +1,78 @@
+/// Probing which child tiles of a tile have at least one surviving feature in a single pass.
+namespace overzoom
+
+/// Precomputed bounds for one child tile being probed.
+priv struct ProbeTarget {
+    tile: geo.TileId,
+    corner: geo.WorldPoint,
+    side: i64,
+    world: geo.Box,
+    local: geo.Box,
+    found: bool,
+}
+
+/// Returns the tiles in `children` that would have at least one feature when overzoomed from `parent` with `buffer`.
+/// Parses `data` once without storing encoded values and exits early as soon as every child is found.
+pub fn Overzoom.non_empty_children(mut o: Overzoom, parent: geo.TileId, data: [u8], children: [geo.TileId], buffer: u32) -> Vec<geo.TileId> fails { mvt.Damaged, TooFar } {
+    if children.len() == 0 { return [] }
+    let targets: Vec<ProbeTarget> = [target_for(child, buffer) for child in children]
+    let stored: Vec<mvt.StoredLayer> = std.mem.take(mut o.stored)
+    mvt.read_layers_into(data, false, mut stored)?
+    let remaining: u64 = targets.len()
+    for i in 0..stored.len() {
+        if remaining == 0 { break }
+        if stored[i].extent == 0 {
+            o.stored = move stored
+            fail mvt.Damaged {}
+        }
+        o.probe_layer(parent, stored[i], data, mut targets, mut remaining)?
+    }
+    o.stored = move stored
+    [t.tile for t in targets if t.found]
+}
+
+priv fn target_for(child: geo.TileId, buffer: u32) -> ProbeTarget {
+    let box: geo.Box = geo.Box.from_tile(child)
+    let side: i64 = box.max.x - box.min.x
+    let reach: i64 = (geo.TILE_SPAN >> child.z.to_i64()) * buffer.to_i64() / 256
+    let own = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: side, y: side } }
+    ProbeTarget { tile: child, corner: box.min, side, world: box.grown(reach), local: own.grown(reach), found: false }
+}
+
+priv fn Overzoom.probe_layer(mut o: Overzoom, parent: geo.TileId, stored: mvt.StoredLayer, data: [u8], mut targets: Vec<ProbeTarget>, mut remaining: u64) fails { mvt.Damaged, TooFar } {
+    let detail: u8 = nearest_detail(stored.extent)
+    let extent: u32 = (1u64 << detail).to_u32()
+    for message in stored.features {
+        if remaining == 0 { return }
+        o.feature.read(data, message)?
+        for i in 0..o.feature.tags.len() {
+            if o.feature.tags[i].to_u64() >= (if i % 2 == 0 { stored.keys.len() } else { stored.values.len() }) { fail mvt.Damaged {} }
+        }
+        let .Some(kind) = mvt.geometry_kind(o.feature.kind) else { continue }
+        o.scratch.shape.read_into(kind, o.feature.steps, parent, stored.extent)?
+        let .Some((_, bounds)) = o.scratch.shape.measure() else { continue }
+        for q in 0..targets.len() {
+            if targets[q].found { continue }
+            if !boxes_touch(bounds, targets[q].world) { continue }
+            let unit: f64 = targets[q].side.to_f64() / (1u64 << detail).to_f64()
+            let exact: bool = parent == targets[q].tile && extent >= stored.extent
+            if o.probe_target(targets[q], unit, exact)? {
+                targets[q].found = true
+                remaining -= 1
+                if remaining == 0 { return }
+            }
+        }
+    }
+}
+
+priv fn Overzoom.probe_target(mut o: Overzoom, target: ProbeTarget, unit: f64, exact: bool) -> bool fails { TooFar } {
+    o.scratch.probe.copy_from(o.scratch.shape)
+    o.scratch.probe.move_to(target.corner)
+    o.scratch.probe.cut(target.local, mut o.scratch.cut)
+    if o.scratch.probe.is_empty() { return false }
+    o.scratch.probe.has_drawn(unit, exact, mut o.scratch.moving, mut o.scratch.lines)?
+}
+
+priv fn boxes_touch(a: geo.Box, b: geo.Box) -> bool {
+    a.max.x >= b.min.x && a.max.y >= b.min.y && a.min.x <= b.max.x && a.min.y <= b.max.y
+}

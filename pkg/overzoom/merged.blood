@@ -30,13 +30,13 @@ struct Way {
 const TRUTH: f64 = 1.0
 
 /// Starts with a feature of its own.
-fn Merged.start(tags: [u32], data: [u8], old: Old, all_numbers: bool) -> Merged {
+fn Merged.start(tags: [u32], data: [u8], old: Old, stored: mvt.StoredLayer, all_numbers: bool) -> Merged {
     let m = Merged { plain: [], totals: [], numeric: [], places: std.Map.new() }
     for t in 0..tags.len() / 2 {
         let key: u64 = tags[2 * t].to_u64()
         let value: u64 = tags[2 * t + 1].to_u64()
         let .Some(number) = old.numbers[key] else { continue }
-        let at: mvt.Span = old.stored.encoded[value]
+        let at: mvt.Span = stored.encoded[value]
         let numeric: bool = old.methods[key] is .None && all_numbers && combine.is_numeric(data, at)
         if numeric || old.methods[key] is .Some(_) {
             m.push(combine.Total.of(number, at, TRUTH), numeric)
@@ -54,11 +54,11 @@ priv fn Merged.push(mut m: Merged, move total: combine.Total, numeric: bool) {
 }
 
 /// Adds what another feature has.
-fn Merged.add(mut m: Merged, tags: [u32], data: [u8], old: Old) {
+fn Merged.add(mut m: Merged, tags: [u32], data: [u8], old: Old, stored: mvt.StoredLayer) {
     for t in 0..tags.len() / 2 {
         let key: u64 = tags[2 * t].to_u64()
         let .Some(number) = old.numbers[key] else { continue }
-        let at: mvt.Span = old.stored.encoded[tags[2 * t + 1].to_u64()]
+        let at: mvt.Span = stored.encoded[tags[2 * t + 1].to_u64()]
         if old.methods[key] is .Some(method) {
             if m.places.get_cloned(number) is .Some(place) {
                 m.totals[place].add(at, method, data)

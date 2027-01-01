@@ -22,29 +22,54 @@ const FARTHEST: i64 = (1 << 31) - 1
 /// The farthest place from the world that can still be worked with, in world units.
 const FARTHEST_WORLD: i64 = 1 << 48
 
-/// The shape that `steps` draw in `tile`, in world units. The tile is `extent` units across.
-fn Shape.read(kind: mvt.GeometryType, steps: [mvt.Step], tile: geo.TileId, extent: u32) -> Shape fails { mvt.Damaged } {
-    let shape = Shape { kind, nodes: [], rings: [] }
+/// Reusable geometry scratch buffers kept across features and tiles.
+struct ShapeScratch {
+    shape: Shape,
+    probe: Shape,
+    cut: Vec<Node>,
+    moving: Vec<Node>,
+    lines: Vec<Node>,
+}
+
+fn ShapeScratch.new() -> ShapeScratch {
+    ShapeScratch { shape: Shape.empty(), probe: Shape.empty(), cut: [], moving: [], lines: [] }
+}
+
+fn Shape.empty() -> Shape { Shape { kind: .Point, nodes: [], rings: [] } }
+
+/// Reads the shape that `steps` draw in `tile`, in world units, reusing `s`'s buffers.
+fn Shape.read_into(mut s: Shape, kind: mvt.GeometryType, steps: [mvt.Step], tile: geo.TileId, extent: u32) fails { mvt.Damaged } {
+    s.kind = kind
+    s.nodes.clear()
+    s.rings.clear()
     let box: geo.Box = geo.Box.from_tile(tile)
     let side: i64 = box.max.x - box.min.x
     let open: bool = false
-    for s in steps {
-        if s.action == .Close {
+    for step in steps {
+        if step.action == .Close {
             open = false
             continue
         }
-        if s.x > FARTHEST || s.x < -FARTHEST || s.y > FARTHEST || s.y < -FARTHEST { fail mvt.Damaged {} }
-        let at = geo.WorldPoint { x: s.x * side / extent.to_i64() + box.min.x, y: s.y * side / extent.to_i64() + box.min.y }
+        if step.x > FARTHEST || step.x < -FARTHEST || step.y > FARTHEST || step.y < -FARTHEST { fail mvt.Damaged {} }
+        let at = geo.WorldPoint { x: step.x * side / extent.to_i64() + box.min.x, y: step.y * side / extent.to_i64() + box.min.y }
         if at.x > FARTHEST_WORLD || at.x < -FARTHEST_WORLD || at.y > FARTHEST_WORLD || at.y < -FARTHEST_WORLD { fail mvt.Damaged {} }
         if kind == .Polygon {
-            if !open || s.action == .Move { shape.rings.push(repair.Ring { points: [], outer: true }) }
-            shape.rings[shape.rings.len() - 1].points.push(at)
+            if !open || step.action == .Move { s.rings.push(repair.Ring { points: [], outer: true }) }
+            s.rings[s.rings.len() - 1].points.push(at)
         } else {
-            shape.nodes.push(Node { at, starts: !open || s.action == .Move })
+            s.nodes.push(Node { at, starts: !open || step.action == .Move })
         }
         open = true
     }
-    shape
+}
+
+/// Copies `src` into `dst`, reusing `dst.nodes` capacity.
+fn Shape.copy_from(mut dst: Shape, src: Shape) {
+    dst.kind = src.kind
+    dst.nodes.clear()
+    for n in src.nodes { dst.nodes.push(n) }
+    dst.rings.clear()
+    for r in src.rings { dst.rings.push(repair.Ring { points: r.points.clone(), outer: r.outer }) }
 }
 
 fn Shape.is_empty(s: Shape) -> bool { s.nodes.len() == 0 && s.rings.len() == 0 }
@@ -97,10 +122,13 @@ fn Shape.is_around(s: Shape, at: geo.WorldPoint) -> bool {
 }
 
 /// Leaves only what is inside `box`.
-fn Shape.cut(mut s: Shape, box: geo.Box) {
+fn Shape.cut(mut s: Shape, box: geo.Box, mut buf: Vec<Node>) {
     match s.kind {
         .Point => s.nodes.retain { n => box.reaches(n.at) },
-        .LineString => s.nodes = cut_lines(s.nodes, box),
+        .LineString => {
+            cut_lines(s.nodes, box, mut buf)
+            std.mem.swap(mut s.nodes, mut buf)
+        }
         .Polygon => {
             let rings: Vec<repair.Ring> = []
             for r in s.rings {
@@ -114,8 +142,8 @@ fn Shape.cut(mut s: Shape, box: geo.Box) {
 
 /// A segment that is cut becomes a line of its own. As in Tippecanoe, places outside stay as the starts of lines
 /// that go nowhere, until `tidy`.
-priv fn cut_lines(nodes: [Node], box: geo.Box) -> Vec<Node> {
-    let out: Vec<Node> = Vec.with_capacity(nodes.len())
+priv fn cut_lines(nodes: [Node], box: geo.Box, mut out: Vec<Node>) {
+    out.clear()
     for i in 0..nodes.len() {
         let n: Node = nodes[i]
         if n.starts {
@@ -133,16 +161,15 @@ priv fn cut_lines(nodes: [Node], box: geo.Box) -> Vec<Node> {
         }
         out.push(Node { at: n.at, starts: true })
     }
-    out
 }
 
 /// Takes out places on a line that repeat the one before and lines that go nowhere, and joins lines that go on
 /// where the last one ends.
-fn Shape.tidy(mut s: Shape) {
+fn Shape.tidy(mut s: Shape, mut moving: Vec<Node>, mut lines: Vec<Node>) {
     if s.kind != .LineString { return }
-    let moving: Vec<Node> = []
+    moving.clear()
     for n in s.nodes { if n.starts || moving[moving.len() - 1].at != n.at { moving.push(n) } }
-    let lines: Vec<Node> = []
+    lines.clear()
     for i in 0..moving.len() {
         if moving[i].starts && (i + 1 == moving.len() || moving[i + 1].starts) { continue }
         lines.push(moving[i])

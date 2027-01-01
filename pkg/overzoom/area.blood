@@ -56,8 +56,8 @@ fn Area.in_units(a: Area, corner: geo.WorldPoint, unit: f64) -> Area fails { Too
 }
 
 /// Leaves only what is inside `area`.
-fn Shape.cut_to(mut s: Shape, area: Area) {
-    s.cut(area.box)
+fn Shape.cut_to(mut s: Shape, area: Area, mut buf: Vec<Node>) {
+    s.cut(area.box, mut buf)
     let .Some(cutter) = area.cutter else { return }
     if s.is_empty() { return }
     match s.kind {
