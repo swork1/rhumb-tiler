@@ -14,7 +14,6 @@ pub struct Crew {
 struct Worker {
     joined: Joined = Joined {},
     packer: mvt.Packer = mvt.Packer.new(),
-    scratch: JoinScratch = JoinScratch {},
     todo: Vec<Stack> = [],
     /// What came of them, up to the first one that has something wrong with it. Those without features are left out.
     done: Vec<(geo.TileId, Vec<u8>)> = [],
@@ -95,7 +94,7 @@ fn Crew.share_out(mut c: Crew, move stacks: Vec<Stack>) {
 
 fn Worker.work(mut w: Worker, joiner: Joiner, answers: Answers, compress: bool) {
     for stack in mut w.todo {
-        let made: Option<Made> = joiner.join(stack, answers, mut w.joined, mut w.scratch) catch {
+        let made: Option<Made> = joiner.join(stack, answers, mut w.joined) catch {
             stop => {
                 w.stopped = .Some(stop)
                 return
@@ -103,12 +102,12 @@ fn Worker.work(mut w: Worker, joiner: Joiner, answers: Answers, compress: bool) 
         }
         let .Some(tile) = made else { continue }
         let data: Vec<u8> = if !compress {
-            w.scratch.out.view_of().to_vec()
+            tile.bytes.into_vec()
         } else if tile.unchanged {
             // Packing it again would only take time.
             std.mem.take(mut stack.tiles[0])
         } else {
-            w.packer.pack(w.scratch.out.view_of())
+            w.packer.pack(tile.bytes.view_of())
         }
         w.done.push((stack.at, data))
     }
