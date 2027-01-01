@@ -63,8 +63,9 @@ test "batched coalesced assembly matches single-tile reads across batches and ga
         let w = Writer.create("/b.pmtiles", true)?
         defer Writer.close(move w)
         // Out-of-order zoom 4 tiles with duplicates, a > 4 KiB deduplicated gap in the spool,
-        // and a single tile larger than the test batch cap (16 KiB).
+        // a direct-read tile (>= 8 KiB, < 16 KiB), and a tile larger than the test batch cap (16 KiB).
         let big_dup: Vec<u8> = pattern_bytes(99, 6_000)
+        let direct_tile: Vec<u8> = pattern_bytes(88, 10_000)
         let oversized: Vec<u8> = pattern_bytes(77, 20_000)
         w.add_tile(geo.TileId { z: 4, x: 15, y: 15 }, big_dup.view_of())?
         for i in 0..40u64 {
@@ -74,6 +75,8 @@ test "batched coalesced assembly matches single-tile reads across batches and ga
             if i == 10 {
                 // Duplicate of big_dup: creates a 6 KiB (> 4 KiB) skipped gap in the spool.
                 w.add_tile(geo.TileId { z: 4, x, y }, big_dup.view_of())?
+            } else if i == 15 {
+                w.add_tile(geo.TileId { z: 4, x, y }, direct_tile.view_of())?
             } else if i == 20 {
                 w.add_tile(geo.TileId { z: 4, x, y }, oversized.view_of())?
             } else {
