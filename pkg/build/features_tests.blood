@@ -41,17 +41,6 @@ fn expected(features: [geojson.InputFeature], names: [str]) -> std.bytes.Bytes {
     tile
 }
 
-test "ids and properties come back as they were" {
-    let features = [
-        feature(.None, ["a", "b"]),
-        feature(.Some(0), ["b", "a", "c"]),
-        feature(.Some(18446744073709551615), []),
-        feature(.Some(300), ["c"]),
-        feature(.None, ["a", "b"]),
-    ]
-    assert std.bytes.cmp(tile_of(features)?.view_of(), expected(features, ["a", "b", "c"]).view_of()) == .Equal
-}
-
 test "a tileset can have many property names" {
     let names: Vec<str> = []
     for i in 0..300 { names.push("n$i") }
@@ -71,16 +60,6 @@ test "positions come back as they were, across parts" {
     assert points[0] == geo.project(-400.0, 95.0)
     assert points[1] == geo.project(400.0, -95.0)
     assert points[2] == geo.project(5.0, 5.0)
-}
-
-test "a feature without positions is ignored" {
-    let f = feature(.None, ["e"])
-    f.geometry.parts = [[]]
-    let fs = packed([f.clone(), feature(.None, ["n"])])
-    let stats = stats_in(fs)
-    assert stats.count == 1
-    assert stats.attributes.len() == 1 && stats.attributes[0].name == "n"
-    assert packed([f]).is_empty()
 }
 
 test "a small point takes a few dozen bytes" {

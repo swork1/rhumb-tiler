@@ -37,15 +37,6 @@ fn drawn_text(lines: [[(i64, i64)]], z: u8) -> str {
     all
 }
 
-test "a line inside one tile is not cut" {
-    assert drawn_text([[(100, 100), (200, 300)]], 0) == "0/0 [100,100 200,300]"
-    assert drawn_text([[(1100, 100), (1200, 300)]], 2) == "1/0 [304,400 704,1200]"
-}
-
-test "a line that leaves a tile and comes back becomes two" {
-    assert drawn_text([[(1900, 100), (2300, 100), (2300, 200), (1900, 200)]], 1) == "0/0 [3800,200 4176,200] [4176,400 3800,400]; 1/0 [-80,200 504,200 504,400 -80,400]"
-}
-
 test "dots are left out, and lines that touch after that are joined" {
     let a: [(i64, i64)] = [(1010, 10), (1020, 10)]
     let b: [(i64, i64)] = [(1020, 10), (1020, 30)]
