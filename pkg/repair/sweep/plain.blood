@@ -7,20 +7,29 @@ const FEW: u64 = 200
 
 /// What a sweep would make of `ring`: its corners, from the last high point it comes to. `None` if that takes a
 /// sweep to find out.
-fn plain(ring: [At]) -> Option<Vec<At>> {
-    let corners: Vec<At> = corners_of(ring)
+fn plain(ring: [At]) -> Option<Vec<At>> { plain_scaled(ring, 1) }
+
+/// The same, scaling `ring` by `scale` inside `corners_of_scaled` so hot-pixel bounds match a scaled sweep.
+fn plain_scaled(ring: [At], scale: i64) -> Option<Vec<At>> {
+    let corners: Vec<At> = corners_of_scaled(ring, scale)
+    if plain_corners(mut corners) { .Some(move corners) } else { .None }
+}
+
+/// Checks whether already-extracted scaled `corners` need no sweep; if so, rotates them in place
+/// to start at the last high point and returns `true`. Leaves `corners` unchanged when returning `false`.
+fn plain_corners(mut corners: Vec<At>) -> bool {
     let n: u64 = corners.len()
-    if n == 0 || n > FEW || !goes_around_outside(corners.view_of()) { return .None }
+    if n == 0 || n > FEW || !goes_around_outside(corners.view_of()) { return false }
     let edges: Vec<Edge> = edges_of(corners.view_of())
     for i in 0..n {
         for j in i + 1..n {
             let shared: Option<At> = if j == i + 1 { .Some(corners[j]) } else if i == 0 && j == n - 1 { .Some(corners[0]) } else { .None }
-            if !stay_apart(edges[i], edges[j], shared) { return .None }
+            if !stay_apart(edges[i], edges[j], shared) { return false }
         }
     }
     let start: u64 = last_high_point(corners.view_of())
     if start > 0 { std.slice.rotate(mut corners.slice_mut(0, n), 0, start, n) }
-    .Some(move corners)
+    true
 }
 
 fn edges_of(corners: [At]) -> Vec<Edge> {

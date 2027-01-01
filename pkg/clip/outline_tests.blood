@@ -1,0 +1,76 @@
+namespace clip
+
+priv fn closed_copy(points: [geo.WorldPoint]) -> Vec<geo.WorldPoint> {
+    let closed: Vec<geo.WorldPoint> = Vec.with_capacity(points.len() + 1)
+    for p in points { closed.push(p) }
+    if points.len() > 0 { closed.push(points[0]) }
+    closed
+}
+
+priv fn assert_closed_matches_ring(points: [geo.WorldPoint], box: geo.Box, share: geo.Share) {
+    let want = Outline.new(share)
+    let got = Outline.new(share)
+    let closed: Vec<geo.WorldPoint> = closed_copy(points)
+    ring_outline(closed.view_of(), box, mut want)
+    closed_ring_outline(points, box, mut got)
+    assert got.points == want.points
+    assert got.kept == want.kept
+}
+
+test "closed_ring_outline matches ring_outline on interior, crossing, and repeated-point rings" {
+    let box = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: 100, y: 100 } }
+    // Interior ring.
+    let inside: [geo.WorldPoint] = [
+        geo.WorldPoint { x: 10, y: 10 },
+        geo.WorldPoint { x: 80, y: 10 },
+        geo.WorldPoint { x: 80, y: 80 },
+        geo.WorldPoint { x: 10, y: 80 },
+    ]
+    assert_closed_matches_ring(inside, box, .Part)
+    assert_closed_matches_ring(inside, box, .Whole)
+
+    // Ring whose edges (including closing edge) cross the tile boundary.
+    let crossing: [geo.WorldPoint] = [
+        geo.WorldPoint { x: -20, y: 50 },
+        geo.WorldPoint { x: 50, y: -20 },
+        geo.WorldPoint { x: 120, y: 50 },
+        geo.WorldPoint { x: 50, y: 120 },
+    ]
+    assert_closed_matches_ring(crossing, box, .Part)
+    assert_closed_matches_ring(crossing, box, .Whole)
+
+    // Ring with repeated points and a closing edge that re-enters the box.
+    let repeated: [geo.WorldPoint] = [
+        geo.WorldPoint { x: 20, y: 20 },
+        geo.WorldPoint { x: 20, y: 20 },
+        geo.WorldPoint { x: 150, y: 20 },
+        geo.WorldPoint { x: 150, y: 20 },
+        geo.WorldPoint { x: 150, y: 140 },
+        geo.WorldPoint { x: -30, y: 80 },
+    ]
+    assert_closed_matches_ring(repeated, box, .Part)
+
+    // Single-point ring.
+    assert_closed_matches_ring([geo.WorldPoint { x: 40, y: 40 }], box, .Part)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn trace_closed_warm(points: [geo.WorldPoint], box: geo.Box, mut out: Outline) {
+    closed_ring_outline(points, box, mut out)
+}
+
+test "Outline.trace and closed_ring_outline reserve capacity and reuse buffers without reallocating" {
+    let box = geo.Box { min: geo.WorldPoint { x: 0, y: 0 }, max: geo.WorldPoint { x: 1000, y: 1000 } }
+    let ring: Vec<geo.WorldPoint> = Vec.from_fn(20) { i => geo.WorldPoint { x: (i * 10 + 10).to_i64(), y: (i * 5 + 10).to_i64() } }
+    let out = Outline.new(.Part)
+    closed_ring_outline(ring.view_of(), box, mut out)
+    assert out.points.len() == 21
+    assert out.points.cap() >= 21 && out.kept.cap() >= 21
+    trace_closed_warm(ring.view_of(), box, mut out)
+    assert out.points.len() == 21
+
+    let line_out = Outline.new(.Whole)
+    ring_outline(ring.view_of(), box, mut line_out)
+    assert line_out.points.len() == 20
+    assert line_out.points.cap() >= 20 && line_out.kept.cap() >= 20
+}
