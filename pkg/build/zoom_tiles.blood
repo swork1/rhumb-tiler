@@ -53,8 +53,9 @@ pub fn place_features_for(mut features: Features, range: ZoomRange, z: u8, limit
         cut_features(features, z, grids)
     } else {
         let prev_did_reduce: bool = prev_reduced is .Some(prev) && prev.was_reduced()
+        let force_looks: bool = prev_did_reduce && limits.has_any() && (features.shrink_at(z) != .Coarser || features.style.raises_gamma)
         let raw_limit: u64 = if may_exceed_limits(limits, features, z, prev_reduced) { RAW_ALONE_LIMIT } else { 0 }
-        place_on_with_looks(mut features, range, z, grids, raw_limit, prev_did_reduce)
+        place_on_with_looks(mut features, range, z, grids, raw_limit, force_looks)
     }
 }
 
