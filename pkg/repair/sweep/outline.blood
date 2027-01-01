@@ -84,20 +84,28 @@ struct Outline {
 fn Outline.new() -> Outline { Outline { cuts: false, edges: [], climbs: [], lows: [] } }
 
 /// Adds the climbs of one ring, given without its closing point.
-fn Outline.add(mut o: Outline, ring: [At]) {
-    let corners: Vec<At> = corners_of(ring)
+fn Outline.add(mut o: Outline, ring: [At]) { o.add_scaled(ring, 1) }
+
+/// Adds the climbs of one ring, scaling each point by `scale` on read.
+fn Outline.add_scaled(mut o: Outline, ring: [At], scale: i64) {
+    let corners: Vec<At> = corners_of_scaled(ring, scale)
+    o.add_corners(corners.view_of())
+}
+
+/// Adds the climbs of one ring from its already-extracted corners.
+fn Outline.add_corners(mut o: Outline, corners: [At]) {
     let n: u64 = corners.len()
     if n == 0 { return }
-    let start: u64 = after_high_point(corners.view_of())
+    let start: u64 = after_high_point(corners)
     let first_down: u64 = NONE
     let last_up: u64 = NONE
     let done: u64 = 0
     while done < n {
         let top: u64 = start + done
-        while way(corners.view_of(), start + done) != .Up { done += 1 }
+        while way(corners, start + done) != .Up { done += 1 }
         let low: u64 = start + done
-        while done < n && way(corners.view_of(), start + done) != .Down { done += 1 }
-        let (down, up) = o.add_low(corners.view_of(), top, low, start + done)
+        while done < n && way(corners, start + done) != .Down { done += 1 }
+        let (down, up) = o.add_low(corners, top, low, start + done)
         if last_up == NONE { first_down = down } else { o.pair(last_up, down) }
         last_up = up
     }
@@ -179,14 +187,17 @@ fn after_high_point(corners: [At]) -> u64 {
 
 /// The points of a ring where it really turns: none in line with its neighbours, and no spikes. Empty if
 /// that leaves nothing of the ring.
-fn corners_of(ring: [At]) -> Vec<At> {
+fn corners_of(ring: [At]) -> Vec<At> { corners_of_scaled(ring, 1) }
+
+/// The same, scaling each point by `scale` on read so callers need not allocate a scaled copy.
+fn corners_of_scaled(ring: [At], scale: i64) -> Vec<At> {
     if ring.len() < 3 { return [] }
-    let out: Vec<At> = []
+    let out: Vec<At> = Vec.with_capacity(ring.len())
     let end: u64 = ring.len()
     let i: u64 = 1
-    let before: At = ring[end - 1]
-    let here: At = ring[0]
-    let after: At = ring[1]
+    let before: At = scale_at(ring[end - 1], scale)
+    let here: At = scale_at(ring[0], scale)
+    let after: At = scale_at(ring[1], scale)
     while true {
         if after != here && in_line(before, here, after) {
             // Without `here`, the corner before it may not be one either.
@@ -197,9 +208,9 @@ fn corners_of(ring: [At]) -> Vec<At> {
                 continue
             }
             // Nothing is left before it, so go back from the end of the ring.
-            while end > i && ring[end - 1] == here { end -= 1 }
+            while end > i && scale_at(ring[end - 1], scale) == here { end -= 1 }
             if end <= i { return [] }
-            before = ring[end - 1]
+            before = scale_at(ring[end - 1], scale)
             continue
         }
         if after != here {
@@ -210,10 +221,13 @@ fn corners_of(ring: [At]) -> Vec<At> {
         if i >= end { break }
         i += 1
         if i == end && out.len() == 0 { break }
-        after = if i == end { out[0] } else { ring[i] }
+        after = if i == end { out[0] } else { scale_at(ring[i], scale) }
     }
     without_false_start(move out)
 }
+
+@inline
+priv fn scale_at(p: At, scale: i64) -> At { At { x: p.x * scale, y: p.y * scale } }
 
 /// Leaves out the first corner as long as it is in line with its neighbours.
 priv fn without_false_start(move corners: Vec<At>) -> Vec<At> {

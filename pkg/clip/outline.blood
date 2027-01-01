@@ -31,6 +31,8 @@ pub fn line_outline(line: [geo.WorldPoint], tile: geo.TileId, mut out: Outline) 
 priv fn Outline.trace(mut out: Outline, line: [geo.WorldPoint], kept: Option<[bool]>, box: geo.Box) {
     out.points.clear()
     out.kept.clear()
+    out.points.reserve(line.len())
+    out.kept.reserve(line.len())
     out.add(line[0], if kept is .Some(k) { k[0] } else { false })
     for at in 1..line.len() {
         out.add_crossings(geo.Segment { from: line[at - 1], to: line[at] }, box)
@@ -57,3 +59,21 @@ priv fn Outline.add(mut o: Outline, at: geo.WorldPoint, stays: bool) {
 /// Replaces `out` with a closed polygon ring in tile-local world coordinates and its crossings. `box` is
 /// the tile without its buffer.
 pub fn ring_outline(points: [geo.WorldPoint], box: geo.Box, mut out: Outline) { out.trace(points, .None, box) }
+
+/// Replaces `out` with an open polygon ring `points` (closing from the last point back to `points[0]`)
+/// in tile-local world coordinates and its crossings. `box` is the tile without its buffer.
+pub fn closed_ring_outline(points: [geo.WorldPoint], box: geo.Box, mut out: Outline) {
+    out.points.clear()
+    out.kept.clear()
+    let n: u64 = points.len()
+    if n == 0 { return }
+    out.points.reserve(n + 1)
+    out.kept.reserve(n + 1)
+    out.add(points[0], false)
+    for at in 1..n {
+        out.add_crossings(geo.Segment { from: points[at - 1], to: points[at] }, box)
+        out.add(points[at], false)
+    }
+    out.add_crossings(geo.Segment { from: points[n - 1], to: points[0] }, box)
+    out.add(points[0], false)
+}

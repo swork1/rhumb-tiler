@@ -1,0 +1,91 @@
+namespace build
+
+priv fn test_part(tile: geo.TileId, rings: Vec<repair.Ring>, simplify: bool, merged: bool) -> Part {
+    Part { tile, rank: 0, layer: 0, rings: rings.clone(), simplify, waits: false, reduced: false, merged }
+}
+
+priv fn world_ring(coords: [(i64, i64)], outer: bool) -> repair.Ring {
+    repair.Ring { points: [geo.WorldPoint { x, y } for (x, y) in coords], outer }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn simplify_and_round_warm(p: Polygons, part: Part, edges: EdgeNodes, features: Features, mut scratch: PolygonScratch) -> u64 {
+    p.simplify_and_round(part, edges, features, mut scratch)
+}
+
+test "PolygonScratch reuses outline, simplifier, and rounded ring storage with zero heap allocations once warm" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 0)
+    let tile = geo.TileId { z: 0, x: 0, y: 0 }
+    let p = Polygons.new(0, Grids { detail: 12, drawn: 12, whole: false }, .Some(1.0), false)
+    let edges = EdgeNodes.new()
+    let unit: i64 = unit_at(0, 12).to_i64()
+    let part = test_part(
+        tile,
+        [world_ring([(10 * unit, 10 * unit), (50 * unit, 10 * unit), (90 * unit, 11 * unit), (90 * unit, 90 * unit), (10 * unit, 90 * unit)], true)],
+        true,
+        false,
+    )
+    let scratch = PolygonScratch.new(fs.grid.share, fs.method_at(p.z))
+    // Warm up scratch buffers.
+    let first: u64 = p.simplify_and_round(part, edges, fs, mut scratch)
+    assert first == 1
+    // Reusing warm scratch must allocate zero heap blocks.
+    let second: u64 = simplify_and_round_warm(p, part, edges, fs, mut scratch)
+    assert second == 1
+    assert scratch.rounded[0].len() >= 3
+}
+
+test "drawn_rings_with matches fresh scratch on standard, merged, left < 3, and stand_in polygons" {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 0)
+    let tile = geo.TileId { z: 0, x: 0, y: 0 }
+    let p = Polygons.new(0, Grids { detail: 12, drawn: 12, whole: false }, .Some(2.0), false)
+    let edges = EdgeNodes.new()
+    let unit: i64 = unit_at(0, 12).to_i64()
+
+    // Standard non-merged polygon.
+    let standard = test_part(
+        tile,
+        [world_ring([(10 * unit, 10 * unit), (40 * unit, 10 * unit), (80 * unit, 10 * unit), (80 * unit, 80 * unit), (10 * unit, 80 * unit)], true)],
+        true,
+        false,
+    )
+    // Merged overlapping polygons.
+    let merged = test_part(
+        tile,
+        [
+            world_ring([(0, 0), (40 * unit, 0), (40 * unit, 40 * unit), (0, 40 * unit)], true),
+            world_ring([(20 * unit, 20 * unit), (60 * unit, 20 * unit), (60 * unit, 60 * unit), (20 * unit, 60 * unit)], true),
+        ],
+        true,
+        true,
+    )
+    // Thin sliver that collapses during union and needs repair.stand_in.
+    let sliver = test_part(
+        tile,
+        [world_ring([(10 * unit, 10 * unit), (50 * unit, 10 * unit), (50 * unit, 10 * unit + unit / 4), (10 * unit, 10 * unit + unit / 4)], true)],
+        true,
+        false,
+    )
+    // Degenerate 2-point ring that triggers left < 3 fallback.
+    let few = test_part(
+        tile,
+        [world_ring([(20 * unit, 20 * unit), (20 * unit, 20 * unit)], true)],
+        true,
+        false,
+    )
+
+    let scratch = PolygonScratch.new(fs.grid.share, fs.method_at(p.z))
+    let parts: Vec<Part> = [standard, merged, sliver, few]
+    for part in parts {
+        let with_scratch: Option<Vec<Vec<geo.TilePoint>>> = p.drawn_rings_with(part, edges, fs, mut scratch)
+        let fresh: Option<Vec<Vec<geo.TilePoint>>> = p.drawn_rings(part, edges, fs)
+        assert with_scratch == fresh
+    }
+
+    // Verify stand_in actually produced a 4-point rectangle for the thin sliver.
+    let .Some(sliver_rings) = p.drawn_rings_with(parts[2], edges, fs, mut scratch) else {
+        assert false
+        return
+    }
+    assert sliver_rings.len() == 1 && sliver_rings[0].len() == 4
+}

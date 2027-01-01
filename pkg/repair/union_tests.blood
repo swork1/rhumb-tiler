@@ -106,3 +106,20 @@ test "cutting leaves what is in both" {
     // Its own holes and those of what it is cut to stay.
     assert part_in("0,0 9,0 9,9 0,9;1,1 1,3 3,3 3,1", "0,0 8,0 8,8 0,8;5,5 5,7 7,7 7,5") == "8,0 8,8 0,8 0,0;5,7 7,7 7,5 5,5;1,3 3,3 3,1 1,1"
 }
+
+test "union falls back from scale 16 to scale 1 when a crossing lands off the tile grid, and matches union_again" {
+    // Bowtie crossing at (1.5, 1.5) -> at scale=16 it lands at (24, 24), which is not divisible by 16,
+    // forcing fallback to scale=1.
+    let off_grid: Vec<Vec<geo.TilePoint>> = rings_of("0,0 3,3 3,0 0,3")
+    let given: Vec<Vec<At>> = proper_tile_rings(off_grid.view_of())
+    assert union_tile_at(given.view_of(), FINER) == .None
+    let via_union: Vec<Vec<geo.TilePoint>> = union(off_grid.view_of())
+    let via_again: Vec<Vec<geo.TilePoint>> = union_again(off_grid.view_of())
+    assert via_union == via_again
+    assert via_union.len() > 0
+
+    // Plain single ring with repeated and closing points gives identical output for union and union_again.
+    let plain_dup: Vec<Vec<geo.TilePoint>> = rings_of("0,0 0,0 8,0 8,8 0,8 0,0")
+    assert union(plain_dup.view_of()) == rings_of("8,0 8,8 0,8 0,0")
+    assert union_again(plain_dup.view_of()) == rings_of("8,0 8,8 0,8 0,0")
+}

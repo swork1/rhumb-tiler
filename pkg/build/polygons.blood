@@ -166,10 +166,53 @@ fn Polygons.draw_into(p: Polygons, parts: Vec<Part>, edges: EdgeNodes, features:
     }
 }
 
+/// Reusable scratch buffers for simplifying and rounding polygon parts on one worker.
+struct PolygonScratch {
+    outline: clip.Outline,
+    simplifier: simplify.Simplifier,
+    rounded: Vec<Vec<geo.TilePoint>>,
+}
+
+fn PolygonScratch.new(share: geo.Share, method: simplify.Method) -> PolygonScratch {
+    PolygonScratch { outline: clip.Outline.new(share), simplifier: simplify.Simplifier.new(method), rounded: [] }
+}
+
+/// Ensures `s.rounded` has at least `n` ring buffers ready for reuse.
+priv fn PolygonScratch.ensure_rings(mut s: PolygonScratch, n: u64) {
+    if s.rounded.len() < n {
+        s.rounded.reserve(n - s.rounded.len())
+        while s.rounded.len() < n { s.rounded.push([]) }
+    }
+}
+
 /// What `drawn_rings` returns for each of `parts`.
 fn Polygons.rings_of_all(p: Polygons, parts: [Part], edges: EdgeNodes, features: Features) -> Vec<Option<Vec<Vec<geo.TilePoint>>>> needs { std.tasks.Tasks } {
-    if parts.len() == 1 || std.tasks.Tasks.width() == 1 { return [p.drawn_rings(part, edges, features) for part in parts] }
-    std.tasks.par_map_dynamic(parts, 4, { part => p.drawn_rings(part, edges, features) })
+    let total: u64 = parts.len()
+    if total == 0 { return [] }
+    let width: u64 = std.tasks.Tasks.width()
+    if total == 1 || width == 1 {
+        let scratch = PolygonScratch.new(features.grid.share, features.method_at(p.z))
+        return [p.drawn_rings_with(part, edges, features, mut scratch) for part in parts]
+    }
+    let step: u64 = if total <= width * 8 { 1 } else { 4 }
+    let workers: u64 = std.num.min(width, (total + step - 1) / step)
+    let next = std.sync.Atomic.new(0u64)
+    let made: Vec<Vec<(u64, Option<Vec<Vec<geo.TilePoint>>>)>> = std.tasks.run_workers(workers, { _ =>
+        let scratch = PolygonScratch.new(features.grid.share, features.method_at(p.z))
+        let done: Vec<(u64, Option<Vec<Vec<geo.TilePoint>>>)> = []
+        while true {
+            let from: u64 = next.fetch_add(step, .Relaxed)
+            if from >= total { break }
+            let to: u64 = std.num.min(from + step, total)
+            for i in from..to { done.push((i, p.drawn_rings_with(parts[i], edges, features, mut scratch))) }
+        }
+        done
+    })
+    let out: Vec<Option<Vec<Vec<geo.TilePoint>>>> = Vec.from_fn(total) { _ => .None }
+    for batch in move made {
+        for (i, rings) in move batch { out[i] = move rings }
+    }
+    out
 }
 
 /// Adds the placement of a part, or notes that its tile draws nothing of it.
@@ -285,19 +328,70 @@ fn Part.loses_node(part: Part, before: EdgeNodes, left: EdgeNodes) -> bool {
 /// Simplifies, rounds and repairs a part without packing it, which other cores can do at the same time.
 /// If tiles merge features that are the same, one with nothing left gets an empty drawing too, as for lines.
 fn Polygons.drawn_rings(p: Polygons, part: Part, edges: EdgeNodes, features: Features) -> Option<Vec<Vec<geo.TilePoint>>> {
+    let scratch = PolygonScratch.new(features.grid.share, features.method_at(p.z))
+    p.drawn_rings_with(part, edges, features, mut scratch)
+}
+
+/// The same, reusing `scratch` across parts.
+fn Polygons.drawn_rings_with(p: Polygons, part: Part, edges: EdgeNodes, features: Features, mut scratch: PolygonScratch) -> Option<Vec<Vec<geo.TilePoint>>> {
     if p.whole { return p.drawn_whole(part, features.style.arrangement.merges) }
     let unit: f64 = unit_at(p.z, p.drawn_detail)
     let changed: Vec<repair.Ring> = if p.stairs { stair_rings(part.rings, p.z, p.detail) } else { [] }
     let whole: [repair.Ring] = if p.stairs { changed.view_of() } else { part.rings.view_of() }
     let area: f64 = repair.area(whole) / (unit * unit)
-    let simpler: Vec<repair.Ring> = if part.simplify { p.simplified(part, edges, features) } else { [] }
-    let rings: [repair.Ring] = if part.simplify { simpler.view_of() } else { whole }
-    let rounded: Vec<Vec<geo.TilePoint>> = [[geo.local_point(at, p.z, p.drawn_detail) for at in ring.points] for ring in rings]
-    let drawn: Vec<Vec<geo.TilePoint>> = repair.union(rounded.view_of())
+    let ring_count: u64 = 0
+    if part.simplify && !part.merged {
+        ring_count = p.simplify_and_round(part, edges, features, mut scratch)
+    } else if part.simplify {
+        let simpler: Vec<repair.Ring> = p.simplified_merged(part, edges, features, mut scratch)
+        ring_count = p.round_rings(simpler.view_of(), mut scratch)
+    } else {
+        ring_count = p.round_rings(whole, mut scratch)
+    }
+    let rounded: [Vec<geo.TilePoint>] = scratch.rounded.view_of()[0..ring_count]
+    let drawn: Vec<Vec<geo.TilePoint>> = repair.union(rounded)
     if drawn.len() == 0 {
-        if repair.stand_in(rounded.view_of(), area) is .Some(ring) { drawn.push(ring) } else if !features.style.arrangement.merges { return .None }
+        if repair.stand_in(rounded, area) is .Some(ring) { drawn.push(ring) } else if !features.style.arrangement.merges { return .None }
     }
     .Some(drawn)
+}
+
+/// Rounds `rings` into reusable `scratch.rounded[0..rings.len()]` and returns the ring count.
+priv fn Polygons.round_rings(p: Polygons, rings: [repair.Ring], mut scratch: PolygonScratch) -> u64 {
+    let n: u64 = rings.len()
+    scratch.ensure_rings(n)
+    for r in 0..n {
+        scratch.rounded[r].clear()
+        scratch.rounded[r].reserve(rings[r].points.len())
+        for at in rings[r].points { scratch.rounded[r].push(geo.local_point(at, p.z, p.drawn_detail)) }
+    }
+    n
+}
+
+/// Simplifies a standard non-merged part and rounds kept points directly into `scratch.rounded`.
+/// Falls back to rounding `part.rings` when fewer than three points stay.
+fn Polygons.simplify_and_round(p: Polygons, part: Part, edges: EdgeNodes, features: Features, mut scratch: PolygonScratch) -> u64 {
+    let tolerance: f64 = p.tolerance ?? 0.0
+    let corner: geo.WorldPoint = geo.Box.from_tile(part.tile).min
+    let box: geo.Box = box_from_corner(part.tile)
+    let n: u64 = part.rings.len()
+    scratch.ensure_rings(n)
+    let left: u64 = 0
+    for r in 0..n {
+        p.simplify_ring(part.rings[r].points.view_of(), part, edges, features, corner, box, tolerance, true, mut scratch)
+        scratch.rounded[r].clear()
+        scratch.rounded[r].reserve(scratch.outline.points.len())
+        for i in 0..scratch.outline.points.len() {
+            if scratch.outline.kept[i] {
+                scratch.rounded[r].push(geo.local_point(scratch.outline.points[i], p.z, p.drawn_detail))
+            }
+        }
+        left += scratch.rounded[r].len()
+        if scratch.rounded[r].len() > 1 { scratch.rounded[r].truncate(scratch.rounded[r].len() - 1) }
+    }
+    // Rings with no area left still count when something has to stand in for the polygon.
+    if left < 3 { return p.round_rings(part.rings.view_of(), mut scratch) }
+    n
 }
 
 /// The same for a part that is only rounded. Rings that rounding shrinks to a point go.
@@ -323,46 +417,52 @@ fn too_small(rings: [repair.Ring], z: u8, detail: u8) -> bool {
 /// How much what is merged is simplified once more, in tile units, if nodes are kept.
 const CORNER_TOLERANCE: f64 = 0.1
 
-/// The rings of a part without the points that they hardly need. Merged polygons become one first, so
-/// that no slivers are left between them.
-priv fn Polygons.simplified(p: Polygons, part: Part, edges: EdgeNodes, features: Features) -> Vec<repair.Ring> {
+/// Simplifies merged polygons after unioning them in world units so no slivers remain between them.
+priv fn Polygons.simplified_merged(p: Polygons, part: Part, edges: EdgeNodes, features: Features, mut scratch: PolygonScratch) -> Vec<repair.Ring> {
     let tolerance: f64 = p.tolerance ?? 0.0
-    if !part.merged { return p.simplified_rings(part.rings, part, edges, features, tolerance, true) }
     let whole: Vec<repair.Ring> = repair.union_of_world(part.rings.view_of())
-    let rings: Vec<repair.Ring> = p.simplified_rings(whole, part, edges, features, tolerance, true)
+    let rings: Vec<repair.Ring> = p.simplified_rings_with(whole, part, edges, features, tolerance, true, mut scratch)
     if !features.style.keeps_nodes { return rings }
     // Nodes between the merged polygons are not needed any more.
-    p.simplified_rings(rings, part, edges, features, CORNER_TOLERANCE * unit_at(p.z, p.detail), false)
+    p.simplified_rings_with(rings, part, edges, features, CORNER_TOLERANCE * unit_at(p.z, p.detail), false, mut scratch)
+}
+
+/// Traces one ring into `scratch.outline`, marks kept nodes, and runs simplification.
+priv fn Polygons.simplify_ring(p: Polygons, ring: [geo.WorldPoint], part: Part, edges: EdgeNodes, features: Features, corner: geo.WorldPoint, box: geo.Box, tolerance: f64, at_nodes: bool, mut scratch: PolygonScratch) {
+    clip.closed_ring_outline(ring, box, mut scratch.outline)
+    if features.style.keeps_nodes {
+        for i in 0..scratch.outline.points.len() {
+            let at = geo.WorldPoint { x: scratch.outline.points[i].x + corner.x, y: scratch.outline.points[i].y + corner.y }
+            let on_edge: bool = beside_edge(part.tile, at) && (!part.waits || edges.has(part.tile, at))
+            if on_edge || (at_nodes && features.is_node(at)) { scratch.outline.kept[i] = true }
+        }
+    }
+    scratch.simplifier.polygon(scratch.outline.points.view_of(), tolerance, 4, features.style.keeps_nodes, mut scratch.outline.kept)
 }
 
 /// Leaves out the points that `rings` hardly need, but keeps every tile-boundary crossing, and every
 /// node if `at_nodes`.
 fn Polygons.simplified_rings(p: Polygons, rings: Vec<repair.Ring>, part: Part, edges: EdgeNodes, features: Features, tolerance: f64, at_nodes: bool) -> Vec<repair.Ring> {
+    let scratch = PolygonScratch.new(features.grid.share, features.method_at(p.z))
+    p.simplified_rings_with(rings, part, edges, features, tolerance, at_nodes, mut scratch)
+}
+
+/// The same, reusing `scratch`.
+priv fn Polygons.simplified_rings_with(p: Polygons, rings: Vec<repair.Ring>, part: Part, edges: EdgeNodes, features: Features, tolerance: f64, at_nodes: bool, mut scratch: PolygonScratch) -> Vec<repair.Ring> {
     let corner: geo.WorldPoint = geo.Box.from_tile(part.tile).min
     let box: geo.Box = box_from_corner(part.tile)
     let out: Vec<repair.Ring> = Vec.with_capacity(rings.len())
     let left: u64 = 0
-    let outline = clip.Outline.new(features.grid.share)
-    let simplifier = simplify.Simplifier.new(features.method_at(p.z))
     for ring in rings {
-        let closed: Vec<geo.WorldPoint> = Vec.with_capacity(ring.points.len() + 1)
-        for at in ring.points { closed.push(at) }
-        closed.push(ring.points[0])
-        clip.ring_outline(closed.view_of(), box, mut outline)
-        if features.style.keeps_nodes {
-            for i in 0..outline.points.len() {
-                let at = geo.WorldPoint { x: outline.points[i].x + corner.x, y: outline.points[i].y + corner.y }
-                let on_edge: bool = beside_edge(part.tile, at) && (!part.waits || edges.has(part.tile, at))
-                if on_edge || (at_nodes && features.is_node(at)) { outline.kept[i] = true }
-            }
+        p.simplify_ring(ring.points.view_of(), part, edges, features, corner, box, tolerance, at_nodes, mut scratch)
+        let kept_count: u64 = 0
+        for stays in scratch.outline.kept { if stays { kept_count += 1 } }
+        left += kept_count
+        let take: u64 = if kept_count > 1 { kept_count - 1 } else { kept_count }
+        let points: Vec<geo.WorldPoint> = Vec.with_capacity(take)
+        for i in 0..scratch.outline.points.len() {
+            if scratch.outline.kept[i] && points.len() < take { points.push(scratch.outline.points[i]) }
         }
-        simplifier.polygon(outline.points.view_of(), tolerance, 4, features.style.keeps_nodes, mut outline.kept)
-        let points: Vec<geo.WorldPoint> = []
-        for i in 0..outline.points.len() {
-            if outline.kept[i] { points.push(outline.points[i]) }
-        }
-        left += points.len()
-        if points.len() > 1 { points.truncate(points.len() - 1) }
         out.push(repair.Ring { points, outer: ring.outer })
     }
     // Rings with no area left still count when something has to stand in for the polygon.

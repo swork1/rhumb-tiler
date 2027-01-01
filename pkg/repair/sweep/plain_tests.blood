@@ -161,3 +161,29 @@ test "plain handles rotation starts, flat top edges, and FEW boundary" {
     assert corners_of(over_few.view_of()).len() == FEW + 1
     assert plain(over_few.view_of()) == .None
 }
+
+test "plain_scaled matches plain on explicitly scaled rings and preserves hot-pixel bounds" {
+    // At scale=1, (1, 5) lies within half a unit of the diagonal (0, 0)-(2, 10) or near-diagonal edge;
+    // at scale=16, edges stay clear of each other.
+    let near_miss: [At] = [
+        At { x: 0, y: 0 },
+        At { x: 10, y: 0 },
+        At { x: 10, y: 10 },
+        At { x: 2, y: 10 },
+        At { x: 1, y: 5 },
+        At { x: 0, y: 10 },
+    ]
+    let scaled: Vec<At> = [At { x: p.x * FINER, y: p.y * FINER } for p in near_miss]
+    assert plain_scaled(near_miss, FINER) == plain(scaled.view_of())
+
+    let square: [At] = [At { x: 0, y: 0 }, At { x: 8, y: 0 }, At { x: 8, y: 8 }, At { x: 0, y: 8 }]
+    let scaled_sq: Vec<At> = [At { x: p.x * FINER, y: p.y * FINER } for p in square]
+    let .Some(found) = plain_scaled(square, FINER) else {
+        assert false
+        return
+    }
+    assert found == (plain(scaled_sq.view_of()) ?? [])
+    let outline = Outline.new()
+    outline.add_scaled(square, FINER)
+    assert drawn_by(move outline, FINER) == .Some([[At { x: p.x / FINER, y: p.y / FINER } for p in found]])
+}
