@@ -75,7 +75,7 @@ In a new clone, run `git config core.hooksPath .githooks` once so the guardrails
 - Only `swork1` and the Google Labs Stitch app can open pull requests or create branches.
 - GitHub Actions runs the same checks on every pull request. A newer push stops the older run.
 - [windows.yml](.github/workflows/windows.yml) runs `scripts/check.sh` on Windows after a merge. Pull requests do not wait for it, so fix `main` if it fails.
-- [pull-requests.yml](.github/workflows/pull-requests.yml) squash-merges what passes, oldest first, and deletes the branch. Open a draft to hold one back.
+- [pull-requests.yml](.github/workflows/pull-requests.yml) squash-merges what passes, oldest first, and deletes the branch. Stitch pull requests wait for an approval from `swork1` on their latest commit; open a draft to hold one back.
 - If yours conflicts or fails a check, you get one comment per problem and commit, up to 10 in all. Fix it and push. For a conflict, merge `main` into your branch; do not force-push.
 
 ## This repo is public
