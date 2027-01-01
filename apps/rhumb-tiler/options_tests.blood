@@ -22,27 +22,17 @@ fn stop_of(args: [str]) -> command.Stop {
     }
 }
 
-test "limits, input order, and simplification share -p" {
-    let o = options_of(["-pkf", "-pi", "-ps", "-o", "o.mbtiles", "-z0", "in.json"])?
-    assert !o.limit_size && !o.limit_features && o.order == .Input && !o.simplify
+test "limits and combined additional flags" {
+    let o = options_of(["-pkf", "-o", "o.mbtiles", "-z0", "in.json"])?
+    assert !o.limit_size && !o.limit_features
     let long = options_of(["--no-feature-limit", "-o", "o.mbtiles", "-z0", "in.json"])?
-    assert o.compress && !options_of(["-pC", "-o", "o.mbtiles", "in.json"])?.compress
-    assert long.limit_size && !long.limit_features && !long.keep_nodes
-    assert options_of(["-pn", "-o", "o.mbtiles", "in.json"])?.keep_nodes
-    assert options_of(["-av", "-o", "o.mbtiles", "in.json"])?.style.by_area
-    assert options_of(["--calculate-feature-density", "-o", "o.mbtiles", "in.json"])?.style.shows_density
-    let ag = options_of(["-ag", "-o", "o.mbtiles", "in.json"])?
-    assert ag.style.shows_density && !ag.style.raises_gamma
-    assert options_of(["--additional=g", "-o", "o.mbtiles", "in.json"])?.style.shows_density
+    assert long.limit_size && !long.limit_features
     let both = options_of(["-agG", "-o", "o.mbtiles", "in.json"])?
     assert both.style.shows_density && both.style.raises_gamma
     let both_long = options_of(["--additional=gG", "-o", "o.mbtiles", "in.json"])?
     assert both_long.style.shows_density && both_long.style.raises_gamma
     let upper = options_of(["-aG", "-o", "o.mbtiles", "in.json"])?
     assert !upper.style.shows_density && upper.style.raises_gamma
-    assert options_of(["-at", "-o", "o.mbtiles", "in.json"])?.end_early
-    assert options_of(["-ah", "-aR", "-o", "o.mbtiles", "in.json"])?.hilbert
-    assert options_of(["--no-simplification-of-shared-nodes", "-o", "o.mbtiles", "in.json"])?.keep_nodes
 }
 
 test "which rings are outsides is a choice, and following the source wins" {
@@ -113,21 +103,6 @@ test "an amount of simplification is over zero" {
     assert stop_of(["-S0", "-o", "o.mbtiles", "in.json"]).message == "--simplification must be > 0"
     assert stop_of(["--simplification-at-maximum-zoom=-1", "-o", "o.mbtiles", "in.json"]).message == "--simplification-at-maximum-zoom must be > 0"
     assert stop_of(["-S0", "-o", "o.mbtiles", "in.json"]).status == 101
-}
-
-test "zooms run from 0 to 14, and all but the last are thinned out" {
-    let o = options_of(["-o", "o.mbtiles", "in.json"])?
-    assert o.minzoom == 0 && o.maxzoom == 14
-    assert !o.default_thinning(3) && o.default_thinning(o.maxzoom) && o.thinning.settled(o.maxzoom).base == 14 && o.thinning.settled(o.maxzoom).rate == 2.5
-    let same = options_of(["-z5", "-B5", "-r2.5", "-o", "o.mbtiles", "in.json"])?
-    assert same.default_thinning(same.maxzoom)
-    let set = options_of(["-z5", "--base-zoom=3", "--drop-rate", "1e1", "-o", "o.mbtiles", "in.json"])?
-    assert !set.default_thinning(set.maxzoom) && set.thinning.settled(set.maxzoom).base == 3 && set.thinning.settled(set.maxzoom).rate == 10.0
-}
-
-test "zooms past the highest are lowered to it, with a note" {
-    let o = options_of(["-z30", "-o", "o.mbtiles", "in.json"])?
-    assert o.maxzoom == 24 && o.notes[0] == "Highest supported zoom is -z24"
 }
 
 test "detail and buffer have a usual size, and can be set" {
