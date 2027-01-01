@@ -285,3 +285,21 @@ test "get_ready seeds bytes_each above 64 on wide attributes and caps the first 
     assert fit.bytes_each > 64
     assert fit.ready.len() > 0 && fit.ready.len() < 16
 }
+
+test "get_ready batches more than 16 small tiles per core under PoolTasks" {
+    let cores: u64 = provide { std.tasks.PoolTasks } { std.tasks.Tasks.width() }
+    let want: u64 = std.num.min(cores * 32, 2_048)
+    let range = ZoomRange { min: 9, max: 9 }
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
+    for i in 0..want {
+        let lon: f64 = -175.0 + (i % 350).to_f64()
+        let lat: f64 = -40.0 + (i / 350).to_f64() * 2.0
+        fs.add(pt(lon, lat), "t")
+    }
+    fs.sort(.Geographic)
+    let tiles = (provide { std.tasks.PoolTasks } { place_features(mut fs, range, 9) })
+    let fit = ZoomFit.new(FREE.clone(), range, 9)
+    provide { std.tasks.PoolTasks } { fit.get_ready(mut tiles, mut fs) }
+    assert fit.ready.len() > cores * 16
+    assert fit.ready.len() >= want
+}
