@@ -209,5 +209,22 @@ pub fn Pieces.is_anywhere(p: Pieces) -> bool {
     false
 }
 
+/// Reserves capacity for `more` points and kept flags.
+pub fn Pieces.reserve_points(mut p: Pieces, more: u64) {
+    p.points.reserve(more)
+    p.kept.reserve(more)
+}
+
+/// The keep flags of line `l`.
+pub fn Pieces.kept_of(p: Pieces, l: u64) -> [bool] { p.kept.view_of()[p.lines[l].from..p.lines[l].to] }
+
+/// The box around what tile `i`'s parent held.
+pub fn Pieces.passed_at(p: Pieces, i: u64) -> geo.Box { p.passed[i] }
+
+/// Finishes adding a tile whose lines start at `from`, with optional parent `passed` box.
+pub fn Pieces.add_tile(mut p: Pieces, x: u32, y: u32, from: u64, passed: Option<geo.Box>) {
+    p.finish_tile(x, y, from, passed)
+}
+
 /// The column and row of tile `i`.
 pub fn Pieces.tile_at(p: Pieces, i: u64) -> (u32, u32) { (p.tiles[i].x, p.tiles[i].y) }

@@ -33,6 +33,35 @@ pub fn Pieces.cut_to_tiles(mut p: Pieces, mut spare: Pieces, z: u8, grid: geo.Gr
     }
 }
 
+/// Advances a snapped zoom `z - 1` `Pieces` state to zoom `z` in one pass. `spare` is left with the
+/// zoom `z - 1` parents for `strays`.
+pub fn Pieces.cut_next_zoom(mut p: Pieces, mut spare: Pieces, z: u8, grid: geo.Grid) {
+    spare.clear()
+    for i in 0..p.tiles.len() { spare.cut_children(p, p.tiles[i], z, grid, false) }
+    std.mem.swap(mut p, mut spare)
+}
+
+/// Rounds every point to `grid` and updates each tile's bounding box, matching the intermediate state
+/// produced by `cut_child` with `rounds == true` before advancing to the next zoom.
+pub fn Pieces.snap(mut p: Pieces, grid: geo.Grid) {
+    for i in 0..p.points.len() { p.points[i] = grid.snap(p.points[i]) }
+    let none = geo.WorldPoint { x: 0, y: 0 }
+    for i in 0..p.tiles.len() {
+        let tile: InTile = p.tiles[i]
+        if tile.from < tile.to {
+            let from: u64 = p.lines[tile.from].from
+            let to: u64 = p.lines[tile.to - 1].to
+            if from < to {
+                p.tiles[i].around = geo.Box.around(p.points.view_of()[from..to])
+            } else {
+                p.tiles[i].around = geo.Box { min: none, max: none }
+            }
+        } else {
+            p.tiles[i].around = geo.Box { min: none, max: none }
+        }
+    }
+}
+
 /// Leaves out lines that are in one place only. If each feature is in one tile only, Tippecanoe loses them at zoom 0.
 priv fn Pieces.drop_dots(mut p: Pieces, mut spare: Pieces) {
     if !p.lines.any({ line => p.is_dot(line) }) { return }

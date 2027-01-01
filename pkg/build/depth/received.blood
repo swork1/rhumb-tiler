@@ -36,7 +36,7 @@ fn Features.cut_raw(fs: Features, z: u8, holds: bool, strays: bool, filtered: Fi
         let reached: bool = false
         match head.kind() {
             .LineString => {
-                reached = lines.cut(fs, head)
+                reached = lines.cut(fs, head, rank, ParentCuts.empty())
                 lines.note(mut looks, rank)
                 if save { lines.save(rank) }
             }

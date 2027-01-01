@@ -70,6 +70,12 @@ pub struct Features {
     dropped: Option<Vec<bool>> = .None,
     /// The layers of what commands gave back.
     returned: Vec<LayerBuild> = [],
+    /// Cached snapped parent-zoom cuts for multi-tile lines, carried from zoom `z - 1` to `z`.
+    parent_cuts: ParentCuts = ParentCuts.empty(),
+    /// Byte cap for `parent_cuts`.
+    parent_cuts_limit: u64 = PARENT_CUTS_LIMIT,
+    /// Reusable line-placement worker pool carried across zooms.
+    line_workers: Vec<SomeLines> = [],
 }
 
 pub fn Features.new(move rules: AttributeRules, projection: geo.Projection, maxzoom: u8) -> Features {
@@ -120,13 +126,18 @@ fn Features.read_lines(fs: Features, head: Head, mut out: clip.Pieces) {
     let marks: bool = fs.nodes is .Some(_)
     let last: geo.WorldPoint = ORIGIN
     if !one && !marks {
-        let points: Vec<geo.WorldPoint> = []
         for _ in 0..mvt.read_varint(packed, mut next) {
-            points.clear()
-            read_positions(packed, mut next, unit, mut last, mut points)
-            // A line of one position goes nowhere, like one whose positions are all the same.
-            if points.len() == 1 { points.push(points[0]) }
-            if points.len() > 0 { out.add_line(points) }
+            let count: u64 = mvt.read_varint(packed, mut next)
+            if count == 0 { continue }
+            out.start_line()
+            out.reserve_points(if count == 1 { 2 } else { count })
+            for _ in 0..count {
+                read_position(packed, mut next, mut last)
+                let p = geo.WorldPoint { x: last.x * unit, y: last.y * unit }
+                out.add_point(p, false)
+                // A line of one position goes nowhere, like one whose positions are all the same.
+                if count == 1 { out.add_point(p, false) }
+            }
         }
         if fs.style.keeps_nodes && fs.grid.only is .None { out.tidy() }
         return
@@ -214,6 +225,13 @@ pub enum TinyMode {
     Always,
     Never,
     NotAtMax,
+}
+
+/// Takes the cached parent-zoom line cuts if usable for zoom `z`, dropping any stale cache.
+fn Features.take_parent_cuts(mut fs: Features, z: u8, wants_strays: bool) -> ParentCuts {
+    let taken: ParentCuts = ParentCuts.empty()
+    std.mem.swap(mut taken, mut fs.parent_cuts)
+    if fs.commands.before is .None && taken.usable_for(z, fs.grid, wants_strays) { taken } else { ParentCuts.empty() }
 }
 
 /// Whether there are no features.

@@ -119,3 +119,66 @@ test "a westward two-wrap line preserves its third leg at zoom 0" {
     assert std.text.contains(text, "596,2000")
     assert std.text.contains(text, "2192,3000")
 }
+
+/// Checks that `a` and `b` have identical tiles, lines, points, kept flags, and strays at zoom `z`.
+fn same_pieces(a: Pieces, a_spare: Pieces, b: Pieces, b_spare: Pieces, z: u8, grid: geo.Grid) -> bool {
+    if a.tile_count() != b.tile_count() { return false }
+    for i in 0..a.tile_count() {
+        if a.tile_at(i) != b.tile_at(i) { return false }
+        let (a_from, a_to) = a.lines_in(i)
+        let (b_from, b_to) = b.lines_in(i)
+        if a_to - a_from != b_to - b_from { return false }
+        for k in 0..(a_to - a_from) {
+            let a_pts: [geo.WorldPoint] = a.points_of(a_from + k)
+            let b_pts: [geo.WorldPoint] = b.points_of(b_from + k)
+            if a_pts.len() != b_pts.len() { return false }
+            let a_kept: [bool] = a.kept_of(a_from + k)
+            let b_kept: [bool] = b.kept_of(b_from + k)
+            for j in 0..a_pts.len() {
+                if a_pts[j] != b_pts[j] || a_kept[j] != b_kept[j] { return false }
+            }
+        }
+    }
+    let a_strays: Vec<geo.TileId> = a.strays(a_spare, z, grid)
+    let b_strays: Vec<geo.TileId> = b.strays(b_spare, z, grid)
+    if a_strays.len() != b_strays.len() { return false }
+    for i in 0..a_strays.len() {
+        if a_strays[i] != b_strays[i] { return false }
+    }
+    true
+}
+
+test "cut_next_zoom from zoom 0 to zoom 6 matches cut_to_tiles" {
+    let grid: geo.Grid = geo.Grid.standard(6)
+    let cases: Vec<Vec<Vec<(i64, i64)>>> = [
+        // Long diagonal and zigzag crossing many tile boundaries
+        [[(100, 100), (2047, 1500), (3900, 3800), (1500, 2900)]],
+        // Crossing the antimeridian eastward and westward
+        [[(3950, 1200), (4250, 1300), (4050, 2500)], [(50, 1800), (-150, 2100), (200, 2400)]],
+        // Near tile/buffer and grid-snap boundaries (spans 2 tiles at z=1, shrinks to 1 tile at z=2)
+        [[(2015, 1020), (2020, 1030)], [(1900, 2000), (2020, 2049), (2060, 2050)]],
+        // Multi-segment line crossing grid-snap boundaries at odd coordinates
+        [[(333, 777), (2049, 2047), (2051, 2053), (3777, 1111)]],
+    ]
+    for lines in cases {
+        let step = Pieces.new()
+        for line in lines {
+            step.start_line()
+            for (x, y) in line { step.add_point(grid.snap(geo.WorldPoint { x: x * (WORLD / 4096), y: y * (WORLD / 4096) }), false) }
+        }
+        let step_spare = Pieces.new()
+        step.cut_to_tiles(mut step_spare, 0, grid)
+        for z in 1u8..=6 {
+            step.snap(grid)
+            step.cut_next_zoom(mut step_spare, z, grid)
+            let full = Pieces.new()
+            for line in lines {
+                full.start_line()
+                for (x, y) in line { full.add_point(grid.snap(geo.WorldPoint { x: x * (WORLD / 4096), y: y * (WORLD / 4096) }), false) }
+            }
+            let full_spare = Pieces.new()
+            full.cut_to_tiles(mut full_spare, z, grid)
+            assert same_pieces(step, step_spare, full, full_spare, z, grid)
+        }
+    }
+}
