@@ -64,6 +64,23 @@ pub fn Reader.tiles(mut r: Reader, zooms: Option<(u8, u8)>) -> Vec<geo.TileId> n
 /// tileset names the tile but has no data for it.
 pub fn Reader.data(mut r: Reader, i: u64) -> Option<Vec<u8>> needs { std.sys.Fs } fails { command.Stop } { r.get(.Listed(i))?.data }
 
+/// The data of each listed tile in `indices`, in exact input order. Rhumb Tile maps decode in parallel batches.
+pub fn Reader.data_batch(mut r: Reader, indices: [u64]) -> Vec<Option<Vec<u8>>> needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } {
+    if r.maps.len() > 0 {
+        let path: str = r.path.clone()
+        let batch_places: Vec<geo.TileId> = [r.places[i] for i in indices]
+        return try {
+            r.maps[0].tile_batch(batch_places.view_of())?
+        } catch {
+            std.sys.IoError { kind, path: place } => fail command.cannot_open(place, kind)
+            rhumb_tile.Bad { why } => fail command.Stop { status: command.BAD_DATABASE, message: "$path: could not read this Rhumb Tile map: $why" }
+        }
+    }
+    let out: Vec<Option<Vec<u8>>> = []
+    for i in indices { out.push(r.data(i)?) }
+    out
+}
+
 /// The data of one tile, or nothing if the tileset does not have it. This does not need `tiles`.
 pub fn Reader.tile(mut r: Reader, at: geo.TileId) -> Option<Vec<u8>> needs { std.sys.Fs } fails { command.Stop } { r.get(.Tile(at))?.data }
 

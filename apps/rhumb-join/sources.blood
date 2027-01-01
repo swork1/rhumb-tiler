@@ -20,6 +20,10 @@ pub linear struct Sources {
 priv struct Turn {
     /// The tiles left to read, last one first, and their places in the reader.
     left: Vec<(u64, geo.TileId)>,
+    /// Prefetched tiles from the current batch, last one first.
+    ready: Vec<(geo.TileId, Vec<u8>)>,
+    /// Whether this reader benefits from parallel batch prefetching.
+    batched: bool,
     /// The next tile, or the last one if there is none after it.
     at: geo.TileId,
     data: Vec<u8>,
@@ -57,7 +61,7 @@ pub fn Sources.open(files: [std.path.OsPath], minzoom: u8, maxzoom: u8, overzoom
             let deepest: Vec<(u64, geo.TileId)> = [(k, at) for (k, at) in left if at.z == highest]
             s.deeper.push(Deeper.new(deepest, buffer, maxzoom))
         }
-        s.turns.push(Turn { left: move left, at: geo.TileId { z: 0, x: 0, y: 0 }, data: [], ended: false })
+        s.turns.push(Turn { left: move left, ready: [], batched: kind == .Rhumb, at: geo.TileId { z: 0, x: 0, y: 0 }, data: [], ended: false })
         s.advance(i)?
         s.line_up(i)
     }
@@ -76,7 +80,7 @@ pub fn Sources.next(mut s: Sources) -> Option<Stack> needs { std.sys.Fs, std.tas
     loop {
         let i: u64 = s.queue[0]
         if s.turns[i].ended || s.turns[i].at != stack.at { return .Some(stack) }
-        stack.tiles.push(s.turns[i].data.clone())
+        stack.tiles.push(std.mem.take(mut s.turns[i].data))
         s.queue = s.queue[1..s.queue.len()].to_vec()
         s.advance(i)?
         s.line_up(i)
@@ -85,7 +89,12 @@ pub fn Sources.next(mut s: Sources) -> Option<Stack> needs { std.sys.Fs, std.tas
 
 /// Reads the next tile of reader `i`.
 priv fn Sources.advance(mut s: Sources, i: u64) needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } {
-    let .Some((place, at)) = s.turns[i].left.try_pop() else {
+    if s.turns[i].ready.try_pop() is .Some((at, data)) {
+        s.turns[i].at = at
+        s.turns[i].data = move data
+        return
+    }
+    if s.turns[i].left.len() == 0 {
         s.turns[i].ended = true
         if s.deeper.len() == 0 { return }
         let .Some((made, data)) = s.deeper[i].next(mut s.readers[i])? else { return }
@@ -94,6 +103,28 @@ priv fn Sources.advance(mut s: Sources, i: u64) needs { std.sys.Fs, std.tasks.Ta
         s.turns[i].ended = false
         return
     }
+    let cores: u64 = std.tasks.Tasks.width()
+    let batch_size: u64 = if s.turns[i].batched && cores > 1 { cores * TILES_FOR_EACH } else { 1 }
+    if batch_size > 1 && s.turns[i].left.len() > 1 {
+        let count: u64 = std.num.min(batch_size, s.turns[i].left.len())
+        let indices: Vec<u64> = []
+        let coords: Vec<geo.TileId> = []
+        for _ in 0..count {
+            let .Some((place, at)) = s.turns[i].left.try_pop() else { break }
+            indices.push(place)
+            coords.push(at)
+        }
+        let fetched: Vec<Option<Vec<u8>>> = s.readers[i].data_batch(indices.view_of())?
+        s.turns[i].at = coords[0]
+        s.turns[i].data = std.mem.take(mut fetched[0]) ?? []
+        let k: u64 = fetched.len()
+        while k > 1 {
+            k -= 1
+            s.turns[i].ready.push((coords[k], std.mem.take(mut fetched[k]) ?? []))
+        }
+        return
+    }
+    let .Some((place, at)) = s.turns[i].left.try_pop() else { return }
     s.turns[i].at = at
     // A tileset can name a tile and have no data for it.
     s.turns[i].data = s.readers[i].data(place)? ?? []

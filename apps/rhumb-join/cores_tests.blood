@@ -147,3 +147,51 @@ fn damaged_overzoom() -> (Vec<str>, str) needs { std.tasks.Tasks } fails { bsqli
         (seen, err)
     }
 }
+
+fn write_rhumb_inputs() needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
+    for (path, offset) in [("/a.rhumb", 0u32), ("/b.rhumb", 4)] {
+        let w = tileset.Writer.create(tileset.Output { path: path.clone(), folder: false, replace: true, add: false }, false)?
+        errdefer tileset.Writer.give_up(move w)
+        for z in 2u8..5 {
+            let side: u32 = if z == 4 { 8 } else { 1u32 << z.to_u32() }
+            for x in 0u32..side {
+                for y in 0u32..side {
+                    let i: u32 = offset + x * 17 + y * 31 + z.to_u32() * 7
+                    let layer: str = if i % 5 == 0 { "rare" } else { "common" }
+                    let data: Vec<u8> = tile_naming("k", layer, 4096, (i * 37 % 4096).to_i32(), "$path $z $x $y")
+                    w.add_tile(geo.TileId { z, x, y }, move data)?
+                }
+            }
+        }
+        w.finish([
+            mbtiles.Entry { name: "name", value: "joined" },
+            mbtiles.Entry { name: "minzoom", value: "2" },
+            mbtiles.Entry { name: "maxzoom", value: "4" },
+            mbtiles.Entry { name: "bounds", value: "-180,-85,180,85" },
+            mbtiles.Entry { name: "center", value: "0,0,2" },
+        ])?
+        tileset.Writer.close(move w)
+    }
+}
+
+fn rhumb_joined(ways: Vec<Vec<str>>) -> Vec<Vec<u8>> needs { std.tasks.Tasks } fails { command.Stop, std.sys.IoError } {
+    let out: Vec<Vec<u8>> = []
+    for more in ways {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+            write_rhumb_inputs()?
+            let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(w)) for w in ["-o", "/out.pmtiles", "/a.rhumb", "/b.rhumb"]]
+            for m in more { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(m))) }
+            run(words)?
+            out.push(std.sys.Fs.read("/out.pmtiles")?)
+        }
+    }
+    out
+}
+
+test "rhumb tilesets are joined identically on one core and on all" {
+    let ways: Vec<Vec<str>> = [[], ["-pC"], ["-l", "rare"]]
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { rhumb_joined(ways)? }
+    let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { rhumb_joined(ways)? }
+    assert one.all({ file => file.len() > 2_000 })
+    assert one == all
+}

@@ -6,46 +6,107 @@ const MOVE_TO: u64 = 1
 const LINE_TO: u64 = 2
 const CLOSE_PATH: u64 = 7
 
-/// Adds a layer to an encoded vector tile. `words` are those of the map.
-pub fn push_layer(mut tile: std.bytes.Bytes, layer: rhumb_tile.Layer, words: rhumb_tile.Words) {
-    let out = std.bytes.Bytes.new()
-    mvt.push_uint_field(mut out, 15, layer.version)
-    mvt.push_str_field(mut out, 1, words.text(layer.name))
-    mvt.push_uint_field(mut out, 5, layer.extent.to_u64())
-    let tags: Vec<Vec<u64>> = push_tables(mut out, layer, words)
-    for i in 0..layer.shapes.features.len() {
-        let feature = std.bytes.Bytes.new()
-        push_feature(mut feature, layer, i, tags[i].view_of())
-        mvt.push_bytes_field(mut out, 2, feature.view_of())
-    }
-    mvt.push_bytes_field(mut tile, 3, out.view_of())
+/// Reusable scratch buffers for encoding Rhumb layers into MVT without per-feature heap churn.
+pub struct LayerScratch {
+    layer: std.bytes.Bytes,
+    feature: std.bytes.Bytes,
+    numbers: std.bytes.Bytes,
+    steps: std.bytes.Bytes,
+    value: std.bytes.Bytes,
+    known: Map<(u64, u64), u64>,
+    /// Collected `(row, name_index, value_index)` triples before CSR scatter.
+    entries: Vec<(u64, u64, u64)>,
+    /// Per-feature tag counts during pass 1, then write cursors during pass 2.
+    counts: Vec<u64>,
+    /// CSR offsets into `flat_tags`, of length `features + 1`.
+    offsets: Vec<u64>,
+    /// Flat `(name, value)` tag pairs grouped by feature row.
+    flat_tags: Vec<u64>,
 }
 
-/// Lists the names and the values of a layer, each value once. Returns the numbers of those that each feature has: a
-/// name, then its value.
-priv fn push_tables(mut out: std.bytes.Bytes, layer: rhumb_tile.Layer, words: rhumb_tile.Words) -> Vec<Vec<u64>> {
-    let tags: Vec<Vec<u64>> = Vec.filled(layer.shapes.features.len(), [])
-    let known: Map<(u64, u64), u64> = Map.new()
+pub fn LayerScratch.new() -> LayerScratch {
+    LayerScratch {
+        layer: std.bytes.Bytes.new(),
+        feature: std.bytes.Bytes.new(),
+        numbers: std.bytes.Bytes.new(),
+        steps: std.bytes.Bytes.new(),
+        value: std.bytes.Bytes.new(),
+        known: Map.new(),
+        entries: [],
+        counts: [],
+        offsets: [],
+        flat_tags: [],
+    }
+}
+
+/// Adds a layer to an encoded vector tile. `words` are those of the map.
+pub fn push_layer(mut tile: std.bytes.Bytes, layer: rhumb_tile.Layer, words: rhumb_tile.Words) {
+    let scratch = LayerScratch.new()
+    push_layer_with(mut tile, layer, words, mut scratch)
+}
+
+/// Adds a layer to an encoded vector tile, reusing `scratch` buffers across calls.
+pub fn push_layer_with(mut tile: std.bytes.Bytes, layer: rhumb_tile.Layer, words: rhumb_tile.Words, mut scratch: LayerScratch) {
+    scratch.layer.clear()
+    mvt.push_uint_field(mut scratch.layer, 15, layer.version)
+    mvt.push_str_field(mut scratch.layer, 1, words.text(layer.name))
+    mvt.push_uint_field(mut scratch.layer, 5, layer.extent.to_u64())
+    push_tables(mut scratch, layer, words)
+    let count: u64 = layer.shapes.features.len()
+    for i in 0..count {
+        scratch.feature.clear()
+        let start: u64 = scratch.offsets[i]
+        let end: u64 = scratch.offsets[i + 1]
+        push_feature(mut scratch.feature, mut scratch.numbers, mut scratch.steps, layer, i, scratch.flat_tags[start..end])
+        mvt.push_bytes_field(mut scratch.layer, 2, scratch.feature.view_of())
+    }
+    mvt.push_bytes_field(mut tile, 3, scratch.layer.view_of())
+}
+
+/// Lists the names and the values of a layer, each value once, and scatters per-feature `(name, value)` tags
+/// into `scratch.flat_tags` indexed by `scratch.offsets`.
+priv fn push_tables(mut scratch: LayerScratch, layer: rhumb_tile.Layer, words: rhumb_tile.Words) {
+    let count: u64 = layer.shapes.features.len()
+    scratch.known.clear()
+    scratch.entries.clear()
+    scratch.counts.clear()
+    for _ in 0..count { scratch.counts.push(0) }
     let name: u64 = 0
     for columns in layer.columns {
         for column in columns.list {
-            mvt.push_str_field(mut out, 3, words.text(column.name))
+            mvt.push_str_field(mut scratch.layer, 3, words.text(column.name))
             for row in 0..column.cells.len() {
                 let .Some(key) = key_of(column.cells[row]) else { continue }
-                let number: u64 = known.get_cloned(key) ?? known.len()
-                if number == known.len() {
-                    known.insert(key, number)
-                    let message = std.bytes.Bytes.new()
-                    if value_of(column.cells[row], words) is .Some(value) { mvt.push_value(mut message, value) }
-                    mvt.push_bytes_field(mut out, 4, message.view_of())
+                let number: u64 = scratch.known.get_cloned(key) ?? scratch.known.len()
+                if number == scratch.known.len() {
+                    scratch.known.insert(key, number)
+                    scratch.value.clear()
+                    push_cell_value(mut scratch.value, column.cells[row], words)
+                    mvt.push_bytes_field(mut scratch.layer, 4, scratch.value.view_of())
                 }
-                tags[row].push(name)
-                tags[row].push(number)
+                scratch.entries.push((row, name, number))
+                scratch.counts[row] += 2
             }
             name += 1
         }
     }
-    tags
+    scratch.offsets.clear()
+    let total: u64 = 0
+    scratch.offsets.push(0)
+    for row in 0..count {
+        let c: u64 = scratch.counts[row]
+        scratch.counts[row] = total
+        total += c
+        scratch.offsets.push(total)
+    }
+    scratch.flat_tags.clear()
+    for _ in 0..total { scratch.flat_tags.push(0) }
+    for (row, col_name, val_num) in scratch.entries {
+        let pos: u64 = scratch.counts[row]
+        scratch.flat_tags[pos] = col_name
+        scratch.flat_tags[pos + 1] = val_num
+        scratch.counts[row] = pos + 2
+    }
 }
 
 /// Something that no other value has. Nothing for a cell without a value.
@@ -58,12 +119,13 @@ priv fn key_of(cell: rhumb_tile.Cell) -> Option<(u64, u64)> {
     }
 }
 
-priv fn value_of(cell: rhumb_tile.Cell, words: rhumb_tile.Words) -> Option<mvt.Value> {
+/// Appends `cell` directly as an MVT Value message without allocating an owned string for `.Text`.
+priv fn push_cell_value(mut message: std.bytes.Bytes, cell: rhumb_tile.Cell, words: rhumb_tile.Words) {
     match cell {
-        .Nothing => .None,
-        .Text(word) => .Some(.String(words.text(word).to_owned())),
-        .Number(n) => .Some(exact_number(n)),
-        .Flag(b) => .Some(.Bool(b)),
+        .Nothing => {}
+        .Text(word) => mvt.push_str_field(mut message, 1, words.text(word)),
+        .Number(n) => mvt.push_value(mut message, exact_number(n)),
+        .Flag(b) => mvt.push_value(mut message, .Bool(b)),
     }
 }
 
@@ -84,16 +146,16 @@ priv fn exact_number(n: f64) -> mvt.Value {
     mvt.number_value(n)
 }
 
-priv fn push_feature(mut out: std.bytes.Bytes, layer: rhumb_tile.Layer, i: u64, tags: [u64]) {
+priv fn push_feature(mut out: std.bytes.Bytes, mut numbers: std.bytes.Bytes, mut steps: std.bytes.Bytes, layer: rhumb_tile.Layer, i: u64, tags: [u64]) {
     let feature: rhumb_tile.Feature = layer.shapes.features[i]
     mvt.push_uint_field(mut out, 3, feature.kind)
     if tags.len() > 0 {
-        let numbers = std.bytes.Bytes.new()
+        numbers.clear()
         for t in tags { mvt.push_varint(mut numbers, t) }
         mvt.push_bytes_field(mut out, 2, numbers.view_of())
     }
     if i < layer.ids.len() && layer.ids[i] is .Some(id) { mvt.push_uint_field(mut out, 1, id) }
-    let steps = std.bytes.Bytes.new()
+    steps.clear()
     push_shape(mut steps, layer.shapes, feature)
     if !steps.is_empty() { mvt.push_bytes_field(mut out, 4, steps.view_of()) }
 }

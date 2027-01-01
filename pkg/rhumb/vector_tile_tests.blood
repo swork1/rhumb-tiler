@@ -34,3 +34,59 @@ test "shapes and numbers that are rare come back too" {
     let list: Vec<rhumb_tile.Column> = back.columns[0].list.clone()
     assert list.len() == 2 && list[0].name == words.number("n") && list[0].cells == cells && list[1].cells == others
 }
+
+@budget(max_heap_allocs: 0)
+priv fn encode_text_cells_zero_alloc(mut out: std.bytes.Bytes, cells: [rhumb_tile.Cell], words: rhumb_tile.Words) {
+    for cell in cells {
+        out.clear()
+        push_cell_value(mut out, cell, words)
+    }
+}
+
+test "reusing LayerScratch produces byte-identical MVT output across strings, numbers, booleans, and empty features" {
+    let words = rhumb_tile.Words.new()
+    let shapes = rhumb_tile.Shapes.new()
+    shapes.points = [rhumb_tile.Point { x: 10, y: 20 }, rhumb_tile.Point { x: 30, y: 40 }]
+    shapes.parts.push(rhumb_tile.Part { points: rhumb_tile.Run { start: 0, end: 1 }, closed: false, role: .Outline })
+    shapes.parts.push(rhumb_tile.Part { points: rhumb_tile.Run { start: 1, end: 2 }, closed: false, role: .Outline })
+    let none = rhumb_tile.Run { start: 0, end: 0 }
+    // One point feature, one empty feature (no parts, no tags), and one point feature with mixed values.
+    shapes.features.push(rhumb_tile.Feature { kind: rhumb_tile.POINT, parts: rhumb_tile.Run { start: 0, end: 1 }, triangles: none, parent: .None })
+    shapes.features.push(rhumb_tile.Feature { kind: rhumb_tile.POINT, parts: none, triangles: none, parent: .None })
+    shapes.features.push(rhumb_tile.Feature { kind: rhumb_tile.POINT, parts: rhumb_tile.Run { start: 1, end: 2 }, triangles: none, parent: .None })
+    let w_alpha: u64 = words.number("alpha-value-long-enough-to-heap-alloc")
+    let w_beta: u64 = words.number("beta-value-long-enough-to-heap-alloc")
+    let layer = rhumb_tile.Layer {
+        name: words.number("mixed"), extent: 4096, version: 2, grows: false, shapes,
+        ids: [.Some(11), .None, .Some(42)],
+        columns: [
+            rhumb_tile.Columns {
+                source: .Drawing,
+                list: [
+                    rhumb_tile.Column { name: words.number("text"), cells: [.Text(w_alpha), .Nothing, .Text(w_beta)] },
+                    rhumb_tile.Column { name: words.number("num"), cells: [.Number(-0.0), .Nothing, .Number(123.5)] },
+                    rhumb_tile.Column { name: words.number("flag"), cells: [.Flag(true), .Nothing, .Flag(false)] },
+                ],
+            },
+        ],
+    }
+
+    let fresh_out = std.bytes.Bytes.new()
+    push_layer(mut fresh_out, layer, words)
+
+    let scratch = LayerScratch.new()
+    // Warm up scratch on a larger first call, then encode again to verify clean reset and byte identity.
+    let warm = std.bytes.Bytes.new()
+    push_layer_with(mut warm, layer, words, mut scratch)
+    let reused_out = std.bytes.Bytes.new()
+    push_layer_with(mut reused_out, layer, words, mut scratch)
+    assert warm.view_of() == fresh_out.view_of()
+    assert reused_out.view_of() == fresh_out.view_of()
+
+    // Confirm repeated .Text cells encode with zero heap allocations into a pre-sized buffer.
+    let buf = std.bytes.Bytes.new()
+    buf.grow(256)
+    let repeated: Vec<rhumb_tile.Cell> = [.Text(w_alpha), .Text(w_beta), .Text(w_alpha), .Text(w_beta)]
+    encode_text_cells_zero_alloc(mut buf, repeated.view_of(), words)
+    assert buf.len() > 0
+}

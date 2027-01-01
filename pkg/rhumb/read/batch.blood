@@ -1,0 +1,264 @@
+/// Parallel piece-grouped batch decoding for Rhumb Tile maps.
+namespace rhumb.read
+
+/// Tiles in a batch that share the same home piece.
+priv struct PieceGroup {
+    first_index: u64,
+    items: Vec<(u64, rhumb_tile.Place)>,
+}
+
+/// Persistent worker state retaining a parsed `rhumb_tile.Map` (index pages) and `LayerScratch` across batches.
+struct BatchWorker {
+    wmap: rhumb_tile.Map,
+    kept: u64,
+    scratch: rhumb.LayerScratch,
+    groups: Vec<PieceGroup>,
+    done: Vec<(u64, Option<Vec<u8>>)>,
+    err_index: u64,
+    bad: Option<rhumb_tile.Bad>,
+}
+
+fn BatchWorker.new(start: [u8]) -> BatchWorker fails { rhumb_tile.Bad } {
+    let wmap = rhumb_tile.Map.open_start(start.to_vec())?
+    wmap.wanted = rhumb_tile.Wanted.everything(wmap.file.about)
+    BatchWorker {
+        wmap,
+        kept: 0,
+        scratch: rhumb.LayerScratch.new(),
+        groups: [],
+        done: [],
+        err_index: 0,
+        bad: .None,
+    }
+}
+
+/// Reads and encodes `places` in parallel piece-grouped batches, returning results in exact input order.
+pub fn Reader.tile_batch(mut r: Reader, places: [geo.TileId]) -> Vec<Option<Vec<u8>>> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, rhumb_tile.Bad } {
+    if places.len() == 0 { return [] }
+    if places.len() == 1 { return [r.tile(places[0])?] }
+
+    let groups: Vec<PieceGroup> = group_by_piece(r.map.file.about, places)
+    if groups.len() == 0 { return Vec.filled(places.len(), .None) }
+
+    // Ensure `r.map` has no cached decoded pieces or unconsumed data ranges so `needs` reports all
+    // data ranges for every piece, while retaining all parsed index pages in `r.map.file`.
+    if r.kept > 0 || r.given_data.len() > 0 { r.reset_map()? }
+    r.map.wanted = rhumb_tile.Wanted.everything(r.map.file.about)
+    let has_languages: bool = r.map.file.about.languages.len() > 0
+
+    let overflow: Map<(u64, u64), Vec<u8>> = Map.new()
+    let group_given: Vec<rhumb_tile.Range> = []
+    let prefetch_err_idx: u64 = places.len()
+    let prefetch_bad: Option<rhumb_tile.Bad> = .None
+    let prefetch_io: Option<std.sys.IoError> = .None
+    let ready_count: u64 = 0
+
+    for g in 0..groups.len() {
+        let rep: rhumb_tile.Place = groups[g].items[0].1
+        let failed: bool = false
+        r.prefetch_piece(rep, has_languages, mut overflow, mut group_given) catch {
+            rhumb_tile.Bad { why } => {
+                prefetch_err_idx = groups[g].first_index
+                prefetch_bad = .Some(rhumb_tile.Bad { why: why.clone() })
+                failed = true
+            }
+            std.sys.IoError { kind, path } => {
+                prefetch_err_idx = groups[g].first_index
+                prefetch_io = .Some(std.sys.IoError { kind, path: path.clone() })
+                failed = true
+            }
+        }
+        if group_given.len() > 0 {
+            for part in group_given { r.map.file.forget(part) }
+            group_given.clear()
+        }
+        if failed { break }
+        ready_count += 1
+    }
+
+    let ready_groups: Vec<PieceGroup> = []
+    let idx: u64 = 0
+    for group in move groups {
+        if idx < ready_count { ready_groups.push(move group) }
+        idx += 1
+    }
+
+    let cores: u64 = std.num.max(std.tasks.Tasks.width(), 1)
+    let active: u64 = std.num.min(cores, ready_groups.len())
+    while r.workers.len() < active {
+        r.workers.push(BatchWorker.new(r.start.view_of())?)
+    }
+    for w in mut r.workers {
+        w.groups.clear()
+        w.done.clear()
+        w.err_index = places.len()
+        w.bad = .None
+    }
+    if active > 0 {
+        let total: u64 = ready_groups.len()
+        let gi: u64 = 0
+        for group in move ready_groups {
+            let slot: u64 = gi * active / total
+            r.workers[slot].groups.push(move group)
+            gi += 1
+        }
+        let start_bytes: [u8] = r.start.view_of()
+        let pages: view Map<(u64, u64), Vec<u8>> = r.cache.pages
+        let cached_data: view Map<(u64, u64), Vec<u8>> = r.cache.data
+        let data_start: u64 = r.data
+        std.tasks.par_for_chunks_mut(mut r.workers[0..active], 1, |_: u64, mut some: [BatchWorker]| -> () {
+            for w in mut some { w.run(start_bytes, pages, cached_data, overflow, data_start) }
+        })
+    }
+
+    let best_idx: u64 = prefetch_err_idx
+    let best_bad: Option<rhumb_tile.Bad> = prefetch_bad
+    let best_io: Option<std.sys.IoError> = prefetch_io
+    for i in 0..active {
+        if r.workers[i].bad is .Some(err) && r.workers[i].err_index < best_idx {
+            best_idx = r.workers[i].err_index
+            best_bad = .Some(rhumb_tile.Bad { why: err.why.clone() })
+            best_io = .None
+        }
+    }
+    if best_bad is .Some(err) { fail err }
+    if best_io is .Some(err) { fail err }
+
+    let out: Vec<Option<Vec<u8>>> = Vec.filled(places.len(), .None)
+    for i in 0..active {
+        let done: Vec<(u64, Option<Vec<u8>>)> = std.mem.take(mut r.workers[i].done)
+        for (orig_idx, tile) in move done { out[orig_idx] = move tile }
+    }
+    out
+}
+
+/// Computes the home piece key `(z, x, y, grows)` for `place` under `.Landing` lookup.
+priv fn home_key(about: rhumb_tile.Description, place: rhumb_tile.Place) -> (u64, u64, u64, bool) {
+    let first: u64 = if place.z > about.min { about.band(place.z).first } else { place.z }
+    if about.landing.contains(place.z) {
+        (place.z, place.x, place.y, false)
+    } else {
+        let shift: u64 = place.z - first
+        (first, place.x >> shift, place.y >> shift, true)
+    }
+}
+
+/// Groups in-range tiles by their home piece, preserving first-seen order and per-group input order.
+priv fn group_by_piece(about: rhumb_tile.Description, places: [geo.TileId]) -> Vec<PieceGroup> {
+    let groups: Vec<PieceGroup> = []
+    let index: Map<(u64, u64, u64, bool), u64> = Map.new()
+    for i in 0..places.len() {
+        let place: rhumb_tile.Place = rhumb.place_of(places[i])
+        if place.z < about.min || place.z > about.max { continue }
+        let key: (u64, u64, u64, bool) = home_key(about, place)
+        if index.get_cloned(key) is .Some(g) {
+            groups[g].items.push((i, place))
+        } else {
+            let g: u64 = groups.len()
+            index.insert(key, g)
+            groups.push(PieceGroup { first_index: i, items: [(i, place)] })
+        }
+    }
+    groups
+}
+
+/// Resolves and prefetches all index-page and piece-data ranges needed for `place` on the main thread.
+/// When the map has no languages, once all index pages are parsed a single `needs` call yields every
+/// drawing and other range without needing to copy them into `r.map`.
+priv fn Reader.prefetch_piece(
+    mut r: Reader,
+    place: rhumb_tile.Place,
+    has_languages: bool,
+    mut overflow: Map<(u64, u64), Vec<u8>>,
+    mut group_given: Vec<rhumb_tile.Range>,
+) needs { std.sys.Fs } fails { std.sys.IoError, rhumb_tile.Bad } {
+    loop {
+        let needed: Vec<rhumb_tile.Range> = r.map.needs(place, .Landing)?
+        if needed.len() == 0 { return }
+        let had_page: bool = false
+        for part in needed {
+            r.cache.ensure(r.file, r.size, part, mut overflow)?
+            if part.start < r.data {
+                had_page = true
+                let bytes: Vec<u8> = r.cache.pages.get_cloned((part.start, part.end)) ?? []
+                r.map.give(part, move bytes)?
+            } else if has_languages {
+                let key: (u64, u64) = (part.start, part.end)
+                let copy: Vec<u8> = r.cache.data.get_cloned(key) ?? (overflow.get_cloned(key) ?? [])
+                r.map.give(part, move copy)?
+                group_given.push(part)
+            }
+        }
+        if !had_page && !has_languages { return }
+    }
+}
+
+priv fn BatchWorker.run(
+    mut w: BatchWorker,
+    start: [u8],
+    pages: Map<(u64, u64), Vec<u8>>,
+    cached_data: Map<(u64, u64), Vec<u8>>,
+    overflow: Map<(u64, u64), Vec<u8>>,
+    data_start: u64,
+) {
+    for group in w.groups {
+        if group.first_index >= w.err_index { continue }
+        if w.kept > KEPT {
+            let fresh: rhumb_tile.Map = rhumb_tile.Map.open_start(start.to_vec()) catch {
+                err => {
+                    w.err_index = group.first_index
+                    w.bad = .Some(err)
+                    return
+                }
+            }
+            std.mem.swap(mut fresh.file, mut w.wmap.file)
+            w.wmap = move fresh
+            w.wmap.wanted = rhumb_tile.Wanted.everything(w.wmap.file.about)
+            w.kept = 0
+        }
+        for (orig_idx, place) in group.items {
+            if orig_idx >= w.err_index { break }
+            let encoded: Option<Vec<u8>> = decode_one_tile(mut w.wmap, mut w.scratch, mut w.kept, place, pages, cached_data, overflow, data_start) catch {
+                err => {
+                    w.err_index = orig_idx
+                    w.bad = .Some(err)
+                    break
+                }
+            }
+            w.done.push((orig_idx, move encoded))
+        }
+    }
+}
+
+priv fn decode_one_tile(
+    mut wmap: rhumb_tile.Map,
+    mut scratch: rhumb.LayerScratch,
+    mut kept: u64,
+    place: rhumb_tile.Place,
+    pages: Map<(u64, u64), Vec<u8>>,
+    cached_data: Map<(u64, u64), Vec<u8>>,
+    overflow: Map<(u64, u64), Vec<u8>>,
+    data_start: u64,
+) -> Option<Vec<u8>> fails { rhumb_tile.Bad } {
+    loop {
+        let needed: Vec<rhumb_tile.Range> = wmap.needs(place, .Landing)?
+        if needed.len() == 0 { break }
+        for part in needed {
+            let key: (u64, u64) = (part.start, part.end)
+            let bytes: Vec<u8> = if part.start < data_start {
+                pages.get_cloned(key) ?? fail rhumb_tile.Bad { why: "a part of the file was not given" }
+            } else {
+                cached_data.get_cloned(key) ?? (overflow.get_cloned(key) ?? fail rhumb_tile.Bad { why: "a part of the file was not given" })
+            }
+            wmap.give(part, move bytes)?
+            if part.start >= data_start { kept += part.len() }
+        }
+    }
+    let .Some(number) = wmap.tile(place, .Landing)? else { return .None }
+    let out = std.bytes.Bytes.new()
+    for lane in wmap.lanes(number) {
+        let .Some(tile) = lane.tile(place) else { continue }
+        for layer in tile.layers { rhumb.push_layer_with(mut out, layer, wmap.words, mut scratch) }
+    }
+    .Some(out.into_vec())
+}
