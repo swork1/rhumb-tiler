@@ -6,8 +6,10 @@ pub struct Crew {
     workers: Vec<Worker>,
     /// How many tiles to take on at once, unless they have too many bytes before that.
     most: u64,
-    /// How many compressed tile bytes to take on at once, across all workers.
+    /// Soft compressed tile byte budget across all workers once every worker has a tile.
     most_bytes: u64,
+    /// Hard compressed tile byte safety cap across all workers.
+    max_bytes: u64,
     /// Whether any text was handed over, so that what comes next has to be kept apart from it.
     started: bool = false,
 }
@@ -23,7 +25,10 @@ struct Worker {
 const TILES_FOR_EACH: u64 = 32
 
 /// As they are stored, per core. Their text can be 20 times as long.
-const BYTES_FOR_EACH: u64 = 32_768
+const BYTES_FOR_EACH: u64 = 49_152
+
+/// Hard cap on stored tile bytes per core when batching large tiles across workers.
+const MAX_BYTES_FOR_EACH: u64 = 81_920
 
 /// Smallest batch of stored tile bytes across all workers.
 const LEAST_BYTES: u64 = 65_536
@@ -33,21 +38,28 @@ pub fn Crew.new(o: Options) -> Crew needs { std.tasks.Tasks } {
     let cores: u64 = std.tasks.Tasks.width()
     let count: u64 = if cores <= 1 { 1 } else { cores }
     let workers: Vec<Worker> = [Worker { printer: Printer.new(o) } for _ in 0..count]
-    let scaled: u64 = cores * BYTES_FOR_EACH
+    let scaled: u64 = count * BYTES_FOR_EACH
     let most_bytes: u64 = if scaled > LEAST_BYTES { scaled } else { LEAST_BYTES }
-    Crew { workers, most: if cores <= 1 { 1 } else { cores * TILES_FOR_EACH }, most_bytes }
+    let hard: u64 = count * MAX_BYTES_FOR_EACH
+    let max_bytes: u64 = if hard > most_bytes { hard } else { most_bytes }
+    Crew { workers, most: if cores <= 1 { 1 } else { cores * TILES_FOR_EACH }, most_bytes, max_bytes }
 }
 
 /// Whether to start on `tiles` before there are more.
-pub fn Crew.is_busy(c: Crew, tiles: u64, bytes: u64) -> bool { tiles >= c.most || bytes >= c.most_bytes }
-
-/// Whether adding a tile of `next_bytes` would push a non-empty batch past `most_bytes`.
-pub fn Crew.would_overflow(c: Crew, tiles: u64, bytes: u64, next_bytes: u64) -> bool {
-    tiles > 0 && bytes + next_bytes > c.most_bytes
+pub fn Crew.is_busy(c: Crew, tiles: u64, bytes: u64) -> bool {
+    tiles >= c.most || bytes >= c.max_bytes || (tiles >= c.workers.len() && bytes >= c.most_bytes)
 }
 
-/// Decodes `tiles` and writes them in order. Single-tile batches run on the main printer
-/// so oversized tiles do not inflate worker buffers.
+/// Whether adding a tile of `next_bytes` would push a non-empty batch past its byte limit.
+/// Allows large tiles to accumulate up to one tile per worker within the hard `max_bytes` cap.
+pub fn Crew.would_overflow(c: Crew, tiles: u64, bytes: u64, next_bytes: u64) -> bool {
+    if tiles == 0 { return false }
+    let total: u64 = bytes + next_bytes
+    total > c.max_bytes || (tiles >= c.workers.len() && total > c.most_bytes)
+}
+
+/// Decodes `tiles` and writes them in order. True single-tile remainders and single-core runs
+/// decode on the main printer to avoid thread-pool wake overhead.
 pub fn Crew.flush(mut c: Crew, o: Options, mut p: Printer, move tiles: Vec<(geo.TileId, Vec<u8>)>) needs { std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     if tiles.len() == 0 { return }
     if tiles.len() == 1 {
@@ -58,6 +70,7 @@ pub fn Crew.flush(mut c: Crew, o: Options, mut p: Printer, move tiles: Vec<(geo.
         } else if c.started {
             p.text.push_str(",\n")
         }
+        reserve_text(mut p.text, o, data.len(), 1, MAX_TEXT)
         p.push_tile(o, at, data.view_of()) catch {
             stop => {
                 p.text.truncate(whole)
@@ -75,7 +88,7 @@ pub fn Crew.flush(mut c: Crew, o: Options, mut p: Printer, move tiles: Vec<(geo.
 
 /// Writes `tiles`, for `take`.
 pub fn Crew.work(mut c: Crew, o: Options, move tiles: Vec<(geo.TileId, Vec<u8>)>) needs { std.tasks.Tasks } {
-    let single: bool = tiles.len() == 1
+    let single: bool = tiles.len() == 1 || c.workers.len() <= 1
     c.share_out(move tiles)
     if single {
         for w in mut c.workers { w.work(o) }
@@ -104,7 +117,10 @@ fn Crew.share_out(mut c: Crew, move tiles: Vec<(geo.TileId, Vec<u8>)>) {
 }
 
 fn Worker.work(mut w: Worker, o: Options) {
-    reset_text(mut w.printer, KEEP_WORKER_TEXT)
+    reset_text(mut w.printer, KEEP_WORKER_TEXT, MAX_WORKER_TEXT)
+    let tile_bytes: u64 = 0
+    for (_, data) in w.todo { tile_bytes += data.len() }
+    reserve_text(mut w.printer.text, o, tile_bytes, w.todo.len(), MAX_WORKER_TEXT)
     for (at, data) in w.todo {
         let whole: u64 = w.printer.text.len()
         if whole > 0 && o.shape != .Lines { w.printer.text.push_str(",\n") }
