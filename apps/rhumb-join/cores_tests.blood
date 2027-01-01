@@ -116,19 +116,24 @@ test "overzoom reports the first broken source tile in order on one core and on 
     assert outcomes[0] == outcomes[1]
 }
 
+fn write_damaged_overzoom_inputs() needs { std.sys.Fs } fails { bsqlite.Error, mbtiles.AlreadyThere } {
+    let low = mbtiles.Writer.create("/low")?
+    defer mbtiles.Writer.close(move low)
+    for x in 0u32..8 {
+        let data: Vec<u8> = if x == 3 || x == 5 { [0x1au8, 9] } else { tile_with("a", 4096, 2047, "ok") }
+        low.add_tile(mbtiles.TileRow { z: 4, x, y: 0, data })?
+    }
+    low.finish([])?
+    let high = mbtiles.Writer.create("/high")?
+    defer mbtiles.Writer.close(move high)
+    high.add_tile(mbtiles.TileRow { z: 5, x: 0, y: 0, data: tile_with("a", 4096, 2047, "ok") })?
+    high.finish([])?
+}
+
 fn damaged_overzoom() -> (Vec<str>, str) needs { std.tasks.Tasks } fails { bsqlite.Error, mbtiles.AlreadyThere } {
     provide { std.sys.MemFs } {
-        let low = mbtiles.Writer.create("/low")?
-        defer mbtiles.Writer.close(move low)
-        for x in 0u32..8 {
-            let data: Vec<u8> = if x == 3 || x == 5 { [0x1au8, 9] } else { tile_with("a", 4096, 2047, "ok") }
-            low.add_tile(mbtiles.TileRow { z: 4, x, y: 0, data })?
-        }
-        low.finish([])?
-        let high = mbtiles.Writer.create("/high")?
-        defer mbtiles.Writer.close(move high)
-        high.add_tile(mbtiles.TileRow { z: 5, x: 0, y: 0, data: tile_with("a", 4096, 2047, "ok") })?
-        high.finish([])?
+        // Close both writers before opening them as sources (Windows rejects reading open SQLite writers).
+        write_damaged_overzoom_inputs()?
         let paths: Vec<std.path.OsPath> = [std.path.OsPath.from_bytes(std.bytes.of_str(f)) for f in ["/low", "/high"]]
         let seen: Vec<str> = []
         let err: str = ""
