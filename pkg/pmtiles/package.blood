@@ -2,5 +2,6 @@
 Package {
     name: "pmtiles"
     caps: []
+    test_caps: [.Scheduler]
     deps: [Dep { name: "geo" }, Dep { name: "mvt" }]
 }

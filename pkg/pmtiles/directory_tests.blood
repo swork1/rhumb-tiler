@@ -6,23 +6,28 @@ fn entries_in(list: [u8]) -> Vec<Entry> fails { Damaged } { read_list(unpacked(l
 
 test "a list has the numbers and places of its tiles, counted from the ones before" {
     let entries: Vec<Entry> = [Entry { number: 1, run: 1, at: 0, len: 5 }, Entry { number: 3, run: 2, at: 5, len: 7 }, Entry { number: 300, run: 1, at: 0, len: 5 }]
-    let packed: Directories = pack_directories(entries.view_of())
+    let packed: Directories = provide { std.tasks.Tasks.Deterministic } { pack_directories(entries.view_of()) }
     assert packed.leaves.len() == 0
     assert unpacked(packed.root.view_of()) == [3, 1, 2, 169, 2, 1, 2, 1, 5, 7, 5, 1, 0, 1]
     assert entries_in(packed.root.view_of())? == entries
 }
 
-test "a list that is too long becomes several" {
-    let entries: Vec<Entry> = []
+fn noisy_entries(count: u64) -> Vec<Entry> {
+    let entries: Vec<Entry> = Vec.with_capacity(count)
     let at: u64 = 0
     // Lengths without a pattern, so that they stay long when compressed.
     let len: u64 = 1
-    for i in 0..20_000u64 {
+    for i in 0..count {
         len = len * 7919 % 100_003
         entries.push(Entry { number: i * 3, run: 1, at, len })
         at += len
     }
-    let packed: Directories = pack_directories(entries.view_of())
+    entries
+}
+
+test "a list that is too long becomes several" {
+    let entries: Vec<Entry> = noisy_entries(20_000)
+    let packed: Directories = provide { std.tasks.Tasks.Deterministic } { pack_directories(entries.view_of()) }
     assert packed.root.len() + HEADER_LENGTH <= FIRST_READ
     let found: Vec<Entry> = []
     for list in entries_in(packed.root.view_of())? {
@@ -32,6 +37,23 @@ test "a list that is too long becomes several" {
         found.append_move(leaf)
     }
     assert found == entries
+}
+
+test "multi-leaf packing is identical on one core and on all" {
+    let entries: Vec<Entry> = noisy_entries(25_000)
+    let one: Directories = provide { std.tasks.Tasks.Deterministic } { pack_directories(entries.view_of()) }
+    let all: Directories = provide { std.tasks.PoolTasks } { pack_directories(entries.view_of()) }
+    assert one.leaves.len() > 0
+    assert one.root == all.root && one.leaves == all.leaves
+}
+
+test "a large highly compressible list stays root-only" {
+    let entries: Vec<Entry> = Vec.with_capacity(20_000)
+    for i in 0..20_000u64 { entries.push(Entry { number: i * 2, run: 1, at: i, len: 1 }) }
+    let packed: Directories = provide { std.tasks.Tasks.Deterministic } { pack_directories(entries.view_of()) }
+    assert packed.leaves.len() == 0
+    assert packed.root.len() + HEADER_LENGTH <= FIRST_READ
+    assert entries_in(packed.root.view_of())? == entries
 }
 
 test "a list that is cut off or impossible is damaged" {

@@ -5,7 +5,7 @@ const WORLD: pmtiles.View = pmtiles.View { min_zoom: 0, max_zoom: 1, west: -180.
 fn at_zoom_1(x: u32, y: u32) -> geo.TileId { geo.TileId { z: 1, x, y } }
 
 /// Writes some tiles, and finishes the file or not.
-fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn write_some(finish: bool) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let w = Writer.create("/t.pmtiles", true)?
     defer Writer.close(move w)
     w.add_tile(geo.TileId { z: 0, x: 0, y: 0 }, [9, 9])?
@@ -20,7 +20,7 @@ fn write_some(finish: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
 fn number_in(file: Vec<u8>, at: u64) -> u64 { std.bytes.load_u64_le(file.view_of(), at) }
 
 test "tiles are in order of number, and the same data is there once" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         write_some(true)?
         let file: Vec<u8> = std.sys.Fs.read("/t.pmtiles")?
         // Zoom 0, then the two in a row that are the same, and then one that is the same as zoom 0.
@@ -34,7 +34,7 @@ test "tiles are in order of number, and the same data is there once" {
 }
 
 test "only a finished file gets the name, and then the others are gone" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         write_some(false)?
         assert !std.sys.Fs.exists("/t.pmtiles")?
         std.sys.Fs.remove("/t.pmtiles$WAITING")?
@@ -45,9 +45,59 @@ test "only a finished file gets the name, and then the others are gone" {
 }
 
 test "a file that is there already is left alone" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
         std.sys.Fs.write("/t.pmtiles$WAITING", [1])?
         assert (try write_some(true)) is .Err(_)
         assert std.sys.Fs.read("/t.pmtiles$WAITING")? == [1]
+    }
+}
+
+fn pattern_bytes(seed: u64, len: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(len)
+    for i in 0..len { out.push(((seed * 31 + i * 17) % 251).to_u8()) }
+    out
+}
+
+test "batched coalesced assembly matches single-tile reads across batches and gaps" {
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let w = Writer.create("/b.pmtiles", true)?
+        defer Writer.close(move w)
+        // Out-of-order zoom 4 tiles with duplicates, a > 4 KiB deduplicated gap in the spool,
+        // and a single tile larger than the test batch cap (16 KiB).
+        let big_dup: Vec<u8> = pattern_bytes(99, 6_000)
+        let oversized: Vec<u8> = pattern_bytes(77, 20_000)
+        w.add_tile(geo.TileId { z: 4, x: 15, y: 15 }, big_dup.view_of())?
+        for i in 0..40u64 {
+            let x: u32 = ((i * 7 + 3) % 16).to_u32()
+            let y: u32 = ((i * 11 + 5) % 16).to_u32()
+            if x == 15 && y == 15 { continue }
+            if i == 10 {
+                // Duplicate of big_dup: creates a 6 KiB (> 4 KiB) skipped gap in the spool.
+                w.add_tile(geo.TileId { z: 4, x, y }, big_dup.view_of())?
+            } else if i == 20 {
+                w.add_tile(geo.TileId { z: 4, x, y }, oversized.view_of())?
+            } else {
+                let len: u64 = 1_200 + (i * 533 % 2_500)
+                let data: Vec<u8> = pattern_bytes(i, len)
+                w.add_tile(geo.TileId { z: 4, x, y }, data.view_of())?
+            }
+        }
+        w.waiting.flush()?
+        w.tiles.sort_by_key(|t| t.number)
+        let taken: Vec<Waiting> = Vec.with_capacity(w.tiles.len())
+        let seen: std.Map<Digest, u64> = std.Map.with_capacity(w.tiles.len())
+        for t in w.tiles {
+            if seen.get_cloned(t.digest) is .None {
+                seen.insert(t.digest, 1)
+                taken.push(t)
+            }
+        }
+        let prefix = std.bytes.Bytes.from_vec([1, 2, 3, 4, 5])
+        let expected = std.bytes.Bytes.from_vec([1, 2, 3, 4, 5])
+        for t in taken { w.waiting.read(t.part, mut expected)? }
+        // Batch cap 16 KiB forces multiple batches plus a standalone >16 KiB tile batch.
+        w.assemble_with_cap(mut prefix, taken.view_of(), 16_384)?
+        let got: Vec<u8> = std.sys.Fs.read("/b.pmtiles$UNFINISHED")?
+        assert got == expected.into_vec()
     }
 }

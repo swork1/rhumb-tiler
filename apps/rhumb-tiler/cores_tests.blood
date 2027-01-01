@@ -133,3 +133,24 @@ test "multi-zoom points come out the same on one core and on all" {
     assert one.all({ map => map.len() > 5_000 })
     assert one == all
 }
+
+/// Builds a PMTiles archive from `input` and returns its raw bytes.
+fn pmtiles_of(args: [str], input: str) -> Vec<u8> needs { std.tasks.Tasks } fails { std.sys.IoError, command.Stop } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Env.Test, NoShell } {
+        std.sys.Fs.write("/in.geojson", std.bytes.of_str(input))?
+        let words: Vec<std.bytes.Bytes> = []
+        for a in ["-o", "/out.pmtiles", "-z", "7", "-q"] { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(a))) }
+        for a in args { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(a))) }
+        words.push(std.bytes.Bytes.from_vec(std.bytes.of_str("/in.geojson")))
+        run(words)?
+        std.sys.Fs.read("/out.pmtiles")?
+    }
+}
+
+test "pmtiles archives come out the same on one core and on all" {
+    let input: str = dense_points(5_000)
+    let one: Vec<u8> = provide { std.tasks.Tasks.Deterministic } { pmtiles_of(["-pk", "-pf"], input)? }
+    let all: Vec<u8> = provide { std.tasks.PoolTasks } { pmtiles_of(["-pk", "-pf"], input)? }
+    assert one.len() > 10_000
+    assert one == all
+}
