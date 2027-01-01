@@ -28,7 +28,9 @@ fn run(o: Options, mut p: Printer) needs { std.sys.Fs, std.sys.Stdio, std.tasks.
         if o.tile is .Some(at) { decode_one(o, mut p, mut reader, at)? } else { decode_all(o, mut p, mut reader, kind)? }
     } else {
         let at: geo.TileId = o.tile ?? fail command.usage("Must specify zoom/x/y to decode a single pbf file")
-        p.push_tile(o, at, single_tile(o.file)?)?
+        let data: Vec<u8> = single_tile(o.file)?
+        reserve_text(mut p.text, o, data.len(), 1, MAX_TEXT)
+        p.push_tile(o, at, data)?
     }
     write_out(mut p)?
 }
@@ -56,6 +58,7 @@ priv fn decode_one(o: Options, mut p: Printer, mut reader: tileset.Reader, wante
             if at != wanted {
                 std.sys.Stdio.eprintln("${o.file.to_str_lossy()}: Warning: using tile ${at.z}/${at.x}/${at.y} instead of ${wanted.z}/${wanted.x}/${wanted.y}")
             }
+            reserve_text(mut p.text, o, data.len(), 1, MAX_TEXT)
             p.push_tile(o, at, data)?
             return
         }
@@ -91,16 +94,7 @@ priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader, kind:
             for k in 0..batch.len() {
                 let at: geo.TileId = places[pos + k]
                 let .Some(data) = std.mem.take(mut batch[k]) else { continue }
-                if crew.would_overflow(tiles.len(), bytes, data.len()) {
-                    crew.flush(o, mut p, std.mem.take(mut tiles))?
-                    bytes = 0
-                }
-                bytes += data.len()
-                tiles.push((at, move data))
-                if crew.is_busy(tiles.len(), bytes) {
-                    crew.flush(o, mut p, std.mem.take(mut tiles))?
-                    bytes = 0
-                }
+                push_batch_tile(mut crew, o, mut p, mut tiles, mut bytes, at, move data)?
             }
             pos = end
         } else {
@@ -114,16 +108,7 @@ priv fn decode_all(o: Options, mut p: Printer, mut reader: tileset.Reader, kind:
             pos += 1
             // The tileset names this tile but has no data for it.
             let data: Vec<u8> = stored ?? continue
-            if crew.would_overflow(tiles.len(), bytes, data.len()) {
-                crew.flush(o, mut p, std.mem.take(mut tiles))?
-                bytes = 0
-            }
-            bytes += data.len()
-            tiles.push((at, move data))
-            if crew.is_busy(tiles.len(), bytes) {
-                crew.flush(o, mut p, std.mem.take(mut tiles))?
-                bytes = 0
-            }
+            push_batch_tile(mut crew, o, mut p, mut tiles, mut bytes, at, move data)?
         }
     }
     if tiles.len() > 0 { crew.flush(o, mut p, move tiles)? }
@@ -153,16 +138,66 @@ fn push_metadata(mut out: std.bytes.Bytes, rows: [mbtiles.Entry], hidden: [std.b
     out.push_str("\n}, \"features\": [\n")
 }
 
-/// Largest main-thread text buffer capacity kept between writes, in bytes.
+/// Adds one tile to the pending batch, flushing before or after as needed.
+priv fn push_batch_tile(
+    mut crew: Crew,
+    o: Options,
+    mut p: Printer,
+    mut tiles: Vec<(geo.TileId, Vec<u8>)>,
+    mut bytes: u64,
+    at: geo.TileId,
+    move data: Vec<u8>,
+) needs { std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
+    if crew.would_overflow(tiles.len(), bytes, data.len()) {
+        crew.flush(o, mut p, std.mem.take(mut tiles))?
+        bytes = 0
+    }
+    bytes += data.len()
+    tiles.push((at, move data))
+    if crew.is_busy(tiles.len(), bytes) {
+        crew.flush(o, mut p, std.mem.take(mut tiles))?
+        bytes = 0
+    }
+}
+
+/// Steady-state main-thread text buffer capacity retained after a spike, in bytes.
 const KEEP_TEXT: u64 = 262_144
 
-/// Largest worker text buffer capacity kept between batches, in bytes.
-/// Keeping normal batch buffers avoids repeated frees across worker threads
-/// while capping per-worker retention to 1 MiB.
-const KEEP_WORKER_TEXT: u64 = 1_048_576
+/// Largest main-thread text buffer capacity kept in place between writes, in bytes.
+const MAX_TEXT: u64 = 1_048_576
 
-fn reset_text(mut p: Printer, keep: u64) {
-    if p.text.cap() > keep { p.text = std.bytes.Bytes.new() } else { p.text.clear() }
+/// Steady-state worker text buffer capacity retained after a spike, in bytes.
+const KEEP_WORKER_TEXT: u64 = 524_288
+
+/// Largest worker text buffer capacity kept in place between batches, in bytes.
+/// Normal batches stay in place while rare spikes shrink back to `KEEP_WORKER_TEXT`.
+const MAX_WORKER_TEXT: u64 = 4_194_304
+
+/// Estimated GeoJSON output bytes per stored tile byte for pre-reserving buffers.
+const TEXT_PER_TILE_BYTE: u64 = 12
+
+/// Estimated stats JSON output bytes per tile for pre-reserving buffers.
+const STATS_BYTES_PER_TILE: u64 = 256
+
+fn reset_text(mut p: Printer, baseline: u64, limit: u64) {
+    if p.text.cap() > limit {
+        p.text = std.bytes.Bytes.new()
+        p.text = std.bytes.Bytes.with_capacity(baseline)
+    } else {
+        p.text.clear()
+    }
+}
+
+/// Pre-reserves estimated output bytes up to `cap` to avoid repeated geometric doublings.
+fn reserve_text(mut text: std.bytes.Bytes, o: Options, tile_bytes: u64, tile_count: u64, cap: u64) {
+    let target: u64 = if o.shape == .Stats {
+        if tile_count >= cap / STATS_BYTES_PER_TILE { cap } else { tile_count * STATS_BYTES_PER_TILE }
+    } else {
+        if tile_bytes >= cap / TEXT_PER_TILE_BYTE { cap } else { tile_bytes * TEXT_PER_TILE_BYTE }
+    }
+    if target > text.cap() && target > text.len() {
+        text.reserve(target - text.len())
+    }
 }
 
 fn write_bytes(data: [u8]) needs { std.sys.Stdio } fails { command.Stop } {
@@ -173,5 +208,5 @@ fn write_bytes(data: [u8]) needs { std.sys.Stdio } fails { command.Stop } {
 
 fn write_out(mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
     write_bytes(p.text.view_of())?
-    reset_text(mut p, KEEP_TEXT)
+    reset_text(mut p, KEEP_TEXT, MAX_TEXT)
 }
