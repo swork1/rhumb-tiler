@@ -29,32 +29,25 @@ pub struct ZoomTiles {
 
 /// Places points, lines, and polygons in the tiles of zoom `z`, one of those in `range`.
 pub fn place_features(mut features: Features, range: ZoomRange, z: u8) -> ZoomTiles needs { std.tasks.Tasks } {
-    place_features_with(mut features, range, z, true)
-}
-
-/// The same, gating single-tile polygon raw caching on `cache_alone`.
-pub fn place_features_with(mut features: Features, range: ZoomRange, z: u8, cache_alone: bool) -> ZoomTiles needs { std.tasks.Tasks } {
-    let grids: Grids = features.grids_at(z, range.max)
-    features.forget_input_order()
-    features.forget_unused(range, z, true)
-    if features.commands.before is .Some(_) {
-        cut_features(features, z, grids)
-    } else {
-        place_on_with_looks(mut features, range, z, grids, if cache_alone { RAW_ALONE_LIMIT } else { 0 }, cache_alone && features.uses_places())
-    }
+    place_zoom(mut features, range, z, true, RAW_ALONE_LIMIT, features.uses_places())
 }
 
 /// The same for a zoom fitted under `limits`, deferring `Looks` and releasing `keys` when safe.
 pub fn place_features_for(mut features: Features, range: ZoomRange, z: u8, limits: Limits, prev_reduced: Option<Reduced>) -> ZoomTiles needs { std.tasks.Tasks } {
+    let prev_did_reduce: bool = prev_reduced is .Some(prev) && prev.was_reduced()
+    let force_looks: bool = prev_did_reduce && limits.has_any() && (features.shrink_at(z) != .Coarser || features.style.raises_gamma)
+    let raw_limit: u64 = if may_exceed_limits(limits, features, z, prev_reduced) { RAW_ALONE_LIMIT } else { 0 }
+    place_zoom(mut features, range, z, limits.has_any(), raw_limit, force_looks)
+}
+
+/// Shared zoom setup for `place_features` and `place_features_for`.
+priv fn place_zoom(mut features: Features, range: ZoomRange, z: u8, has_limits: bool, raw_limit: u64, force_looks: bool) -> ZoomTiles needs { std.tasks.Tasks } {
     let grids: Grids = features.grids_at(z, range.max)
     features.forget_input_order()
-    features.forget_unused(range, z, limits.has_any())
+    features.forget_unused(range, z, has_limits)
     if features.commands.before is .Some(_) {
         cut_features(features, z, grids)
     } else {
-        let prev_did_reduce: bool = prev_reduced is .Some(prev) && prev.was_reduced()
-        let force_looks: bool = prev_did_reduce && limits.has_any() && (features.shrink_at(z) != .Coarser || features.style.raises_gamma)
-        let raw_limit: u64 = if may_exceed_limits(limits, features, z, prev_reduced) { RAW_ALONE_LIMIT } else { 0 }
         place_on_with_looks(mut features, range, z, grids, raw_limit, force_looks)
     }
 }
@@ -112,12 +105,7 @@ const MANY_FEATURES: u64 = 1_000_000
 
 /// The same on these grids.
 fn place_on(mut features: Features, range: ZoomRange, z: u8, grids: Grids) -> ZoomTiles needs { std.tasks.Tasks } {
-    place_on_with(mut features, range, z, grids, RAW_ALONE_LIMIT)
-}
-
-/// The same with a byte cap on single-tile polygons kept in `polygons.raw`.
-fn place_on_with(mut features: Features, range: ZoomRange, z: u8, grids: Grids, raw_limit: u64) -> ZoomTiles needs { std.tasks.Tasks } {
-    place_on_with_looks(mut features, range, z, grids, raw_limit, features.uses_places())
+    place_on_with_looks(mut features, range, z, grids, RAW_ALONE_LIMIT, features.uses_places())
 }
 
 /// The same, optionally forcing `Looks` even when no upfront consumer requires them.
@@ -324,8 +312,7 @@ fn ZoomTiles.drawn_in(t: ZoomTiles, id: geo.TileId) -> u64 {
 
 /// Whether all features stay in a tile, for sure.
 fn ZoomTiles.needs_no_choice(t: ZoomTiles, number: u64, drawn: u64, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> bool {
-    let may_draw: u64 = drawn + t.lines.hollow_count_in(number)
-    let count: u64 = if t.looks.wanted { std.num.min(t.looks.count_in(number), may_draw) } else { may_draw }
+    let count: u64 = std.num.min(t.looks.count_in(number), drawn + t.lines.hollow_count_in(number))
     squeeze.after == 0 && !choose && features.style.clustering.gap_at(t.z) == 0 && features.style.gamma <= 0.0 && squeeze.gamma <= 0.0 && !features.thins_in_tiles() && !features.style.shows_density && !room.may_overflow(count)
 }
 
