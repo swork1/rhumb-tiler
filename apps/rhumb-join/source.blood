@@ -3,19 +3,19 @@ namespace rhumb_join
 
 /// A layer in a stored tile, with what to do with its attributes.
 pub struct Source {
-    keys: Vec<Key>,
+    keys: Vec<Key> = [],
     /// The place of each key among the names in the filter.
-    asked: Vec<Option<u64>>,
+    asked: Vec<Option<u64>> = [],
     /// The columns of the table after the first one.
-    columns: Vec<Key>,
+    columns: Vec<Key> = [],
     /// The columns of the database.
-    found: Vec<Key>,
+    found: Vec<Key> = [],
     /// For each stored value, the attribute that it was last counted for. Most tiles repeat the same values.
-    counted: Vec<u64>,
+    counted: Vec<u64> = [],
     /// The places of names in the filter that the latest feature hides.
-    hidden: Vec<u64>,
+    hidden: Vec<u64> = [],
     /// The attributes of the latest feature.
-    picked: Vec<Picked>,
+    picked: Vec<Picked> = [],
 }
 
 /// An attribute that features here can have.
@@ -57,13 +57,28 @@ priv enum Origin {
 /// Marks a value that was not counted yet.
 const NEVER: u64 = std.u64.MAX
 
-pub fn Source.new(data: [u8], stored: mvt.StoredLayer, rules: AttributeRules, table: Table, answers: Answers, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) -> Source {
-    let s = Source { keys: [], asked: [], columns: [], found: [], counted: Vec.filled(stored.values.len(), NEVER), hidden: [], picked: [] }
+/// Resets `s` and fills it for one stored layer, reusing its vectors.
+pub fn Source.load(mut s: Source, data: [u8], stored: mvt.StoredLayer, rules: AttributeRules, table: Table, answers: Answers, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) {
+    s.keys.clear()
+    s.asked.clear()
+    s.columns.clear()
+    s.found.clear()
+    s.hidden.clear()
+    s.picked.clear()
+    let need: u64 = stored.values.len()
+    let have: u64 = s.counted.len()
+    if have < need {
+        for i in 0..have { s.counted[i] = NEVER }
+        s.counted.reserve(need - have)
+        for _ in have..need { s.counted.push(NEVER) }
+    } else {
+        s.counted.truncate(need)
+        for i in 0..need { s.counted[i] = NEVER }
+    }
     for k in stored.keys { s.keys.push(key_of(std.text.from_utf8_lossy(data[k.from..k.to]), rules, table, chosen, room, mut layer)) }
     for k in s.keys { s.asked.push(k.asked) }
     for i in 1..std.num.max(table.columns.len(), 1) { s.columns.push(key_of(table.columns[i], rules, table, chosen, room, mut layer)) }
     for name in answers.columns { s.found.push(key_of(name, rules, table, chosen, room, mut layer)) }
-    s
 }
 
 priv fn key_of(name: str, rules: AttributeRules, table: Table, chosen: Option<filter.Filter>, room: u64, mut layer: JoinedLayer) -> Key {

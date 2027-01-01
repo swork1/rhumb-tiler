@@ -14,6 +14,19 @@ struct Distinct {
 /// Marks a slot that is free.
 priv const FREE: u32 = 0xffffffff
 
+/// Largest slot table kept across `Layer.reset` calls so one outlier tile does not slow small tiles.
+priv const MAX_RETAINED_SLOTS: u64 = 4_096
+
+/// Clears the value hash table, keeping its capacity up to `MAX_RETAINED_SLOTS`.
+fn Layer.reset_slots(mut l: Layer) {
+    if l.slots.len() > MAX_RETAINED_SLOTS {
+        l.slots = []
+        l.slot_bits = 0
+        return
+    }
+    for i in 0..l.slots.len() { l.slots[i] = FREE }
+}
+
 fn value_of(bytes: [u8], d: Distinct) -> [u8] {
     let from: u64 = d.from.to_u64()
     bytes[from..from + d.size.to_u64()]

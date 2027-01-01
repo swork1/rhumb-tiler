@@ -34,8 +34,9 @@ fn answers(sql: [str], more: [str], values: [mvt.Value]) -> Vec<str> fails { bsq
         let j = Joiner.new(o, .None, Table.new())
         let stack = Stack { at: geo.TileId { z: 0, x: 0, y: 0 }, tiles: [tile_of(values)] }
         j.look_up(mut stack, mut table)?
-        let .Some(tile) = j.join(stack, table.answers, mut Joined {})? else { return [] }
-        let data: [u8] = tile.bytes.view_of()
+        let scratch = JoinScratch {}
+        let .Some(_) = j.join(stack, table.answers, mut Joined {}, mut scratch)? else { return [] }
+        let data: [u8] = scratch.out.view_of()
         let f = mvt.StoredFeature.new()
         for layer in mvt.read_layers(data)? {
             for message in layer.features {
