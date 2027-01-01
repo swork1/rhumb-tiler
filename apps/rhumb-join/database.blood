@@ -15,10 +15,16 @@ pub struct Lookup {
     pub id: Option<str>,
 }
 
+/// An open SQLite database and its prepared lookup statement.
+priv linear struct OpenDatabase {
+    db: bsqlite.Database,
+    query: Vec<bsqlite.Statement>,
+}
+
 /// `close` it on every path, or the compiler objects.
 pub linear struct Database {
     /// Empty if there is none to join.
-    open: Vec<bsqlite.Database>,
+    open: Vec<OpenDatabase>,
     lookup: Option<Lookup>,
     /// The names of the columns, sorted, and where each is in the table.
     columns: Vec<(str, u64)>,
@@ -30,7 +36,7 @@ pub linear struct Database {
 
 /// The SQLite storage class bound for a cached lookup.
 @derive(Copy, Eq, Hash)
-priv enum StorageClass {
+enum StorageClass {
     Text,
     Int,
     Real,
@@ -38,7 +44,7 @@ priv enum StorageClass {
 
 /// Cache key for SQLite answers, pairing the bound storage class with its canonical bytes.
 @derive(Eq, Hash)
-priv struct AnswerKey {
+struct AnswerKey {
     kind: StorageClass,
     bytes: Vec<u8>,
 }
@@ -66,8 +72,13 @@ pub fn Database.open(lookup: Lookup) -> Database needs { std.sys.Fs } fails { co
     errdefer Database.close(move d)
     d.lookup = .Some(lookup.clone())
     if !lookup.file.is_valid_utf8() { fail command.unsupported("a database name that is not valid UTF-8 is") }
-    d.open.push(bsqlite.Database.open(lookup.file.to_str_lossy()) catch { problem => fail stop_for(lookup, problem) })
+    let db: bsqlite.Database = bsqlite.Database.open(lookup.file.to_str_lossy()) catch { problem => fail stop_for(lookup, problem) }
+    d.open.push(OpenDatabase { db: move db, query: [] })
     d.look(lookup) catch { problem => fail stop_for(lookup, problem) }
+    let base: str = "SELECT *, ${lookup.expression} ${lookup.source()} WHERE (${lookup.expression}) = ?"
+    let sql: str = if d.finder is .Some(_) { "$base AND _rowid_ = ?" } else { base }
+    let prepared: bsqlite.Statement = d.open[0].db.prepare(sql) catch { problem => fail stop_for(lookup, problem) }
+    d.open[0].query.push(move prepared)
     d.answers.attribute = .Some(lookup.attribute.clone())
     for i in 0..d.columns.len() {
         if d.answers.id_column is .None && lookup.id == .Some(d.columns[i].0.clone()) { d.answers.id_column = .Some(i) }
@@ -78,7 +89,11 @@ pub fn Database.open(lookup: Lookup) -> Database needs { std.sys.Fs } fails { co
 
 pub fn Database.close(move d: Database) needs { std.sys.Fs } {
     let Database { open, .. } = move d
-    for one in move open { bsqlite.Database.close(move one) }
+    for one in move open {
+        let OpenDatabase { db, query } = move one
+        for s in move query { end(move s, mut db) }
+        bsqlite.Database.close(move db)
+    }
 }
 
 /// The part of a query that says the table.
@@ -86,16 +101,16 @@ priv fn Lookup.source(l: Lookup) -> str { "FROM \"${std.text.replace(l.table, "\
 
 /// Finds the columns, and which row has what.
 priv fn Database.look(mut d: Database, lookup: Lookup) needs { std.sys.Fs } fails { bsqlite.Error } {
-    let nothing: bsqlite.RowSet = d.open[0].query("SELECT * ${lookup.source()} WHERE 0 AND (${lookup.expression}) = 0")?
+    let nothing: bsqlite.RowSet = d.open[0].db.query("SELECT * ${lookup.source()} WHERE 0 AND (${lookup.expression}) = 0")?
     for i in 0..nothing.columns.len() { d.columns.push((nothing.columns[i].name.clone(), i)) }
     d.columns.sort_by { (a: (str, u64), b: (str, u64)) -> std.Ordering => std.bytes.cmp(std.bytes.of_str(a.0), std.bytes.of_str(b.0)) }
-    let all = d.open[0].prepare("SELECT ${lookup.expression}, _rowid_ ${lookup.source()}") catch {
+    let all = d.open[0].db.prepare("SELECT ${lookup.expression}, _rowid_ ${lookup.source()}") catch {
         bsqlite.Error.Sql { .. } | bsqlite.Error.NotFound | bsqlite.Error.Unsupported => return
         problem => fail problem
     }
-    defer end(move all, mut d.open[0])
+    defer end(move all, mut d.open[0].db)
     let finder: Vec<(u64, i64)> = []
-    while all.step(mut d.open[0])? == .Row {
+    while all.step(mut d.open[0].db)? == .Row {
         let .Int(row) = all.column(1)? else { return }
         for name in names_of(all.column(0)?) { finder.push((number_for(name), row)) }
     }
@@ -121,16 +136,23 @@ pub fn Database.make_room(mut d: Database) {
     d.answers.rows = []
 }
 
-/// Finds the rows for all features of a stored layer. After that, `rows_for` knows them.
-pub fn Database.prepare_for(mut d: Database, data: [u8], stored: mvt.StoredLayer) needs { std.sys.Fs } fails { command.Stop, mvt.Damaged } {
-    if d.open.len() == 0 { return }
-    let feature = mvt.StoredFeature.new()
+/// Collects lookup keys for all features of a stored layer. Safe to run on worker threads.
+pub fn Answers.collect_keys(a: Answers, data: [u8], stored: mvt.StoredLayer, mut feature: mvt.StoredFeature, mut out: Vec<(AnswerKey, bsqlite.OwnedVal)>) fails { mvt.Damaged } {
+    if a.attribute is .None { return }
     for message in stored.features {
         feature.read(data, message)?
-        let .Some((bytes, value)) = d.answers.asked_by(data, stored, feature)? else { continue }
+        let .Some((bytes, value)) = a.asked_by(data, stored, feature)? else { continue }
         let key = AnswerKey { kind: storage_class_of(value), bytes: move bytes }
+        out.push((move key, move value))
+    }
+}
+
+/// Resolves any uncached lookup keys against the database. After that, `rows_for` knows them.
+pub fn Database.resolve_keys(mut d: Database, move keys: Vec<(AnswerKey, bsqlite.OwnedVal)>) needs { std.sys.Fs } fails { command.Stop } {
+    if d.open.len() == 0 { return }
+    let .Some(lookup) = d.lookup.clone() else { return }
+    for (key, value) in move keys {
         if d.answers.places.contains(key) { continue }
-        let .Some(lookup) = d.lookup.clone() else { return }
         d.ask(lookup, move key, value) catch { problem => fail stop_for(lookup, problem) }
     }
 }
@@ -186,30 +208,78 @@ priv fn first_of(finder: [(u64, i64)], number: u64) -> u64 {
 
 /// Gets the rows that have `value`, cached under `key`.
 priv fn Database.ask(mut d: Database, lookup: Lookup, move key: AnswerKey, value: bsqlite.OwnedVal) needs { std.sys.Fs } fails { bsqlite.Error } {
-    let query: str = "SELECT *, ${lookup.expression} ${lookup.source()} WHERE (${lookup.expression}) = ?"
     let found: Vec<u64> = []
     if d.finder is .Some(finder) {
         let number: u64 = number_for(key.bytes)
         let i: u64 = first_of(finder, number)
         while i < finder.len() && finder[i].0 == number && found.len() < lookup.limit {
-            let rows = d.open[0].query_params("$query AND _rowid_ = ?", [value.clone(), .Int(finder[i].1)])?
-            d.answers.keep(rows, d.columns, key.bytes, lookup.limit, mut found)
+            d.open[0].run_query(value, .Some(finder[i].1), d.columns, key.bytes.view_of(), lookup.limit, mut d.answers, mut found)?
             i += 1
         }
     } else {
-        let rows = d.open[0].query_params(query, [value.clone()])?
-        d.answers.keep(rows, d.columns, key.bytes, lookup.limit, mut found)
+        d.open[0].run_query(value, .None, d.columns, key.bytes.view_of(), lookup.limit, mut d.answers, mut found)?
     }
     d.answers.places.insert(move key, move found)
 }
 
-/// Keeps the rows that have `bytes` in their last column. SQL can be less strict, such as about upper case.
-priv fn Answers.keep(mut a: Answers, given: bsqlite.RowSet, columns: [(str, u64)], bytes: Vec<u8>, limit: u64, mut found: Vec<u64>) {
-    for row in given.rows {
-        if found.len() >= limit { return }
-        if !names_of(row.vals[columns.len()]).contains(bytes) { continue }
-        found.push(a.rows.len())
-        a.rows.push([cell_in(row.vals[column]) for (_, column) in columns])
+/// Binds `value` (and optional `_rowid_`) on the prepared statement and collects matching rows.
+priv fn OpenDatabase.run_query(
+    mut o: OpenDatabase,
+    value: bsqlite.OwnedVal,
+    rowid: Option<i64>,
+    columns: [(str, u64)],
+    bytes: [u8],
+    limit: u64,
+    mut answers: Answers,
+    mut found: Vec<u64>,
+) needs { std.sys.Fs } fails { bsqlite.Error } {
+    o.query[0].bind(1, value)?
+    if rowid is .Some(row) { o.query[0].bind(2, .Int(row))? }
+    answers.keep_rows(mut o.query[0], mut o.db, columns, bytes, limit, mut found)?
+}
+
+/// Steps `st` and keeps rows whose expression column matches `bytes`, resetting `st` on every exit.
+priv fn Answers.keep_rows(
+    mut a: Answers,
+    mut st: bsqlite.Statement,
+    mut db: bsqlite.Database,
+    columns: [(str, u64)],
+    bytes: [u8],
+    limit: u64,
+    mut found: Vec<u64>,
+) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let key_col: u32 = columns.len().to_u32()
+    let failed: Option<bsqlite.Error> = .None
+    try {
+        while found.len() < limit && st.step(mut db)? == .Row {
+            if !matches_bytes(st.column(key_col)?, bytes) { continue }
+            found.push(a.rows.len())
+            let row: Vec<Option<Cell>> = Vec.with_capacity(columns.len())
+            for (_, column) in columns { row.push(cell_in(st.column(column.to_u32())?)) }
+            a.rows.push(move row)
+        }
+    } catch {
+        problem => failed = .Some(problem)
+    }
+    let reset_err: Option<bsqlite.Error> = match try st.reset(mut db) {
+        .Ok(_) => .None
+        .Err(problem) => .Some(problem)
+    }
+    if failed is .Some(problem) { fail problem }
+    if reset_err is .Some(problem) { fail problem }
+}
+
+/// Whether `value` has `bytes` as one of its canonical byte sequences.
+priv fn matches_bytes(value: bsqlite.OwnedVal, bytes: [u8]) -> bool {
+    match value {
+        .Null => false,
+        .Text(raw) | .Blob(raw) => raw.view_of() == bytes,
+        .Int(i) => std.bytes.of_str("$i").view_of() == bytes,
+        .Real(n) => if whole_in(n) is .Some(i) {
+            std.bytes.of_str("$i").view_of() == bytes || std.bytes.of_str("$i.0").view_of() == bytes
+        } else {
+            std.bytes.of_str(mvt.Value.Double(n).text()).view_of() == bytes
+        },
     }
 }
 

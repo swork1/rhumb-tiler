@@ -15,6 +15,8 @@ struct Worker {
     joined: Joined = Joined {},
     packer: mvt.Packer = mvt.Packer.new(),
     todo: Vec<Stack> = [],
+    /// Pre-decoded layers and lookup keys for `todo` when joining an SQLite database.
+    prepared: Vec<PreparedStack> = [],
     /// What came of them, up to the first one that has something wrong with it. Those without features are left out.
     done: Vec<(geo.TileId, Vec<u8>)> = [],
     stopped: Option<command.Stop> = .None,
@@ -48,22 +50,32 @@ pub fn Crew.go_on(mut c: Crew, joiner: Joiner, o: Options, mut sources: Sources,
         stacks.push(move stack)
     }
     if stacks.len() == 0 && c.problem is .None { return false }
-    if database.is_open() { c.look_up(mut stacks, joiner, mut database) }
     c.share_out(move stacks)
+    if database.is_open() {
+        std.tasks.par_for_chunks_mut(mut c.workers[..], 1, |_: u64, mut some: [Worker]| -> () { for w in mut some { w.prepare(joiner, database.answers) } })
+        c.look_up_prepared(mut database)
+    }
     let compress: bool = o.compress
     std.tasks.par_for_chunks_mut(mut c.workers[..], 1, |_: u64, mut some: [Worker]| -> () { for w in mut some { w.work(joiner, database.answers, compress) } })
     true
 }
 
-/// Asks the database about all tiles, up to the first one that has something wrong with it.
-priv fn Crew.look_up(mut c: Crew, mut stacks: Vec<Stack>, joiner: Joiner, mut database: Database) needs { std.sys.Fs } {
+/// Asks the database about all pre-decoded tiles, up to the first one that fails a query.
+fn Crew.look_up_prepared(mut c: Crew, mut database: Database) needs { std.sys.Fs } {
     database.make_room()
-    for i in 0..stacks.len() {
-        joiner.look_up(mut stacks[i], mut database) catch {
-            stop => {
-                c.problem = .Some(stop)
-                stacks.truncate(i)
-                return
+    for wi in 0..c.workers.len() {
+        for ti in 0..c.workers[wi].prepared.len() {
+            database.resolve_keys(std.mem.take(mut c.workers[wi].prepared[ti].keys)) catch {
+                stop => {
+                    c.problem = .Some(stop)
+                    c.workers[wi].todo.truncate(ti)
+                    c.workers[wi].prepared.truncate(ti)
+                    for later in wi + 1..c.workers.len() {
+                        c.workers[later].todo.clear()
+                        c.workers[later].prepared.clear()
+                    }
+                    return
+                }
             }
         }
     }
@@ -82,6 +94,7 @@ fn Crew.share_out(mut c: Crew, move stacks: Vec<Stack>) {
     for stack in stacks { bytes += stack.size() }
     for w in mut c.workers {
         w.todo.clear()
+        w.prepared.clear()
         w.done.clear()
     }
     let before: u64 = 0
@@ -92,9 +105,23 @@ fn Crew.share_out(mut c: Crew, move stacks: Vec<Stack>) {
     }
 }
 
-fn Worker.work(mut w: Worker, joiner: Joiner, answers: Answers, compress: bool) {
+fn Worker.prepare(mut w: Worker, joiner: Joiner, answers: Answers) {
+    w.prepared.clear()
     for stack in mut w.todo {
-        let made: Option<Made> = joiner.join(stack, answers, mut w.joined) catch {
+        w.prepared.push(joiner.prepare(mut stack, answers, mut w.joined.feature))
+    }
+}
+
+fn Worker.work(mut w: Worker, joiner: Joiner, answers: Answers, compress: bool) {
+    let has_prepared: bool = w.prepared.len() == w.todo.len() && w.prepared.len() > 0
+    for i in 0..w.todo.len() {
+        let made: Option<Made> = try {
+            if has_prepared {
+                joiner.join_prepared(w.todo[i], w.prepared[i].tiles, answers, mut w.joined)?
+            } else {
+                joiner.join(w.todo[i], answers, mut w.joined)?
+            }
+        } catch {
             stop => {
                 w.stopped = .Some(stop)
                 return
@@ -105,12 +132,13 @@ fn Worker.work(mut w: Worker, joiner: Joiner, answers: Answers, compress: bool) 
             tile.bytes.into_vec()
         } else if tile.unchanged {
             // Packing it again would only take time.
-            std.mem.take(mut stack.tiles[0])
+            std.mem.take(mut w.todo[i].tiles[0])
         } else {
             w.packer.pack(tile.bytes.view_of())
         }
-        w.done.push((stack.at, data))
+        w.done.push((w.todo[i].at, data))
     }
+    w.prepared.clear()
 }
 
 /// Hands over the tiles in order. If one has something wrong with it, those before it still come.
