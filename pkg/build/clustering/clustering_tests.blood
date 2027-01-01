@@ -32,7 +32,7 @@ test "a line that simplifying leaves nothing of still takes in the ones after it
     // It goes there and back, less than one unit off its first point.
     let back: geojson.InputFeature = line(1, [(10.0, 0.0), (10.08, 0.0), (10.0, 0.0)])
     let tile: Tile = clustered([back, line(2, [(10.0, 0.0), (30.0, 0.0)]), pt(12.0, 0.0)], NEAR)
-    assert tile.len() == 1 && tile.clustered == 1 && tile.hollow == 1 && tile.unseen.len() == 1
+    assert tile.len() == 1 && tile.clustered == 1 && tile.hollow == 1 && tile.stats.entries.len() == 4
 }
 
 test "tiles that are too big cluster the densest features if they may" {
@@ -70,4 +70,91 @@ test "clustering raises the guess for the highest zoom, but not past the zooms t
     let apart: u8 = (fs.guess_highest_zoom(detail, false) ?? fail NotFound {}).zoom
     fs.style.clustering.end = plain + 2
     assert apart > plain + 1 && (fs.guess_highest_zoom(detail, false) ?? fail NotFound {}).zoom == plain + 1
+}
+
+/// Points across several tiles at zoom 2 with accumulated attributes for clustering tests.
+priv fn clustered_with_accum(move rules: AttributeRules) -> Features {
+    let fs = Features.new(move rules, .Degrees, 2)
+    fs.style.clustering = Clustering { distance: 60, end: 3, keeps_place: false }
+    for tile_i in 0u64..8 {
+        let base_lon: f64 = -150.0 + tile_i.to_f64() * 40.0
+        for j in 0u64..6 {
+            let f = pt(base_lon + j.to_f64() * 0.2, 10.0 + (tile_i % 2).to_f64() * 20.0)
+            f.properties.push(geojson.Property { key: "pop", value: .Some(.Int(((tile_i + 1) * (j + 2)).to_i64())), written: .None })
+            f.properties.push(geojson.Property { key: "tag", value: .Some(.String("g$tile_i")), written: .None })
+            fs.add(f, "t")
+        }
+    }
+    fs.sort(.Geographic)
+    fs
+}
+
+test "single-core and multi-core clustered builds with accumulate-attribute produce identical summary json" {
+    let range = ZoomRange { min: 2, max: 2 }
+    let rules_one = AttributeRules.new()
+    rules_one.methods = [combine.Rule { name: "pop", method: .Sum }, combine.Rule { name: "tag", method: .Comma }]
+    let fs_one = clustered_with_accum(move rules_one)
+    let tiles_one = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs_one, range, 2) })
+    let fit_one = ZoomFit.new(FREE.clone(), range, 2)
+    let one_tiles: Vec<Packed> = []
+    while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit_one.next(mut tiles_one, mut fs_one)? }) is .Some(tile) { one_tiles.push(tile) }
+    let one_json: str = summary.json(summarize(fs_one, .None, range))
+
+    let rules_multi = AttributeRules.new()
+    rules_multi.methods = [combine.Rule { name: "pop", method: .Sum }, combine.Rule { name: "tag", method: .Comma }]
+    let fs_multi = clustered_with_accum(move rules_multi)
+    let tiles_multi = (provide { std.tasks.PoolTasks } { place_features(mut fs_multi, range, 2) })
+    let fit_multi = ZoomFit.new(FREE.clone(), range, 2)
+    let multi_tiles: Vec<Packed> = []
+    while (provide { Unchanged, std.tasks.PoolTasks } { fit_multi.next(mut tiles_multi, mut fs_multi)? }) is .Some(tile) { multi_tiles.push(tile) }
+    let multi_json: str = summary.json(summarize(fs_multi, .None, range))
+
+    assert same_tiles(multi_tiles, one_tiles)
+    assert multi_json == one_json
+    assert multi_json.contains("\"tilestats\"")
+    assert multi_json.contains("\"attribute\":\"point_count\"")
+    assert multi_json.contains("\"attribute\":\"sqrt_point_count\"")
+    assert multi_json.contains("\"attribute\":\"point_count_abbreviated\"")
+    assert multi_json.contains("\"attribute\":\"clustered\"")
+    assert multi_json.contains("\"attribute\":\"pop\"")
+    assert multi_json.contains("\"min\":") && multi_json.contains("\"max\":")
+    assert multi_json.contains("\"point_count\":\"Number\"")
+    assert multi_json.contains("\"point_count_abbreviated\":\"String\"")
+    assert multi_json.contains("\"clustered\":\"Boolean\"")
+    assert multi_json.contains("\"pop\":\"Number\"")
+}
+
+test "no-tile-stats with clustered attributes preserves vector_layers field types and omits tilestats" {
+    let range = ZoomRange { min: 2, max: 2 }
+    let off = AttributeRules.new()
+    off.summary.limits.enabled = false
+    off.methods = [combine.Rule { name: "pop", method: .Sum }]
+    let fs = clustered_with_accum(move off)
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
+    let fit = ZoomFit.new(FREE.clone(), range, 2)
+    while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(_) {}
+    let text: str = summary.json(summarize(fs, .None, range))
+    assert !text.contains("tilestats")
+    assert text.contains("\"clustered\":\"Boolean\"")
+    assert text.contains("\"point_count\":\"Number\"")
+    assert text.contains("\"sqrt_point_count\":\"Number\"")
+    assert text.contains("\"point_count_abbreviated\":\"String\"")
+    assert text.contains("\"pop\":\"Number\"")
+
+    let zero = AttributeRules.new()
+    zero.summary.limits.enabled = false
+    zero.summary.limits.values = 0
+    zero.summary.limits.sampled = 0
+    zero.methods = [combine.Rule { name: "pop", method: .Sum }]
+    let zfs = clustered_with_accum(move zero)
+    let ztiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut zfs, range, 2) })
+    let zfit = ZoomFit.new(FREE.clone(), range, 2)
+    while (provide { Unchanged, std.tasks.Tasks.Deterministic } { zfit.next(mut ztiles, mut zfs)? }) is .Some(_) {}
+    let ztext: str = summary.json(summarize(zfs, .None, range))
+    assert !ztext.contains("tilestats")
+    assert ztext.contains("\"clustered\":\"Mixed\"")
+    assert ztext.contains("\"point_count\":\"Mixed\"")
+    assert ztext.contains("\"sqrt_point_count\":\"Mixed\"")
+    assert ztext.contains("\"point_count_abbreviated\":\"Mixed\"")
+    assert ztext.contains("\"pop\":\"Mixed\"")
 }

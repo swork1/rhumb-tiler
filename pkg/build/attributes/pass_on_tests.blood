@@ -21,20 +21,15 @@ fn combined(values: Vec<Option<mvt.Value>>, method: combine.Method) -> (str, u64
     let tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false) })
     fs.count_combined(tile)
     assert tile.len() == 1
-    let text: str = if tile.layers[0].combined.len() == 1 {
-        tile.layers[0].combined[0].written.text.clone()
-    } else {
-        assert tile.layers[0].combined.len() == 0
-        let layer: mvt.Layer = tile.layers[0].drawn
-        let names: Vec<str> = fs.layers[tile.layers[0].place].names
-        let found: Option<str> = .None
-        for j in 0..layer.property_count(0) {
-            let (key, at) = layer.property(0, j)
-            if names[key] == "a" { found = .Some(combine.text_in(layer.property_values(), at)) }
-        }
-        assert found is .Some(_)
-        found ?? ""
+    let layer: mvt.Layer = tile.layers[0].drawn
+    let names: Vec<str> = fs.layers[tile.layers[0].place].names
+    let found: Option<str> = .None
+    for j in 0..layer.property_count(0) {
+        let (key, at) = layer.property(0, j)
+        if names[key] == "a" { found = .Some(combine.text_in(layer.property_values(), at)) }
     }
+    assert found is .Some(_)
+    let text: str = found ?? ""
     (text, stats_in(fs).attributes[0].count)
 }
 

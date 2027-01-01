@@ -42,7 +42,10 @@ test "a feature passes on neither what it hides nor anything if it is left out" 
     fs.thin(Thinning { base: 1, rate: 10.0 }, range)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 0) })
     let tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
-    assert tile.len() == 1 && tile.layers[0].combined[0].written.text == "1001"
+    assert tile.len() == 1 && tile.stats.entries.len() == 1
+    let layer: mvt.Layer = tile.layers[0].drawn
+    let (_, at) = layer.property(0, 0)
+    assert combine.text_in(layer.property_values(), at) == "1001"
 }
 
 /// Points with both `a` and a longer string property, filtered by `expression`.

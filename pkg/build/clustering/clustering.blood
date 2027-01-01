@@ -46,23 +46,35 @@ fn Features.name_counts(mut fs: Features) {
 
 /// Adds the attributes of a cluster of `count` features to the latest feature in `layer`. `numbers` are those
 /// of their names. Returns how many it added.
-fn add_counts(mut layer: mvt.Layer, numbers: Vec<u64>, count: u64, mut combined: Vec<Combined>) -> u64 {
+fn add_counts(mut layer: mvt.Layer, place: u64, numbers: Vec<u64>, count: u64, features: Features, mut stats: TileStats, mut packed: std.bytes.Bytes) -> u64 {
     let root: f64 = std.f64.round(100.0 * std.f64.sqrt(count.to_f64())) / 100.0
     let short: str = abbreviated(count)
-    let values: Vec<Written> = [
-        as_written(.Bool(true)),
-        as_written(mvt.whole_value(count)),
-        Written { value: mvt.number_value(root), text: std.text.fmt_f64_fixed(root, 6) },
-        as_written(.String(short)),
-    ]
-    let packed = std.bytes.Bytes.new()
-    for i in 0..values.len() {
-        packed.clear()
-        mvt.push_value(mut packed, values[i].value)
-        layer.add_property(numbers[i], packed.view_of())
-        combined.push(Combined { number: numbers[i], written: values[i].clone() })
-    }
-    values.len()
+    let whole: mvt.Value = mvt.whole_value(count)
+    let root_val: mvt.Value = mvt.number_value(root)
+    let short_val: mvt.Value = .String(short)
+    let track: bool = features.rules.summary.limits.remembered() > 0
+
+    packed.clear()
+    mvt.push_value(mut packed, .Bool(true))
+    layer.add_property(numbers[0], packed.view_of())
+    if track { stats.add_written(place, numbers[0], .Bool(true), "true", features) } else { stats.mark_seen(place, numbers[0], features) }
+
+    packed.clear()
+    mvt.push_value(mut packed, whole)
+    layer.add_property(numbers[1], packed.view_of())
+    if track { stats.add_value(place, numbers[1], whole, features) } else { stats.mark_seen(place, numbers[1], features) }
+
+    packed.clear()
+    mvt.push_value(mut packed, root_val)
+    layer.add_property(numbers[2], packed.view_of())
+    if track { stats.add_written(place, numbers[2], root_val, std.text.fmt_f64_fixed(root, 6), features) } else { stats.mark_seen(place, numbers[2], features) }
+
+    packed.clear()
+    mvt.push_value(mut packed, short_val)
+    layer.add_property(numbers[3], packed.view_of())
+    if track { stats.add_value(place, numbers[3], short_val, features) } else { stats.mark_seen(place, numbers[3], features) }
+
+    4
 }
 
 /// A count in thousands, from a thousand up. One just between two gets the even one, as in C.

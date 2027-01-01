@@ -32,8 +32,8 @@ pub struct Tile {
     tiny: u64,
     /// The features that pass values on, by the one that gets them.
     passed: Vec<Fate>,
-    /// What features get that the tile draws nothing of.
-    unseen: Vec<Unseen>,
+    /// Folded statistics of combined attributes worked out for this tile.
+    stats: TileStats,
     tally: Tally,
     /// What to choose from if it has to drop features, and how many layers it looked at. Only known if it
     /// made a choice.
@@ -44,14 +44,12 @@ pub struct Tile {
     drawn_steps: u64,
 }
 
-fn Tile.empty(id: geo.TileId) -> Tile { Tile { id, layers: [], capped: 0, hollow: 0, gone: 0, clustered: 0, spaced_out: 0, clusters: [], densities: [], thinned_out: 0, taken: [], tiny: 0, passed: [], unseen: [], tally: Tally.new(ANY_ROOM), samples: .None, seen_layers: 0, drawn_len: 0, drawn_steps: 0 } }
+fn Tile.empty(id: geo.TileId) -> Tile { Tile { id, layers: [], capped: 0, hollow: 0, gone: 0, clustered: 0, spaced_out: 0, clusters: [], densities: [], thinned_out: 0, taken: [], tiny: 0, passed: [], stats: TileStats.new(), tally: Tally.new(ANY_ROOM), samples: .None, seen_layers: 0, drawn_len: 0, drawn_steps: 0 } }
 
 /// One layer of a tile. `place` is where the layer comes in the tileset.
 struct TileLayer {
     place: u64,
     drawn: mvt.Layer,
-    /// Values worked out from those of several features.
-    combined: Vec<Combined>,
 }
 
 /// How many features the tile has, in all layers.
@@ -70,26 +68,20 @@ pub fn Tile.step_count(t: Tile) -> u64 {
     steps
 }
 
-/// Frees the uncompressed layers and draw-only buffers after encoding, keeping the counts and combined
-/// values that fitting still needs. Returns the uncompressed layer bytes that were freed.
+/// Frees the uncompressed layers and draw-only buffers after encoding, keeping the counts and folded
+/// statistics that fitting still needs. Returns the uncompressed layer bytes that were freed.
 fn Tile.drop_drawn(mut t: Tile) -> u64 {
     let bytes: u64 = 0
     if t.layers.len() > 0 {
         let len: u64 = 0
         let steps: u64 = 0
-        let combined: Vec<Unseen> = []
-        for l in mut t.layers {
+        for l in t.layers {
             len += l.drawn.len()
             steps += l.drawn.step_count()
             bytes += l.drawn.byte_count()
-            if l.combined.len() > 0 { combined.push(Unseen { place: l.place, combined: std.mem.take(mut l.combined) }) }
         }
         t.drawn_len = len
         t.drawn_steps = steps
-        if combined.len() > 0 {
-            combined.append_move(std.mem.take(mut t.unseen))
-            t.unseen = move combined
-        }
         t.layers = []
     }
     t.clusters = []

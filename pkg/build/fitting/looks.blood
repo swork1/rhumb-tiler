@@ -68,16 +68,12 @@ priv fn Looks.is_sorted(l: Looks) -> bool {
     true
 }
 
-/// The ranks of the features that `tile` looked at, in order.
-fn Looks.ranks_in(l: Looks, tile: u64) -> Vec<u32> {
-    let out: Vec<u32> = []
-    let i: u64 = l.seen.view_of().partition_point(|s: Seen| -> bool { s.tile < tile })
-    while i < l.seen.len() && l.seen[i].tile == tile {
-        let seen: Seen = l.seen[i]
-        if !seen.stray && (out.len() == 0 || out[out.len() - 1] != seen.rank) { out.push(seen.rank) }
-        i += 1
-    }
-    out
+/// The features that `tile` looked at, in order (including strays and duplicates).
+fn Looks.seen_in(l: Looks, tile: u64) -> [Seen] {
+    let seen: [Seen] = l.seen.view_of()
+    let from: u64 = seen.partition_point(|s: Seen| -> bool { s.tile < tile })
+    let to: u64 = seen.partition_point(|s: Seen| -> bool { s.tile <= tile })
+    seen[from..to]
 }
 
 /// Whether the zoom draws nothing of a feature that its tiles looked at, because of a filter or of the
@@ -119,19 +115,33 @@ fn Looks.count_in(l: Looks, tile: u64) -> u64 {
 
 /// The features that `tile` looked at, in geographic order. `placements` are what it draws.
 fn ZoomTiles.candidates(t: ZoomTiles, tile: u64, placements: [Placement], features: Features) -> Vec<Candidate> {
-    let drawn: Vec<u32> = [p.rank for p in placements]
-    drawn.sort()
+    let sorted: bool = placements_by_rank(placements)
+    let drawn: Vec<u32> = if sorted { [] } else { [p.rank for p in placements] }
+    if !sorted { drawn.sort() }
+    let seen_slice: [Seen] = t.looks.seen_in(tile)
     // Those before this one are of features before the latest.
     let past: u64 = 0
-    let out: Vec<Candidate> = []
+    let out: Vec<Candidate> = Vec.with_capacity(seen_slice.len())
     // The place in geographic order of the latest point.
     let point_before: u64 = 0
     let standings = Standings.new(features, t.z)
-    for rank in t.looks.ranks_in(tile) {
+    let has_prev: bool = false
+    let prev: u32 = 0
+    for seen in seen_slice {
+        if seen.stray || (has_prev && seen.rank == prev) { continue }
+        has_prev = true
+        prev = seen.rank
+        let rank: u32 = seen.rank
         let place: u64 = rank.to_u64()
         let key: u64 = features.keys[place]
         let head: Head = features.head(features.starts[place])
-        while past < drawn.len() && drawn[past] < rank { past += 1 }
+        let in_drawn: bool = if sorted {
+            while past < placements.len() && placements[past].rank < rank { past += 1 }
+            past < placements.len() && placements[past].rank == rank
+        } else {
+            while past < drawn.len() && drawn[past] < rank { past += 1 }
+            past < drawn.len() && drawn[past] == rank
+        }
         let kind: mvt.GeometryType = features.drawn_kind(head)
         let score: u64 = features.score(rank)
         let over: bool = t.passes_over(rank, head)
@@ -142,7 +152,7 @@ fn ZoomTiles.candidates(t: ZoomTiles, tile: u64, placements: [Placement], featur
         if score == 0 { score = features.gaps.find(t.z, tile, rank) ?? 0 }
         if over { continue }
         let hollow: bool = kind == .LineString && t.lines.is_hollow(tile, rank)
-        let is_drawn: bool = hollow || (past < drawn.len() && drawn[past] == rank)
+        let is_drawn: bool = hollow || in_drawn
         let number: u64 = head.layer.to_u64()
         let standing: Standing = features.standing_given(rank) ?? standings.next(number, key, features.lowest_of(rank))
         // A polygon without a label in the tile is not there at all.
@@ -151,6 +161,20 @@ fn ZoomTiles.candidates(t: ZoomTiles, tile: u64, placements: [Placement], featur
         out.push(Candidate { rank, key, score, kind, layer, group: number * 3 + kind_slot(kind), drawn: is_drawn, hollow: hollow && t.lines.counts(tile, rank), standing })
     }
     out
+}
+
+/// Whether `placements` are already in non-decreasing order of `rank`.
+fn placements_by_rank(placements: [Placement]) -> bool {
+    for i in 1..placements.len() {
+        if placements[i - 1].rank > placements[i].rank { return false }
+    }
+    true
+}
+
+/// Whether `placements`, which are ordered by `rank`, contain `rank`.
+fn has_placement_rank(placements: [Placement], rank: u32) -> bool {
+    let i: u64 = placements.partition_point(|p: Placement| -> bool { p.rank < rank })
+    i < placements.len() && placements[i].rank == rank
 }
 
 /// Whether `ranks`, which are in order, have this one.
