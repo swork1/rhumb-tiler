@@ -104,7 +104,7 @@ fn fit_merged_with_cap(inputs: [geojson.InputFeature], raw_limit: u64) -> (u64, 
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     fs.sort(.Geographic)
     let grids: Grids = fs.grids_at(2, 2)
-    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_on_with(mut fs, range, 2, grids, raw_limit) })
+    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_on_with_looks(mut fs, range, 2, grids, raw_limit, fs.uses_places()) })
     let stored: u64 = tiles.polygons.raw.list.len()
     let fit = ZoomFit.new(Limits { features: .Some(10), ..FREE }, range, 2)
     let out: Vec<Vec<u8>> = []
@@ -219,7 +219,8 @@ priv fn fit_zoom2_bytes(inputs: [(geojson.InputFeature, str)], shrink: Shrink, s
     for (f, layer) in inputs { fs.add(f, layer) }
     fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) })
     fs.sort(.Geographic)
-    let tiles = place_features_with(mut fs, range, 2, cache_alone)
+    let grids: Grids = fs.grids_at(2, 2)
+    let tiles = place_on_with_looks(mut fs, range, 2, grids, if cache_alone { RAW_ALONE_LIMIT } else { 0 }, cache_alone && fs.uses_places())
     let stored: u64 = tiles.polygons.raw.list.len()
     let fit = ZoomFit.new(move limits, range, 2)
     let out: Vec<Vec<u8>> = []
