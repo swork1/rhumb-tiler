@@ -98,7 +98,7 @@ priv fn parity_features(o: Options, cut: Option<(f64, f64, f64, f64)>) -> build.
     fs
 }
 
-/// Checks that `PointTable.points` (using `Arrivals.push_point`) produces identical tiles, metadata, and
+/// Checks that `PointTable.read_into` (using `Arrivals.push_point`) produces identical tiles, metadata, and
 /// missing-position counts to `Arrivals.push`.
 priv fn assert_push_point_parity(args: [str], header: str, body: str, cut: Option<(f64, f64, f64, f64)>) fails { command.Stop, csv.Problem, std.sys.IoError } {
     let full: Vec<str> = ["-e", "/out", "-z", "4", "-q", "--no-tile-compression"]
@@ -114,11 +114,12 @@ priv fn assert_push_point_parity(args: [str], header: str, body: str, cut: Optio
     let fs_ref = parity_features(o, cut)
     let ref_arrivals = build.Arrivals.new()
     let rows = csv.Rows {}
+    let ref_row = csv.Row.new()
     let ref_missing: u64 = 0
     let ref_first: u64 = 0
-    while rows.next(std.bytes.of_str(body))? is .Some(row) {
+    while rows.next_into(std.bytes.of_str(body), mut ref_row)? is .Some(line) {
         let placed: bool = false
-        if legacy_feature(table, row) is .Some(f) {
+        if legacy_feature(table, ref_row.to_fields(line)) is .Some(f) {
             let at: geojson.LonLat = f.geometry.parts[0][0]
             placed = at.lon.is_finite() && at.lat.is_finite()
             ref_arrivals.push(fs_ref, f, "pts")
