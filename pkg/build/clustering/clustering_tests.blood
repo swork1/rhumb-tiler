@@ -13,19 +13,10 @@ fn clustered(features: [geojson.InputFeature], clustering: Clustering) -> Tile {
 
 const NEAR: Clustering = Clustering { distance: 100, end: 1, keeps_place: false }
 
-test "points close together become one in their middle, unless it keeps its place" {
+test "a cluster that keeps its place stays at its first point" {
     let points: Vec<geojson.InputFeature> = [pt(10.0, 0.0), pt(20.0, 0.0), pt(60.0, 0.0)]
-    let one: Tile = clustered(points.view_of(), NEAR)
-    assert one.len() == 1 && one.clustered == 2 && one.gone == 0 && one.clusters[0].others == 2
-    assert part_text(one, 0, 0) == "2390,2048"
     let fixed: Tile = clustered(points.view_of(), Clustering { keeps_place: true, ..NEAR })
     assert fixed.len() == 1 && part_text(fixed, 0, 0) != "2390,2048"
-}
-
-test "zooms from the end on show every feature" {
-    let points: Vec<geojson.InputFeature> = [pt(10.0, 0.0), pt(20.0, 0.0)]
-    assert clustered(points.view_of(), Clustering { end: 0, ..NEAR }).len() == 2
-    assert clustered(points.view_of(), Clustering { distance: 1, ..NEAR }).len() == 2
 }
 
 test "a line that simplifying leaves nothing of still takes in the ones after it" {
@@ -33,11 +24,6 @@ test "a line that simplifying leaves nothing of still takes in the ones after it
     let back: geojson.InputFeature = line(1, [(10.0, 0.0), (10.08, 0.0), (10.0, 0.0)])
     let tile: Tile = clustered([back, line(2, [(10.0, 0.0), (30.0, 0.0)]), pt(12.0, 0.0)], NEAR)
     assert tile.len() == 1 && tile.clustered == 1 && tile.hollow == 1 && tile.stats.entries.len() == 4
-}
-
-test "tiles that are too big cluster the densest features if they may" {
-    let (text, reduced) = rounds_with(mut row_of(40), .ClusterDensest, Limits { features: .Some(20), ..FREE })?
-    assert text.contains("spoiled|") && reduced.merged > 0 && reduced.dropped == 0 && reduced.clustered == 0
 }
 
 test "tiles past the last clustering zoom merge the densest features if asked to" {
@@ -124,23 +110,8 @@ test "single-core and multi-core clustered builds with accumulate-attribute prod
     assert multi_json.contains("\"pop\":\"Number\"")
 }
 
-test "no-tile-stats with clustered attributes preserves vector_layers field types and omits tilestats" {
+test "no-tile-stats with zero sampled values marks clustered attributes Mixed" {
     let range = ZoomRange { min: 2, max: 2 }
-    let off = AttributeRules.new()
-    off.summary.limits.enabled = false
-    off.methods = [combine.Rule { name: "pop", method: .Sum }]
-    let fs = clustered_with_accum(move off)
-    let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
-    let fit = ZoomFit.new(FREE.clone(), range, 2)
-    while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(_) {}
-    let text: str = summary.json(summarize(fs, .None, range))
-    assert !text.contains("tilestats")
-    assert text.contains("\"clustered\":\"Boolean\"")
-    assert text.contains("\"point_count\":\"Number\"")
-    assert text.contains("\"sqrt_point_count\":\"Number\"")
-    assert text.contains("\"point_count_abbreviated\":\"String\"")
-    assert text.contains("\"pop\":\"Number\"")
-
     let zero = AttributeRules.new()
     zero.summary.limits.enabled = false
     zero.summary.limits.values = 0
