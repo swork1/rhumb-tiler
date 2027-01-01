@@ -1,0 +1,22 @@
+name: Review event
+
+# Relays swork1's review decisions to Pull requests via workflow_run, which runs on main.
+# pull_request_review itself runs on the PR ref and cannot use the main-only stitch environment.
+
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.event.review.user.login == 'swork1' && (github.event.action == 'dismissed' || github.event.review.state == 'approved' || github.event.review.state == 'changes_requested')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Relay review state
+        env:
+          ACTION: ${{ github.event.action }}
+          STATE: ${{ github.event.review.state }}
+        run: echo "Review $ACTION ($STATE) by swork1"

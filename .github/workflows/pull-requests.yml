@@ -1,16 +1,14 @@
 name: Pull requests
 
 # Merges pull requests that pass, oldest first, and asks for a fix on ones that conflict or fail.
-# Runs when a pull request changes and when its checks finish.
+# Runs when a pull request changes, when its checks finish, and when swork1 reviews it (via Review event).
 # This job can write to the repository, so it runs only main's code, never the pull request's.
 
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
-  pull_request_review:
-    types: [submitted, dismissed]
   workflow_run:
-    workflows: [Checks]
+    workflows: [Checks, Review event]
     types: [completed]
   workflow_dispatch:
 
@@ -23,6 +21,7 @@ concurrency:
 
 jobs:
   queue:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
