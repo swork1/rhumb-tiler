@@ -17,11 +17,21 @@ priv struct LoadedGeojson {
     raw: Vec<u8>,
 }
 
-/// The result of parsing and placing one small GeoJSON file on a worker.
-priv struct ParsedGeojson {
+/// A note recorded for a specific file index in the current batch.
+priv struct FileNote {
+    file: u64,
+    note: geojson.Note,
+}
+
+/// Persistent worker state reused across batches of small GeoJSON files.
+priv struct BatchWorker {
     arrivals: build.Arrivals = build.Arrivals.new(),
-    notes: Vec<geojson.Note> = [],
-    error: Option<geojson.Broken> = .None,
+    stream: geojson.Stream = geojson.Stream.new(),
+    gzip_text: Vec<u8> = [],
+    some: Vec<geojson.InputFeature> = [],
+    part: mvt.Span = mvt.Span { from: 0, to: 0 },
+    notes: Vec<FileNote> = [],
+    error: Option<(u64, geojson.Broken)> = .None,
 }
 
 /// Whether `input` is a GeoJSON file rather than standard input or another format.
@@ -45,20 +55,21 @@ fn read_all_inputs(o: Options, mut features: build.Features) needs { std.sys.Fs,
     }
     let batch: Vec<Input> = []
     let batch_bytes: u64 = 0
+    let workers: Vec<BatchWorker> = []
     for input in o.inputs {
         if small_geojson_size(input) is .Some(size) {
             if batch.len() > 0 && !fits_small_batch(size, batch.len(), batch_bytes) {
-                flush_geojson_batch(o, mut batch, mut batch_bytes, mut features)?
+                flush_geojson_batch(o, mut batch, mut batch_bytes, mut workers, mut features)?
             }
             batch.push(input.clone())
             batch_bytes += size
             continue
         }
-        if batch.len() > 0 { flush_geojson_batch(o, mut batch, mut batch_bytes, mut features)? }
+        if batch.len() > 0 { flush_geojson_batch(o, mut batch, mut batch_bytes, mut workers, mut features)? }
         features.describe_layer(input.layer, input.description)
         read_file(o, input, mut features)?
     }
-    if batch.len() > 0 { flush_geojson_batch(o, mut batch, mut batch_bytes, mut features)? }
+    if batch.len() > 0 { flush_geojson_batch(o, mut batch, mut batch_bytes, mut workers, mut features)? }
 }
 
 /// Returns the file size if `input` is a regular GeoJSON file within the small-file cap.
@@ -70,7 +81,7 @@ priv fn small_geojson_size(input: Input) -> Option<u64> needs { std.sys.Fs } {
 }
 
 /// Loads, parses, and merges a queued batch of small GeoJSON files in input order.
-priv fn flush_geojson_batch(o: Options, mut batch: Vec<Input>, mut batch_bytes: u64, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
+priv fn flush_geojson_batch(o: Options, mut batch: Vec<Input>, mut batch_bytes: u64, mut workers: Vec<BatchWorker>, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     let queued: Vec<Input> = std.mem.replace(mut batch, [])
     batch_bytes = 0
     if queued.len() == 0 { return }
@@ -92,74 +103,105 @@ priv fn flush_geojson_batch(o: Options, mut batch: Vec<Input>, mut batch_bytes: 
         loaded.push(LoadedGeojson { input: input.clone(), path, raw: move raw })
     }
     if loaded.len() > 0 {
-        let results: Vec<ParsedGeojson> = if loaded.len() == 1 {
-            [parse_small_geojson(loaded[0], features)]
-        } else {
-            parse_small_batch(loaded.view_of(), features)
-        }
-        merge_parsed_batch(loaded.view_of(), results.view_of(), mut features)?
+        let count: u64 = parse_small_batch(loaded.view_of(), features, mut workers)
+        merge_parsed_batch(loaded.view_of(), mut workers, count, mut features)?
     }
     if io_fail is .Some((path, kind)) {
         fail command.Stop { status: command.NO_FEATURES, message: "$path: ${kind.message()}" }
     }
 }
 
-priv fn parse_small_batch(loaded: [LoadedGeojson], features: build.Features) -> Vec<ParsedGeojson> needs { std.tasks.Tasks } {
-    std.tasks.par_map_dynamic(loaded, 1, { item => parse_small_geojson(item, features) })
+/// Partitions `loaded` across persistent `workers` and parses each slice in parallel.
+priv fn parse_small_batch(loaded: [LoadedGeojson], features: build.Features, mut workers: Vec<BatchWorker>) -> u64 needs { std.tasks.Tasks } {
+    let count: u64 = std.num.min(std.tasks.Tasks.width(), loaded.len())
+    if workers.len() < count {
+        workers.reserve(count - workers.len())
+        while workers.len() < count { workers.push(BatchWorker {}) }
+    }
+    for i in 0..count {
+        workers[i].part = mvt.Span { from: loaded.len() * i / count, to: loaded.len() * (i + 1) / count }
+        workers[i].notes.clear()
+        workers[i].error = .None
+    }
+    if count == 1 {
+        parse_worker_slice(loaded, features, mut workers[0])
+    } else {
+        std.tasks.par_for_chunks_mut(mut workers[..count], 1, { (_: u64, mut some: [BatchWorker]) -> () =>
+            for w in mut some { parse_worker_slice(loaded, features, mut w) }
+        })
+    }
+    count
 }
 
-/// Merges worker results into `features` in exact input order and prints notes to stderr.
-priv fn merge_parsed_batch(loaded: [LoadedGeojson], results: [ParsedGeojson], mut features: build.Features) needs { std.sys.Stdio } fails { command.Stop } {
-    for i in 0..results.len() {
-        let item: LoadedGeojson = loaded[i]
-        features.describe_layer(item.input.layer, item.input.description)
-        if results[i].error is .Some(b) { fail broken(item.path, b) }
-        features.add_all(results[i].arrivals)
-        for n in results[i].notes {
-            std.sys.Stdio.eprintln("${item.path}:${n.line}: left out: ${n.reason}. Others like it are not listed.")
+/// Merges worker results into `features` in exact input order, emits stderr notes, and clears workers.
+priv fn merge_parsed_batch(loaded: [LoadedGeojson], mut workers: Vec<BatchWorker>, count: u64, mut features: build.Features) needs { std.sys.Stdio } fails { command.Stop } {
+    for i in 0..count {
+        let part: mvt.Span = workers[i].part
+        if workers[i].error is .Some((fail_at, b)) {
+            for n in workers[i].notes {
+                std.sys.Stdio.eprintln("${loaded[n.file].path}:${n.note.line}: left out: ${n.note.reason}. Others like it are not listed.")
+            }
+            fail broken(loaded[fail_at].path, b)
+        }
+        for j in part.from..part.to {
+            features.describe_layer(loaded[j].input.layer, loaded[j].input.description)
+        }
+        features.add_all(workers[i].arrivals)
+        for n in workers[i].notes {
+            std.sys.Stdio.eprintln("${loaded[n.file].path}:${n.note.line}: left out: ${n.note.reason}. Others like it are not listed.")
+        }
+    }
+    for i in 0..count {
+        workers[i].arrivals.clear_chunk(features)
+        workers[i].notes.clear()
+    }
+}
+
+/// Parses a contiguous slice of `loaded` files on one persistent worker, stopping at the first error.
+priv fn parse_worker_slice(loaded: [LoadedGeojson], features: build.Features, mut w: BatchWorker) {
+    for j in w.part.from..w.part.to {
+        w.stream.reset()
+        let ok: bool = try {
+            feed_small_geojson(loaded[j].raw.view_of(), loaded[j].input.layer, features, mut w.stream, mut w.arrivals, mut w.gzip_text, mut w.some)?
+            true
+        } catch {
+            b => {
+                w.error = .Some((j, b))
+                false
+            }
+        }
+        if !ok { break }
+        for n in w.stream.notes {
+            w.notes.push(FileNote { file: j, note: n.clone() })
         }
     }
 }
 
-/// Pure worker: decodes plain or gzipped GeoJSON bytes, parses features, and places them into `Arrivals`.
-priv fn parse_small_geojson(item: LoadedGeojson, features: build.Features) -> ParsedGeojson {
-    let stream = geojson.Stream.new()
-    let arrivals = build.Arrivals.new()
-    let error: Option<geojson.Broken> = .None
-    try {
-        feed_small_geojson(item.raw.view_of(), item.input.layer, features, mut stream, mut arrivals)?
-    } catch {
-        b => { error = .Some(b) }
-    }
-    ParsedGeojson { arrivals: move arrivals, notes: move stream.notes, error }
-}
-
 /// Feeds plain or gzipped GeoJSON bytes through `stream` and places features into `arrivals`.
-priv fn feed_small_geojson(raw: [u8], layer: str, features: build.Features, mut stream: geojson.Stream, mut arrivals: build.Arrivals) fails { geojson.Broken } {
+priv fn feed_small_geojson(raw: [u8], layer: str, features: build.Features, mut stream: geojson.Stream, mut arrivals: build.Arrivals, mut gzip_text: Vec<u8>, mut some: Vec<geojson.InputFeature>) fails { geojson.Broken } {
     if raw.len() >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
-        feed_gzip_geojson(raw, layer, features, mut stream, mut arrivals)?
+        feed_gzip_geojson(raw, layer, features, mut stream, mut arrivals, mut gzip_text, mut some)?
     } else if raw.len() > 0 {
-        let some: Vec<geojson.InputFeature> = []
+        some.clear()
         stream.feed(raw, mut some)?
         for f in some { arrivals.push(features, f, layer) }
     }
-    let last: Vec<geojson.InputFeature> = []
-    stream.finish(mut last)?
-    for f in last { arrivals.push(features, f, layer) }
+    some.clear()
+    stream.finish(mut some)?
+    for f in some { arrivals.push(features, f, layer) }
 }
 
 /// Streams gzipped bytes into `stream` in bounded `UNPACK_PIECE` chunks.
-priv fn feed_gzip_geojson(raw: [u8], layer: str, features: build.Features, mut stream: geojson.Stream, mut arrivals: build.Arrivals) fails { geojson.Broken } {
+priv fn feed_gzip_geojson(raw: [u8], layer: str, features: build.Features, mut stream: geojson.Stream, mut arrivals: build.Arrivals, mut text: Vec<u8>, mut some: Vec<geojson.InputFeature>) fails { geojson.Broken } {
     let damaged = geojson.Broken { line: 0, problem: .Gzip }
     let gzip = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: 0xffffffffffffffff })
-    let text: Vec<u8> = []
     let used: u64 = 0
     while used < raw.len() {
         text.clear()
         let (took, _) = gzip.push_bounded(raw[used..raw.len()], UNPACK_PIECE, mut text) catch { _ => fail damaged }
         used += took
         if text.len() > 0 {
-            let some: Vec<geojson.InputFeature> = []
+            some.clear()
             stream.feed(text.view_of(), mut some)?
             for f in some { arrivals.push(features, f, layer) }
         }
@@ -168,7 +210,7 @@ priv fn feed_gzip_geojson(raw: [u8], layer: str, features: build.Features, mut s
         text.clear()
         let made: u64 = gzip.finish_bounded(UNPACK_PIECE, mut text) catch { _ => fail damaged }
         if made == 0 { break }
-        let some: Vec<geojson.InputFeature> = []
+        some.clear()
         stream.feed(text.view_of(), mut some)?
         for f in some { arrivals.push(features, f, layer) }
     }

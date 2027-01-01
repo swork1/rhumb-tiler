@@ -100,9 +100,12 @@ priv fn has_place(at: geojson.LonLat) -> bool {
     at.lon.is_finite() && at.lat.is_finite()
 }
 
-/// What came of a part of the lines.
+/// Persistent worker state and per-chunk results for a part of the lines.
 struct Points {
     arrivals: build.Arrivals = build.Arrivals.new(),
+    row: csv.Row = csv.Row.new(),
+    properties: Vec<geojson.Property> = [],
+    part: mvt.Span = mvt.Span { from: 0, to: 0 },
     lines: u64 = 0,
     /// How many have no position, and the first of them, counted from the start of the part.
     missing: u64 = 0,
@@ -118,30 +121,31 @@ enum BadRow {
     Columns(u64),
 }
 
-/// Reads whole lines, up to the first one with something wrong.
-fn PointTable.points(t: PointTable, text: [u8], layer: str, features: build.Features) -> Points {
-    let out = Points {}
+/// Reads whole lines into `out`, up to the first one with something wrong.
+fn PointTable.read_into(t: PointTable, text: [u8], layer: str, features: build.Features, mut out: Points) {
+    out.lines = 0
+    out.missing = 0
+    out.first = 0
+    out.problem = .None
     let rows = csv.Rows {}
-    let row = csv.Row.new()
-    let properties: Vec<geojson.Property> = t.make_properties()
     loop {
-        let next: Option<[u8]> = rows.next_into(text, mut row) catch {
+        let next: Option<[u8]> = rows.next_into(text, mut out.row) catch {
             problem => {
                 out.problem = .Some(.Broken(problem))
                 .None
             }
         }
         out.lines = rows.lines
-        let .Some(line) = next else { return out }
-        if row.len() != t.names.len() {
-            out.problem = .Some(.Columns(row.len()))
-            return out
+        let .Some(line) = next else { return }
+        if out.row.len() != t.names.len() {
+            out.problem = .Some(.Columns(out.row.len()))
+            return
         }
         let placed: bool = false
-        if t.fill_point(row, line, mut properties) is .Some(at) {
+        if t.fill_point(out.row, line, mut out.properties) is .Some(at) {
             placed = has_place(at)
             // Without a place it is not drawn, but the metadata counts it, as in Tippecanoe.
-            out.arrivals.push_point(features, at, properties, layer)
+            out.arrivals.push_point(features, at, out.properties, layer)
         }
         if !placed {
             if out.missing == 0 { out.first = rows.lines }
@@ -149,9 +153,6 @@ fn PointTable.points(t: PointTable, text: [u8], layer: str, features: build.Feat
         }
     }
 }
-
-/// How many parts the lines are split into for each core.
-const PARTS_FOR_EACH: u64 = 4
 
 /// Splits text into `count` parts of about the same size that end with a line. Some can be empty.
 fn line_parts(text: [u8], count: u64) -> Vec<mvt.Span> {
@@ -174,25 +175,47 @@ fn read_csv(o: Options, input: Input, path: str, mut features: build.Features) n
     let table: PointTable = PointTable.find(reader.next()? ?? [], o) ?? fail command.Stop { status: command.BAD_CSV, message: "$path: Can't find \"lat\" and \"lon\" columns" }
     let missing: u64 = 0
     let first: u64 = 0
+    let workers: Vec<Points> = []
     while reader.next_lines()? {
-        for part in move points_of(table, reader.lines(), input.layer, features) {
-            if missing == 0 { first = reader.line + part.first }
-            missing += part.missing
-            reader.line += part.lines
-            if part.problem is .Some(problem) {
+        let count: u64 = points_into(table, reader.lines(), input.layer, features, mut workers)
+        for i in 0..count {
+            if missing == 0 { first = reader.line + workers[i].first }
+            missing += workers[i].missing
+            reader.line += workers[i].lines
+            if workers[i].problem is .Some(problem) {
                 match problem {
                     .Broken(p) => fail csv.Broken { line: reader.line, problem: p },
                     .Columns(n) => fail command.Stop { status: command.BAD_CSV, message: "$path:${reader.line}: Mismatched column count: $n in line, ${table.names.len()} in header" },
                 }
             }
-            features.add_all(part.arrivals)
+            features.add_all(workers[i].arrivals)
+        }
+        for i in 0..count {
+            workers[i].arrivals.clear_chunk(features)
         }
     }
     if missing > 0 { std.sys.Stdio.eprintln("$path:$first: not drawn: the position is missing or not a number. This is the first of $missing.") }
 }
 
-/// The points in `text`, in parts that all cores work on.
-priv fn points_of(table: PointTable, text: [u8], layer: str, features: build.Features) -> Vec<Points> needs { std.tasks.Tasks } {
-    let parts: Vec<mvt.Span> = line_parts(text, std.tasks.Tasks.width() * PARTS_FOR_EACH)
-    std.tasks.par_map_dynamic(parts.view_of(), 1, { p => table.points(text[p.from..p.to], layer, features) })
+/// Reads the points in `text` into persistent `workers`, returning how many slots were used.
+priv fn points_into(table: PointTable, text: [u8], layer: str, features: build.Features, mut workers: Vec<Points>) -> u64 needs { std.tasks.Tasks } {
+    let count: u64 = std.num.max(std.tasks.Tasks.width(), 1)
+    let parts: Vec<mvt.Span> = line_parts(text, count)
+    if workers.len() < count {
+        workers.reserve(count - workers.len())
+        while workers.len() < count {
+            workers.push(Points { properties: table.make_properties() })
+        }
+    }
+    for i in 0..count { workers[i].part = parts[i] }
+    if count == 1 {
+        table.read_into(text[workers[0].part.from..workers[0].part.to], layer, features, mut workers[0])
+    } else {
+        std.tasks.par_for_chunks_mut(mut workers[..count], 1, { (_: u64, mut some: [Points]) -> () =>
+            for w in mut some {
+                table.read_into(text[w.part.from..w.part.to], layer, features, mut w)
+            }
+        })
+    }
+    count
 }

@@ -196,3 +196,88 @@ test "multi-chunk GeoJSON with repeated attributes matches across cores with and
     for made in one { assert made.starts_with("made ") }
 }
 
+test "multi-chunk CSV with repeated attributes and errors matches across cores" {
+    let pad_buf = std.bytes.Bytes.new()
+    for _ in 0u64..40 { pad_buf.push_str("0123456789abcdef") }
+    let pad: str = pad_buf.into_str() ?? ""
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("lat,lon,s,n,opt,pad\n")
+    // Exceed 2 MiB so CSV reading spans multiple 1 MiB chunks and reuses worker slots.
+    for i in 0u64..3400 {
+        let opt: str = if i % 5 == 0 { "" } else { "v${i % 7}" }
+        if i == 2500 || i == 3100 {
+            buf.push_str(",${i % 170},v${i % 7},${i % 11},$opt,$pad\n")
+        } else {
+            buf.push_str("${i % 80},${i % 170},v${i % 7},${i % 11},$opt,$pad\n")
+        }
+    }
+    let text: str = buf.into_str() ?? ""
+    assert text.len() > 2_097_152
+    let bad_cols: str = "${text}1,2,3\n"
+    let ways: Vec<Vec<str>> = [[], ["--no-tile-stats"], ["-pe"]]
+    let one: Vec<str> = provide { std.tasks.Tasks.Deterministic } { outcomes("/big.csv", [text.clone(), bad_cols.clone()], ways)? }
+    let all: Vec<str> = provide { std.tasks.PoolTasks } { outcomes("/big.csv", [text, bad_cols], ways)? }
+    assert one == all
+    for i in 0..3 {
+        assert one[i].starts_with("made ")
+        assert one[i].contains("/big.csv:2502: not drawn: the position is missing or not a number. This is the first of 2.")
+    }
+    for i in 3..6 {
+        assert one[i].contains("/big.csv:3402: Mismatched column count: 3 in line, 6 in header")
+    }
+}
+
+test "multi-batch small GeoJSON files with gzip, layer descriptions, notes, and errors match across cores" {
+    let files: Vec<(str, Vec<u8>)> = []
+    let ok_args: Vec<str> = ["--generate-ids"]
+    // Create 140 small files (> MAX_BATCH_FILES = 128) so workers are reused across batches.
+    for i in 0u64..140 {
+        let raw_text: str = if i % 17 == 1 {
+            // Bare geometry right after feature files checks Stream.reset clears any_feature.
+            "{\"type\":\"Point\",\"coordinates\":[${i % 170},${i % 80}]}\n"
+        } else if i == 10 || i == 132 {
+            "{\"type\":\"Feature\",${point_of(i, "\"k\":\"v${i % 5}\"")}}\n{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}\n"
+        } else {
+            "{\"type\":\"Feature\",${point_of(i, "\"k\":\"v${i % 5}\",\"n\":${i % 11}")}}\n"
+        }
+        let is_gz: bool = i % 9 == 0
+        let path: str = if is_gz { "/f$i.geojson.gz" } else { "/f$i.geojson" }
+        let bytes: Vec<u8> = if is_gz {
+            let plain: Vec<u8> = std.bytes.of_str(raw_text)
+            std.compress.gzip.compress(plain.view_of())
+        } else {
+            std.bytes.of_str(raw_text)
+        }
+        files.push((path.clone(), move bytes))
+        if i == 0 {
+            ok_args.push("-L")
+            ok_args.push("{\"file\":\"$path\",\"layer\":\"shared\",\"description\":\"first-desc\"}")
+        } else if i == 130 {
+            ok_args.push("-L")
+            ok_args.push("{\"file\":\"$path\",\"layer\":\"shared\",\"description\":\"second-desc\"}")
+        } else {
+            ok_args.push(path)
+        }
+    }
+    files.push(("/bad_b1.geojson", std.bytes.of_str("{\"type\":\"Feature\",\"properties\":{\"a\":tru},\"geometry\":null}\n")))
+    files.push(("/bad_b2.geojson", std.bytes.of_str("{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}\n{\"type\":\"Feature\",\"properties\":{\"a\":tru},\"geometry\":null}\n")))
+
+    let err_b2_args: Vec<str> = ok_args.clone()
+    err_b2_args.push("/bad_b2.geojson")
+    let err_both_args: Vec<str> = ["--generate-ids", "/f10.geojson", "/bad_b1.geojson", "/f132.geojson", "/bad_b2.geojson"]
+
+    let cases: [(Vec<str>, str, bool); 3] = [
+        (ok_args, "made ", true),
+        (err_b2_args, "/bad_b2.geojson:2: not valid GeoJSON", true),
+        (err_both_args, "/bad_b1.geojson:1: not valid GeoJSON", false),
+    ]
+    for (args, expected, has_b2_note) in cases {
+        let one: str = provide { std.tasks.Tasks.Deterministic } { multi_outcome(files, args.view_of())? }
+        let all: str = provide { std.tasks.PoolTasks } { multi_outcome(files, args.view_of())? }
+        assert one == all
+        assert one.contains(expected)
+        assert one.contains("/f10.geojson:2: left out")
+        assert one.contains("/f132.geojson:2: left out") == has_b2_note
+    }
+}
+

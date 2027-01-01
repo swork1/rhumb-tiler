@@ -106,7 +106,8 @@ priv fn assert_push_point_parity(args: [str], header: str, body: str, cut: Optio
     let o: Options = options_of(full.view_of())?
     let table: PointTable = PointTable.find(fields(header)?, o) ?? fail command.Stop { status: command.BAD_CSV, message: "no columns" }
     let fs_fast = parity_features(o, cut)
-    let got: Points = table.points(std.bytes.of_str(body), "pts", fs_fast)
+    let got = Points { properties: table.make_properties() }
+    table.read_into(std.bytes.of_str(body), "pts", fs_fast, mut got)
     assert got.problem is .None
     fs_fast.add_all(got.arrivals)
 

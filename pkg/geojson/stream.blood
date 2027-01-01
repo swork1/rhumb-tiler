@@ -93,6 +93,26 @@ pub fn Stream.new() -> Stream {
     Stream {}
 }
 
+/// Resets the stream to its initial state for a new input while retaining buffer capacities.
+pub fn Stream.reset(mut s: Stream) {
+    s.text.clear()
+    s.at = 0
+    s.line = 1
+    s.open.clear()
+    s.skipped = Skipped { start: 0, line: 1, feature: false, depth: 0, quoted: false, escaped: false }
+    s.any_feature = false
+    s.notes.clear()
+    s.finds = false
+    s.by_line = true
+    s.last_line = false
+    s.found.clear()
+    s.before.at = 0
+    s.before.line = 1
+    s.before.open.clear()
+    s.before.skipped = Skipped { start: 0, line: 1, feature: false, depth: 0, quoted: false, escaped: false }
+    s.before.any_feature = false
+}
+
 /// Reads the next piece of text, and gives the features that end in it to `out`.
 pub fn Stream.feed<S: Sink>(mut s: Stream, piece: [u8], mut out: S) fails { Broken } {
     s.text.push_bytes(piece)
