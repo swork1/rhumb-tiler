@@ -67,3 +67,49 @@ test "polygon rings are kept open" {
     let hole = parse_text("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0.1,0.1],[0.1,0.2],[0.2,0.2],[0.2,0.1],[0.1,0.1]],[[0.12,0.12],[0.12,0.15],[0.15,0.15],[0.15,0.12]]]}}")?
     assert hole[0].geometry.parts.len() == 2 && hole[0].geometry.parts[1].len() == 4
 }
+
+@budget(max_heap_allocs: 1)
+priv fn parse_properties_budgeted(node: std.json.DocNode) -> Vec<Property> {
+    parse_properties(node)
+}
+
+test "properties_in reserves exact capacity" {
+    let text = "{\"a\":1,\"b\":2,\"c\":3,\"d\":4,\"e\":5,\"f\":6,\"g\":7,\"h\":8,\"i\":9,\"j\":10}"
+    let doc = std.json.Doc.parse_bytes(std.bytes.of_str(text)) catch { std.json.Bad { .. } => fail Broken { line: 1, problem: .Json } }
+    let direct = parse_properties_budgeted(doc.root())
+    assert direct.len() == 10 && direct.cap() == 10
+    let props = properties_in(text)
+    assert props is .Some(p) && p.len() == 10 && p.cap() == 10
+    let empty = properties_in("{}")
+    assert empty is .Some(p) && p.len() == 0 && p.cap() == 0
+}
+
+@budget(max_heap_allocs: 45)
+priv fn parse_feature_budgeted(node: std.json.DocNode, mut notes: Vec<Note>, mut out: Vec<InputFeature>) fails { Broken } {
+    parse_feature(node, 1, mut notes, mut out)?
+}
+
+test "parse_feature moves properties without cloning or growing" {
+    let text = "{\"type\":\"Feature\",\"properties\":{\"k00\":\"value-00-longer-than-23-bytes\",\"k01\":\"value-01-longer-than-23-bytes\",\"k02\":\"value-02-longer-than-23-bytes\",\"k03\":\"value-03-longer-than-23-bytes\",\"k04\":\"value-04-longer-than-23-bytes\",\"k05\":\"value-05-longer-than-23-bytes\",\"k06\":\"value-06-longer-than-23-bytes\",\"k07\":\"value-07-longer-than-23-bytes\",\"k08\":\"value-08-longer-than-23-bytes\",\"k09\":\"value-09-longer-than-23-bytes\",\"k10\":\"value-10-longer-than-23-bytes\",\"k11\":\"value-11-longer-than-23-bytes\",\"k12\":\"value-12-longer-than-23-bytes\",\"k13\":\"value-13-longer-than-23-bytes\",\"k14\":\"value-14-longer-than-23-bytes\",\"k15\":\"value-15-longer-than-23-bytes\",\"k16\":\"value-16-longer-than-23-bytes\",\"k17\":\"value-17-longer-than-23-bytes\",\"k18\":\"value-18-longer-than-23-bytes\",\"k19\":\"value-19-longer-than-23-bytes\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.1,0.2]}}"
+    let doc = std.json.Doc.parse_bytes(std.bytes.of_str(text)) catch { std.json.Bad { .. } => fail Broken { line: 1, problem: .Json } }
+    let notes: Vec<Note> = []
+    let out: Vec<InputFeature> = Vec.with_capacity(1)
+    parse_feature_budgeted(doc.root(), mut notes, mut out)?
+    assert notes.len() == 0
+    assert out.len() == 1
+    assert out[0].properties.len() == 20
+    assert out[0].properties[0].key == "k00" && out[0].properties[0].value is .Some(.String(s)) && s == "value-00-longer-than-23-bytes"
+    assert out[0].properties[19].key == "k19" && out[0].properties[19].value is .Some(.String(s)) && s == "value-19-longer-than-23-bytes"
+}
+
+test "GeometryCollection preserves all properties in order for every geometry" {
+    let text = "{\"type\":\"Feature\",\"properties\":{\"first\":\"alpha-property-longer-than-23-bytes\",\"second\":\"beta-property-longer-than-23-bytes\",\"third\":\"gamma-property-longer-than-23-bytes\"},\"geometry\":{\"type\":\"GeometryCollection\",\"geometries\":[{\"type\":\"Point\",\"coordinates\":[1.0,2.0]},{\"type\":\"LineString\",\"coordinates\":[[3.0,4.0],[5.0,6.0]]},{\"type\":\"Point\",\"coordinates\":[7.0,8.0]}]}}"
+    let fs = parse_text(text)?
+    assert fs.len() == 3
+    for i in 0..3 {
+        assert fs[i].properties.len() == 3
+        assert fs[i].properties[0].key == "first" && fs[i].properties[0].value is .Some(.String(s)) && s == "alpha-property-longer-than-23-bytes"
+        assert fs[i].properties[1].key == "second" && fs[i].properties[1].value is .Some(.String(s)) && s == "beta-property-longer-than-23-bytes"
+        assert fs[i].properties[2].key == "third" && fs[i].properties[2].value is .Some(.String(s)) && s == "gamma-property-longer-than-23-bytes"
+    }
+}

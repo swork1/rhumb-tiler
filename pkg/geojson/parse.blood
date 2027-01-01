@@ -13,10 +13,10 @@ fn parse_feature(node: std.json.DocNode, line: u64, mut notes: Vec<Note>, mut ou
         if !list.is_array() { add_note(mut notes, line, "GeometryCollection without geometries") }
         let it = list.elems()
         while it.next(list) is .Some(g) {
-            add_geometry(g, feature_id(node), feature_text_id(node), properties, line, mut notes, mut out)?
+            add_geometry(g, feature_id(node), feature_text_id(node), properties.clone(), line, mut notes, mut out)?
         }
     } else {
-        add_geometry(geometry, feature_id(node), feature_text_id(node), properties, line, mut notes, mut out)?
+        add_geometry(geometry, feature_id(node), feature_text_id(node), move properties, line, mut notes, mut out)?
     }
     if node.get("tippecanoe") is .Some(settings) {
         for i in first..out.len() { out[i].settings = parse_settings(settings, line)? }
@@ -50,7 +50,7 @@ pub fn properties_in(text: str) -> Option<Vec<Property>> {
 
 /// Properties in input order.
 priv fn parse_properties(node: std.json.DocNode) -> Vec<Property> {
-    let properties: Vec<Property> = []
+    let properties: Vec<Property> = Vec.with_capacity(node.len())
     let it = node.fields()
     while it.next(node) is .Some(f) {
         properties.push(Property { key: f.key_str(), value: if f.value.is_null() { .None } else { .Some(property_value(f.value)) }, written: .None })
@@ -82,13 +82,13 @@ priv fn add_geometry(
     node: std.json.DocNode,
     id: Option<u64>,
     text_id: Option<u64>,
-    properties: Vec<Property>,
+    move properties: Vec<Property>,
     line: u64,
     mut notes: Vec<Note>,
     mut out: Vec<InputFeature>,
 ) fails { Broken } {
     let geometry = parse_geometry(node, line, mut notes)? ?? return
-    out.push(InputFeature { id, text_id, geometry, properties: properties.clone(), settings: Settings.none() })
+    out.push(InputFeature { id, text_id, geometry, properties, settings: Settings.none() })
 }
 
 /// Tippecanoe leaves these out too.
