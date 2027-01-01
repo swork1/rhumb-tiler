@@ -211,11 +211,95 @@ test "Layer.reset clears state, enforces slot cap, and matches a fresh Layer" {
         small_fresh.start_part()
         small_fresh.add_point(point(7, 8))
     }
-    assert reused.slots.len() == 16 && reused.slot_bits == 4
+    assert reused.slots.len() == 0 && reused.slot_bits == 0
     let out_reused = std.bytes.Bytes.new()
     let out_fresh = std.bytes.Bytes.new()
     push_layer(mut out_reused, reused, ["k"])
     push_layer(mut out_fresh, small_fresh, ["k"])
     assert std.bytes.cmp(out_reused.view_of(), out_fresh.view_of()) == .Equal
 }
+
+test "small value tables avoid slots allocation and Layer.reset retains bounded capacity" {
+    let layer = Layer.new("small_tbl", 4096)
+    layer.start_feature(.None, .Point)
+    for i in 0..7i64 {
+        let v = value(.Int(i))
+        layer.add_property(0, v.view_of())
+        // Repeat each value to verify linear deduplication.
+        layer.add_property(0, v.view_of())
+    }
+    layer.start_part()
+    layer.add_point(point(1, 2))
+    assert layer.distinct.len() == 7
+    assert layer.slots.len() == 0
+
+    // Adding the 8th distinct value promotes to a 16-slot hash table.
+    let v7 = value(.Int(7))
+    layer.add_property(0, v7.view_of())
+    assert layer.distinct.len() == 8
+    assert layer.slots.len() == 16
+
+    // Reusing the layer retains small-tile capacity across resets.
+    let points_cap_before: u64 = layer.points.cap()
+    layer.reset("next_small", 4096, 2)
+    assert layer.points.cap() == points_cap_before
+    assert layer.points.len() == 0
+
+    // An outlier tile with > MAX_RETAINED_POINTS releases its oversized points buffer on reset.
+    layer.start_feature(.None, .LineString)
+    layer.start_part()
+    for i in 0..270_000i32 { layer.add_point(point(i, 0)) }
+    assert layer.points.cap() >= 270_000
+    layer.reset("after_outlier", 4096, 2)
+    assert layer.points.cap() == 0
+}
+
+test "EncodeScratch skips sort buffers for 0 or 1 distinct values and reuses buffers across layers" {
+    let scratch = EncodeScratch.new()
+    let v_only = value(.String("only"))
+
+    // 0 distinct values: no key, value, or sort allocations.
+    let empty_layer = Layer.new("empty", 4096)
+    empty_layer.start_feature(.None, .Point)
+    empty_layer.start_part()
+    empty_layer.add_point(point(1, 2))
+    let out0 = std.bytes.Bytes.new()
+    push_layer_with(mut out0, empty_layer, ["k"], mut scratch)
+    assert scratch.keys.cap() == 0 && scratch.values.cap() == 0 && scratch.sort_keys.cap() == 0 && scratch.order.cap() == 0
+
+    // 1 distinct value: sort_keys, order, and values remain unallocated; bytes match fresh push_layer.
+    let one_layer = Layer.new("one", 4096)
+    for _ in 0..3 {
+        one_layer.start_feature(.None, .Point)
+        one_layer.add_property(0, v_only.view_of())
+        one_layer.start_part()
+        one_layer.add_point(point(3, 4))
+    }
+    let out1 = std.bytes.Bytes.new()
+    let fresh1 = std.bytes.Bytes.new()
+    push_layer_with(mut out1, one_layer, ["k"], mut scratch)
+    push_layer(mut fresh1, one_layer, ["k"])
+    assert std.bytes.cmp(out1.view_of(), fresh1.view_of()) == .Equal
+    assert scratch.values.cap() == 0 && scratch.sort_keys.cap() == 0 && scratch.order.cap() == 0
+
+    // Multiple distinct values: scratch buffers stay warm across repeated encodes.
+    let multi = Layer.new("multi", 4096)
+    multi.start_feature(.None, .Point)
+    for i in 0..10i64 {
+        let v = value(.Int(10 - i))
+        multi.add_property(0, v.view_of())
+    }
+    multi.start_part()
+    multi.add_point(point(5, 6))
+    let out2 = std.bytes.Bytes.new()
+    push_layer_with(mut out2, multi, ["k"], mut scratch)
+    let sort_cap: u64 = scratch.sort_keys.cap()
+    let order_cap: u64 = scratch.order.cap()
+    assert sort_cap >= 10 && order_cap >= 10
+    let out3 = std.bytes.Bytes.new()
+    push_layer_with(mut out3, multi, ["k"], mut scratch)
+    assert std.bytes.cmp(out2.view_of(), out3.view_of()) == .Equal
+    assert scratch.sort_keys.cap() == sort_cap && scratch.order.cap() == order_cap
+}
+
 

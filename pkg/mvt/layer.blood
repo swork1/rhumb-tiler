@@ -38,18 +38,40 @@ pub fn Layer.with_capacity(name: str, extent: u32, features: u64) -> Layer {
     }
 }
 
-/// Clears the layer for reuse with a new name, extent, and version, keeping buffer capacity.
+/// Largest buffer capacities kept across `Layer.reset` calls so one outlier tile does not pin memory.
+priv const MAX_RETAINED_FEATURES: u64 = 65_536
+priv const MAX_RETAINED_TAGS: u64 = 262_144
+priv const MAX_RETAINED_VALUES: u64 = 4_194_304
+priv const MAX_RETAINED_DISTINCT: u64 = 131_072
+priv const MAX_RETAINED_PARTS: u64 = 131_072
+priv const MAX_RETAINED_POINTS: u64 = 262_144
+
+/// Clears the layer for reuse with a new name, extent, and version, keeping bounded buffer capacity.
 pub fn Layer.reset(mut l: Layer, name: str, extent: u32, version: u32) {
-    l.name = name.clone()
+    l.reset_with_slot_cap(name, extent, version, MAX_RETAINED_SLOTS)
+}
+
+/// Clears the layer for reuse, keeping up to `max_slots` entries in the value hash table.
+pub fn Layer.reset_with_slot_cap(mut l: Layer, name: str, extent: u32, version: u32, max_slots: u64) {
+    let used_slots: bool = l.distinct.len() >= LINEAR_VALUES
+    if l.name != name { l.name = name.clone() }
     l.version = version
     l.extent = extent
-    l.features.clear()
-    l.tags.clear()
-    l.values.clear()
-    l.distinct.clear()
-    l.parts.clear()
-    l.points.clear()
-    l.reset_slots()
+    if l.features.cap() > MAX_RETAINED_FEATURES { l.features = [] } else { l.features.clear() }
+    if l.tags.cap() > MAX_RETAINED_TAGS { l.tags = [] } else { l.tags.clear() }
+    if l.values.cap() > MAX_RETAINED_VALUES { l.values = std.bytes.Bytes.new() } else { l.values.clear() }
+    if l.distinct.cap() > MAX_RETAINED_DISTINCT { l.distinct = [] } else { l.distinct.clear() }
+    if l.parts.cap() > MAX_RETAINED_PARTS { l.parts = [] } else { l.parts.clear() }
+    if l.points.cap() > MAX_RETAINED_POINTS { l.points = [] } else { l.points.clear() }
+    l.reset_slots(used_slots, max_slots)
+}
+
+/// Ensures space for at least `features` features, tags, parts, and points.
+pub fn Layer.reserve(mut l: Layer, features: u64) {
+    if l.features.cap() < features { l.features.reserve(features - l.features.len()) }
+    if l.tags.cap() < features { l.tags.reserve(features - l.tags.len()) }
+    if l.parts.cap() < features { l.parts.reserve(features - l.parts.len()) }
+    if l.points.cap() < features { l.points.reserve(features - l.points.len()) }
 }
 
 /// How many features the layer has.
@@ -105,27 +127,53 @@ pub fn Layer.points_of(l: Layer, feature: u64, part: u64) -> [geo.TilePoint] {
     l.points.view_of()[p.from..p.to]
 }
 
+/// Scratch buffers reused across `push_layer_with` calls so encoding avoids repeated heap growth.
+pub struct EncodeScratch {
+    keys: Vec<u32> = [],
+    values: Vec<u32> = [],
+    sort_keys: Vec<u64> = [],
+    order: Vec<u32> = [],
+}
+
+pub fn EncodeScratch.new() -> EncodeScratch { EncodeScratch {} }
+
+/// Releases oversized scratch buffers so an outlier tile does not pin memory across tiles.
+pub fn EncodeScratch.reset(mut s: EncodeScratch) {
+    if s.keys.cap() > MAX_RETAINED_DISTINCT { s.keys = [] } else { s.keys.clear() }
+    if s.values.cap() > MAX_RETAINED_DISTINCT { s.values = [] } else { s.values.clear() }
+    if s.sort_keys.cap() > MAX_RETAINED_DISTINCT { s.sort_keys = [] } else { s.sort_keys.clear() }
+    if s.order.cap() > MAX_RETAINED_DISTINCT { s.order = [] } else { s.order.clear() }
+}
+
 /// Adds a layer to an encoded tile. `names` lists every property name the keys can refer to.
 pub fn push_layer(mut tile: std.bytes.Bytes, layer: Layer, names: [str]) {
+    let scratch = EncodeScratch.new()
+    push_layer_with(mut tile, layer, names, mut scratch)
+}
+
+/// Adds a layer to an encoded tile, reusing key and value encoding scratch buffers.
+pub fn push_layer_with(mut tile: std.bytes.Bytes, layer: Layer, names: [str], mut scratch: EncodeScratch) {
     let from: u64 = start_field(mut tile, 3)
     push_uint_field(mut tile, 15, layer.version.to_u64())
     push_str_field(mut tile, 1, layer.name)
     push_uint_field(mut tile, 5, layer.extent.to_u64())
     // The tables of tag numbers, by key and by distinct value.
-    let keys: Vec<u32> = push_keys(mut tile, layer.tags, names)
-    let values: Vec<u32> = push_values(mut tile, layer.values.view_of(), layer.distinct.view_of())
+    push_keys_into(mut tile, layer.tags, names, mut scratch.keys)
+    push_values_into(mut tile, layer.values.view_of(), layer.distinct.view_of(), mut scratch)
     for i in 0..layer.features.len() {
         let feature: u64 = start_field(mut tile, 2)
-        push_feature(mut tile, layer, i, keys, values)
+        push_feature(mut tile, layer, i, scratch.keys, scratch.values)
         end_field(mut tile, feature)
     }
     end_field(mut tile, from)
 }
 
-/// Writes the names that the layer uses, in the order it first uses them. Returns the number each
-/// one got.
-priv fn push_keys(mut out: std.bytes.Bytes, tags: Vec<Tag>, names: [str]) -> Vec<u32> {
-    let numbers: Vec<u32> = Vec.filled(names.len(), UNUSED)
+/// Writes the names that the layer uses, in the order it first uses them, storing each number in `numbers`.
+priv fn push_keys_into(mut out: std.bytes.Bytes, tags: Vec<Tag>, names: [str], mut numbers: Vec<u32>) {
+    numbers.clear()
+    if tags.len() == 0 { return }
+    if numbers.cap() < names.len() { numbers.reserve(names.len()) }
+    for _ in 0..names.len() { numbers.push(UNUSED) }
     let used: u32 = 0
     for t in tags {
         if numbers[t.key] == UNUSED {
@@ -134,7 +182,6 @@ priv fn push_keys(mut out: std.bytes.Bytes, tags: Vec<Tag>, names: [str]) -> Vec
             push_str_field(mut out, 3, names[t.key])
         }
     }
-    numbers
 }
 
 /// Marks a name that nothing has used yet.
@@ -155,9 +202,16 @@ priv fn push_feature(
     push_uint_field(mut out, 3, geometry_code(f.geometry))
     if tags_end > f.tags {
         let from: u64 = start_field(mut out, 2)
-        for t in f.tags..tags_end {
-            push_varint(mut out, keys[layer.tags[t].key].to_u64())
-            push_varint(mut out, values[layer.tags[t].value].to_u64())
+        if values.len() == 0 {
+            for t in f.tags..tags_end {
+                push_varint(mut out, keys[layer.tags[t].key].to_u64())
+                push_varint(mut out, 0)
+            }
+        } else {
+            for t in f.tags..tags_end {
+                push_varint(mut out, keys[layer.tags[t].key].to_u64())
+                push_varint(mut out, values[layer.tags[t].value].to_u64())
+            }
         }
         end_field(mut out, from)
     }

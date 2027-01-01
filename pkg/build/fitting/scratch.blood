@@ -1,0 +1,135 @@
+/// Scratch buffers reused across tiles within one parallel worker chunk.
+namespace build
+
+/// Maximum number of reusable `mvt.Layer` buffers kept per worker chunk.
+priv const MAX_SCRATCH_LAYERS: u64 = 16
+
+/// Maximum value hash-table slots kept across tiles inside one worker chunk (512 KiB).
+priv const MAX_SCRATCH_SLOTS: u64 = 131_072
+
+/// Maximum encoded MVT buffer capacity kept across tiles in a worker chunk (4 MiB).
+priv const MAX_RETAINED_ENCODED: u64 = 4_194_304
+
+/// Reusable layer, tile-layer, and encoding buffers for one worker chunk.
+struct DrawScratch {
+    /// Drawn layers returned after encoding, popped and reset for the next tile.
+    layers: Vec<mvt.Layer> = [],
+    /// Empty `TileLayer` list moved into each tile and reclaimed when `drop_drawn_into` runs.
+    tile_layers: Vec<TileLayer> = [],
+    /// Encoded MVT byte buffer reused across tiles.
+    encoded: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// Key, value, and sort scratch reused across `mvt.push_layer_with` calls.
+    encode: mvt.EncodeScratch = mvt.EncodeScratch.new(),
+}
+
+fn DrawScratch.new() -> DrawScratch { DrawScratch {} }
+
+/// Takes a reusable layer buffer reset for `name` and `extent`, or allocates a new one.
+fn DrawScratch.take_layer(mut s: DrawScratch, name: str, extent: u32, expected: u64) -> mvt.Layer {
+    if s.layers.len() > 0 {
+        return try {
+            let layer: mvt.Layer = s.layers.pop()?
+            layer.reset_with_slot_cap(name, extent, 2, MAX_SCRATCH_SLOTS)
+            layer.reserve(expected)
+            layer
+        } catch {
+            std.NotFound { .. } => mvt.Layer.with_capacity(name, extent, expected)
+        }
+    }
+    mvt.Layer.with_capacity(name, extent, expected)
+}
+
+/// Returns a drawn layer buffer to the pool, keeping up to `MAX_SCRATCH_LAYERS`.
+fn DrawScratch.return_layer(mut s: DrawScratch, move layer: mvt.Layer) {
+    if s.layers.len() < MAX_SCRATCH_LAYERS { s.layers.push(move layer) }
+}
+
+/// Takes a reusable empty `Vec<TileLayer>` with capacity for at least `need` layers.
+fn DrawScratch.take_tile_layers(mut s: DrawScratch, need: u64) -> Vec<TileLayer> {
+    let layers: Vec<TileLayer> = std.mem.take(mut s.tile_layers)
+    layers.clear()
+    if layers.cap() < need { layers.reserve(need) }
+    layers
+}
+
+/// Returns an empty `Vec<TileLayer>` to the pool if its capacity is bounded.
+fn DrawScratch.return_tile_layers(mut s: DrawScratch, move layers: Vec<TileLayer>) {
+    if layers.cap() <= MAX_SCRATCH_LAYERS { s.tile_layers = move layers }
+}
+
+/// Clears the encoded byte buffer and encoding tables, releasing oversized outlier buffers.
+fn DrawScratch.reset_encoded(mut s: DrawScratch) {
+    if s.encoded.cap() > MAX_RETAINED_ENCODED {
+        s.encoded = std.bytes.Bytes.new()
+    } else {
+        s.encoded.clear()
+    }
+    s.encode.reset()
+}
+
+/// Draws, encodes, and packs `runs` in reverse order directly into `dst`, reusing `DrawScratch`.
+fn fill_chunk_rev(
+    tiles: ZoomTiles,
+    runs: [u64],
+    features: Features,
+    squeeze: Squeeze,
+    room: Room,
+    compress: bool,
+    mut dst: [Ready],
+) {
+    let scratch = DrawScratch.new()
+    fill_chunk_with(tiles, runs, features, squeeze, room, compress, mut scratch, mut dst)
+}
+
+/// Draws, encodes, and packs `runs` in reverse order into `dst`, reusing `scratch`.
+fn fill_chunk_with(
+    tiles: ZoomTiles,
+    runs: [u64],
+    features: Features,
+    squeeze: Squeeze,
+    room: Room,
+    compress: bool,
+    mut scratch: DrawScratch,
+    mut dst: [Ready],
+) {
+    let n: u64 = runs.len()
+    for i in 0..n {
+        let out_idx: u64 = n - 1 - i
+        let tile: Tile = tiles.draw_ahead_with(runs[i], features, squeeze, room, mut scratch)
+        if tile.len() == 0 || tile.has_too_many() {
+            let bytes: u64 = tile.drop_drawn_into(mut scratch)
+            dst[out_idx] = Ready { tile: move tile, data: [], bytes }
+            continue
+        }
+        if compress {
+            scratch.reset_encoded()
+            tile.encode_into(features, mut scratch.encoded, mut scratch.encode)
+            let bytes: u64 = tile.drop_drawn_into(mut scratch)
+            let packer = mvt.Packer.new()
+            let data: Vec<u8> = packer.pack(scratch.encoded.view_of())
+            dst[out_idx] = Ready { tile: move tile, data, bytes }
+        } else {
+            scratch.encode.reset()
+            let encoded = std.bytes.Bytes.new()
+            tile.encode_into(features, mut encoded, mut scratch.encode)
+            let bytes: u64 = tile.drop_drawn_into(mut scratch)
+            dst[out_idx] = Ready { tile: move tile, data: encoded.into_vec(), bytes }
+        }
+    }
+}
+
+/// Draws, encodes, and packs a contiguous chunk into a new `Vec<Ready>`, reusing `scratch`.
+fn draw_chunk_with(
+    tiles: ZoomTiles,
+    runs: [u64],
+    features: Features,
+    squeeze: Squeeze,
+    room: Room,
+    compress: bool,
+    mut scratch: DrawScratch,
+) -> Vec<Ready> {
+    let out: Vec<Ready> = [Ready.empty() for _ in 0..runs.len()]
+    fill_chunk_with(tiles, runs, features, squeeze, room, compress, mut scratch, mut out.view_of_mut())
+    out.reverse()
+    out
+}

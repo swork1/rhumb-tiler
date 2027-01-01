@@ -44,7 +44,11 @@ pub struct Tile {
     drawn_steps: u64,
 }
 
-fn Tile.empty(id: geo.TileId) -> Tile { Tile { id, layers: [], capped: 0, hollow: 0, gone: 0, clustered: 0, spaced_out: 0, clusters: [], densities: [], thinned_out: 0, taken: [], tiny: 0, passed: [], unseen: [], tally: Tally.new(ANY_ROOM), samples: .None, seen_layers: 0, drawn_len: 0, drawn_steps: 0 } }
+fn Tile.empty(id: geo.TileId) -> Tile { Tile.with_layers(id, []) }
+
+fn Tile.with_layers(id: geo.TileId, move layers: Vec<TileLayer>) -> Tile {
+    Tile { id, layers, capped: 0, hollow: 0, gone: 0, clustered: 0, spaced_out: 0, clusters: [], densities: [], thinned_out: 0, taken: [], tiny: 0, passed: [], unseen: [], tally: Tally.new(ANY_ROOM), samples: .None, seen_layers: 0, drawn_len: 0, drawn_steps: 0 }
+}
 
 /// One layer of a tile. `place` is where the layer comes in the tileset.
 struct TileLayer {
@@ -73,6 +77,35 @@ pub fn Tile.step_count(t: Tile) -> u64 {
 /// Frees the uncompressed layers and draw-only buffers after encoding, keeping the counts and combined
 /// values that fitting still needs. Returns the uncompressed layer bytes that were freed.
 fn Tile.drop_drawn(mut t: Tile) -> u64 {
+    let bytes: u64 = t.summarize_drawn()
+    t.layers = []
+    t.clusters = []
+    t.densities = []
+    t.passed = []
+    bytes
+}
+
+/// The same, returning drawn `mvt.Layer` and `TileLayer` buffers to `scratch` for reuse on the next tile.
+fn Tile.drop_drawn_into(mut t: Tile, mut scratch: DrawScratch) -> u64 {
+    let bytes: u64 = t.summarize_drawn()
+    if t.layers.cap() > 0 {
+        let layers: Vec<TileLayer> = std.mem.take(mut t.layers)
+        while layers.len() > 0 {
+            try {
+                let l: TileLayer = layers.pop()?
+                scratch.return_layer(move l.drawn)
+            } catch { std.NotFound { .. } => break }
+        }
+        scratch.return_tile_layers(move layers)
+    }
+    t.clusters = []
+    t.densities = []
+    t.passed = []
+    bytes
+}
+
+/// Saves feature counts, step counts, and combined values from `t.layers` before freeing or reclaiming them.
+priv fn Tile.summarize_drawn(mut t: Tile) -> u64 {
     let bytes: u64 = 0
     if t.layers.len() > 0 {
         let len: u64 = 0
@@ -90,19 +123,23 @@ fn Tile.drop_drawn(mut t: Tile) -> u64 {
             combined.append_move(std.mem.take(mut t.unseen))
             t.unseen = move combined
         }
-        t.layers = []
     }
-    t.clusters = []
-    t.densities = []
-    t.passed = []
     bytes
 }
 
 /// Encodes the tile, without layers that merging left empty. `features` are those it was made from.
 pub fn Tile.encode(t: Tile, features: Features) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let scratch = mvt.EncodeScratch.new()
+    t.encode_into(features, mut out, mut scratch)
+    out
+}
+
+/// Appends the encoded tile into `out`, reusing `scratch` across layers and tiles.
+fn Tile.encode_into(t: Tile, features: Features, mut out: std.bytes.Bytes, mut scratch: mvt.EncodeScratch) {
     let bytes: u64 = 0
     for l in t.layers { if l.drawn.len() > 0 { bytes += l.drawn.byte_count() } }
-    let out = std.bytes.Bytes.with_capacity(bytes / 2)
-    for l in t.layers { if l.drawn.len() > 0 { mvt.push_layer(mut out, l.drawn, features.layers[l.place].names.view_of()) } }
-    out
+    let want: u64 = bytes / 2
+    if out.cap() < out.len() + want { out.reserve(want) }
+    for l in t.layers { if l.drawn.len() > 0 { mvt.push_layer_with(mut out, l.drawn, features.layers[l.place].names.view_of(), mut scratch) } }
 }

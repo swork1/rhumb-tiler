@@ -14,17 +14,22 @@ struct Distinct {
 /// Marks a slot that is free.
 priv const FREE: u32 = 0xffffffff
 
-/// Largest slot table kept across `Layer.reset` calls so one outlier tile does not slow small tiles.
-priv const MAX_RETAINED_SLOTS: u64 = 4_096
+/// Distinct value count below which `intern_value` scans `distinct` linearly without touching `slots`.
+const LINEAR_VALUES: u64 = 8
 
-/// Clears the value hash table, keeping its capacity up to `MAX_RETAINED_SLOTS`.
-fn Layer.reset_slots(mut l: Layer) {
-    if l.slots.len() > MAX_RETAINED_SLOTS {
+/// Largest slot table kept across `Layer.reset` calls so one outlier tile does not slow small tiles.
+const MAX_RETAINED_SLOTS: u64 = 4_096
+
+/// Clears the value hash table, keeping its capacity up to `max_slots`.
+fn Layer.reset_slots(mut l: Layer, used_slots: bool, max_slots: u64) {
+    if l.slots.len() > max_slots {
         l.slots = []
         l.slot_bits = 0
         return
     }
-    for i in 0..l.slots.len() { l.slots[i] = FREE }
+    if used_slots {
+        for i in 0..l.slots.len() { l.slots[i] = FREE }
+    }
 }
 
 fn value_of(bytes: [u8], d: Distinct) -> [u8] {
@@ -36,42 +41,61 @@ fn value_of(bytes: [u8], d: Distinct) -> [u8] {
 fn Layer.intern_value(mut l: Layer, value: [u8]) -> u32 {
     let start: u64 = first_bytes(value)
     let size: u32 = value.len().to_u32()
+    if l.distinct.len() < LINEAR_VALUES { return l.intern_small(value, start, size) }
     let hash: u64 = mixed(start, value)
-    if l.slots.len() > 0 {
-        let last: u64 = l.slots.len() - 1
-        let slot: u64 = hash >> (64 - l.slot_bits)
-        while l.slots[slot] != FREE {
-            let idx: u32 = l.slots[slot]
-            let old: Distinct = l.distinct[idx]
-            if old.start == start && old.size == size && (size <= 8 || value.eq(value_of(l.values.view_of(), old))) {
-                return idx
-            }
-            slot = (slot + 1) & last
+    let last: u64 = l.slots.len() - 1
+    let slot: u64 = hash >> (64 - l.slot_bits)
+    while l.slots[slot] != FREE {
+        let idx: u32 = l.slots[slot]
+        let old: Distinct = l.distinct[idx]
+        if old.start == start && old.size == size && (size <= 8 || value.eq(value_of(l.values.view_of(), old))) {
+            return idx
         }
-        let idx: u32 = l.distinct.len().to_u32()
-        let from: u32 = l.values.len().to_u32()
-        l.values.push_bytes(value)
-        l.distinct.push(Distinct { start, from, size })
-        if l.distinct.len() * 2 > l.slots.len() {
-            l.grow_slots()
-        } else {
-            l.slots[slot] = idx
-        }
-        return idx
+        slot = (slot + 1) & last
     }
+    let idx: u32 = l.distinct.len().to_u32()
     let from: u32 = l.values.len().to_u32()
     l.values.push_bytes(value)
     l.distinct.push(Distinct { start, from, size })
-    l.slot_bits = 4
-    l.slots = Vec.filled(16, FREE)
-    l.slots[hash >> (64 - l.slot_bits)] = 0
-    0
+    if l.distinct.len() * 2 > l.slots.len() {
+        l.grow_slots()
+    } else {
+        l.slots[slot] = idx
+    }
+    idx
+}
+
+/// Linearly scans `l.distinct` while fewer than `LINEAR_VALUES` distinct values exist, promoting to `slots` on the 8th.
+priv fn Layer.intern_small(mut l: Layer, value: [u8], start: u64, size: u32) -> u32 {
+    for i in 0..l.distinct.len() {
+        let old: Distinct = l.distinct[i]
+        if old.start == start && old.size == size && (size <= 8 || value.eq(value_of(l.values.view_of(), old))) {
+            return i.to_u32()
+        }
+    }
+    let idx: u32 = l.distinct.len().to_u32()
+    let from: u32 = l.values.len().to_u32()
+    l.values.push_bytes(value)
+    l.distinct.push(Distinct { start, from, size })
+    if l.distinct.len() == LINEAR_VALUES {
+        if l.slots.len() == 0 {
+            l.slot_bits = 4
+            l.slots = Vec.filled(16, FREE)
+        }
+        l.fill_slots()
+    }
+    idx
 }
 
 /// Doubles the open-addressed slot table and rehashes all distinct values.
 priv fn Layer.grow_slots(mut l: Layer) {
     l.slot_bits += 1
     l.slots = Vec.filled(1u64 << l.slot_bits, FREE)
+    l.fill_slots()
+}
+
+/// Inserts every distinct value into an empty (`FREE`-filled) slot table.
+priv fn Layer.fill_slots(mut l: Layer) {
     let last: u64 = l.slots.len() - 1
     let shift: u64 = 64 - l.slot_bits
     let bytes: [u8] = l.values.view_of()
@@ -84,16 +108,24 @@ priv fn Layer.grow_slots(mut l: Layer) {
     }
 }
 
-/// Writes each different value once, sorted by encoded bytes. Returns the number each distinct value got.
-fn push_values(mut out: std.bytes.Bytes, bytes: [u8], distinct: [Distinct]) -> Vec<u32> {
-    let numbers: Vec<u32> = Vec.filled(distinct.len(), 0)
+/// Writes each different value once, sorted by encoded bytes, storing each distinct value's number in `scratch.values`.
+/// For 0 or 1 distinct values, leaves `scratch.values`, `sort_keys`, and `order` empty with zero allocations.
+fn push_values_into(mut out: std.bytes.Bytes, bytes: [u8], distinct: [Distinct], mut scratch: EncodeScratch) {
+    scratch.values.clear()
+    if distinct.len() == 0 { return }
+    if distinct.len() == 1 {
+        push_bytes_field(mut out, 4, value_of(bytes, distinct[0]))
+        return
+    }
+    in_order_into(bytes, distinct, mut scratch.sort_keys, mut scratch.order)
+    if scratch.values.cap() < distinct.len() { scratch.values.reserve(distinct.len()) }
+    for _ in 0..distinct.len() { scratch.values.push(0) }
     let next: u32 = 0
-    for i in in_order(bytes, distinct) {
+    for i in scratch.order {
         push_bytes_field(mut out, 4, value_of(bytes, distinct[i]))
-        numbers[i] = next
+        scratch.values[i] = next
         next += 1
     }
-    numbers
 }
 
 /// A number whose highest bits are different for most values.
@@ -109,17 +141,19 @@ priv fn mix_parts(start: u64, end: u64) -> u64 {
     (mixed ^ (mixed >> 32)).wrapping_mul(0xd6e8feb86659fd93)
 }
 
-/// The places in `first` in order of the values' bytes. This sorts plain numbers, each made of the start of a value
-/// and its place. Only values that start the same still have to be compared.
-priv fn in_order(bytes: [u8], first: [Distinct]) -> Vec<u32> {
-    if first.len() == 0 { return [] }
+/// Fills `order` with the places in `first` in order of the values' bytes, reusing `keys` and `order`.
+/// This sorts plain numbers, each made of the start of a value and its place. Only values that start the same still have to be compared.
+priv fn in_order_into(bytes: [u8], first: [Distinct], mut keys: Vec<u64>, mut order: Vec<u32>) {
+    keys.clear()
+    order.clear()
+    if first.len() <= 1 { return }
     let bits: u64 = 1
     while (1u64 << bits) < first.len() { bits += 1 }
     let mask: u64 = (1u64 << bits) - 1
-    let keys: Vec<u64> = Vec.with_capacity(first.len())
+    if keys.cap() < first.len() { keys.reserve(first.len()) }
     for i in 0..first.len() { keys.push((first[i].start & ~mask) | i) }
     std.slice.sort_u64(mut keys)
-    let order: Vec<u32> = Vec.with_capacity(keys.len())
+    if order.cap() < keys.len() { order.reserve(keys.len()) }
     for key in keys { order.push((key & mask).to_u32()) }
     let from: u64 = 0
     while from < keys.len() {
@@ -132,5 +166,4 @@ priv fn in_order(bytes: [u8], first: [Distinct]) -> Vec<u32> {
         }
         from = to
     }
-    order
 }

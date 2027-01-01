@@ -296,17 +296,29 @@ fn ZoomTiles.draw(mut t: ZoomTiles, features: Features, squeeze: Squeeze, room: 
 /// Draws the tile `number`, which has these `placements` or none. Features go as far as `squeeze` says. If all
 /// stay, the tile only notes what it could drop if it has to `choose` or could have more than there is `room` for.
 fn ZoomTiles.draw_from(t: ZoomTiles, number: u64, placements: Vec<Placement>, features: Features, squeeze: Squeeze, room: Room, choose: bool) -> Tile needs { std.tasks.Tasks } {
-    if !t.looks.wanted || t.needs_no_choice(number, placements.len(), features, squeeze, room, choose) { return t.draw_whole(number, placements, features, room) }
+    let scratch = DrawScratch.new()
+    t.draw_from_with(number, placements, features, squeeze, room, choose, mut scratch)
+}
+
+/// The same, drawing into layer buffers taken from `scratch`.
+priv fn ZoomTiles.draw_from_with(t: ZoomTiles, number: u64, placements: Vec<Placement>, features: Features, squeeze: Squeeze, room: Room, choose: bool, mut scratch: DrawScratch) -> Tile needs { std.tasks.Tasks } {
+    if !t.looks.wanted || t.needs_no_choice(number, placements.len(), features, squeeze, room, choose) { return t.draw_whole(number, placements, features, room, mut scratch) }
     let choice: Choice = t.choose(number, placements, squeeze, room, features)
-    t.draw_choice(number, placements, choice, features, room)
+    t.draw_choice(number, placements, choice, features, room, mut scratch)
 }
 
 /// Draws the tile whose first run is `run`, while other cores draw others.
 fn ZoomTiles.draw_ahead(t: ZoomTiles, run: u64, features: Features, squeeze: Squeeze, room: Room) -> Tile {
+    let scratch = DrawScratch.new()
+    t.draw_ahead_with(run, features, squeeze, room, mut scratch)
+}
+
+/// The same, reusing `scratch` across tiles in one worker chunk.
+fn ZoomTiles.draw_ahead_with(t: ZoomTiles, run: u64, features: Features, squeeze: Squeeze, room: Room, mut scratch: DrawScratch) -> Tile {
     let number: u64 = t.placements.tile(run)
     let next: u64 = run
     let placements: Vec<Placement> = t.placements.take_tile(mut next, features)
-    provide { std.tasks.Tasks.Deterministic } { t.draw_from(number, placements, features, squeeze, room, false) }
+    provide { std.tasks.Tasks.Deterministic } { t.draw_from_with(number, placements, features, squeeze, room, false, mut scratch) }
 }
 
 /// How many placements `id` has in this zoom.
@@ -327,24 +339,24 @@ fn ZoomTiles.needs_no_choice(t: ZoomTiles, number: u64, drawn: u64, features: Fe
 }
 
 /// Draws a tile with all of its features.
-priv fn ZoomTiles.draw_whole(t: ZoomTiles, number: u64, placements: Vec<Placement>, features: Features, room: Room) -> Tile {
-    let tile = Tile.empty(tile_id(t.z, number))
+priv fn ZoomTiles.draw_whole(t: ZoomTiles, number: u64, placements: Vec<Placement>, features: Features, room: Room, mut scratch: DrawScratch) -> Tile {
+    let tile = Tile.with_layers(tile_id(t.z, number), scratch.take_tile_layers(layer_count(placements.view_of())))
     tile.passed = t.passed_on(number, placements.view_of(), [], [], features)
-    t.draw_all(mut tile, placements.view_of(), features, room.cap, Drawings.new(), Drawings.new())
+    t.draw_all(mut tile, placements.view_of(), features, room.cap, Drawings.new(), Drawings.new(), mut scratch)
     tile.tally.room = room
     tile.tiny = t.polygons.tiny_in(number).count
     tile
 }
 
 /// Draws what a tile chose.
-priv fn ZoomTiles.draw_choice(t: ZoomTiles, number: u64, placements: Vec<Placement>, choice: Choice, features: Features, room: Room) -> Tile {
-    let tile = Tile.empty(tile_id(t.z, number))
+priv fn ZoomTiles.draw_choice(t: ZoomTiles, number: u64, placements: Vec<Placement>, choice: Choice, features: Features, room: Room, mut scratch: DrawScratch) -> Tile {
+    let tile = Tile.with_layers(tile_id(t.z, number), scratch.take_tile_layers(layer_count(choice.placements.view_of())))
     tile.passed = t.passed_on(number, placements.view_of(), choice.gone, choice.absent, features)
     tile.hollow = choice.hollow
     tile.clusters = choice.clusters.clone()
     tile.densities = choice.densities.clone()
     tile.taken = choice.taken.clone()
-    t.draw_all(mut tile, choice.placements.view_of(), features, room.cap, choice.polygons, choice.lines)
+    t.draw_all(mut tile, choice.placements.view_of(), features, room.cap, choice.polygons, choice.lines, mut scratch)
     t.note_unseen(mut tile, choice.placements, features)
     tile.gone = choice.gone.len() - choice.clustered - choice.spaced_out - choice.thinned_out + choice.joined
     tile.thinned_out = choice.thinned_out
@@ -382,21 +394,36 @@ fn ZoomTiles.note_fuller(mut t: ZoomTiles, steps: u64, tile: geo.TileId) {
     t.fullest = .Some(tile)
 }
 
+/// Counts distinct layers in `placements`, which are sorted by layer.
+priv fn layer_count(placements: [Placement]) -> u64 {
+    if placements.len() == 0 { return 0 }
+    if placements[0].layer == placements[placements.len() - 1].layer { return 1 }
+    let count: u64 = 1
+    let last: u32 = placements[0].layer
+    for i in 1..placements.len() {
+        if placements[i].layer != last {
+            last = placements[i].layer
+            count += 1
+        }
+    }
+    count
+}
+
 /// Draws `placements`, which are sorted by layer and then by feature.
-priv fn ZoomTiles.draw_all(t: ZoomTiles, mut tile: Tile, placements: [Placement], features: Features, cap: u64, local_polygons: Drawings, local_lines: Drawings) {
+priv fn ZoomTiles.draw_all(t: ZoomTiles, mut tile: Tile, placements: [Placement], features: Features, cap: u64, local_polygons: Drawings, local_lines: Drawings, mut scratch: DrawScratch) {
     let next: u64 = 0
-    while next < placements.len() { t.draw_layer(mut tile, placements, mut next, features, cap, local_polygons, local_lines) }
+    while next < placements.len() { t.draw_layer(mut tile, placements, mut next, features, cap, local_polygons, local_lines, mut scratch) }
 }
 
 /// Draws the layer whose first placement is at `next`, and goes past it.
-priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placement], mut next: u64, features: Features, cap: u64, local_polygons: Drawings, local_lines: Drawings) {
+priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placement], mut next: u64, features: Features, cap: u64, local_polygons: Drawings, local_lines: Drawings, mut scratch: DrawScratch) {
     let first: Placement = placements[next]
     let place: u64 = first.layer.to_u64()
     let end: u64 = next + 1
     while end < placements.len() && placements[end].layer == first.layer { end += 1 }
     let arranges: bool = features.arranges()
     let expected: u64 = if arranges { end - next } else { std.num.min(end - next, cap) }
-    let layer = mvt.Layer.with_capacity(features.layers[place].name, 1u32 << t.grids.drawn, expected)
+    let layer = scratch.take_layer(features.layers[place].name, 1u32 << t.grids.drawn, expected)
     // Never a rank, so the first placement starts a feature.
     let rank: u64 = features.starts.len()
     let kind: mvt.GeometryType = .Point
@@ -428,7 +455,11 @@ priv fn ZoomTiles.draw_layer(t: ZoomTiles, mut tile: Tile, placements: [Placemen
             read_drawing(t.polygons.packed, local_polygons, p.at, mut layer)
         }
     }
-    if arranges { layer = t.arrange(layer, members, features, mut tile, place, cap, mut combined) }
+    if arranges {
+        let arranged: mvt.Layer = t.arrange(layer, members, features, mut tile, place, cap, mut combined)
+        scratch.return_layer(move layer)
+        layer = move arranged
+    }
     tile.layers.push(TileLayer { place, drawn: move layer, combined: move combined })
 }
 

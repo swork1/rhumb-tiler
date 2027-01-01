@@ -303,3 +303,67 @@ test "get_ready batches more than 16 small tiles per core under PoolTasks" {
     assert fit.ready.len() > cores * 16
     assert fit.ready.len() >= want
 }
+
+/// Multi-layer points and lines across 24 tiles at zoom 4 with varied attributes.
+fn multi_layer_zoom_four() -> Features {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
+    for col in 0..12u64 {
+        let lon: f64 = -170.0 + col.to_f64() * 28.0
+        for row in 0..2u64 {
+            let lat: f64 = -20.0 + row.to_f64() * 40.0
+            let p = pt(lon, lat)
+            p.properties.push(geojson.Property { key: "kind", value: .Some(.String("pt_$col")), written: .None })
+            p.properties.push(geojson.Property { key: "n", value: .Some(.Int((col * 2 + row).to_i64())), written: .None })
+            fs.add(p, "points")
+            if col % 2 == 0 {
+                let l = line(col * 2 + row + 1, [(lon, lat), (lon + 1.0, lat + 1.0), (lon + 2.0, lat)])
+                l.properties.push(geojson.Property { key: "road", value: .Some(.String("r_$row")), written: .None })
+                fs.add(l, "roads")
+            }
+        }
+    }
+    fs.sort(.Geographic)
+    fs
+}
+
+test "draw_chunk_with reuses layer and encoding scratch and chunked get_ready matches single-core output" {
+    let range = ZoomRange { min: 4, max: 4 }
+    let fs_multi = multi_layer_zoom_four()
+    let tiles_multi = (provide { std.tasks.PoolTasks } { place_features(mut fs_multi, range, 4) })
+
+    // Verify DrawScratch retains layer, tile_layers, and encoded buffers across tiles in a chunk.
+    let runs: Vec<u64> = []
+    let at: u64 = 0
+    while at < tiles_multi.placements.end() {
+        runs.push(at)
+        tiles_multi.placements.pass_tile(mut at)
+    }
+    assert runs.len() >= 12
+    let scratch = DrawScratch.new()
+    let first_half: Vec<Ready> = draw_chunk_with(tiles_multi, runs.view_of()[0..6], fs_multi, NO_SQUEEZE, ANY_ROOM, true, mut scratch)
+    assert first_half.len() == 6
+    assert scratch.layers.len() > 0 && scratch.layers.len() <= 2
+    assert scratch.tile_layers.cap() > 0 && scratch.tile_layers.len() == 0
+    assert scratch.encoded.cap() > 0
+    let encoded_cap: u64 = scratch.encoded.cap()
+    let second_half: Vec<Ready> = draw_chunk_with(tiles_multi, runs.view_of()[6..12], fs_multi, NO_SQUEEZE, ANY_ROOM, true, mut scratch)
+    assert second_half.len() == 6
+    assert scratch.encoded.cap() >= encoded_cap
+
+    // Verify full PoolTasks ZoomFit matches single-core Tasks.Deterministic bit-for-bit.
+    let fit_multi = ZoomFit.new(FREE.clone(), range, 4)
+    let multi_tiles: Vec<Packed> = []
+    while (provide { Unchanged, std.tasks.PoolTasks } { fit_multi.next(mut tiles_multi, mut fs_multi)? }) is .Some(tile) { multi_tiles.push(tile) }
+    let multi_stats: str = summary.json(summarize(fs_multi, .None, range))
+
+    let fs_one = multi_layer_zoom_four()
+    let tiles_one = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs_one, range, 4) })
+    let fit_one = ZoomFit.new(FREE.clone(), range, 4)
+    let one_tiles: Vec<Packed> = []
+    while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit_one.next(mut tiles_one, mut fs_one)? }) is .Some(tile) { one_tiles.push(tile) }
+    assert multi_tiles.len() == runs.len()
+    assert same_tiles(multi_tiles, one_tiles)
+    assert tiles_multi.fullest == tiles_one.fullest
+    assert multi_stats == summary.json(summarize(fs_one, .None, range))
+}
+
