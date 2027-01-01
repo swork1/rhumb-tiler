@@ -431,3 +431,42 @@ test "keeps_nodes redraws polygons when a dropped neighbor removes a shared edge
     assert one_tile.layers[0].drawn.points_of(0, 0).len() == alone
     assert one_tile.encode(fs).view_of().to_vec() == many_tile.encode(fs).view_of().to_vec()
 }
+
+test "place_features_for guards force_looks to match key retention under coarser mode and without limits" {
+    let range = ZoomRange { min: 0, max: 1 }
+    let prev = Reduced { coarser: 1, ..Reduced.none() }
+    let pts: Vec<geojson.InputFeature> = [pt(10.0, 10.0), pt(11.0, 10.0), pt(12.0, 10.0)]
+
+    // Default Coarser mode without raises_gamma clears keys; force_looks must stay false even after coarser > 0.
+    let fs = Features.new(AttributeRules.new(), .Degrees, 1)
+    for f in pts { fs.add(f, "t") }
+    fs.sort(.Geographic)
+    let tight = Limits { features: .Some(1), ..FREE }
+    let tiles = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut fs, range, 1, tight.clone(), .Some(prev.clone())) }
+    assert !tiles.looks.wanted && tiles.looks.seen.len() == 0 && fs.keys.len() == 0
+    let fit = ZoomFit.new(tight, range, 1)
+    let stopped: bool = false
+    try {
+        while (provide { Unchanged, std.tasks.Tasks.Deterministic } { fit.next(mut tiles, mut fs)? }) is .Some(_) {}
+    } catch {
+        TooBig { size, limit, bytes, .. } => { stopped = size == 3 && limit == 1 && !bytes }
+        _ => ?
+    }
+    assert stopped
+
+    // With no active limits (FREE), keys are cleared and force_looks stays false even under non-Coarser shrink modes.
+    let free_fs = Features.new(AttributeRules.new(), .Degrees, 1)
+    free_fs.style.shrink = .DropSmallest
+    for f in pts { free_fs.add(f, "t") }
+    free_fs.sort(.Geographic)
+    let free_tiles = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut free_fs, range, 1, FREE, .Some(prev.clone())) }
+    assert !free_tiles.looks.wanted && free_tiles.looks.seen.len() == 0 && free_fs.keys.len() == 0
+
+    // Under Coarser mode with raises_gamma and active limits, keys are retained and force_looks stays enabled.
+    let gamma_fs = Features.new(AttributeRules.new(), .Degrees, 1)
+    gamma_fs.style.raises_gamma = true
+    for f in pts { gamma_fs.add(f, "t") }
+    gamma_fs.sort(.Geographic)
+    let gamma_tiles = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut gamma_fs, range, 1, Limits { bytes: .Some(500_000), ..FREE }, .Some(prev)) }
+    assert gamma_tiles.looks.wanted && gamma_fs.keys.len() == 3
+}
