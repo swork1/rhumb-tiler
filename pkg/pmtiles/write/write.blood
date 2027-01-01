@@ -6,22 +6,6 @@ namespace pmtiles.write
 pub const WAITING: str = ".tmp"
 pub const UNFINISHED: str = ".unfinished"
 
-/// Maximum tile bytes assembled per Hilbert-order batch.
-const ASSEMBLE_BATCH_BYTES: u64 = 524_288
-/// Tiles at or above this size are read directly instead of copying through the batch buffer.
-const DIRECT_READ_BYTES: u64 = 8_192
-/// Maximum gap between two spool parts to coalesce into a single read.
-const COALESCE_GAP_BYTES: u64 = 4_096
-/// Maximum span of a single coalesced spool read.
-const MAX_READ_SPAN_BYTES: u64 = 524_288
-
-/// One tile in an assembly batch, linking its spool range back to its Hilbert index in the batch.
-@derive(Copy)
-priv struct BatchTile {
-    index: u64,
-    part: spool.Part,
-}
-
 /// A tile that waits.
 @derive(Copy)
 priv struct Waiting {
@@ -106,72 +90,15 @@ pub fn Writer.finish(mut w: Writer, view: pmtiles.View, metadata: str) needs { s
 
 /// Writes the real file: `start`, and then the data of the tiles that are `taken`.
 priv fn Writer.assemble(w: Writer, mut start: std.bytes.Bytes, taken: Vec<Waiting>) needs { std.sys.Fs } fails { std.sys.IoError } {
-    w.assemble_with_cap(mut start, taken.view_of(), ASSEMBLE_BATCH_BYTES)?
-}
-
-/// Writes `start` followed by `taken` in bounded Hilbert-order batches of at most `batch_cap` bytes.
-fn Writer.assemble_with_cap(w: Writer, mut start: std.bytes.Bytes, taken: [Waiting], batch_cap: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     let file = spool.Spool.create("${w.path}$UNFINISHED")?
     defer spool.Spool.close(move file)
     file.push(start.view_of())?
-    let batch_buf = std.bytes.Bytes.new()
-    let cursor: u64 = 0
-    while cursor < taken.len() {
-        let from: u64 = cursor
-        let bytes: u64 = 0
-        if taken[cursor].part.len >= DIRECT_READ_BYTES {
-            cursor += 1
-        } else {
-            while cursor < taken.len() && taken[cursor].part.len < DIRECT_READ_BYTES && (cursor == from || bytes + taken[cursor].part.len <= batch_cap) {
-                bytes += taken[cursor].part.len
-                cursor += 1
-            }
-        }
-        w.assemble_batch(taken[from..cursor], mut file, mut start, mut batch_buf)?
+    for t in taken {
+        start.clear()
+        w.waiting.read(t.part, mut start)?
+        file.push(start.view_of())?
     }
     file.save()?
-}
-
-/// Reads one Hilbert-order batch with coalesced offset-ordered spool reads, then writes tiles in Hilbert order.
-priv fn Writer.assemble_batch(w: Writer, batch: [Waiting], mut file: spool.Spool, mut read_buf: std.bytes.Bytes, mut batch_buf: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
-    if batch.len() == 1 {
-        read_buf.clear()
-        w.waiting.read(batch[0].part, mut read_buf)?
-        file.push(read_buf.view_of())?
-        return
-    }
-    let sorted: Vec<BatchTile> = Vec.with_capacity(batch.len())
-    for i in 0..batch.len() { sorted.push(BatchTile { index: i, part: batch[i].part }) }
-    sorted.sort_by_key(|t| t.part.at)
-    batch_buf.clear()
-    let slices: Vec<spool.Part> = Vec.filled(batch.len(), spool.Part { at: 0, len: 0 })
-    let k: u64 = 0
-    while k < sorted.len() {
-        let span_start: u64 = sorted[k].part.at
-        let span_end: u64 = span_start + sorted[k].part.len
-        let to: u64 = k + 1
-        while to < sorted.len() {
-            let next: spool.Part = sorted[to].part
-            let next_end: u64 = std.num.max(span_end, next.at + next.len)
-            if (next.at <= span_end || next.at - span_end <= COALESCE_GAP_BYTES) && next_end - span_start <= MAX_READ_SPAN_BYTES {
-                span_end = next_end
-                to += 1
-            } else {
-                break
-            }
-        }
-        read_buf.clear()
-        w.waiting.read(spool.Part { at: span_start, len: span_end - span_start }, mut read_buf)?
-        for j in k..to {
-            let item: BatchTile = sorted[j]
-            let rel: u64 = item.part.at - span_start
-            let dst_at: u64 = batch_buf.len()
-            batch_buf.push_bytes(read_buf.view_range(rel, rel + item.part.len))
-            slices[item.index] = spool.Part { at: dst_at, len: item.part.len }
-        }
-        k = to
-    }
-    for s in slices { file.push(batch_buf.view_range(s.at, s.at + s.len))? }
 }
 
 /// Ends the writing. Unless `finish` succeeded, there is no file at the path, but those that end in `WAITING` and
