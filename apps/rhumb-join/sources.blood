@@ -61,7 +61,7 @@ pub fn Sources.open(files: [std.path.OsPath], minzoom: u8, maxzoom: u8, overzoom
             let deepest: Vec<(u64, geo.TileId)> = [(k, at) for (k, at) in left if at.z == highest]
             s.deeper.push(Deeper.new(deepest, buffer, maxzoom))
         }
-        s.turns.push(Turn { left: move left, ready: [], batched: kind == .Rhumb, at: geo.TileId { z: 0, x: 0, y: 0 }, data: [], ended: false })
+        s.turns.push(Turn { left: move left, ready: [], batched: kind != .Mbtiles, at: geo.TileId { z: 0, x: 0, y: 0 }, data: [], ended: false })
         s.advance(i)?
         s.line_up(i)
     }

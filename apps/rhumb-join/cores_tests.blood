@@ -348,3 +348,134 @@ fn sqlite_extra_made(ways: Vec<Vec<str>>) -> Vec<Vec<u8>> needs { std.tasks.Task
     }
     out
 }
+
+fn write_tileset_pair(paths: [str], as_folder: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
+    for (idx, path) in [(0u32, paths[0].clone()), (4u32, paths[1].clone())] {
+        let w = tileset.Writer.create(tileset.Output { path: path.clone(), folder: as_folder, replace: true, add: false }, false)?
+        errdefer tileset.Writer.give_up(move w)
+        for z in 2u8..5 {
+            let side: u32 = if z == 4 { 8 } else { 1u32 << z.to_u32() }
+            for x in 0u32..side {
+                for y in 0u32..side {
+                    let i: u32 = idx + x * 17 + y * 31 + z.to_u32() * 7
+                    let layer: str = if i % 5 == 0 { "rare" } else { "common" }
+                    let data: Vec<u8> = tile_naming("k", layer, 4096, (i * 37 % 4096).to_i32(), "$path $z $x $y")
+                    w.add_tile(geo.TileId { z, x, y }, move data)?
+                }
+            }
+        }
+        w.finish([
+            mbtiles.Entry { name: "name", value: "joined" },
+            mbtiles.Entry { name: "minzoom", value: "2" },
+            mbtiles.Entry { name: "maxzoom", value: "4" },
+            mbtiles.Entry { name: "bounds", value: "-180,-85,180,85" },
+            mbtiles.Entry { name: "center", value: "0,0,2" },
+        ])?
+        tileset.Writer.close(move w)
+    }
+}
+
+fn pair_joined(paths: [str], as_folder: bool, ways: Vec<Vec<str>>) -> Vec<Vec<u8>> needs { std.tasks.Tasks } fails { command.Stop, std.sys.IoError } {
+    let out: Vec<Vec<u8>> = []
+    for more in ways {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+            write_tileset_pair(paths, as_folder)?
+            let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(w)) for w in ["-o", "/out.pmtiles", paths[0].clone(), paths[1].clone()]]
+            for m in more { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(m))) }
+            run(words)?
+            out.push(std.sys.Fs.read("/out.pmtiles")?)
+        }
+    }
+    out
+}
+
+test "folder tilesets are joined identically on one core and on all" {
+    let ways: Vec<Vec<str>> = [[], ["-pC"], ["-l", "rare"]]
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { pair_joined(["/a_dir", "/b_dir"], true, ways)? }
+    let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { pair_joined(["/a_dir", "/b_dir"], true, ways)? }
+    assert one.all({ file => file.len() > 2_000 })
+    assert one == all
+}
+
+test "pmtiles tilesets are joined identically on one core and on all" {
+    let ways: Vec<Vec<str>> = [[], ["-pC"], ["-l", "rare"]]
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { pair_joined(["/a.pmtiles", "/b.pmtiles"], false, ways)? }
+    let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { pair_joined(["/a.pmtiles", "/b.pmtiles"], false, ways)? }
+    assert one.all({ file => file.len() > 2_000 })
+    assert one == all
+}
+
+fn folder_join_first_error() -> (u8, str) needs { std.tasks.Tasks } fails { command.Stop, std.sys.IoError } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        {
+            let w = tileset.Writer.create(tileset.Output { path: "/bad_dir", folder: true, replace: true, add: false }, false)?
+            errdefer tileset.Writer.give_up(move w)
+            for x in 0u32..8 {
+                for y in 0u32..8 {
+                    w.add_tile(geo.TileId { z: 4, x, y }, tile_with("a", 4096, 100, "ok"))?
+                }
+            }
+            w.finish([mbtiles.Entry { name: "name", value: "bad" }])?
+            tileset.Writer.close(move w)
+        }
+        // Replace two tile files with directories so folder.tiles_in lists both and Fs.read fails on the earlier one.
+        // Order is z, x ascending, y descending: (4, 1, 5) precedes (4, 6, 2).
+        for bad in ["/bad_dir/4/1/5.pbf", "/bad_dir/4/6/2.pbf"] {
+            std.sys.Fs.remove(bad)?
+            std.sys.Fs.make_dir_all(bad)?
+        }
+        let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(s)) for s in ["-o", "/out.pmtiles", "/bad_dir"]]
+        try {
+            run(words)?
+            (0, "")
+        } catch {
+            stop => (stop.status, stop.message)
+        }
+    }
+}
+
+test "folder join reports the first unreadable tile identically on one core and on all" {
+    let one: (u8, str) = provide { std.tasks.Tasks.Deterministic } { folder_join_first_error()? }
+    let all: (u8, str) = provide { std.tasks.PoolTasks } { folder_join_first_error()? }
+    assert one.0 == command.CANNOT_OPEN
+    assert one.1.contains("/bad_dir/4/1/5.pbf")
+    assert one == all
+}
+
+fn pmtiles_join_first_error() -> (u8, str) needs { std.tasks.Tasks } fails { command.Stop } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        {
+            let w = tileset.Writer.create(tileset.Output { path: "/bad.pmtiles", folder: false, replace: true, add: false }, false)?
+            errdefer tileset.Writer.give_up(move w)
+            for x in 0u32..8 {
+                for y in 0u32..8 {
+                    let data: Vec<u8> = if (x == 1 && y == 5) || (x == 6 && y == 2) { [0x1au8, 9] } else { tile_with("a", 4096, 100, "ok") }
+                    w.add_tile(geo.TileId { z: 4, x, y }, move data)?
+                }
+            }
+            w.finish([
+                mbtiles.Entry { name: "name", value: "bad" },
+                mbtiles.Entry { name: "minzoom", value: "4" },
+                mbtiles.Entry { name: "maxzoom", value: "4" },
+                mbtiles.Entry { name: "bounds", value: "-180,-85,180,85" },
+                mbtiles.Entry { name: "center", value: "0,0,4" },
+            ])?
+            tileset.Writer.close(move w)
+        }
+        let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(s)) for s in ["-o", "/out.pmtiles", "/bad.pmtiles"]]
+        try {
+            run(words)?
+            (0, "")
+        } catch {
+            stop => (stop.status, stop.message)
+        }
+    }
+}
+
+test "pmtiles join reports the first broken tile identically on one core and on all" {
+    let one: (u8, str) = provide { std.tasks.Tasks.Deterministic } { pmtiles_join_first_error()? }
+    let all: (u8, str) = provide { std.tasks.PoolTasks } { pmtiles_join_first_error()? }
+    assert one.0 == command.BAD_TILE
+    assert one.1.contains("4/1/5")
+    assert one == all
+}
