@@ -270,3 +270,54 @@ test "Stream.reset clears all parser state across valid, bare, noted, malformed,
     assert s.find(single.view_of())
     assert s.by_line && s.found.len() == 1
 }
+
+test "Stream.find_more appends passages across pieces and rolls back cleanly" {
+    let f1: str = point(1)
+    let f2: str = point(2)
+    let f3: str = point(3)
+    let whole: str = "$f1\n$f2\n$f3\n"
+    let raw: Vec<u8> = std.bytes.of_str(whole)
+    // Split in the middle of f2 so f2 spans find() and find_more().
+    let split: u64 = f1.len() + 20
+    let s = Stream.new()
+    assert s.find(raw.view_range(0, split))
+    assert s.found.len() == 1
+    assert s.found[0].byte_len() == f1.len()
+    assert s.buffered_bytes() == split
+    assert s.find_more(raw.view_range(split, raw.len()))
+    assert s.found.len() == 3
+    assert s.found[0].byte_len() == f1.len()
+    assert s.found[1].byte_len() == f2.len()
+    assert s.found[2].byte_len() == f3.len()
+    assert s.buffered_bytes() == raw.len()
+    let ids: Vec<u64> = []
+    let notes: Vec<Note> = []
+    for p in s.found {
+        let .Some(some) = s.read(p, mut notes) else { assert false; return }
+        for f in some {
+            if f.id is .Some(id) { ids.push(id) }
+        }
+    }
+    assert ids == [1, 2, 3]
+    s.settle(notes.view_of())
+    assert s.found.len() == 0
+    assert s.buffered_bytes() == 0
+
+    // Roll back across multiple buffered pieces when the second piece has a malformed feature.
+    let bad_stream = Stream.new()
+    let bad_text: str = "$f1\n{\"type\":\"Feature\",\"properties\":{\"a\":tru},\"geometry\":null}\n"
+    let bad_raw: Vec<u8> = std.bytes.of_str(bad_text)
+    let bad_split: u64 = f1.len() + 10
+    assert bad_stream.find(bad_raw.view_range(0, bad_split))
+    assert bad_stream.find_more(bad_raw.view_range(bad_split, bad_raw.len()))
+    assert bad_stream.found.len() == 2
+    assert bad_stream.read(bad_stream.found[1], mut notes) is .None
+    assert bad_stream.find_again()
+    assert bad_stream.found.len() == 2
+    let out: Vec<InputFeature> = []
+    let err_line: u64 = 0
+    bad_stream.read_again(mut out) catch { Broken { line, .. } => { err_line = line } }
+    assert out.len() == 1 && out[0].id == .Some(1)
+    assert err_line == 2
+}
+

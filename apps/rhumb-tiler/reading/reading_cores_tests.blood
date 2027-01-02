@@ -128,10 +128,19 @@ fn multi_outcome(files: Vec<(str, Vec<u8>)>, args: [str]) -> str needs { std.tas
 }
 
 test "small GeoJSON pieces and batches follow size and feature limits" {
-    assert !should_parallelize_piece(0, 4)
-    assert !should_parallelize_piece(MIN_PARALLEL_FEATURES - 1, 4)
-    assert !should_parallelize_piece(MIN_PARALLEL_FEATURES, 1)
-    assert should_parallelize_piece(MIN_PARALLEL_FEATURES, 4)
+    assert !should_parallelize_piece(0, 0, 4)
+    assert !should_parallelize_piece(1, MIN_PARALLEL_BYTES * 4, 4)
+    assert !should_parallelize_piece(2, MIN_PARALLEL_BYTES - 1, 4)
+    assert should_parallelize_piece(2, MIN_PARALLEL_BYTES, 4)
+    assert !should_parallelize_piece(2, MIN_PARALLEL_BYTES, 1)
+    assert !should_parallelize_piece(MIN_PARALLEL_FEATURES - 1, MIN_PARALLEL_BYTES - 1, 4)
+    assert !should_parallelize_piece(MIN_PARALLEL_FEATURES, 0, 1)
+    assert should_parallelize_piece(MIN_PARALLEL_FEATURES, 0, 4)
+    assert adaptive_buffer_cap(1) == ADAPTIVE_PIECE_BYTES
+    assert adaptive_buffer_cap(2) == 2 * ADAPTIVE_PIECE_BYTES
+    assert adaptive_buffer_cap(4) == 4 * ADAPTIVE_PIECE_BYTES
+    assert adaptive_buffer_cap(8) == MAX_ADAPTIVE_BUFFER_BYTES
+    assert adaptive_buffer_cap(32) == MAX_ADAPTIVE_BUFFER_BYTES
     assert is_geojson_file(Input.of(std.path.OsPath.from_str("/a.geojson")))
     assert !is_geojson_file(Input.of(std.path.OsPath.from_str("")))
     assert !is_geojson_file(Input.of(std.path.OsPath.from_str("/a.csv")))
@@ -279,5 +288,121 @@ test "multi-batch small GeoJSON files with gzip, layer descriptions, notes, and 
         assert one.contains("/f10.geojson:2: left out")
         assert one.contains("/f132.geojson:2: left out") == has_b2_note
     }
+}
+
+priv fn sum_lengths(lengths: [u64]) -> u64 {
+    let total: u64 = 0
+    for b in lengths { total += b }
+    total
+}
+
+priv fn assert_contiguous_spans(parts: [mvt.Span], all: u64) {
+    assert parts.len > 0
+    assert parts[0].from == 0
+    for i in 0..parts.len {
+        assert parts[i].to > parts[i].from
+        if i > 0 { assert parts[i].from == parts[i - 1].to }
+    }
+    assert parts[parts.len - 1].to == all
+}
+
+test "byte-balanced partitioning distributes uneven feature sizes in input order" {
+    // Front-skewed: one 1000-byte feature followed by nine 10-byte features across 4 workers.
+    let front: Vec<u64> = [1000, 10, 10, 10, 10, 10, 10, 10, 10, 10]
+    let fp: Vec<mvt.Span> = partition_spans(front.len(), sum_lengths(front.view_of()), 4, { idx => front[idx] })
+    assert fp.len() == 4
+    assert_contiguous_spans(fp.view_of(), front.len())
+    assert fp[0].from == 0 && fp[0].to == 1
+    assert fp[1].from == 1 && fp[1].to == 4
+    assert fp[2].from == 4 && fp[2].to == 7
+    assert fp[3].from == 7 && fp[3].to == 10
+
+    // Back-skewed: nine 10-byte features followed by one 1000-byte feature across 4 workers.
+    let back: Vec<u64> = [10, 10, 10, 10, 10, 10, 10, 10, 10, 1000]
+    let bp: Vec<mvt.Span> = partition_spans(back.len(), sum_lengths(back.view_of()), 4, { idx => back[idx] })
+    assert bp.len() == 4
+    assert_contiguous_spans(bp.view_of(), back.len())
+    assert bp[3].from == 9 && bp[3].to == 10
+
+    // Mixed sizes across 2 workers: [100, 300, 300, 100] splits 400 / 400.
+    let mixed: Vec<u64> = [100, 300, 300, 100]
+    let mp: Vec<mvt.Span> = partition_spans(mixed.len(), sum_lengths(mixed.view_of()), 2, { idx => mixed[idx] })
+    assert mp.len() == 2
+    assert_contiguous_spans(mp.view_of(), mixed.len())
+    assert mp[0].from == 0 && mp[0].to == 2
+    assert mp[1].from == 2 && mp[1].to == 4
+
+    // Fewer features than workers clamps to feature count.
+    let few: Vec<u64> = [500_000, 600_000]
+    let few_p: Vec<mvt.Span> = partition_spans(few.len(), sum_lengths(few.view_of()), 4, { idx => few[idx] })
+    assert few_p.len() == 2
+    assert_contiguous_spans(few_p.view_of(), few.len())
+    assert few_p[0].from == 0 && few_p[0].to == 1
+    assert few_p[1].from == 1 && few_p[1].to == 2
+
+    // Empty input returns empty spans.
+    let empty: Vec<u64> = []
+    assert partition_spans(0, 0, 4, { idx => empty[idx] }).len() == 0
+}
+
+/// Builds a large LineString feature of roughly `vertices * 14` bytes.
+priv fn large_line_feature(id: u64, vertices: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("{\"type\":\"Feature\",\"id\":$id,\"properties\":{\"k\":\"v${id % 3}\"},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[")
+    let base_lon: i64 = (id % 20).to_i64() * 5 - 50
+    let base_lat: i64 = (id % 10).to_i64() * 4 - 20
+    for j in 0..vertices {
+        if j > 0 { buf.push_byte(',') }
+        let dx: u64 = j % 100
+        let dy: u64 = (j / 100) % 100
+        buf.push_str("[${base_lon}.${dx},${base_lat}.${dy}]")
+    }
+    buf.push_str("]}}\n")
+    buf.into_str() ?? ""
+}
+
+test "large-geometry GeoJSON with adaptive multi-piece buffering and rollback matches across cores" {
+    // Each feature is ~450 KiB (~2 per 1 MiB piece), totaling > 2.5 MiB across 6 features
+    // so multi-core reading must buffer multiple 1 MiB pieces and fan out by byte volume.
+    let good = std.bytes.Bytes.new()
+    for i in 0u64..6 {
+        let verts: u64 = if i % 2 == 0 { 32_000 } else { 18_000 }
+        good.push_str(large_line_feature(i + 1, verts))
+    }
+    let good_text: str = good.into_str() ?? ""
+    assert good_text.len() > 2_097_152
+
+    // Unusual/malformed feature placed in the second 1 MiB piece (line 4) to exercise multi-piece rollback.
+    let with_note = std.bytes.Bytes.new()
+    let with_bad = std.bytes.Bytes.new()
+    let with_nested = std.bytes.Bytes.new()
+    for i in 0u64..3 {
+        let line: str = large_line_feature(i + 1, 32_000)
+        with_note.push_str(line)
+        with_bad.push_str(line)
+        with_nested.push_str(line)
+    }
+    with_note.push_str("{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}\n")
+    with_bad.push_str("{\"type\":\"Feature\",\"properties\":{\"a\":tru},\"geometry\":null}\n")
+    with_nested.push_str("{\"type\":\"Feature\",\"more\":{\"type\":\"Feature\",${point_of(99, "")}},${point_of(1, "")}}\n")
+    for i in 3u64..5 {
+        let line: str = large_line_feature(i + 1, 32_000)
+        with_note.push_str(line)
+        with_bad.push_str(line)
+        with_nested.push_str(line)
+    }
+    let note_text: str = with_note.into_str() ?? ""
+    let bad_text: str = with_bad.into_str() ?? ""
+    let nested_text: str = with_nested.into_str() ?? ""
+    assert note_text.len() > 2_097_152
+
+    let texts: Vec<str> = [good_text, note_text, bad_text, nested_text]
+    let one: Vec<str> = provide { std.tasks.Tasks.Deterministic } { outcomes("/large.json", texts, [[]])? }
+    let all: Vec<str> = provide { std.tasks.PoolTasks } { outcomes("/large.json", texts, [[]])? }
+    assert one == all
+    assert one[0].starts_with("made ")
+    assert one[1].starts_with("made ") && one[1].contains("/large.json:4: left out")
+    assert one[2].contains("/large.json:4: not valid GeoJSON")
+    assert one[3].contains("/large.json:4: a feature inside another")
 }
 

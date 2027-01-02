@@ -1,12 +1,57 @@
 /// GeoJSON input.
 namespace rhumb_tiler
 
-/// Fewest features in a piece worth splitting across cores.
+/// Fewest features in a piece worth splitting across cores on feature count alone.
 const MIN_PARALLEL_FEATURES: u64 = 128
+/// Fewest feature bytes in a piece worth splitting across cores when features are large (256 KiB).
+const MIN_PARALLEL_BYTES: u64 = 262_144
+/// Nominal size of one streamed GeoJSON piece (1 MiB).
+const ADAPTIVE_PIECE_BYTES: u64 = 1_048_576
+/// Upper bound on bytes buffered while accumulating enough large features for worker cores (8 MiB).
+const MAX_ADAPTIVE_BUFFER_BYTES: u64 = 8_388_608
 
-/// Whether a piece with `found` features should fan out across `width` cores.
-fn should_parallelize_piece(found: u64, width: u64) -> bool {
-    width > 1 && found >= MIN_PARALLEL_FEATURES
+/// Whether a piece with `found` features totaling `bytes` bytes should fan out across `width` cores.
+fn should_parallelize_piece(found: u64, bytes: u64, width: u64) -> bool {
+    width > 1 && found >= 2 && (found >= MIN_PARALLEL_FEATURES || bytes >= MIN_PARALLEL_BYTES)
+}
+
+/// Maximum bytes to buffer while accumulating enough features to feed `width` cores.
+fn adaptive_buffer_cap(width: u64) -> u64 {
+    if width <= 1 { return ADAPTIVE_PIECE_BYTES }
+    let max_pieces: u64 = MAX_ADAPTIVE_BUFFER_BYTES / ADAPTIVE_PIECE_BYTES
+    if width >= max_pieces { return MAX_ADAPTIVE_BUFFER_BYTES }
+    width * ADAPTIVE_PIECE_BYTES
+}
+
+/// Splits `0..all` into `min(count, all)` contiguous non-empty spans balanced by byte length.
+fn partition_spans(all: u64, total_bytes: u64, count: u64, len_at: (u64) -> u64) -> Vec<mvt.Span> {
+    let n: u64 = std.num.min(count, all)
+    if n == 0 { return [] }
+    let parts: Vec<mvt.Span> = []
+    parts.reserve(n)
+    let rem_bytes: u64 = total_bytes
+    let start: u64 = 0
+    for i in 0..n {
+        let rem_workers: u64 = n - i
+        if rem_workers == 1 {
+            parts.push(mvt.Span { from: start, to: all })
+            break
+        }
+        let max_end: u64 = all - (rem_workers - 1)
+        let target: u64 = rem_bytes / rem_workers
+        let end: u64 = start + 1
+        let acc: u64 = len_at(start)
+        while end < max_end && acc < target {
+            let next: u64 = len_at(end)
+            if acc + next > target && (acc + next - target) >= (target - acc) { break }
+            acc += next
+            end += 1
+        }
+        parts.push(mvt.Span { from: start, to: end })
+        rem_bytes -= acc
+        start = end
+    }
+    parts
 }
 
 /// What came of a part of the features on one persistent worker slot.
@@ -22,21 +67,36 @@ fn read_geojson(input: Input, path: str, mut features: build.Features) needs { s
     let reader = if input.is_standard() { geojson.read.Reader.standard_input() } else { geojson.read.Reader.open(input.file)? }
     defer geojson.read.Reader.close(move reader)
     // Until a piece turns out to be unusual. Then the rest most likely is too.
-    let ahead: bool = std.tasks.Tasks.width() > 1
+    let width: u64 = std.tasks.Tasks.width()
+    let cap: u64 = adaptive_buffer_cap(width)
+    let ahead: bool = width > 1
     let workers: Vec<Group> = []
     while reader.read_text()? {
         if ahead {
-            let usual: bool = reader.stream.find(reader.text.view_of()) && add_found(mut reader.stream, input.layer, mut features, mut workers)
+            let usual: bool = reader.stream.find(reader.text.view_of())
+            let eof: bool = false
+            while usual && reader.stream.found.len() < width && reader.stream.buffered_bytes() < cap {
+                if !reader.read_text()? {
+                    eof = true
+                    break
+                }
+                usual = reader.stream.find_more(reader.text.view_of())
+            }
+            if usual {
+                usual = add_found(mut reader.stream, input.layer, mut features, mut workers)
+            }
             if !usual {
                 workers.clear()
                 usual = reader.stream.find_again() && add_found(mut reader.stream, input.layer, mut features, mut workers)
             }
-            if usual { continue }
-            workers.clear()
-            ahead = false
-            let some: Vec<geojson.InputFeature> = []
-            reader.stream.read_again(mut some)?
-            add_some(some, input.layer, mut features)
+            if !usual {
+                workers.clear()
+                ahead = false
+                let some: Vec<geojson.InputFeature> = []
+                reader.stream.read_again(mut some)?
+                add_some(some, input.layer, mut features)
+            }
+            if eof { break }
             continue
         }
         let some: Vec<geojson.InputFeature> = []
@@ -56,7 +116,9 @@ fn read_geojson(input: Input, path: str, mut features: build.Features) needs { s
 priv fn add_found(mut stream: geojson.Stream, layer: str, mut features: build.Features, mut workers: Vec<Group>) -> bool needs { std.tasks.Tasks } {
     let all: u64 = stream.found.len()
     let width: u64 = std.tasks.Tasks.width()
-    if !should_parallelize_piece(all, width) {
+    let total_bytes: u64 = 0
+    for p in stream.found { total_bytes += p.byte_len() }
+    if !should_parallelize_piece(all, total_bytes, width) {
         if workers.len() == 0 { workers.push(Group {}) }
         workers[0].part = mvt.Span { from: 0, to: all }
         workers[0].notes.clear()
@@ -77,8 +139,10 @@ priv fn add_found(mut stream: geojson.Stream, layer: str, mut features: build.Fe
         workers.reserve(count - workers.len())
         while workers.len() < count { workers.push(Group {}) }
     }
+    let found: [geojson.Passage] = stream.found.view_of()
+    let parts: Vec<mvt.Span> = partition_spans(all, total_bytes, count, { idx => found[idx].byte_len() })
     for i in 0..count {
-        workers[i].part = mvt.Span { from: all * i / count, to: all * (i + 1) / count }
+        workers[i].part = parts[i]
         workers[i].notes.clear()
         workers[i].ok = true
     }
