@@ -14,13 +14,21 @@ fn polygon_key(rings: Vec<repair.Ring>, grid: geo.Grid, by_middle: bool) -> u64 
 
 /// The point whose place in the list is the sum of all coordinates modulo how many there are.
 priv fn chosen_point(rings: Vec<repair.Ring>) -> Option<geo.WorldPoint> {
-    let all: Vec<geo.WorldPoint> = []
-    for ring in rings { for p in ring.points { all.push(p) } }
-    if all.len() == 0 { return .None }
+    let total: u64 = 0
     let sum: u64 = 0
-    for p in all {
-        let v: i64 = p.x + p.y
-        sum = if v < 0 { sum.wrapping_sub((0 - v).to_u64()) } else { sum.wrapping_add(v.to_u64()) }
+    for ring in rings {
+        total += ring.points.len()
+        for p in ring.points {
+            let v: i64 = p.x + p.y
+            sum = if v < 0 { sum.wrapping_sub((0 - v).to_u64()) } else { sum.wrapping_add(v.to_u64()) }
+        }
     }
-    .Some(all[sum % all.len()])
+    if total == 0 { return .None }
+    let target: u64 = sum % total
+    for ring in rings {
+        let len: u64 = ring.points.len()
+        if target < len { return .Some(ring.points[target]) }
+        target -= len
+    }
+    .None
 }
