@@ -2,7 +2,7 @@
 namespace rhumb_tiler
 
 /// Adds the features of a Geobuf file, called `path` in messages.
-fn read_geobuf(input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, geobuf.Broken } {
+fn read_geobuf(input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, geobuf.Broken } {
     let pieces = Pieces.open(input)?
     defer Pieces.close(move pieces)
     let stream = geobuf.Stream.new()

@@ -62,14 +62,14 @@ test "compact point placements round-trip detail 14 bounds and fall back at deta
     let fs14 = Features.new(AttributeRules.new(), .Degrees, 0)
     fs14.draw_with(geo.Detail { below: 14, last: 14 }, 255, 0)
     fs14.add(pt(-179.9, 0.0), "t")
-    fs14.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs14.sort(.Geographic) }
     let z14 = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs14, ZoomRange { min: 0, max: 0 }, 0) })
     assert z14.placements.compact && z14.placements.points.len() > 0 && z14.placements.list.len() == 0
 
     let fs15 = Features.new(AttributeRules.new(), .Degrees, 0)
     fs15.draw_with(geo.Detail { below: 15, last: 15 }, 255, 0)
     fs15.add(pt(-179.9, 0.0), "t")
-    fs15.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs15.sort(.Geographic) }
     let z15 = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs15, ZoomRange { min: 0, max: 0 }, 0) })
     assert !z15.placements.compact && z15.placements.points.len() == 0 && z15.placements.list.len() > 0
 }
@@ -98,8 +98,8 @@ test "flat placements spanning 16 to 20 tiles match direct sort under geographic
         }
         features.push(move feature)
     }
-    fs_geo.sort(.Geographic)
-    fs_in.sort(.Input)
+    provide { std.tasks.Tasks.Deterministic } { fs_geo.sort(.Geographic) }
+    provide { std.tasks.Tasks.Deterministic } { fs_in.sort(.Input) }
     let p = Placements.for_features(features.len())
     for f in features { p.add(f) }
     provide { std.tasks.Tasks.Deterministic } { p.sort() }

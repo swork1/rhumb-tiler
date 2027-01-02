@@ -69,7 +69,7 @@ test "chunked point placement matches serial placement with thinning and inner s
         let lat: f64 = -20.0 + (i * 53 % 400).to_f64() * 0.1
         fs.add(pt(lon, lat), "pts")
     }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.thin(Thinning { base: 8, rate: 2.5 }, zooms(0, 8))
     for z in [0u8, 2u8, 5u8, 8u8] {
         let thins: bool = z < 8
@@ -93,7 +93,7 @@ test "chunked point placement matches serial placement with per-feature zooms an
         if i % 11 == 0 { f.settings.maxzoom = .Some(2) }
         fs.add(f, if i % 3 == 0 { "a" } else { "b" })
     }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.thin(Thinning { base: 6, rate: 2.0 }, zooms(0, 6))
     for z in [0u8, 1u8, 2u8, 4u8, 6u8] {
         let thins: bool = z < 6
@@ -105,7 +105,7 @@ test "chunked point placement matches serial placement with per-feature zooms an
 test "points ahead active gates on core count and feature threshold" {
     let small = Features.new(AttributeRules.new(), .Degrees, 4)
     small.add(pt(0.0, 0.0), "t")
-    small.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { small.sort(.Geographic) }
     let a_one = PointsAhead { z: 4, detail: 12, thins: false, count: PAR_POINTS_MIN, cores: 1 }
     let a_small = PointsAhead { z: 4, detail: 12, thins: false, count: PAR_POINTS_MIN - 1, cores: 4 }
     let a_large = PointsAhead { z: 4, detail: 12, thins: false, count: PAR_POINTS_MIN, cores: 4 }
@@ -124,7 +124,7 @@ test "point-only fast path matches serial placement with and without thinning" {
         }
         fs.add(f, "pts")
     }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.thin(Thinning { base: 6, rate: 2.5 }, zooms(0, 6))
     for z in [0u8, 3u8, 6u8] {
         let thins: bool = z < 6

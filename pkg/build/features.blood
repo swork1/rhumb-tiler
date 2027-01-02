@@ -112,7 +112,7 @@ pub fn Features.go_along(mut fs: Features, curve: geo.Curve) { fs.grid.curve = c
 pub fn Features.add(mut fs: Features, f: geojson.InputFeature, layer: str) {
     let one = Arrivals.new()
     one.push(fs, f, layer)
-    fs.add_all(one)
+    provide { std.tasks.Tasks.Deterministic } { fs.add_all(one) }
 }
 
 /// Replaces `out` with the lines of the feature that `head` starts, with nodes marked. If nodes are kept,

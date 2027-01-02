@@ -176,7 +176,7 @@ fn Features.line_key(fs: Features, parts: Vec<Vec<geo.WorldPoint>>, mut lines: c
 }
 
 /// Adds features after those already there.
-pub fn Features.add_all(mut fs: Features, arrivals: Arrivals) {
+pub fn Features.add_all(mut fs: Features, arrivals: Arrivals) needs { std.tasks.Tasks } {
     fs.reach.add_all(arrivals.reach)
     let layers: Vec<Renumbered> = fs.add_layers(arrivals.gathered)
     let properties: u64 = 0

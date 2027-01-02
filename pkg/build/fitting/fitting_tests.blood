@@ -13,7 +13,7 @@ fn rounds(mut fs: Features, move limits: Limits) -> (str, Reduced) fails { TooBi
 /// The same, where tiles that are too big get smaller by `shrink`.
 fn rounds_with(mut fs: Features, shrink: Shrink, move limits: Limits) -> (str, Reduced) fails { TooBig, BadCommand } {
     fs.style.shrink = shrink
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     let fit = ZoomFit.new(move limits, ONLY_0, 0)
     let out: str = ""
@@ -71,7 +71,7 @@ test "the densest go below a gap, and the others up to a score" {
 
 test "features that lower zooms keep go last, even below the lowest zoom of the tileset" {
     let fs = row_of(12)
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.thin(Thinning { base: 2, rate: 3.0 }, ZoomRange { min: 2, max: 2 })
     // Nothing is thinned out at zoom 2, but zoom 1 would keep every third one.
     assert !fs.thins_at(2)
@@ -90,7 +90,7 @@ fn along(places: Vec<f64>) -> Features {
 test "gaps reach from the feature before, and are 0 at the same place" {
     let fs = along([1.0, 1.0, 3.0, 4.0])
     fs.style.shrink = .DropDensest
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let gaps = fs.measures.clone()
     assert gaps.len() == 4 && gaps[0] > gaps[2] && gaps[1] == 0
     // Twice as far is four times the square, but for rounding.
@@ -108,7 +108,7 @@ fn rounds_with_added_zoom(shrink: Shrink) -> (str, u8) fails { TooBig, BadComman
     let fs = row_of(40)
     fs.end_at(detail, 0)
     fs.style.shrink = shrink
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     let fit = ZoomFit.new(Limits { features: .Some(20), ..FREE }, ONLY_0, 0)
     let out: str = ""
@@ -130,7 +130,7 @@ test "a point that comes once the tile is full cannot stand for others" {
     // nothing of it can go, and all three count towards the size of the tile.
     let fs = packed([line(1, [(-100.0, 60.0), (-90.0, 60.0)]), line(2, [(-100.0, 59.0), (-90.0, 59.0)]), line(3, [(-100.0, 58.0), (-90.0, 58.0)]), pt(100.0, -60.0), pt(101.0, -60.0), pt(102.0, -60.0)])
     fs.style.shrink = .DropInZoom
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     let tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, Room { features: .Some(0), ..ANY_ROOM }, false) })
     assert tile.len() == 1 && tile.tally.skipped == 3 && tile.gone == 2
@@ -141,7 +141,7 @@ test "a point that comes once the tile is full cannot stand for others" {
 fn zoom_one_run(mut fs: Features, move limits: Limits, keep: bool) -> (Vec<Packed>, Reduced, str, Vec<u64>) fails { TooBig, BadCommand } {
     let range = ZoomRange { min: 1, max: 1 }
     fs.style.shrink = .DropInZoom
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 1) })
     let fit = ZoomFit.new(move limits, range, 1)
     let tries_per_round: Vec<u64> = []
@@ -231,7 +231,7 @@ fn combined_zoom_one() -> Features {
         other.properties.push(geojson.Property { key: "a", value: .Some(.Int(1)), written: .None })
         fs.add(other, "t")
     }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs
 }
 
@@ -277,7 +277,7 @@ test "get_ready seeds bytes_each above 64 on wide attributes and caps the first 
             fs.add(f, "t")
         }
     }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.PoolTasks } { place_features(mut fs, range, 4) })
     let fit = ZoomFit.new(FREE.clone(), range, 4)
     assert fit.bytes_each == 0
@@ -296,7 +296,7 @@ test "get_ready batches more than 16 small tiles per core under PoolTasks" {
         let lat: f64 = -40.0 + (i / 350).to_f64() * 2.0
         fs.add(pt(lon, lat), "t")
     }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.PoolTasks } { place_features(mut fs, range, 9) })
     let fit = ZoomFit.new(FREE.clone(), range, 9)
     provide { std.tasks.PoolTasks } { fit.get_ready(mut tiles, mut fs) }

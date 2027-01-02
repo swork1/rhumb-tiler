@@ -115,7 +115,7 @@ priv fn read_into_group(stream: geojson.Stream, mut g: Group, layer: str, featur
 }
 
 /// Adds features that are read already.
-fn add_some(some: Vec<geojson.InputFeature>, layer: str, mut features: build.Features) {
+fn add_some(some: Vec<geojson.InputFeature>, layer: str, mut features: build.Features) needs { std.tasks.Tasks } {
     let arrivals = build.Arrivals.new()
     for f in some { arrivals.push(features, f, layer) }
     features.add_all(arrivals)

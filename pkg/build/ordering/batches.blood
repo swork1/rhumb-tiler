@@ -21,38 +21,78 @@ struct Batch {
     at: u64 = 0,
 }
 
+/// One worker's encoded pieces and total feature payload bytes for a batch range.
+priv struct PackedPieces {
+    pieces: Vec<std.bytes.Bytes>,
+    bytes: u64,
+}
+
+/// Entry in the batch-merge min-heap, ordered by `(key, batch)`.
+@derive(Copy)
+priv struct HeapEntry {
+    key: u64,
+    batch: u64,
+}
+
 /// Whether features take so few bytes on average that sorting them is worth it.
 fn Features.has_small(fs: Features) -> bool { fs.packed.len() <= 256 * fs.starts.len() }
 
 /// Ends the batch if it is full. Call this after adding a feature.
 @inline
-fn Features.end_full_batch(mut fs: Features) { if fs.packed.len() >= fs.batch && fs.has_small() { fs.end_batch() } }
+fn Features.end_full_batch(mut fs: Features) needs { std.tasks.Tasks } { if fs.packed.len() >= fs.batch && fs.has_small() { fs.end_batch() } }
 
 /// Makes a batch of the features added since the last one.
-fn Features.end_batch(mut fs: Features) {
+fn Features.end_batch(mut fs: Features) needs { std.tasks.Tasks } {
+    let n: u64 = fs.starts.len()
+    if n == 0 { return }
     let starts: Vec<u64> = fs.number_items()
     let b = Batch {}
-    let piece = std.bytes.Bytes.with_capacity(PIECE)
-    let before: u64 = 0
-    for i in 0..fs.starts.len() {
-        let key: u64 = fs.keys[i]
-        let at: u64 = fs.starts[i]
-        let feature: [u8] = fs.packed.view_of()[starts[at]..starts[at + 1]]
-        if piece.len() + feature.len() > PIECE && piece.len() > 0 { b.pieces.push(std.mem.replace(mut piece, std.bytes.Bytes.with_capacity(PIECE))) }
-        mvt.push_varint(mut piece, key - before)
-        mvt.push_varint(mut piece, fs.batched + at)
-        mvt.push_varint(mut piece, feature.len())
-        piece.push_bytes(feature)
-        b.bytes += feature.len()
-        before = key
+    let workers: u64 = std.num.min(std.tasks.Tasks.width(), PAR_SORT_MAX_CHUNKS)
+    if workers <= 1 || n < PAR_SORT_MIN {
+        let packed: PackedPieces = pack_batch_range(fs.packed.view_of(), starts.view_of(), fs.keys.view_of(), fs.starts.view_of(), fs.batched, 0, n)
+        b.pieces = move packed.pieces
+        b.bytes = packed.bytes
+    } else {
+        let parts: Vec<PackedPieces> = std.tasks.run_workers(workers, { w =>
+            pack_batch_range(fs.packed.view_of(), starts.view_of(), fs.keys.view_of(), fs.starts.view_of(), fs.batched, n * w / workers, n * (w + 1) / workers)
+        })
+        for part in move parts {
+            b.bytes += part.bytes
+            for piece in move part.pieces { b.pieces.push(move piece) }
+        }
     }
-    b.pieces.push(move piece)
     b.read_key(0)
     fs.batches.push(move b)
-    fs.batched += fs.starts.len()
+    fs.batched += n
     fs.keys.clear()
     fs.starts.clear()
     fs.packed.clear()
+}
+
+/// Encodes sorted features in `[from, to)` into 1 MiB pieces with delta keys starting from `0` per piece.
+priv fn pack_batch_range(src: [u8], starts: [u64], keys: [u64], order: [u64], batched: u64, from: u64, to: u64) -> PackedPieces {
+    let pieces: Vec<std.bytes.Bytes> = []
+    let bytes: u64 = 0
+    if from >= to { return PackedPieces { pieces, bytes } }
+    let piece = std.bytes.Bytes.with_capacity(PIECE)
+    let before: u64 = 0
+    for i in from..to {
+        let key: u64 = keys[i]
+        let at: u64 = order[i]
+        let feature: [u8] = src[starts[at]..starts[at + 1]]
+        if piece.len() + feature.len() > PIECE && piece.len() > 0 {
+            pieces.push(std.mem.replace(mut piece, std.bytes.Bytes.with_capacity(PIECE)))
+            before = 0
+        }
+        mvt.push_varint(mut piece, key - before)
+        mvt.push_varint(mut piece, batched + at)
+        mvt.push_varint(mut piece, feature.len())
+        piece.push_bytes(feature)
+        bytes += feature.len()
+        before = key
+    }
+    if piece.len() > 0 { pieces.push(move piece) }
+    PackedPieces { pieces, bytes }
 }
 
 /// Replaces the features with those of all batches.
@@ -66,25 +106,71 @@ fn Features.merge_batches(mut fs: Features) {
     fs.starts = Vec.with_capacity(fs.batched)
     fs.came = if keep_came { Vec.with_capacity(fs.batched) } else { [] }
     fs.batched = 0
+    let heap: Vec<HeapEntry> = Vec.with_capacity(batches.len())
+    for i in 0..batches.len() {
+        if batches[i].key is .Some(key) { heap_push(mut heap, HeapEntry { key, batch: i }) }
+    }
     let spent: u64 = 0
-    loop {
-        // Of those with the same key, the first in the input comes first.
-        let first: Option<(u64, u64)> = .None
-        for i in 0..batches.len() {
-            let .Some(key) = batches[i].key else { continue }
-            if first is .Some(f) && f.0 <= key { continue }
-            first = .Some((key, i))
-        }
-        let .Some((key, i)) = first else { break }
+    while heap.len() > 0 {
+        // Of those with the same key, the first in the input (smallest batch index) comes first.
+        let top: HeapEntry = heap[0]
+        let key: u64 = top.key
+        let i: u64 = top.batch
         fs.keys.push(key)
         fs.starts.push(fs.packed.len())
         let came: u64 = batches[i].take(mut fs.packed, key, mut spent)
         if keep_came { fs.came.push(came.to_u32()) }
+        if batches[i].key is .Some(next_key) {
+            heap[0] = HeapEntry { key: next_key, batch: i }
+            heap_sift_down(mut heap, 0)
+        } else {
+            let last: u64 = heap.len() - 1
+            if last > 0 {
+                heap[0] = heap[last]
+                heap.truncate(last)
+                heap_sift_down(mut heap, 0)
+            } else {
+                heap.truncate(0)
+            }
+        }
         if spent == SPENT {
             let _ = std.mem.trim_heap()
             spent = 0
         }
     }
+}
+
+@inline
+priv fn heap_less(a: HeapEntry, b: HeapEntry) -> bool { a.key < b.key || (a.key == b.key && a.batch < b.batch) }
+
+priv fn heap_push(mut heap: Vec<HeapEntry>, item: HeapEntry) {
+    let i: u64 = heap.len()
+    heap.push(item)
+    while i > 0 {
+        let parent: u64 = (i - 1) / 2
+        if !heap_less(heap[i], heap[parent]) { break }
+        let tmp: HeapEntry = heap[parent]
+        heap[parent] = heap[i]
+        heap[i] = tmp
+        i = parent
+    }
+}
+
+priv fn heap_sift_down(mut heap: Vec<HeapEntry>, start: u64) {
+    let n: u64 = heap.len()
+    let i: u64 = start
+    let item: HeapEntry = heap[i]
+    loop {
+        let left: u64 = 2 * i + 1
+        if left >= n { break }
+        let best: u64 = left
+        let right: u64 = left + 1
+        if right < n && heap_less(heap[right], heap[left]) { best = right }
+        if !heap_less(heap[best], item) { break }
+        heap[i] = heap[best]
+        i = best
+    }
+    heap[i] = item
 }
 
 /// Adds the next feature, which has this key, to `out`. Returns its number.
@@ -95,13 +181,15 @@ priv fn Batch.take(mut b: Batch, mut out: std.bytes.Bytes, key: u64, mut spent: 
     let size: u64 = mvt.read_varint(packed, mut next)
     out.push_bytes(packed[next..next + size])
     b.at = next + size
+    let before: u64 = key
     if b.at == packed.len() {
         b.pieces[b.piece] = std.bytes.Bytes.new()
         b.piece += 1
         b.at = 0
         spent += 1
+        before = 0
     }
-    b.read_key(key)
+    b.read_key(before)
     number
 }
 

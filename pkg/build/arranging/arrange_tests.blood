@@ -13,7 +13,7 @@ fn arranged(features: [geojson.InputFeature], move how: Arrangement, cap: u64) -
     let fs = Features.new(AttributeRules.new(), .Degrees, 0)
     fs.style.arrangement = move how
     for f in features { fs.add(f, "t") }
-    fs.sort(.Input)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Input) }
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     (provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, NO_SQUEEZE, Room { features: .None, bytes: .None, cap }, false) })

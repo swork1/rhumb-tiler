@@ -6,7 +6,7 @@ const TO_3: ZoomRange = ZoomRange { min: 0, max: 3 }
 /// `most` features.
 fn pyramid(mut fs: Features, most: u64) -> str fails { TooBig, BadCommand } {
     fs.end_early(500_000)
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let out: str = ""
     for z in 0u8..=3 {
         let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, TO_3, z) })
@@ -30,7 +30,7 @@ test "the map does not end where a feature is thinned out" {
 test "a tile right inside one where the map ended can be the fullest" {
     let fs = packed([pt(100.0, 10.0)])
     fs.end_early(500_000)
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.depth.ended.add(geo.TileId { z: 1, x: 1, y: 0 })
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 2 }, 2) })
     assert tiles.is_past_end(fs) && tiles.placements.end() == 0

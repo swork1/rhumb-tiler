@@ -20,7 +20,7 @@ test "drop-smallest defers measures until overflow while prefilter commands keep
     let fs = Features.new(AttributeRules.new(), .Degrees, 2)
     fs.style.shrink = .DropSmallest
     fs.add(poly, "t")
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     assert fs.measures.len() == 0
     fs.ensure_measures()
     assert fs.measures.len() == 1 && fs.measures[0] > 0
@@ -29,7 +29,7 @@ test "drop-smallest defers measures until overflow while prefilter commands keep
     with_cmd.style.shrink = .DropSmallest
     with_cmd.commands.before = .Some("cat")
     with_cmd.add(poly, "t")
-    with_cmd.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { with_cmd.sort(.Geographic) }
     assert with_cmd.measures.len() == 1
     assert with_cmd.extent_of(0) == fs.measures[0].to_i64()
 }

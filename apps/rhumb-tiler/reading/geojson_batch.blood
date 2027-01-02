@@ -134,7 +134,7 @@ priv fn parse_small_batch(loaded: [LoadedGeojson], features: build.Features, mut
 }
 
 /// Merges worker results into `features` in exact input order, emits stderr notes, and clears workers.
-priv fn merge_parsed_batch(loaded: [LoadedGeojson], mut workers: Vec<BatchWorker>, count: u64, mut features: build.Features) needs { std.sys.Stdio } fails { command.Stop } {
+priv fn merge_parsed_batch(loaded: [LoadedGeojson], mut workers: Vec<BatchWorker>, count: u64, mut features: build.Features) needs { std.sys.Stdio, std.tasks.Tasks } fails { command.Stop } {
     for i in 0..count {
         let part: mvt.Span = workers[i].part
         if workers[i].error is .Some((fail_at, b)) {

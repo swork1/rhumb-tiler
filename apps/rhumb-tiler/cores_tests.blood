@@ -154,3 +154,23 @@ test "pmtiles archives come out the same on one core and on all" {
     assert one.len() > 10_000
     assert one == all
 }
+
+/// `n` points with many duplicate coordinates so parallel key sorting and tie-breaking are exercised.
+fn duplicate_points(n: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    for i in 0..n {
+        let x: i64 = (i * 37 % 61).to_i64() * 2 - 60
+        let y: i64 = (i * 53 % 31).to_i64() * 2 - 30
+        buf.push_str("{\"type\":\"Feature\",\"properties\":{\"i\":$i},\"geometry\":{\"type\":\"Point\",\"coordinates\":[$x,$y]}}\n")
+    }
+    buf.to_str() ?? ""
+}
+
+test "duplicate-coordinate points come out the same on one core and on all under default and -pi modes" {
+    let ways: Vec<Vec<str>> = [["-pk", "-pf"], ["-pi", "-pk", "-pf"]]
+    let input: str = duplicate_points(20_000)
+    let one: Vec<Vec<u8>> = provide { std.tasks.Tasks.Deterministic } { maps_of(ways, input)? }
+    let all: Vec<Vec<u8>> = provide { std.tasks.PoolTasks } { maps_of(ways, input)? }
+    assert one.all({ map => map.len() > 5_000 })
+    assert one == all
+}

@@ -52,7 +52,7 @@ test "attributes left out are in neither the tiles nor the metadata" {
     rules.excluded = ["name-b"]
     let fs = Features.new(move rules, .Degrees, 14)
     fs.add(with_attributes(["name-a", "name-b"]), "t")
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0) })
     let tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
     let bytes = tile.encode(fs)
@@ -66,7 +66,7 @@ test "text is cut at a whole character, but not in the statistics" {
     rules.longest_text = 2
     let fs = Features.new(move rules, .Degrees, 14)
     fs.add(with_attributes(["a"]), "t")
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 0, max: 0 }, 0) })
     let tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
     let bytes = tile.encode(fs)

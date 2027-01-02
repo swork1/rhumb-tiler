@@ -15,7 +15,7 @@ priv fn noise(count: u64) -> Vec<(f64, f64)> {
 
 test "a tile gets what its parent holds of features near it, in blocks" {
     let fs = packed([pt(100.0, 10.0), line(1, noise(6000))])
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let b = Bulk.new(fs, ZoomRange { min: 0, max: 2 }, 1)
     let west = geo.TileId { z: 1, x: 0, y: 1 }
     assert !b.is_below(west, fs, BLOCK) && b.is_below(west, fs, 100_000)
@@ -25,7 +25,7 @@ test "a tile gets what its parent holds of features near it, in blocks" {
 
 test "the first tile gets everything, and every byte counts" {
     let fs = packed([pt(100.0, 10.0), pt(-100.0, -10.0)])
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let b = Bulk.new(fs, ZoomRange { min: 0, max: 0 }, 0)
     let first = geo.TileId { z: 0, x: 0, y: 0 }
     assert b.is_below(first, fs, 120) && !b.is_below(first, fs, 10)

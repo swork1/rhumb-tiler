@@ -11,7 +11,7 @@ fn row_of(count: u64) -> Features {
 
 test "features that no zoom keeps are counted" {
     let fs = row_of(10)
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.thin(Thinning { base: 4, rate: 2.0 }, zooms(2, 2))
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(2, 2), 2) })
     // Every fourth, and the first.
@@ -22,7 +22,7 @@ test "features that no zoom keeps are counted" {
 test "input order does not change which features stay" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 14)
     for i in 0..10 { fs.add(pt(10.0 - i.to_f64() * 0.5, 1.0), "t") }
-    fs.sort(.Input)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Input) }
     fs.thin(Thinning { base: 1, rate: 2.5 }, zooms(0, 1))
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), 0) })
     let xs: Vec<i32> = []
@@ -37,7 +37,7 @@ test "input order does not change which features stay" {
 /// How many features zoom `z` thins out, when only the first in each tile stays.
 fn thinned_at(features: [geojson.InputFeature], z: u8) -> u64 {
     let fs = packed(features)
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.thin(Thinning { base: 40, rate: 2.5 }, zooms(0, 4))
     (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 4), z) }).thinned_out
 }
@@ -56,7 +56,7 @@ test "a polygon that a tile looks at but does not draw takes the place of the fi
     assert thinned_at([early.clone(), late.clone()], 0) == 0
     let fs = packed([early, dot, late])
     fs.style.tiny_mode = .Never
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.thin(Thinning { base: 40, rate: 2.5 }, zooms(0, 4))
     assert (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 4), 0) }).thinned_out == 1
 }
@@ -67,7 +67,7 @@ test "points and polygons with a drop rate still count undrawn polygons, and cle
     let dot = square_at(9.0, 50.0, 0.000001)
     let fs = packed([early, dot, pt(100.0, -60.0), pt(105.0, -60.0)])
     fs.style.tiny_mode = .Always
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.thin(Thinning { base: 2, rate: 2.5 }, zooms(0, 2))
     let z0 = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 2), 0) })
     assert z0.thinned_out == 2 && z0.polygons.undrawn.len() == 0

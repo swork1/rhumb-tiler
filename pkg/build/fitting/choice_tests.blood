@@ -6,7 +6,7 @@ fn squeezed(inputs: [geojson.InputFeature], shrink: Shrink) -> Tile {
     for f in inputs { fs.add(f, "t") }
     fs.style.shrink = shrink
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
-    fs.sort(.Input)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Input) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     (provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false) })
 }
@@ -68,7 +68,7 @@ fn fit_small_polygons(inputs: [geojson.InputFeature], shrink: Shrink, tiny_mode:
     fs.style.shrink = shrink
     fs.style.tiny_mode = tiny_mode
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
     let stored: u64 = tiles.polygons.raw.list.len()
     let fit = ZoomFit.new(move limits, range, 2)
@@ -102,7 +102,7 @@ fn fit_merged_with_cap(inputs: [geojson.InputFeature], raw_limit: u64) -> (u64, 
     fs.style.shrink = .MergeSmallest
     fs.style.tiny_mode = .Never
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let grids: Grids = fs.grids_at(2, 2)
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_on_with_looks(mut fs, range, 2, grids, raw_limit, fs.uses_places()) })
     let stored: u64 = tiles.polygons.raw.list.len()
@@ -132,7 +132,7 @@ test "needs_no_choice uses drawn placements plus hollow lines instead of all loo
     fs.style.shrink = .DropSmallest
     fs.style.tiny_mode = .Always
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
     let next: u64 = 0
     let placements: Vec<Placement> = tiles.placements.take_tile(mut next, fs)
@@ -152,7 +152,7 @@ test "needs_no_choice uses drawn placements plus hollow lines instead of all loo
     lfs.add(line(2, [(0.0, 0.0), (45.0, 0.0)]), "t")
     lfs.style.shrink = .DropInZoom
     provide { std.tasks.Tasks.Deterministic } { lfs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
-    lfs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { lfs.sort(.Geographic) }
     let ltiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut lfs, ONLY_0, 0) })
     let lnext: u64 = 0
     let lplacements: Vec<Placement> = ltiles.placements.take_tile(mut lnext, lfs)
@@ -171,7 +171,7 @@ test "non-merging choice reuses packed polygons without redrawing unchanged ones
     fs.style.shrink = .DropSmallest
     fs.style.tiny_mode = .Always
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) })
     let next: u64 = 0
     let placements: Vec<Placement> = tiles.placements.take_tile(mut next, fs)
@@ -198,7 +198,7 @@ test "draw_ahead draws polygon tiles needing choice identically to draw_from" {
         fs.style.shares_borders = shares_borders
         fs.style.keeps_nodes = keeps_nodes
         provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
-        fs.sort(.Input)
+        provide { std.tasks.Tasks.Deterministic } { fs.sort(.Input) }
         let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
         let ahead_tile: Tile = tiles.draw_ahead(0, fs, squeeze, ANY_ROOM)
         let next: u64 = 0
@@ -280,7 +280,7 @@ test "drop-smallest defers looks, measures, and raw polygons when no tile overfl
     fs.style.tiny_mode = .NotAtMax
     for f in multi { fs.add(f, "t") }
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     assert fs.measures.len() == 0
     let generous = Limits { bytes: .Some(500_000), features: .Some(200_000), ..FREE }
     let tiles = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut fs, range, 2, generous, .None) }
@@ -298,7 +298,7 @@ test "drop-smallest defers looks, measures, and raw polygons when no tile overfl
     unlimited.style.shrink = .DropSmallest
     unlimited.style.tiny_mode = .NotAtMax
     for f in multi { unlimited.add(f, "t") }
-    unlimited.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { unlimited.sort(.Geographic) }
     let ut = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut unlimited, range, 2, FREE, .None) }
     assert !ut.looks.wanted && ut.looks.seen.len() == 0 && unlimited.keys.len() == 0 && unlimited.measures.len() == 0
 }
@@ -352,7 +352,7 @@ test "keeps_nodes reuses packed polygons without redrawing when a tile has no lo
     fs.style.tiny_mode = .Always
     for i in 0..10 { fs.add(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5 + i.to_f64() * 0.05), "t") }
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, range, 2) }
     let next: u64 = 0
     let placements: Vec<Placement> = tiles.placements.take_tile(mut next, fs)
@@ -374,7 +374,7 @@ test "keeps_nodes reuses packed polygons without redrawing when a tile has no lo
     mfs.style.tiny_mode = .Never
     for i in 0..10 { mfs.add(square_at(10.0 + i.to_f64() * 1.0, 10.0, 0.5 + i.to_f64() * 0.05), "t") }
     provide { std.tasks.Tasks.Deterministic } { mfs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
-    mfs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { mfs.sort(.Geographic) }
     let mtiles = provide { std.tasks.Tasks.Deterministic } { place_features(mut mfs, range, 2) }
     let mnext: u64 = 0
     let mplacements: Vec<Placement> = mtiles.placements.take_tile(mut mnext, mfs)
@@ -402,7 +402,7 @@ test "keeps_nodes redraws polygons when a dropped neighbor removes a shared edge
     fs.style.shrink = .DropSmallest
     fs.style.tiny_mode = .Never
     for f in inputs { fs.add(f, "t") }
-    fs.sort(.Input)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Input) }
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(9.0), last: .Some(9.0) }) }
     let tiles = provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ZoomRange { min: 1, max: 1 }, 1) }
 
@@ -441,7 +441,7 @@ test "place_features_for guards force_looks to match key retention under coarser
     // Default Coarser mode without raises_gamma clears keys; force_looks must stay false even after coarser > 0.
     let fs = Features.new(AttributeRules.new(), .Degrees, 1)
     for f in pts { fs.add(f, "t") }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tight = Limits { features: .Some(1), ..FREE }
     let tiles = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut fs, range, 1, tight.clone(), .Some(prev.clone())) }
     assert !tiles.looks.wanted && tiles.looks.seen.len() == 0 && fs.keys.len() == 0
@@ -459,7 +459,7 @@ test "place_features_for guards force_looks to match key retention under coarser
     let free_fs = Features.new(AttributeRules.new(), .Degrees, 1)
     free_fs.style.shrink = .DropSmallest
     for f in pts { free_fs.add(f, "t") }
-    free_fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { free_fs.sort(.Geographic) }
     let free_tiles = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut free_fs, range, 1, FREE, .Some(prev.clone())) }
     assert !free_tiles.looks.wanted && free_tiles.looks.seen.len() == 0 && free_fs.keys.len() == 0
 
@@ -467,7 +467,7 @@ test "place_features_for guards force_looks to match key retention under coarser
     let gamma_fs = Features.new(AttributeRules.new(), .Degrees, 1)
     gamma_fs.style.raises_gamma = true
     for f in pts { gamma_fs.add(f, "t") }
-    gamma_fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { gamma_fs.sort(.Geographic) }
     let gamma_tiles = provide { std.tasks.Tasks.Deterministic } { place_features_for(mut gamma_fs, range, 1, Limits { bytes: .Some(500_000), ..FREE }, .Some(prev)) }
     assert gamma_tiles.looks.wanted && gamma_fs.keys.len() == 3
 }

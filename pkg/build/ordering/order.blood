@@ -8,9 +8,25 @@ pub enum DrawOrder {
     Input,
 }
 
+/// A feature's geographic sort key paired with its original input index for direct sorting.
+@derive(Copy)
+priv struct KeyIndex {
+    key: u64,
+    index: u64,
+}
+
+impl std.Ord for KeyIndex {
+    @inline
+    fn cmp(a: KeyIndex, b: KeyIndex) -> std.Ordering {
+        if a.key != b.key { a.key.cmp(b.key) } else { a.index.cmp(b.index) }
+    }
+    @inline
+    fn unordered(_: KeyIndex) -> bool { false }
+}
+
 /// Puts features in geographic order, which thinning needs, and layers in order of name. Sets the
 /// order in which tiles draw features. Call it once, after the last `add`.
-pub fn Features.sort(mut fs: Features, order: DrawOrder) {
+pub fn Features.sort(mut fs: Features, order: DrawOrder) needs { std.tasks.Tasks } {
     fs.order = order
     fs.name_layers()
     fs.sort_items()
@@ -20,7 +36,7 @@ pub fn Features.sort(mut fs: Features, order: DrawOrder) {
 
 /// Puts features in geographic order, and packs small ones again in it. Tiles look at them in that order, which is
 /// much faster when they are next to each other. With big ones that makes no difference, but takes much memory.
-priv fn Features.sort_items(mut fs: Features) {
+priv fn Features.sort_items(mut fs: Features) needs { std.tasks.Tasks } {
     if fs.batches.len() > 0 {
         fs.end_batch()
         fs.merge_batches()
@@ -32,26 +48,67 @@ priv fn Features.sort_items(mut fs: Features) {
         for at in mut fs.starts { at = starts[at] }
         return
     }
-    let packed = std.bytes.Bytes.with_capacity(fs.packed.len())
+    fs.repack_small(move starts)
+}
+
+/// Repacks small features in sorted order, using worker threads when there are enough features.
+priv fn Features.repack_small(mut fs: Features, move starts: Vec<u64>) needs { std.tasks.Tasks } {
+    let n: u64 = fs.starts.len()
+    let workers: u64 = std.num.min(std.tasks.Tasks.width(), PAR_SORT_MAX_CHUNKS)
+    if workers <= 1 || n < PAR_SORT_MIN {
+        let packed = std.bytes.Bytes.with_capacity(fs.packed.len())
+        for at in mut fs.starts {
+            let number: u64 = at
+            at = packed.len()
+            packed.push_bytes(fs.packed.view_of()[starts[number]..starts[number + 1]])
+        }
+        fs.packed = packed
+        return
+    }
+    let total: u64 = fs.packed.len()
+    let parts: Vec<std.bytes.Bytes> = std.tasks.run_workers(workers, { w =>
+        repack_range(fs.packed.view_of(), starts.view_of(), fs.starts.view_of(), n * w / workers, n * (w + 1) / workers)
+    })
+    let off: u64 = 0
     for at in mut fs.starts {
         let number: u64 = at
-        at = packed.len()
-        packed.push_bytes(fs.packed.view_of()[starts[number]..starts[number + 1]])
+        at = off
+        off += starts[number + 1] - starts[number]
     }
+    starts = []
+    fs.packed = std.bytes.Bytes.new()
+    let packed = std.bytes.Bytes.with_capacity(total)
+    for part in move parts { packed.push_bytes(part.view_of()) }
     fs.packed = packed
+}
+
+/// Packs features in `order[from..to]` from `src` into a contiguous buffer.
+priv fn repack_range(src: [u8], starts: [u64], order: [u64], from: u64, to: u64) -> std.bytes.Bytes {
+    let bytes: u64 = 0
+    for i in from..to {
+        let number: u64 = order[i]
+        bytes += starts[number + 1] - starts[number]
+    }
+    let packed = std.bytes.Bytes.with_capacity(bytes)
+    for i in from..to {
+        let number: u64 = order[i]
+        packed.push_bytes(src[starts[number]..starts[number + 1]])
+    }
+    packed
 }
 
 /// Puts items in geographic order, each with its number instead of where it is packed. Returns where every
 /// number is packed, and then where the last one ends.
-fn Features.number_items(mut fs: Features) -> Vec<u64> {
+fn Features.number_items(mut fs: Features) -> Vec<u64> needs { std.tasks.Tasks } {
     let n: u64 = fs.starts.len()
     let starts: Vec<u64> = std.mem.take(mut fs.starts)
     starts.push(fs.packed.len())
     let keys: Vec<u64> = std.mem.take(mut fs.keys)
-    let order: Vec<u64> = [i for i in 0..n]
-    order.sort_unstable_by { (a: u64, b: u64) -> std.Ordering => if keys[a] != keys[b] { keys[a].cmp(keys[b]) } else { a.cmp(b) } }
-    fs.keys = [keys[i] for i in order]
-    fs.starts = move order
+    let order: Vec<KeyIndex> = [KeyIndex { key: keys[i], index: i } for i in 0..n]
+    keys = []
+    par_sort(mut order)
+    fs.keys = [item.key for item in order]
+    fs.starts = [item.index for item in order]
     starts
 }
 

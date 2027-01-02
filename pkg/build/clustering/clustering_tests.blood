@@ -6,7 +6,7 @@ fn clustered(features: [geojson.InputFeature], clustering: Clustering) -> Tile {
     fs.style.clustering = clustering
     provide { std.tasks.Tasks.Deterministic } { fs.simplify(Tolerance { below: .Some(1.0), last: .Some(1.0) }) }
     for f in features { fs.add(f, "t") }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     (provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, NO_SQUEEZE, ANY_ROOM, false) })
 }
@@ -49,7 +49,7 @@ test "counts are short from a thousand on, with halves as C rounds them" {
 test "clustering raises the guess for the highest zoom, but not past the zooms that cluster" {
     let fs = Features.new(AttributeRules.new(), .Degrees, geo.MAX_ZOOM)
     for lon in [0.0f64, 1.0, 2.0, 3.0] { fs.add(pt(lon, 0.5), "t") }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let detail = geo.Detail { last: 12, below: 12 }
     let plain: u8 = (fs.guess_highest_zoom(detail, false) ?? fail NotFound {}).zoom
     fs.style.clustering = Clustering { distance: 100, end: 25, keeps_place: false }
@@ -71,7 +71,7 @@ priv fn clustered_with_accum(move rules: AttributeRules) -> Features {
             fs.add(f, "t")
         }
     }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs
 }
 

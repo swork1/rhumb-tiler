@@ -13,7 +13,7 @@ fn filtered(values: [Option<i64>], expression: str, zooms: ZoomRange, methods: V
         f.properties.push(geojson.Property { key: "a", value, written: .None })
         fs.add(f, "t")
     }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs
 }
 
@@ -60,7 +60,7 @@ priv fn filtered_with_text(values: [i64], expression: str, range: ZoomRange, dro
         f.properties.push(geojson.Property { key: "note", value: .Some(.String("property-value-$i")), written: .None })
         fs.add(f, "t")
     }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs
 }
 

@@ -16,7 +16,7 @@ fn combined(values: Vec<Option<mvt.Value>>, method: combine.Method) -> (str, u64
     let fs = Features.new(move rules, .Degrees, 0)
     for v in values { fs.add(with_a(v), "t") }
     fs.style.shrink = .DropInZoom
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     let tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false) })
     fs.count_combined(tile)
@@ -84,7 +84,7 @@ test "the first feature that a tile looks at passes nothing on, even if none of 
     let wide: geojson.InputFeature = with_a(.Some(.Int(5)))
     wide.geometry.parts = [[geojson.LonLat { lon: -90.0, lat: -40.0 }, geojson.LonLat { lon: 90.0, lat: 40.0 }]]
     fs.add(wide, "t")
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.thin(Thinning { base: 9, rate: 100.0 }, zooms(0, 1))
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 1), 1) })
     let tile: Tile = (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) ?? fail NotFound {}
@@ -98,7 +98,7 @@ test "text that was cut short counts in the statistics once it stands for severa
     let fs = Features.new(move rules, .Degrees, 0)
     for text in ["111", "222"] { fs.add(with_a(.Some(.String(text.clone()))), "t") }
     fs.style.shrink = .DropInZoom
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     fs.count_combined((provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false) }))
     assert stats_in(fs).attributes[0].count == 3
@@ -110,7 +110,7 @@ test "numbers combine in four ways under new names, and others do not" {
     let fs = Features.new(move rules, .Degrees, 0)
     for value in [mvt.Value.Int(4), .Int(7), .String("x")] { fs.add(with_a(.Some(value.clone())), "t") }
     fs.style.shrink = .DropInZoom
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, ONLY_0, 0) })
     fs.count_combined((provide { std.tasks.Tasks.Deterministic } { tiles.draw(fs, Squeeze { after: std.u64.MAX, gamma: 0.0 }, ANY_ROOM, false) }))
     let shown: str = ""

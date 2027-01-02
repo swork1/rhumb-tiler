@@ -30,7 +30,7 @@ fn Features.remade(mut fs: Features, tiles: ZoomTiles, tile: u64) -> Features ne
         arrivals.push_placed(made, geojson.InputFeature { settings: geojson.Settings { layer: f.settings.layer.clone(), ..geojson.Settings.none() }, ..f.clone() }, NO_LAYER, placed)
         kept.push((i, kept.len().to_u32(), returned.marks[i].index, 0))
     }
-    made.add_all(arrivals)
+    provide { std.tasks.Tasks.Deterministic } { made.add_all(arrivals) }
     for i in 0..kept.len() { kept[i].3 = made.starts[i] }
     kept.sort_by_key(|k| k.0)
     made.keys = [k.2 for k in kept]

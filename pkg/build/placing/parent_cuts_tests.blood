@@ -22,7 +22,7 @@ fn multi_tile_lines(limit: u64) -> Features {
         let lat: f64 = -40.0 + i.to_f64() * 7.5
         fs.add(line(i + 1, [(-175.0, lat), (-60.0, lat + 5.0), (45.0, lat - 3.0), (175.0, lat + 2.0)]), "roads")
     }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs
 }
 

@@ -109,7 +109,7 @@ priv fn assert_push_point_parity(args: [str], header: str, body: str, cut: Optio
     let got = Points { properties: table.make_properties() }
     table.read_into(std.bytes.of_str(body), "pts", fs_fast, mut got)
     assert got.problem is .None
-    fs_fast.add_all(got.arrivals)
+    provide { std.tasks.Tasks.Deterministic } { fs_fast.add_all(got.arrivals) }
 
     let fs_ref = parity_features(o, cut)
     let ref_arrivals = build.Arrivals.new()
@@ -129,7 +129,7 @@ priv fn assert_push_point_parity(args: [str], header: str, body: str, cut: Optio
             ref_missing += 1
         }
     }
-    fs_ref.add_all(ref_arrivals)
+    provide { std.tasks.Tasks.Deterministic } { fs_ref.add_all(ref_arrivals) }
 
     assert got.missing == ref_missing
     assert got.first == ref_first

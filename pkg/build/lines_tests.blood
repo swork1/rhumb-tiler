@@ -30,7 +30,7 @@ test "with nodes kept, a dot does not make the zooms go on" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 3)
     fs.keep_nodes()
     fs.add(line(1, [(10.0, 10.0), (10.0, 10.0)]), "t")
-    fs.sort(.Input)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Input) }
     let tiles = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 3), 0) })
     assert !tiles.goes_on && (provide { std.tasks.Tasks.Deterministic } { tiles.next(fs) }) is .None
 }

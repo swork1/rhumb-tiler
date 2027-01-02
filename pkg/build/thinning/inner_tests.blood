@@ -14,7 +14,7 @@ fn thinned_points(z: u8, quick: bool) -> (Vec<Vec<u8>>, u64) {
         fs.add(f, "t")
     }
     if !quick { fs.only_points = false }
-    fs.sort(.Geographic)
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(.Geographic) }
     fs.thin(Thinning { base: 5, rate: 2.5 }, zooms(0, 5))
     assert Inner.new(fs, z, Looks.new(false)).works == quick
     let placed = (provide { std.tasks.Tasks.Deterministic } { place_features(mut fs, zooms(0, 5), z) })

@@ -10,8 +10,32 @@ fn in_batches(batch: u64, order: DrawOrder) -> Features {
         fs.add(f, "t")
         assert fs.len() == i + 1
     }
+    provide { std.tasks.Tasks.Deterministic } { fs.sort(order) }
+    fs
+}
+
+/// Builds `count` points with many duplicate Hilbert keys using `add_all` under the active `Tasks` provider.
+fn many_in_batches(count: u64, batch: u64, order: DrawOrder) -> Features needs { std.tasks.Tasks } {
+    let fs = Features.new(AttributeRules.new(), .Degrees, 14)
+    fs.batch = batch
+    let arrivals = Arrivals.new()
+    for i in 0..count {
+        let f: geojson.InputFeature = pt((i * 37 % 97).to_f64() * 1.5 - 70.0, (i * 53 % 59).to_f64() * 1.5 - 40.0)
+        f.id = .Some(i)
+        arrivals.push(fs, f, "t")
+    }
+    fs.add_all(arrivals)
     fs.sort(order)
     fs
+}
+
+/// Asserts that two sorted `Features` have identical packed bytes, keys, starts, and input order.
+fn assert_same_order(a: Features, b: Features) {
+    assert a.batched == 0 && b.batched == 0
+    assert a.packed.view_of() == b.packed.view_of()
+    assert a.keys == b.keys
+    assert a.starts == b.starts
+    assert a.came == b.came
 }
 
 test "features sorted in batches come out as if sorted at once" {
@@ -33,4 +57,39 @@ test "batch merge reserves payload bytes and skips came for geographic order" {
     assert merged.packed.cap() >= merged.packed.len() && merged.packed.cap() < 2 * merged.packed.len()
     assert merged.came.len() == 0 && merged.came.cap() == 0
     assert merged.keys == whole.keys && merged.starts == whole.starts
+}
+
+test "unbatched parallel sort and repack match deterministic execution with duplicate keys" {
+    for order in [DrawOrder.Geographic, DrawOrder.Input] {
+        let one: Features = provide { std.tasks.Tasks.Deterministic } { many_in_batches(20_000, BATCH, order) }
+        let all: Features = provide { std.tasks.PoolTasks } { many_in_batches(20_000, BATCH, order) }
+        assert one.starts.len() == 20_000
+        assert_same_order(one, all)
+    }
+}
+
+test "multi-batch parallel sort and heap merge match deterministic execution with duplicate keys" {
+    for order in [DrawOrder.Geographic, DrawOrder.Input] {
+        let one: Features = provide { std.tasks.Tasks.Deterministic } { many_in_batches(20_000, 65_536, order) }
+        let all: Features = provide { std.tasks.PoolTasks } { many_in_batches(20_000, 65_536, order) }
+        let whole: Features = provide { std.tasks.Tasks.Deterministic } { many_in_batches(20_000, BATCH, order) }
+        assert one.starts.len() == 20_000
+        assert_same_order(one, all)
+        if order == .Input {
+            assert_same_order(all, whole)
+        } else {
+            assert all.packed.view_of() == whole.packed.view_of()
+            assert all.keys == whole.keys && all.starts == whole.starts
+            assert all.came.len() == 0
+        }
+    }
+}
+
+test "large multi-batch parallel piece packing matches deterministic execution" {
+    for order in [DrawOrder.Geographic, DrawOrder.Input] {
+        let one: Features = provide { std.tasks.Tasks.Deterministic } { many_in_batches(36_000, 400_000, order) }
+        let all: Features = provide { std.tasks.PoolTasks } { many_in_batches(36_000, 400_000, order) }
+        assert one.starts.len() == 36_000
+        assert_same_order(one, all)
+    }
 }
