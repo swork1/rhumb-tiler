@@ -18,29 +18,29 @@ It takes the same options as [Tippecanoe](https://github.com/felt/tippecanoe) 2.
 
 ## Speed and memory
 
-<img src="assets/speed.svg" width="1000" alt="Time and memory for 16 tests next to Tippecanoe 2.79.0. Rhumb Tiler is faster in all of them, from 2.6 to 14.5 times as fast. It uses less memory in 15, and more in 1: tiles of 600,000 roads back to geojson.">
+<img src="assets/speed.svg" width="1000" alt="Time and memory for 16 tests next to Tippecanoe 2.79.0. Rhumb Tiler is faster in all of them, from 3.0 to 16.2 times as fast. It uses less memory in 13, and more in 3: 200,000 roads in 500 files, 40,000 roads down to zoom 17, and tiles of 600,000 roads back to GeoJSON.">
 
 <details>
 <summary>Exact time and memory for each test</summary>
 
 | Test | Our time | Tippecanoe's time | Times as fast | Our memory | Tippecanoe's memory |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 7.5 million points from a CSV file | 10.8 s | 156.8 s | 14.5× | 483 MB | 568 MB |
-| 4 million points, one zoom level | 6.6 s | 95.4 s | 14.4× | 276 MB | 889 MB |
-| 4 million points | 8.8 s | 115.2 s | 13.0× | 275 MB | 888 MB |
-| 750,000 roads in one GeoJSON file | 13.0 s | 112.9 s | 8.7× | 317 MB | 546 MB |
-| 1.25 million features, many attributes | 16.8 s | 130.3 s | 7.8× | 819 MB | 2,818 MB |
-| 1.25 million roads, one on each line | 22.0 s | 163.6 s | 7.4× | 477 MB | 2,855 MB |
-| 4 million buildings, tiles under 100 KB | 23.4 s | 147.1 s | 6.3× | 670 MB | 1,257 MB |
-| 40,000 roads, down to zoom 17 | 16.8 s | 103.9 s | 6.2× | 119 MB | 143 MB |
-| 3 million points, joined into clusters | 17.8 s | 109.6 s | 6.2× | 471 MB | 657 MB |
-| 200,000 roads in 500 files | 13.3 s | 67.0 s | 5.0× | 206 MB | 240 MB |
-| 600,000 buildings, down to zoom 14 | 9.2 s | 42.8 s | 4.7× | 127 MB | 233 MB |
-| 9,000 long tracks | 19.0 s | 87.3 s | 4.6× | 221 MB | 1,031 MB |
-| Tiles of 3 million roads, copied | 4.6 s | 18.3 s | 4.0× | 75 MB | 202 MB |
-| 300,000 land parcels that share borders | 28.4 s | 110.7 s | 3.9× | 267 MB | 828 MB |
-| 900 very large coastlines | 47.5 s | 140.8 s | 3.0× | 191 MB | 502 MB |
-| Tiles of 600,000 roads back to GeoJSON | 11.7 s | 30.4 s | 2.6× | 44 MB | 23 MB |
+| 7.5 million points from a CSV file | 9.0 s | 145.6 s | 16.2× | 483 MB | 568 MB |
+| 4 million points, one zoom level | 6.6 s | 94.5 s | 14.4× | 277 MB | 877 MB |
+| 4 million points | 8.6 s | 114.7 s | 13.4× | 275 MB | 877 MB |
+| 750,000 roads in one GeoJSON file | 12.1 s | 108.0 s | 9.0× | 370 MB | 528 MB |
+| 1.25 million features, many attributes | 15.0 s | 121.6 s | 8.1× | 822 MB | 2,802 MB |
+| 1.25 million roads, one on each line | 20.5 s | 160.1 s | 7.8× | 524 MB | 2,855 MB |
+| 40,000 roads, down to zoom 17 | 15.4 s | 101.8 s | 6.6× | 153 MB | 143 MB |
+| 4 million buildings, tiles under 100 KB | 20.8 s | 134.8 s | 6.5× | 661 MB | 1,257 MB |
+| 3 million points, joined into clusters | 17.1 s | 108.3 s | 6.3× | 467 MB | 657 MB |
+| 600,000 buildings, down to zoom 14 | 10.0 s | 56.1 s | 5.6× | 127 MB | 233 MB |
+| 200,000 roads in 500 files | 11.1 s | 62.3 s | 5.6× | 256 MB | 230 MB |
+| Tiles of 3 million roads, copied | 3.5 s | 19.1 s | 5.5× | 75 MB | 202 MB |
+| 9,000 long tracks | 21.0 s | 109.4 s | 5.2× | 239 MB | 1,030 MB |
+| 300,000 land parcels that share borders | 33.1 s | 134.7 s | 4.1× | 267 MB | 828 MB |
+| Tiles of 600,000 roads back to GeoJSON | 9.8 s | 30.4 s | 3.1× | 53 MB | 23 MB |
+| 900 very large coastlines | 57.2 s | 172.6 s | 3.0× | 227 MB | 502 MB |
 
 </details>
 
