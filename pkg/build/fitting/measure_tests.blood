@@ -22,7 +22,7 @@ test "drop-smallest defers measures until overflow while prefilter commands keep
     fs.add(poly, "t")
     fs.sort(.Geographic)
     assert fs.measures.len() == 0
-    fs.ensure_measures()
+    provide { std.tasks.Tasks.Deterministic } { fs.ensure_measures() }
     assert fs.measures.len() == 1 && fs.measures[0] > 0
 
     let with_cmd = Features.new(AttributeRules.new(), .Degrees, 2)
@@ -32,4 +32,62 @@ test "drop-smallest defers measures until overflow while prefilter commands keep
     with_cmd.sort(.Geographic)
     assert with_cmd.measures.len() == 1
     assert with_cmd.extent_of(0) == fs.measures[0].to_i64()
+}
+
+test "ensure_measures matches bit-for-bit across deterministic and pool tasks on polygons, lines, and points" {
+    let inputs: Vec<geojson.InputFeature> = []
+    let count: u64 = PAR_MEASURE_MIN + 257
+    for i in 0..count {
+        let lon: f64 = -40.0 + (i % 80).to_f64() * 0.9
+        let lat: f64 = -30.0 + (i / 80).to_f64() * 0.9
+        let kind: u64 = i % 4
+        if kind == 0 {
+            let size: f64 = 0.2 + (i % 7).to_f64() * 0.05
+            let f = pt(0.0, 0.0)
+            f.geometry = geojson.Geometry { kind: .Polygon, parts: [square(lon, lat, lon + size, lat + size)], outers: [true] }
+            inputs.push(f)
+        } else if kind == 1 {
+            // Reversed ring produces a negative raw area that clamps to 0.
+            let ring: Vec<geojson.LonLat> = [
+                geojson.LonLat { lon, lat },
+                geojson.LonLat { lon, lat: lat + 0.3 },
+                geojson.LonLat { lon: lon + 0.3, lat: lat + 0.3 },
+                geojson.LonLat { lon: lon + 0.3, lat },
+                geojson.LonLat { lon, lat },
+            ]
+            let f = pt(0.0, 0.0)
+            f.geometry = geojson.Geometry { kind: .Polygon, parts: [ring], outers: [true] }
+            inputs.push(f)
+        } else if kind == 2 {
+            let line: Vec<geojson.LonLat> = [
+                geojson.LonLat { lon, lat },
+                geojson.LonLat { lon: lon + 0.15 + (i % 5).to_f64() * 0.04, lat: lat + 0.2 },
+                geojson.LonLat { lon: lon + 0.4, lat: lat + 0.1 },
+            ]
+            let f = pt(0.0, 0.0)
+            f.geometry = geojson.Geometry { kind: .LineString, parts: [line], outers: [] }
+            inputs.push(f)
+        } else {
+            inputs.push(pt(lon, lat))
+        }
+    }
+
+    let one = Features.new(AttributeRules.new(), .Degrees, 2)
+    one.style.shrink = .DropSmallest
+    let all = Features.new(AttributeRules.new(), .Degrees, 2)
+    all.style.shrink = .DropSmallest
+    for f in inputs {
+        one.add(f, "t")
+        all.add(f, "t")
+    }
+    one.sort(.Geographic)
+    all.sort(.Geographic)
+    assert one.measures.len() == 0 && all.measures.len() == 0
+
+    provide { std.tasks.Tasks.Deterministic } { one.ensure_measures() }
+    provide { std.tasks.PoolTasks } { all.ensure_measures() }
+    assert one.measures.len() == count
+    assert one.measures == all.measures
+    assert one.measures.any({ m => m > 0 })
+    assert one.measures.any({ m => m == 0 })
 }
