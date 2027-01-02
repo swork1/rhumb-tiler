@@ -173,6 +173,9 @@ const KEEP_WORKER_TEXT: u64 = 524_288
 /// Normal batches stay in place while rare spikes shrink back to `KEEP_WORKER_TEXT`.
 const MAX_WORKER_TEXT: u64 = 4_194_304
 
+/// Unpacked tile bytes each worker keeps room for, so it does not grow it on its own heap.
+const UNPACKED_FOR_WORKER: u64 = 1_048_576
+
 /// Estimated GeoJSON output bytes per stored tile byte for pre-reserving buffers.
 const TEXT_PER_TILE_BYTE: u64 = 12
 
@@ -207,6 +210,8 @@ fn write_bytes(data: [u8]) needs { std.sys.Stdio } fails { command.Stop } {
 }
 
 fn write_out(mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
+    let big: bool = p.text.cap() > MAX_TEXT
     write_bytes(p.text.view_of())?
     reset_text(mut p, KEEP_TEXT, MAX_TEXT)
+    if big { let _ = std.mem.trim_heap() }
 }

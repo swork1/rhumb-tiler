@@ -91,8 +91,8 @@ test "Crew scales batch bytes with cores, clears todo after work, and bounds pri
             ])
             assert crew.workers[0].todo.len() < 4
             let seen: Vec<u32> = []
-            for w in crew.workers {
-                for (at, _) in w.todo { seen.push(at.x) }
+            for k in 0..crew.workers.len() {
+                for (at, _) in crew.workers[crew.order[k]].todo { seen.push(at.x) }
             }
             assert seen == [0u32, 1, 2, 3]
         }
@@ -170,8 +170,11 @@ test "single-tile flushes use the main printer and keep worker caps within tight
         // Single-tile batch decodes on the main printer without touching worker buffers.
         crew.flush(o, mut p, [(geo.TileId { z: 6, x: 0, y: 0 }, big.clone())])?
         assert p.text.cap() <= MAX_TEXT
-        assert crew.workers[0].printer.text.cap() == 0
-        for w in crew.workers { assert w.printer.text.cap() == 0 }
+        for w in crew.workers {
+            assert w.high == 0
+            assert w.printer.text.len() == 0
+            assert w.printer.text.cap() == MAX_WORKER_TEXT
+        }
 
         // A subsequent multi-tile batch uses workers and bounds each worker buffer to MAX_WORKER_TEXT.
         let small: Vec<u8> = tile_of(.Point, [[(50, 50)]]).into_vec()
@@ -205,7 +208,7 @@ test "single-tile flushes use the main printer and keep worker caps within tight
             command.Stop { message, .. } => { stopped = message.clone() }
         }
         assert stopped == "Polygon begins with an inner ring in tile 6/1/0"
-        assert crew.workers[0].printer.text.cap() == 0
+        assert crew.workers[0].high == 0
         assert std.sys.Stdio.Capture.stdout_text()?.split("\n").len() == 1
     }
 
@@ -217,7 +220,7 @@ test "single-tile flushes use the main printer and keep worker caps within tight
             let p = Printer.new(o)
             let pt: Vec<u8> = tile_of(.Point, [[(50, 50)]]).into_vec()
             crew.flush(o, mut p, [(geo.TileId { z: 6, x: 0, y: 0 }, pt.clone())])?
-            assert crew.workers[0].printer.text.cap() == 0
+            assert crew.workers[0].printer.text.len() == 0
             crew.flush(o, mut p, [
                 (geo.TileId { z: 6, x: 1, y: 0 }, pt.clone()),
                 (geo.TileId { z: 6, x: 2, y: 0 }, pt.clone()),
@@ -392,7 +395,7 @@ test "oversized buffer resets retain baseline capacity and large tiles dispatch 
             // Multiple large tiles (> 128 KiB) must dispatch to workers rather than serializing on the main printer.
             let used_workers: u64 = 0
             for w in crew.workers {
-                if w.printer.text.cap() > 0 { used_workers += 1 }
+                if w.high > 0 { used_workers += 1 }
             }
             assert used_workers > 1
         }

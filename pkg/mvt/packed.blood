@@ -32,6 +32,11 @@ pub fn Unpacker.new() -> Unpacker { Unpacker {} }
 /// The bytes from the last successful `unpack`.
 pub fn Unpacker.bytes(u: view Unpacker) -> [u8] from { u } { u.out.view_of() }
 
+/// Makes room for `bytes` of unpacked tile, so a worker does not grow it on its own heap.
+pub fn Unpacker.reserve(mut u: Unpacker, bytes: u64) {
+    if u.out.cap() < bytes { u.out.reserve(bytes - u.out.cap()) }
+}
+
 /// Undoes the compression of data that `is_packed`, reusing this unpacker's buffers.
 pub fn Unpacker.unpack(mut u: Unpacker, data: [u8]) fails { Damaged } {
     u.out.clear()

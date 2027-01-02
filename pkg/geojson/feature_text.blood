@@ -5,7 +5,10 @@ namespace geojson
 /// Starts a feature. After that come its attributes, between `"properties": {` and `}`, and its geometry.
 pub fn push_start(mut out: std.bytes.Bytes, id: Option<u64>) {
     out.push_str("{ \"type\": \"Feature\"")
-    if id is .Some(n) { out.push_str(", \"id\": $n") }
+    if id is .Some(n) {
+        out.push_str(", \"id\": ")
+        out.push_u64(n)
+    }
 }
 
 /// Writes one attribute. `text` holds the text that `value` can have. `first` turns false.
@@ -14,12 +17,35 @@ pub fn push_attribute(mut out: std.bytes.Bytes, name: [u8], value: mvt.StoredVal
     first = false
     mvt.push_quoted(mut out, name)
     out.push_str(": ")
+    push_value(mut out, value, text)
+}
+
+/// Writes one text attribute whose name and value are already quoted.
+pub fn push_quoted_attribute(mut out: std.bytes.Bytes, quoted_name: [u8], quoted_value: [u8], mut first: bool) {
+    out.push_str(if first { " " } else { ", " })
+    first = false
+    out.push_bytes(quoted_name)
+    out.push_str(": ")
+    out.push_bytes(quoted_value)
+}
+
+/// Writes one attribute whose name is already quoted.
+pub fn push_attribute_quoted(mut out: std.bytes.Bytes, quoted_name: [u8], value: mvt.StoredValue, text: [u8], mut first: bool) {
+    out.push_str(if first { " " } else { ", " })
+    first = false
+    out.push_bytes(quoted_name)
+    out.push_str(": ")
+    push_value(mut out, value, text)
+}
+
+@inline
+priv fn push_value(mut out: std.bytes.Bytes, value: mvt.StoredValue, text: [u8]) {
     match value {
         .Null => out.push_str("null"),
         .Text(at) => mvt.push_quoted(mut out, text[at.from..at.to]),
-        .Int(n) => out.push_str("$n"),
+        .Int(n) => out.push_i64(n),
         .Uint(n) => out.push_u64(n),
-        .Number(n) => out.push_str(mvt.json_float_text(n)),
+        .Number(n) => mvt.push_json_float_text(mut out, n),
         .Bool(b) => out.push_str(if b { "true" } else { "false" }),
     }
 }
@@ -40,12 +66,14 @@ pub struct InWorld {
     /// Many places are in the same rows and columns, and working one out is slow.
     rows: Written = Written {},
     columns: Written = Written {},
+    /// Which layer or tile the remembered rows and columns belong to.
+    gen: u64 = 1,
 }
 
 /// The text of rows or columns written before, each at a place worked out from its number in the tile.
 priv struct Written {
-    /// Where each is in the world, and how long its text is.
-    lines: Vec<(f64, u64)> = [],
+    /// The number and the layer it was written for, with how long its text is in the low 8 bits.
+    lines: Vec<(i64, u64)> = [],
     /// `ROOM` bytes for each.
     text: std.bytes.Bytes = std.bytes.Bytes.new(),
 }
@@ -54,25 +82,26 @@ priv struct Written {
 const LINES: u64 = 4096
 const ROOM: u64 = 24
 
-/// Writes the one at `at`, whose number is `n`. `value` works out what to write.
+/// Writes the one numbered `n` in layer `gen`, at `base + unit * n`; `value` works out what to write.
 @inline
-priv fn Written.push(mut w: Written, mut out: std.bytes.Bytes, n: i64, at: f64, value: f64 -> f64) {
+priv fn Written.push(mut w: Written, mut out: std.bytes.Bytes, gen: u64, n: i64, base: f64, unit: f64, value: f64 -> f64) {
     if w.lines.len() == 0 {
-        w.lines = Vec.filled(LINES, (std.f64.NAN, 0))
+        w.lines = Vec.filled(LINES, (0, 0))
         w.text.resize(LINES * ROOM, 0)
     }
     let slot: u64 = n.to_u64() & (LINES - 1)
-    let line: (f64, u64) = w.lines[slot]
-    if line.0 == at {
-        out.push_bytes(w.text.view_range(slot * ROOM, slot * ROOM + line.1))
+    let line: (i64, u64) = w.lines[slot]
+    if line.1 >> 8 == gen && line.0 == n {
+        let length: u64 = line.1 & 0xff
+        out.push_bytes(w.text.view_range(slot * ROOM, slot * ROOM + length))
         return
     }
     let from: u64 = out.len()
-    mvt.push_fixed(mut out, value(at))
+    mvt.push_fixed(mut out, value(base + unit * n.to_f64()))
     let length: u64 = out.len() - from
     if length > ROOM { return }
-    for i in 0..length { w.text.set(slot * ROOM + i, out.byte(from + i)) }
-    w.lines[slot] = (at, length)
+    w.text.copy_from_slice(slot * ROOM, out.view_of(), from, length)
+    w.lines[slot] = (n, (gen << 8) | length)
 }
 
 /// For `tile`, which is `extent` units across.
@@ -83,6 +112,7 @@ pub fn InWorld.of(projection: geo.Projection, tile: geo.TileId, extent: u32) -> 
         left: (tile.x.to_i64() * span).to_f64(),
         top: (tile.y.to_i64() * span).to_f64(),
         unit: span.to_f64() / extent.to_f64(),
+        gen: 1,
     }
 }
 
@@ -92,17 +122,18 @@ pub fn InWorld.move_to(mut p: InWorld, tile: geo.TileId, extent: u32) {
     p.left = next.left
     p.top = next.top
     p.unit = next.unit
+    p.gen += 1
 }
 
 /// For places in world units.
-pub fn InWorld.whole(projection: geo.Projection) -> InWorld { InWorld { projection, left: 0.0, top: 0.0, unit: 1.0 } }
+pub fn InWorld.whole(projection: geo.Projection) -> InWorld { InWorld { projection, left: 0.0, top: 0.0, unit: 1.0, gen: 1 } }
 
 impl Places for InWorld {
     fn push_place(mut p: InWorld, mut out: std.bytes.Bytes, s: mvt.Step) {
         let projection: geo.Projection = p.projection
-        p.columns.push(mut out, s.x, p.left + p.unit * s.x.to_f64()) { x => projection.east(x) }
+        p.columns.push(mut out, p.gen, s.x, p.left, p.unit) { x => projection.east(x) }
         out.push_str(", ")
-        p.rows.push(mut out, s.y, p.top + p.unit * s.y.to_f64()) { y => projection.north(y) }
+        p.rows.push(mut out, p.gen, s.y, p.top, p.unit) { y => projection.north(y) }
     }
 }
 
@@ -141,6 +172,7 @@ priv fn push_points<P: Places>(mut out: std.bytes.Bytes, mut places: P, steps: [
     push_list(mut out, mut places, steps)
 }
 
+@inline
 priv fn push_one<P: Places>(mut out: std.bytes.Bytes, mut places: P, s: mvt.Step) {
     out.push_str("[ ")
     places.push_place(mut out, s)
@@ -148,11 +180,14 @@ priv fn push_one<P: Places>(mut out: std.bytes.Bytes, mut places: P, s: mvt.Step
 }
 
 /// Writes places between square brackets.
+@inline
 priv fn push_list<P: Places>(mut out: std.bytes.Bytes, mut places: P, steps: [mvt.Step]) {
     out.push_byte('[')
     for i in 0..steps.len() {
         out.push_str(if i > 0 { ", " } else { " " })
-        push_one(mut out, mut places, steps[i])
+        out.push_str("[ ")
+        places.push_place(mut out, steps[i])
+        out.push_str(" ]")
     }
     out.push_str(" ]")
 }
