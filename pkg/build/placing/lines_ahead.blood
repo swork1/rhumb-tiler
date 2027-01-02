@@ -45,7 +45,7 @@ priv fn SomeLines.reset(mut s: SomeLines) {
     s.seen.seen.clear()
     s.placements.clear()
     s.looks.clear()
-    s.next_cuts.clear()
+    s.next_cuts.reset_reuse()
     s.goes_on = false
 }
 
@@ -97,8 +97,11 @@ fn LinesAhead.finish(mut a: LinesAhead, mut features: Features, keep_workers: bo
 }
 
 /// Adds the placements of the line at `rank` to `out`. Lines have to come in geographic order.
-fn LinesAhead.take(mut a: LinesAhead, rank: u32, mut lines: Lines, mut out: Vec<Placement>, mut thinner: Thinner, mut seen: Looks, features: Features, filtered: Filtered, edges: EdgeNodes, prev_cuts: ParentCuts) needs { std.tasks.Tasks } {
-    if rank.to_u64() >= a.next { a.fill(mut lines, mut seen, features, filtered, edges, prev_cuts) }
+fn LinesAhead.take(mut a: LinesAhead, rank: u32, mut lines: Lines, mut out: Vec<Placement>, mut thinner: Thinner, mut seen: Looks, features: Features, filtered: Filtered, edges: EdgeNodes, mut prev_cuts: ParentCuts) needs { std.tasks.Tasks } {
+    if rank.to_u64() >= a.next {
+        a.fill(mut lines, mut seen, features, filtered, edges, prev_cuts)
+        prev_cuts.drop_before(a.next.to_u32())
+    }
     while a.placed < a.placements.len() && a.placements[a.placed].rank == rank {
         out.push(a.placements[a.placed])
         a.placed += 1
@@ -152,16 +155,13 @@ priv fn LinesAhead.fill(mut a: LinesAhead, mut lines: Lines, mut seen: Looks, fe
     })
     let total_placements: u64 = 0
     let total_cut_entries: u64 = 0
-    let total_cut_bytes: u64 = 0
     for i in 0..slots {
         total_placements += a.workers[i].placements.len()
-        total_cut_entries += a.workers[i].next_cuts.entries.len()
-        total_cut_bytes += a.workers[i].next_cuts.packed.len()
+        total_cut_entries += a.workers[i].next_cuts.len()
     }
     a.placements.reserve(total_placements)
     if a.builds_next && total_cut_entries > 0 && a.next_cuts.bytes() < a.cuts_limit {
-        let room: u64 = a.cuts_limit - a.next_cuts.bytes()
-        a.next_cuts.reserve(total_cut_entries, std.num.min(total_cut_bytes, room))
+        a.next_cuts.reserve(total_cut_entries)
     }
     let bytes_before: u64 = lines.packed.end()
     for i in 0..slots {
