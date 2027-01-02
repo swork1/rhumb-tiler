@@ -1,16 +1,76 @@
 /// FlatGeobuf input.
 namespace rhumb_tiler
 
+/// What came of a part of the scanned FlatGeobuf features on one persistent worker slot.
+priv struct FlatGeobufWorker {
+    arrivals: build.Arrivals = build.Arrivals.new(),
+    part: mvt.Span = mvt.Span { from: 0, to: 0 },
+    without_geometry: u64 = 0,
+    broken: Option<flatgeobuf.Broken> = .None,
+}
+
 /// Adds the features of a FlatGeobuf file, called `path` in messages.
-fn read_flatgeobuf(input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, flatgeobuf.Broken } {
+fn read_flatgeobuf(input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, flatgeobuf.Broken } {
     let pieces = Pieces.open(input)?
     defer Pieces.close(move pieces)
     let stream = flatgeobuf.Stream.new()
+    let workers: Vec<FlatGeobufWorker> = []
     while pieces.next()? {
-        let found: Vec<geojson.InputFeature> = []
-        stream.feed(pieces.piece.view_of(), mut found)?
-        add_some(found, input.layer, mut features)
+        let found: u64 = stream.scan(pieces.piece.view_of())?
+        if found == 0 {
+            stream.consume_scanned(0)
+            continue
+        }
+        add_flatgeobuf_spans(mut stream, input.layer, mut features, mut workers)?
     }
     stream.finish()?
     if stream.without_geometry > 0 { std.sys.Stdio.eprintln("$path: left out ${stream.without_geometry} features without a geometry.") }
+}
+
+/// Decodes and places the scanned FlatGeobuf feature spans in `stream`, fanning out across cores when worthwhile.
+priv fn add_flatgeobuf_spans(mut stream: flatgeobuf.Stream, layer: str, mut features: build.Features, mut workers: Vec<FlatGeobufWorker>) needs { std.tasks.Tasks } fails { flatgeobuf.Broken } {
+    let all: u64 = stream.spans.len()
+    let width: u64 = std.tasks.Tasks.width()
+    let total_bytes: u64 = 0
+    for span in stream.spans { total_bytes += span.to - span.from }
+    let count: u64 = if should_parallelize_piece(all, total_bytes, width) { std.num.min(width, all) } else { 1 }
+    if workers.len() < count {
+        workers.reserve(count - workers.len())
+        while workers.len() < count { workers.push(FlatGeobufWorker {}) }
+    }
+    if count == 1 {
+        workers[0].part = mvt.Span { from: 0, to: all }
+        decode_flatgeobuf_worker(stream, mut workers[0], layer, features)
+    } else {
+        let spans: [mvt.Span] = stream.spans.view_of()
+        let parts: Vec<mvt.Span> = partition_spans(all, total_bytes, count, { idx => spans[idx].to - spans[idx].from })
+        for i in 0..count { workers[i].part = parts[i] }
+        std.tasks.par_for_chunks_mut(mut workers[..count], 1, { (_: u64, mut some: [FlatGeobufWorker]) -> () =>
+            for w in mut some { decode_flatgeobuf_worker(stream, mut w, layer, features) }
+        })
+    }
+    for i in 0..count {
+        if workers[i].broken is .Some(err) { fail err }
+    }
+    let missing: u64 = 0
+    for i in 0..count {
+        missing += workers[i].without_geometry
+        features.add_all(workers[i].arrivals)
+    }
+    for i in 0..count { workers[i].arrivals.clear_chunk(features) }
+    stream.consume_scanned(missing)
+}
+
+priv fn decode_flatgeobuf_worker(stream: flatgeobuf.Stream, mut w: FlatGeobufWorker, layer: str, features: build.Features) {
+    w.without_geometry = 0
+    w.broken = .None
+    for i in w.part.from..w.part.to {
+        let decoded: Option<geojson.InputFeature> = stream.decode_span(i) catch {
+            err => {
+                w.broken = .Some(err)
+                return
+            }
+        }
+        if decoded is .Some(f) { w.arrivals.push(features, f, layer) } else { w.without_geometry += 1 }
+    }
 }

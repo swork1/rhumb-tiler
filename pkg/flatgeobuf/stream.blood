@@ -8,8 +8,12 @@ pub struct Stream {
     /// How many bytes of the index are still to come.
     index: u64,
     numbered: bool,
-    /// How many features there were so far.
+    /// How many features there were so far, before `spans`.
     count: u64,
+    /// Complete feature payload spans in `rest` found by the latest `scan`.
+    pub spans: Vec<mvt.Span>,
+    /// How many bytes of `rest` have been scanned and await `consume_scanned`.
+    scanned_to: u64,
     /// How many of them have no geometry, and are left out.
     pub without_geometry: u64,
 }
@@ -17,15 +21,29 @@ pub struct Stream {
 /// "fgb", and the version. Four more bytes follow, which may change without a new format.
 priv const MARK: [u8; 4] = [0x66, 0x67, 0x62, 3]
 
-pub fn Stream.new() -> Stream { Stream { rest: std.bytes.Bytes.new(), header: .None, index: 0, numbered: false, count: 0, without_geometry: 0 } }
+pub fn Stream.new() -> Stream {
+    Stream { rest: std.bytes.Bytes.new(), header: .None, index: 0, numbered: false, count: 0, spans: [], scanned_to: 0, without_geometry: 0 }
+}
 
 /// Takes the next piece of the file, and adds the features that it completes to `out`.
 pub fn Stream.feed(mut s: Stream, piece: [u8], mut out: Vec<geojson.InputFeature>) fails { Broken } {
+    let found: u64 = s.scan(piece)?
+    let missing: u64 = 0
+    for i in 0..found {
+        if s.decode_span(i)? is .Some(f) { out.push(f) } else { missing += 1 }
+    }
+    s.consume_scanned(missing)
+}
+
+/// Appends `piece`, parses the header and skips any R-tree index, and records complete feature spans in `s.spans`.
+pub fn Stream.scan(mut s: Stream, piece: [u8]) -> u64 fails { Broken } {
+    s.spans.clear()
+    s.scanned_to = 0
     s.rest.push_bytes(piece)
     let at: u64 = 0
     if s.header is .None {
         if s.rest.len() >= 4 && s.rest.view_range(0, 4) != MARK { fail Broken { feature: 0, problem: .Format } }
-        let end: u64 = s.message_end(8) ?? return
+        let end: u64 = s.message_end(8) ?? return 0
         let header: Header = read_header(s.rest.view_range(12, end)) catch { problem => fail Broken { feature: 0, problem } }
         s.index = header.index
         s.numbered = header.index > 0
@@ -35,11 +53,34 @@ pub fn Stream.feed(mut s: Stream, piece: [u8], mut out: Vec<geojson.InputFeature
     let skipped: u64 = std.num.min(s.index, s.rest.len() - at)
     s.index -= skipped
     at += skipped
-    while s.message_end(at) is .Some(end) {
-        s.read_one(at + 4, end, mut out)?
-        at = end
+    if s.index == 0 {
+        while s.message_end(at) is .Some(end) {
+            s.spans.push(mvt.Span { from: at + 4, to: end })
+            at = end
+        }
     }
-    s.rest.consume(at)
+    s.scanned_to = at
+    s.spans.len()
+}
+
+/// Decodes the `index`-th scanned feature span without mutating `s`, or returns nothing if it has no geometry.
+pub fn Stream.decode_span(s: Stream, index: u64) -> Option<geojson.InputFeature> fails { Broken } {
+    let .Some(header) = s.header else { return .None }
+    let span: mvt.Span = s.spans[index]
+    let n: u64 = s.count + index
+    let id: Option<u64> = if s.numbered { .Some(n) } else { .None }
+    let f: geojson.InputFeature = read_feature(s.rest.view_range(span.from, span.to), header, id) catch { problem => fail Broken { feature: n + 1, problem } }
+    if f.geometry.parts.len() == 0 { return .None }
+    .Some(f)
+}
+
+/// Advances the feature count and consumes the bytes scanned by the latest `scan`.
+pub fn Stream.consume_scanned(mut s: Stream, without_geometry: u64) {
+    s.count += s.spans.len()
+    s.without_geometry += without_geometry
+    s.rest.consume(s.scanned_to)
+    s.scanned_to = 0
+    s.spans.clear()
 }
 
 /// Where the message that starts with its size at `at` ends, or nothing if not all of it is there.
@@ -48,18 +89,6 @@ priv fn Stream.message_end(s: Stream, at: u64) -> Option<u64> {
     if there.len() < at + 4 { return .None }
     let end: u64 = at + 4 + std.bytes.load_u32_le(there, at).to_u64()
     if end <= there.len() { .Some(end) } else { .None }
-}
-
-priv fn Stream.read_one(mut s: Stream, from: u64, to: u64, mut out: Vec<geojson.InputFeature>) fails { Broken } {
-    let .Some(header) = s.header else { return }
-    let id: Option<u64> = if s.numbered { .Some(s.count) } else { .None }
-    s.count += 1
-    let f: geojson.InputFeature = read_feature(s.rest.view_range(from, to), header, id) catch { problem => fail Broken { feature: s.count, problem } }
-    if f.geometry.parts.len() == 0 {
-        s.without_geometry += 1
-        return
-    }
-    out.push(f)
 }
 
 /// Call this after the last piece.

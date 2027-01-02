@@ -1,17 +1,88 @@
 /// Geobuf input.
 namespace rhumb_tiler
 
+/// What came of a part of the scanned Geobuf features on one persistent worker slot.
+priv struct GeobufWorker {
+    arrivals: build.Arrivals = build.Arrivals.new(),
+    decoded: Vec<geojson.InputFeature> = [],
+    part: mvt.Span = mvt.Span { from: 0, to: 0 },
+    without_geometry: u64 = 0,
+    broken: Option<geobuf.Broken> = .None,
+}
+
 /// Adds the features of a Geobuf file, called `path` in messages.
-fn read_geobuf(input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, geobuf.Broken } {
+fn read_geobuf(input: Input, path: str, mut features: build.Features) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, geobuf.Broken } {
     let pieces = Pieces.open(input)?
     defer Pieces.close(move pieces)
     let stream = geobuf.Stream.new()
+    let workers: Vec<GeobufWorker> = []
     let more: bool = true
     while more {
         more = pieces.next()?
-        let found: Vec<geojson.InputFeature> = []
-        if more { stream.feed(pieces.piece.view_of(), mut found)? } else { stream.finish(mut found)? }
-        add_some(found, input.layer, mut features)
+        if more { stream.push(pieces.piece.view_of()) }
+        let direct: Vec<geojson.InputFeature> = []
+        while stream.scan(!more, mut direct)? {
+            if direct.len() > 0 {
+                add_some(direct, input.layer, mut features)
+                direct.clear()
+            }
+            add_geobuf_spans(mut stream, input.layer, mut features, mut workers)?
+        }
+        if direct.len() > 0 { add_some(direct, input.layer, mut features) }
     }
+    stream.check_end()?
     if stream.without_geometry > 0 { std.sys.Stdio.eprintln("$path: left out ${stream.without_geometry} features without a geometry.") }
+}
+
+/// Decodes and places the scanned Geobuf feature spans in `stream`, fanning out across cores when worthwhile.
+priv fn add_geobuf_spans(mut stream: geobuf.Stream, layer: str, mut features: build.Features, mut workers: Vec<GeobufWorker>) needs { std.tasks.Tasks } fails { geobuf.Broken } {
+    let all: u64 = stream.spans.len()
+    let width: u64 = std.tasks.Tasks.width()
+    let total_bytes: u64 = 0
+    for span in stream.spans { total_bytes += span.to - span.from }
+    let count: u64 = if should_parallelize_piece(all, total_bytes, width) { std.num.min(width, all) } else { 1 }
+    if workers.len() < count {
+        workers.reserve(count - workers.len())
+        while workers.len() < count { workers.push(GeobufWorker {}) }
+    }
+    if count == 1 {
+        workers[0].part = mvt.Span { from: 0, to: all }
+        decode_geobuf_worker(stream, mut workers[0], layer, features)
+    } else {
+        let spans: [mvt.Span] = stream.spans.view_of()
+        let parts: Vec<mvt.Span> = partition_spans(all, total_bytes, count, { idx => spans[idx].to - spans[idx].from })
+        for i in 0..count { workers[i].part = parts[i] }
+        std.tasks.par_for_chunks_mut(mut workers[..count], 1, { (_: u64, mut some: [GeobufWorker]) -> () =>
+            for w in mut some { decode_geobuf_worker(stream, mut w, layer, features) }
+        })
+    }
+    for i in 0..count {
+        if workers[i].broken is .Some(err) { fail err }
+    }
+    let missing: u64 = 0
+    for i in 0..count {
+        missing += workers[i].without_geometry
+        features.add_all(workers[i].arrivals)
+    }
+    for i in 0..count { workers[i].arrivals.clear_chunk(features) }
+    stream.consume_scanned(missing)
+}
+
+priv fn decode_geobuf_worker(stream: geobuf.Stream, mut w: GeobufWorker, layer: str, features: build.Features) {
+    w.without_geometry = 0
+    w.broken = .None
+    for i in w.part.from..w.part.to {
+        w.decoded.clear()
+        let has_geom: bool = stream.decode_span(i, mut w.decoded) catch {
+            err => {
+                w.broken = .Some(err)
+                return
+            }
+        }
+        if !has_geom {
+            w.without_geometry += 1
+            continue
+        }
+        for f in w.decoded { w.arrivals.push(features, f, layer) }
+    }
 }
