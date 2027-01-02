@@ -9,54 +9,164 @@ pub struct Stream {
     scale: Scale,
     /// How many more bytes belong to a collection of features. Nothing outside of one.
     inside: Option<u64>,
-    /// How many features there were so far.
+    /// How many features there were so far, before `spans`.
     count: u64,
+    /// Complete feature payload spans in `rest` found by the latest `scan` inside a collection.
+    pub spans: Vec<mvt.Span>,
+    /// How many bytes of `rest` have been scanned and await `consume_scanned`.
+    scanned_to: u64,
     /// How many of them have no positions, and are left out.
     pub without_geometry: u64,
 }
 
 pub fn Stream.new() -> Stream {
-    Stream { rest: std.bytes.Bytes.new(), names: [], scale: Scale { dimensions: 2, divisor: 1e6 }, inside: .None, count: 0, without_geometry: 0 }
+    Stream { rest: std.bytes.Bytes.new(), names: [], scale: Scale { dimensions: 2, divisor: 1e6 }, inside: .None, count: 0, spans: [], scanned_to: 0, without_geometry: 0 }
+}
+
+/// Appends the next piece of the file to the stream buffer.
+pub fn Stream.push(mut s: Stream, piece: [u8]) {
+    s.rest.push_bytes(piece)
 }
 
 /// Takes the next piece of the file, and adds the features that it completes to `out`.
 pub fn Stream.feed(mut s: Stream, piece: [u8], mut out: Vec<geojson.InputFeature>) fails { Broken } {
-    s.rest.push_bytes(piece)
-    s.read(false, mut out)?
+    s.push(piece)
+    s.drain(false, mut out)?
 }
 
 /// Call this after the last piece.
 pub fn Stream.finish(mut s: Stream, mut out: Vec<geojson.InputFeature>) fails { Broken } {
-    s.read(true, mut out)?
+    s.drain(true, mut out)?
+    s.check_end()?
+}
+
+/// Checks that no unconsumed bytes or unclosed collection remain after EOF.
+pub fn Stream.check_end(s: Stream) fails { Broken } {
     if s.rest.len() > 0 || (s.inside ?? 0) > 0 { fail s.broken(.CutOff) }
+}
+
+priv fn Stream.drain(mut s: Stream, ended: bool, mut out: Vec<geojson.InputFeature>) fails { Broken } {
+    while s.scan(ended, mut out)? {
+        let missing: u64 = 0
+        for i in 0..s.spans.len() {
+            if !s.decode_span(i, mut out)? { missing += 1 }
+        }
+        s.consume_scanned(missing)
+    }
 }
 
 /// The most bytes that the start of a field takes: its number, and its value or length.
 priv const START: u64 = 20
 
-/// Reads all fields that are there as a whole. `ended` is whether nothing more comes.
-priv fn Stream.read(mut s: Stream, ended: bool, mut out: Vec<geojson.InputFeature>) fails { Broken } {
+/// Scans top-level fields into `out` and consecutive `FeatureCollection` feature spans into `s.spans`.
+/// Returns true if `s.spans` has features to decode before calling `consume_scanned` and `scan` again.
+pub fn Stream.scan(mut s: Stream, ended: bool, mut out: Vec<geojson.InputFeature>) -> bool fails { Broken } {
+    s.spans.clear()
+    s.scanned_to = 0
     let at: u64 = 0
     while at < s.rest.len() && (ended || s.rest.len() - at >= START) {
-        let field: Whole = s.next_field(at)? ?? break
-        if s.inside is .None && field.number == 4 && field.kind == 2 {
-            // The features in it are read one at a time.
-            s.inside = .Some(field.from - at + field.length)
-        } else if field.from + field.length > s.rest.len() {
-            break
-        } else {
-            let place = mvt.Span { from: field.from, to: field.from + field.length }
-            s.take(field, place, mut out) catch { problem => fail s.broken(problem) }
-            field.from = place.to
+        let failed: Option<Broken> = .None
+        let next: Option<Whole> = s.next_field(at) catch {
+            err => {
+                failed = .Some(err)
+                .None
+            }
         }
-        if s.inside is .Some(left) {
-            let used: u64 = field.from - at
-            if used > left { fail s.broken(.Damaged) }
-            s.inside = if used == left { .None } else { .Some(left - used) }
+        if failed is .Some(err) {
+            if s.spans.len() > 0 { break }
+            s.rest.consume(at)
+            fail err
         }
-        at = field.from
+        let .Some(field) = next else { break }
+        if s.spans.len() > 0 {
+            if !s.scan_collection_field(field, mut at) { break }
+            continue
+        }
+        if !s.scan_one(field, mut at, mut out)? { break }
+    }
+    if s.spans.len() > 0 {
+        s.scanned_to = at
+        return true
     }
     s.rest.consume(at)
+    false
+}
+
+/// Scans one subsequent field while already collecting spans inside a `FeatureCollection`.
+/// Returns false to stop the batch before an error, incomplete field, or collection end.
+priv fn Stream.scan_collection_field(mut s: Stream, field: Whole, mut at: u64) -> bool {
+    let .Some(left) = s.inside else { return false }
+    if field.from + field.length > s.rest.len() { return false }
+    if field.number == 1 && field.kind != 2 { return false }
+    let end: u64 = field.from + field.length
+    let used: u64 = end - at
+    if used > left { return false }
+    if field.number == 1 { s.spans.push(mvt.Span { from: field.from, to: end }) }
+    s.inside = if used == left { .None } else { .Some(left - used) }
+    at = end
+    true
+}
+
+/// Processes one field when no feature spans are buffered yet. Returns false if the field is incomplete.
+priv fn Stream.scan_one(mut s: Stream, field: Whole, mut at: u64, mut out: Vec<geojson.InputFeature>) -> bool fails { Broken } {
+    if s.inside is .None && field.number == 4 && field.kind == 2 {
+        s.inside = if field.length == 0 { .None } else { .Some(field.length) }
+        at = field.from
+        return true
+    }
+    if field.from + field.length > s.rest.len() { return false }
+    let end: u64 = field.from + field.length
+    if s.inside is .Some(left) && field.number == 1 {
+        if field.kind != 2 {
+            s.rest.consume(at)
+            fail s.broken(.Damaged)
+        }
+        let used: u64 = end - at
+        if used > left {
+            s.rest.consume(at)
+            fail s.broken(.Damaged)
+        }
+        s.spans.push(mvt.Span { from: field.from, to: end })
+        s.inside = if used == left { .None } else { .Some(left - used) }
+        at = end
+        return true
+    }
+    let place = mvt.Span { from: field.from, to: end }
+    s.take(field, place, mut out) catch {
+        problem => {
+            s.rest.consume(at)
+            fail s.broken(problem)
+        }
+    }
+    if s.inside is .Some(left) {
+        let used: u64 = end - at
+        if used > left {
+            s.rest.consume(at)
+            fail s.broken(.Damaged)
+        }
+        s.inside = if used == left { .None } else { .Some(left - used) }
+    }
+    at = end
+    true
+}
+
+/// Decodes the `index`-th scanned feature span against immutable `s.scale` and `s.names`.
+/// Appends decoded features with geometry to `out` and returns false if the feature had no geometry.
+pub fn Stream.decode_span(s: Stream, index: u64, mut out: Vec<geojson.InputFeature>) -> bool fails { Broken } {
+    let there: [u8] = s.rest.view_of()
+    let place: mvt.Span = s.spans[index]
+    let before: u64 = out.len()
+    read_feature(there, place, s.scale, s.names, mut out) catch { problem => fail Broken { feature: s.count + index + 1, problem } }
+    keep_geometries(before, mut out)
+}
+
+/// Advances the feature count and consumes the bytes scanned by the latest `scan`.
+pub fn Stream.consume_scanned(mut s: Stream, without_geometry: u64) {
+    s.count += s.spans.len()
+    s.without_geometry += without_geometry
+    s.rest.consume(s.scanned_to)
+    s.scanned_to = 0
+    s.spans.clear()
 }
 
 /// A field of the file or of its collection.
@@ -130,14 +240,19 @@ priv fn Stream.take(mut s: Stream, field: Whole, place: mvt.Span, mut out: Vec<g
 /// Counts what was just added to `out`, from `before` on, as one feature, and takes it out again if it has no positions.
 priv fn Stream.settle(mut s: Stream, before: u64, mut out: Vec<geojson.InputFeature>) {
     s.count += 1
+    if !keep_geometries(before, mut out) { s.without_geometry += 1 }
+}
+
+/// Drops any features added at or after `before` that have no positions, returning whether any remained.
+priv fn keep_geometries(before: u64, mut out: Vec<geojson.InputFeature>) -> bool {
     let kept: u64 = before
     for i in before..out.len() {
         if out[i].geometry.parts.len() == 0 { continue }
         if kept < i { out[kept] = out[i].clone() }
         kept += 1
     }
-    if kept == before { s.without_geometry += 1 }
     out.truncate(kept)
+    kept > before
 }
 
 priv fn Stream.broken(s: Stream, problem: Problem) -> Broken { Broken { feature: s.count + 1, problem } }

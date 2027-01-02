@@ -406,3 +406,162 @@ test "large-geometry GeoJSON with adaptive multi-piece buffering and rollback ma
     assert one[3].contains("/large.json:4: a feature inside another")
 }
 
+/// Decodes a standard base64 fixture string into raw bytes.
+priv fn decode_b64(encoded: str) -> Vec<u8> {
+    std.enc.base64_decode_vec(std.bytes.of_str(encoded), .Standard) catch { std.Malformed { .. } => [] }
+}
+
+/// Encodes an unsigned varint into `out`.
+priv fn push_varint(mut out: std.bytes.Bytes, value: u64) {
+    let n: u64 = value
+    loop {
+        let byte: u8 = (n & 0x7f).to_u8()
+        n = n >> 7
+        if n == 0 {
+            out.push_byte(byte)
+            return
+        }
+        out.push_byte(byte | 0x80)
+    }
+}
+
+/// Minimal length-prefixed FlatGeobuf feature table with no geometry or properties.
+priv const EMPTY_FGB_FEATURE: [u8; 16] = [12, 0, 0, 0, 4, 0, 0, 0, 0xfc, 0xff, 0xff, 0xff, 4, 0, 4, 0]
+/// Length-prefixed FlatGeobuf feature with an out-of-bounds root offset.
+priv const BAD_FGB_FEATURE: [u8; 12] = [8, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]
+
+/// Builds a multi-chunk FlatGeobuf file by repeating the feature records from a valid fixture,
+/// optionally injecting geometryless and malformed records at specific repetition counts.
+priv fn build_fgb_bytes(base: [u8], index_bytes: u64, reps: u64, empty_at: [u64], bad_at: [u64]) -> Vec<u8> {
+    let header_len: u64 = std.bytes.load_u32_le(base, 8).to_u64()
+    let body_start: u64 = 12 + header_len + index_bytes
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(base[0..body_start])
+    let body: [u8] = base[body_start..]
+    for i in 0..reps {
+        for pos in empty_at { if i == pos { out.push_bytes(EMPTY_FGB_FEATURE) } }
+        for pos in bad_at { if i == pos { out.push_bytes(BAD_FGB_FEATURE) } }
+        out.push_bytes(body)
+    }
+    out.into_vec()
+}
+
+test "multi-chunk FlatGeobuf with indexed IDs, geometryless features, and errors matches across cores" {
+    // Unindexed mixed-geometry fixture (5 features per repetition) and indexed point fixture (2 features, 120-byte index).
+    let shapes_raw: Vec<u8> = decode_b64("ZmdiA2ZnYgA8AAAAHAAAABgAGAAUAAAAAAAAAAAAAAAAAAAACAAGABgAAAAAAAAABQAAAAAAAAAAAAAABAAAAAIAAABMMQAAdAAAAAwAAAAAAAYACgAEAAYAAAAYAAAAAAASABAAAAAMAAgAAAAAAAAABwASAAAAAAAABAgAAAAcAAAAAgAAAAAAAAAAACJAAAAAAAAAIkAAAAAABAAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAAAAAAAABBAXAAAABAAAAAAAAAAAAAGAAoABAAGAAAAGAAAAAAAEgAMAAAACAAAAAAAAAAAAAcAEgAAAAAAAAIEAAAABAAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAAAAAAAABBAjAAAABAAAAAAAAAAAAAGAAoABAAGAAAAGAAAAAAAEgAQAAwACAAAAAAAAAAAAAcAEgAAAAAAAAUUAAAABAAAAAIAAAACAAAABAAAAAgAAAAAAAAAAADwPwAAAAAAAABAAAAAAAAACEAAAAAAAAAQQAAAAAAAABRAAAAAAAAAGEAAAAAAAAAcQAAAAAAAACBAzAAAABAAAAAAAAAAAAAGAAoABAAGAAAAGAAAAAAAEgAQAAwACAAAAAAAAAAAAAcAEgAAAAAAAAMUAAAABAAAAAIAAAAEAAAACAAAABAAAAAAAAAAAAAiwAAAAAAAACLAAAAAAAAAIkAAAAAAAAAiwAAAAAAAACJAAAAAAAAAIkAAAAAAAAAiwAAAAAAAACLAAAAAAAAA8L8AAAAAAADwvwAAAAAAAPA/AAAAAAAA8L8AAAAAAADwPwAAAAAAAPA/AAAAAAAA8L8AAAAAAADwv1wBAAAMAAAAAAAGAAgABAAGAAAAGAAAABQADAAAAAAAAAAAAAAAAAAHAAgAFAAAAAAAAAYEAAAAAgAAAIQAAAAYAAAAAAASAAwAAAAIAAAAAAAAAAAABwASAAAAAAAAAwQAAAAIAAAAAAAAAAAASEAAAAAAAAAAwAAAAAAAAEpAAAAAAAAAAMAAAAAAAABKQAAAAAAAAABAAAAAAAAASEAAAAAAAAAAwAAAAAAAABIAEAAMAAgAAAAAAAAAAAAHABIAAAAAAAADFAAAAAQAAAACAAAABAAAAAgAAAAQAAAAAAAAAAAAIsAAAAAAAAAiwAAAAAAAACJAAAAAAAAAIsAAAAAAAAAiQAAAAAAAACJAAAAAAAAAIsAAAAAAAAAiwAAAAAAAAPC/AAAAAAAA8L8AAAAAAADwPwAAAAAAAPC/AAAAAAAA8D8AAAAAAADwPwAAAAAAAPC/AAAAAAAA8L8=")
+    let indexed_raw: Vec<u8> = decode_b64("ZmdiA2ZnYgDUAQAAHAAAAAAAFgAcABgAAAAXAAAAAAAAAAAABAAIABYAAAAYAAAAAgAAAAAAAAAAAAAAAAAAAZgBAAAOAAAAfAEAAFwBAAA4AQAAHAEAAAABAADoAAAAzAAAALAAAACUAAAAeAAAAFwAAABAAAAAJAAAAAQAAADg/v//AAAADQQAAAAIAAAARGF0ZVRpbWUAAAAA/P7//wAAAAwEAAAABAAAAEpzb24AAAAAFP///wAAAAsEAAAABgAAAFN0cmluZwAALP///wAAAAoEAAAABgAAAERvdWJsZQAARP///wAAAAkEAAAABQAAAEZsb2F0AAAAXP///wAAAAgEAAAABQAAAFVMb25nAAAAdP///wAAAAcEAAAABAAAAExvbmcAAAAAjP///wAAAAYEAAAABAAAAFVJbnQAAAAApP///wAAAAUEAAAAAwAAAEludAC4////AAAABAQAAAAGAAAAVVNob3J0AADQ////AAAAAwQAAAAFAAAAU2hvcnQAAADo////AAAAAgQAAAAEAAAAQm9vbAAAAAAIAAwACAAHAAgAAAAAAAABBAAAAAUAAABVQnl0ZQAGAAgABAAGAAAABAAAAAQAAABCeXRlAAAAAAIAAABMMQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAvAAAAAwAAAAIAA4ACAAEAAgAAABAAAAAGAAAAAAAEgAMAAAACAAAAAAAAAAAAAcAEgAAAAAAAAEEAAAAAgAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAZwAAAAAA+wEAyAIAAQMA1P4EAECcBQBwEQEABgAAKGvuBwD////////f/wgA//////////8JAAAAwD8KAJqZmZmZmbk/CwADAAAAaMOpDAAHAAAAeyJhIjoxfQ0ACgAAADIwMjYtMDEtMDIAXAAAAAwAAAAIAA4ACAAEAAgAAABAAAAAGAAAAAAAEgAMAAAACAAAAAAAAAAAAAcAEgAAAAAAAAEEAAAAAgAAAAAAAAAAAAhAAAAAAAAAEEAAAAAABgAAAAUABwAAAAAA")
+
+    // Exceed 1 MiB so reading spans multiple 1 MiB pieces and reuses persistent workers.
+    let big_shapes: Vec<u8> = build_fgb_bytes(shapes_raw.view_of(), 0, 1400, [100, 900, 1200], [])
+    assert big_shapes.len() > 1_048_576
+    let big_indexed: Vec<u8> = build_fgb_bytes(indexed_raw.view_of(), 120, 4200, [50, 3500], [])
+    assert big_indexed.len() > 1_048_576
+    // Two malformed records (at rep 900 -> feature 4501, and rep 1100 -> feature 5502): earliest must be reported.
+    let bad_shapes: Vec<u8> = build_fgb_bytes(shapes_raw.view_of(), 0, 1400, [], [900, 1100])
+    assert bad_shapes.len() > 1_048_576
+
+    let files: Vec<(str, Vec<u8>)> = [
+        ("/shapes.fgb", move big_shapes),
+        ("/indexed.fgb", move big_indexed),
+        ("/bad.fgb", move bad_shapes),
+        ("/small.fgb", move shapes_raw),
+    ]
+    let cases: [(Vec<str>, str); 5] = [
+        (["/shapes.fgb"], "/shapes.fgb: left out 3 features without a geometry."),
+        (["/indexed.fgb"], "/indexed.fgb: left out 2 features without a geometry."),
+        (["--no-tile-stats", "/indexed.fgb"], "made "),
+        (["/small.fgb"], "made "),
+        (["/bad.fgb"], "/bad.fgb: feature 4501: damaged"),
+    ]
+    for (args, expected) in cases {
+        let one: str = provide { std.tasks.Tasks.Deterministic } { multi_outcome(files, args.view_of())? }
+        let all: str = provide { std.tasks.PoolTasks } { multi_outcome(files, args.view_of())? }
+        assert one == all
+        assert one.contains(expected)
+    }
+}
+
+/// Appends one length-delimited Protobuf field with tag `tag` and payload `payload` into `out`.
+priv fn push_field(mut out: std.bytes.Bytes, tag: u8, payload: [u8]) {
+    out.push_byte(tag)
+    push_varint(mut out, payload.len())
+    out.push_bytes(payload)
+}
+
+/// Builds a Geobuf Point feature carrying a padded string attribute so multi-chunk tests exceed 1 MiB quickly.
+priv fn build_geobuf_padded_point(id: u64, pad: [u8]) -> Vec<u8> {
+    let val = std.bytes.Bytes.new()
+    push_field(mut val, 0x0a, pad)
+    let feat = std.bytes.Bytes.new()
+    // Geometry: Point at [1, 2] (type=0, coords=[2, 4] zigzagged).
+    feat.push_bytes([0x0a, 0x06, 0x08, 0x00, 0x1a, 0x02, 0x02, 0x04])
+    // Field 12: zigzagged integer ID.
+    feat.push_byte(0x60)
+    push_varint(mut feat, id * 2)
+    // Field 13: string Value, then Field 14: properties [key=0, val=0].
+    push_field(mut feat, 0x6a, val.view_of())
+    feat.push_bytes([0x72, 0x02, 0x00, 0x00])
+    let wrapped = std.bytes.Bytes.new()
+    push_field(mut wrapped, 0x0a, feat.view_of())
+    wrapped.into_vec()
+}
+
+/// Builds a multi-chunk Geobuf FeatureCollection exceeding 1 MiB, optionally injecting geometryless and malformed records.
+priv fn build_geobuf_bytes(pad: [u8], inner: [u8], count: u64, empty_at: [u64], bad_at: [u64]) -> Vec<u8> {
+    let body = std.bytes.Bytes.new()
+    // Include one repetition of mixed shapes (7 geometries + 1 empty line = 8 features) at the start.
+    body.push_bytes(inner)
+    for i in 0..count {
+        for pos in empty_at { if i == pos { body.push_bytes([0x0a, 0x00]) } }
+        for pos in bad_at { if i == pos { body.push_bytes([0x0a, 0x02, 0xff, 0xff]) } }
+        body.push_bytes(build_geobuf_padded_point(i + 1, pad).view_of())
+    }
+    let out = std.bytes.Bytes.new()
+    // Key 0: "pad", precision: 0, then field 4 (FeatureCollection).
+    push_field(mut out, 0x0a, std.bytes.of_str("pad").view_of())
+    out.push_bytes([0x18, 0x00])
+    push_field(mut out, 0x22, body.view_of())
+    out.into_vec()
+}
+
+test "multi-chunk Geobuf with geometryless features, standalone inputs, and errors matches across cores" {
+    // Geobuf SHAPES fixture: 2-byte precision header (0x18 0x00), field 4 tag (0x22), 2-byte varint length (0x88 0x01), then 8 features (7 shapes + 1 empty line).
+    let shapes_raw: Vec<u8> = decode_b64("GAAiiAEKCgoICAEaBAIEBAQKCgoICAIaBAIEBAQKEgoQCAMSAgICGggCBAQECgwEBAoWChQIBBICAwMaDBERJAAAJAEBBAAABAoMCgoIBBoGEREkAAAkCiAKHggFEgYCAgMDAQMaEhERJAAAJAEBBAAABGADCAAACAoMCgoIBRoGEREkAAAkCgQKAggC")
+    let feature_raw: Vec<u8> = decode_b64("GAAqCAoGCAAaAgIE")
+    let geometry_raw: Vec<u8> = decode_b64("GAAyBggAGgICBA==")
+    let inner: [u8] = shapes_raw[5..]
+    let pad_buf = std.bytes.Bytes.new()
+    for _ in 0u64..40 { pad_buf.push_str("0123456789abcdef") }
+    let pad: Vec<u8> = pad_buf.into_vec()
+
+    // 2000 padded points (~1.3 MiB) spans multiple 1 MiB pieces and reuses persistent workers.
+    // 1 empty line from `inner` + 3 extra empty features -> 4 without geometry.
+    let big_good: Vec<u8> = build_geobuf_bytes(pad.view_of(), inner, 2000, [10, 1200, 1900], [])
+    assert big_good.len() > 1_048_576
+    // Two malformed features (at i=1600 -> feature 8 + 1600 + 1 = 1609, and i=1800 -> feature 1810): earliest must be reported.
+    let big_bad: Vec<u8> = build_geobuf_bytes(pad.view_of(), inner, 2000, [], [1600, 1800])
+    assert big_bad.len() > 1_048_576
+
+    let files: Vec<(str, Vec<u8>)> = [
+        ("/big.geobuf", move big_good),
+        ("/bad.geobuf", move big_bad),
+        ("/small.geobuf", move shapes_raw),
+        ("/one.geobuf", move feature_raw),
+        ("/geom.geobuf", move geometry_raw),
+    ]
+    let cases: [(Vec<str>, str); 6] = [
+        (["/big.geobuf"], "/big.geobuf: left out 4 features without a geometry."),
+        (["--no-tile-stats", "/big.geobuf"], "made "),
+        (["/small.geobuf"], "/small.geobuf: left out 1 features without a geometry."),
+        (["/one.geobuf"], "made "),
+        (["/geom.geobuf"], "made "),
+        (["/bad.geobuf"], "/bad.geobuf: feature 1609: damaged, or not Geobuf"),
+    ]
+    for (args, expected) in cases {
+        let one: str = provide { std.tasks.Tasks.Deterministic } { multi_outcome(files, args.view_of())? }
+        let all: str = provide { std.tasks.PoolTasks } { multi_outcome(files, args.view_of())? }
+        assert one == all
+        assert one.contains(expected)
+    }
+}
+
