@@ -8,6 +8,8 @@ pub struct Printer {
     pub on_line: bool,
     unpacker: mvt.Unpacker,
     layers: Vec<mvt.StoredLayer>,
+    quoted_keys: Vec<std.bytes.Bytes>,
+    value_cache: Vec<QuotedValue>,
     feature: mvt.StoredFeature,
     grid: Grid,
     /// What is wrong with the first polygon of each kind that `--force` let through.
@@ -20,11 +22,16 @@ pub fn Printer.new(o: Options) -> Printer {
         on_line: false,
         unpacker: mvt.Unpacker.new(),
         layers: [],
+        quoted_keys: [],
+        value_cache: [QuotedValue { index: NO_QUOTE, quoted: std.bytes.Bytes.new() } for _ in 0..VALUE_SLOTS],
         feature: mvt.StoredFeature.new(),
         grid: Grid.new(o),
         notes: [],
     }
 }
+
+/// Makes room for an unpacked tile of up to `bytes`.
+pub fn Printer.reserve_unpacked(mut p: Printer, bytes: u64) { p.unpacker.reserve(bytes) }
 
 /// Reads the layers of a tile and writes them.
 pub fn Printer.push_tile(mut p: Printer, o: Options, at: geo.TileId, data: [u8]) fails { command.Stop } {
@@ -66,6 +73,14 @@ priv fn Printer.push_layers(mut p: Printer, o: Options, tile: [u8], layers: [mvt
             p.text.push_str(", \"version\": ${layer.version}, \"extent\": ${layer.extent} }, \"features\": [\n")
         }
         first = false
+        for i in 0..layer.keys.len() {
+            if i == p.quoted_keys.len() { p.quoted_keys.push(std.bytes.Bytes.new()) }
+            p.quoted_keys[i].clear()
+            let key: mvt.Span = layer.keys[i]
+            mvt.push_quoted(mut p.quoted_keys[i], tile[key.from..key.to])
+        }
+        p.quoted_keys.truncate(layer.keys.len())
+        for slot in mut p.value_cache { slot.index = NO_QUOTE }
         p.grid.move_to(at, layer.extent)
         for i in 0..layer.features.len() {
             if nested && i > 0 { p.text.push_str(",\n") }
@@ -77,6 +92,18 @@ priv fn Printer.push_layers(mut p: Printer, o: Options, tile: [u8], layers: [mvt
         if nested { p.text.push_str("] }\n") }
     }
     if nested { p.text.push_str("] }\n") }
+}
+
+/// Marks a value that has no quoted text remembered.
+const NO_QUOTE: u32 = 0xffffffff
+
+/// How many text values each printer remembers for quotes.
+const VALUE_SLOTS: u64 = 64
+
+/// One remembered quoted text value.
+struct QuotedValue {
+    index: u32,
+    quoted: std.bytes.Bytes,
 }
 
 /// Whether `name` is one of `names`, or there are none to choose from.

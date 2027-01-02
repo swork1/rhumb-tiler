@@ -28,6 +28,7 @@ pub struct Field {
 }
 
 /// Reads the field at `at` and moves `at` past it. The message ends at `end`.
+@inline
 pub fn read_field(tile: [u8], mut at: u64, end: u64) -> Field fails { Damaged } {
     let key: u64 = checked_varint(tile, mut at, end)?
     let content: Content = match key & 7 {
@@ -55,6 +56,7 @@ pub fn checked_varint(tile: [u8], mut at: u64, end: u64) -> u64 fails { Damaged 
     long_varint(tile, mut at, end)?
 }
 
+@inline
 priv fn long_varint(tile: [u8], mut at: u64, end: u64) -> u64 fails { Damaged } {
     let value: u64 = 0
     let shift: u64 = 0
@@ -86,6 +88,7 @@ priv fn fixed(tile: [u8], at: Span) -> u64 {
 }
 
 /// The bytes or message in a field.
+@inline
 pub fn Field.span(f: Field) -> Span fails { Damaged } {
     match f.content {
         .Bytes(at) => at,
@@ -94,6 +97,7 @@ pub fn Field.span(f: Field) -> Span fails { Damaged } {
 }
 
 /// The whole number in a field.
+@inline
 pub fn Field.whole(f: Field) -> u64 fails { Damaged } {
     match f.content {
         .Number(n) => n,

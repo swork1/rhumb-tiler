@@ -31,7 +31,6 @@ pub struct StoredFeature {
     /// Pairs of places in the layer's `keys` and `values`.
     pub tags: Vec<u32>,
     pub steps: Vec<Step>,
-    commands: Vec<u32>,
 }
 
 /// One step in drawing a feature, in tile units.
@@ -129,7 +128,7 @@ priv fn signed(n: u64) -> i64 {
 }
 
 pub fn StoredFeature.new() -> StoredFeature {
-    StoredFeature { id: .None, kind: 0, tags: [], steps: [], commands: [] }
+    StoredFeature { id: .None, kind: 0, tags: [], steps: [] }
 }
 
 /// Reads the feature at `message`, which comes from the `features` of a layer in the same tile.
@@ -137,7 +136,7 @@ pub fn StoredFeature.read(mut f: StoredFeature, tile: [u8], message: Span) fails
     f.id = .None
     f.kind = 0
     f.tags.clear()
-    f.commands.clear()
+    let geometry = Span { from: 0, to: 0 }
     let at: u64 = message.from
     while at < message.to {
         let field: Field = read_field(tile, mut at, message.to)?
@@ -145,11 +144,11 @@ pub fn StoredFeature.read(mut f: StoredFeature, tile: [u8], message: Span) fails
             1 => f.id = .Some(field.whole()?),
             2 => read_numbers(tile, field.span()?, mut f.tags)?,
             3 => f.kind = field.whole()?,
-            4 => read_numbers(tile, field.span()?, mut f.commands)?,
+            4 => geometry = field.span()?,
             _ => {}
         }
     }
-    f.follow()?
+    f.follow(tile, geometry)?
 }
 
 priv fn read_numbers(tile: [u8], list: Span, mut out: Vec<u32>) fails { Damaged } {
@@ -159,32 +158,55 @@ priv fn read_numbers(tile: [u8], list: Span, mut out: Vec<u32>) fails { Damaged 
 
 /// Turns the drawing commands into steps. A command that breaks off ends the feature there. Closing has
 /// no place, and only polygons can close.
-priv fn StoredFeature.follow(mut f: StoredFeature) fails { Damaged } {
+priv fn StoredFeature.follow(mut f: StoredFeature, tile: [u8], geometry: Span) fails { Damaged } {
     f.steps.clear()
     let x: i64 = 0
     let y: i64 = 0
-    let at: u64 = 0
-    while at < f.commands.len() {
-        let command: u64 = f.commands[at].to_u64()
+    let at: u64 = geometry.from
+    let end: u64 = geometry.to
+    // One decoded number waiting to be the next command or the next delta.
+    let waiting: bool = false
+    let next: u64 = 0
+    while waiting || at < end {
+        let command: u64 = if waiting {
+            waiting = false
+            next
+        } else {
+            read_command(tile, mut at, end)?
+        }
         let action: Action = match command & 7 {
             1 => .Move,
             2 => .Line,
             7 => .Close,
             _ => fail Damaged {},
         }
-        at += 1
         if action == .Close {
             if f.kind == 1 || f.kind == 2 { fail Damaged {} }
             f.steps.push(Step { action, x: 0, y: 0 })
             continue
         }
         let left: u64 = command >> 3
-        while left > 0 && at + 1 < f.commands.len() {
-            x += unzigzag(f.commands[at].to_u64())
-            y += unzigzag(f.commands[at + 1].to_u64())
+        while left > 0 {
+            if !waiting {
+                if at >= end { break }
+                next = read_command(tile, mut at, end)?
+                waiting = true
+            }
+            // A lone number is read as the next command instead.
+            if at >= end { break }
+            let dx: u64 = next
+            waiting = false
+            let dy: u64 = read_command(tile, mut at, end)?
+            x += unzigzag(dx)
+            y += unzigzag(dy)
             f.steps.push(Step { action, x, y })
-            at += 2
             left -= 1
         }
     }
+}
+
+/// One drawing command or delta, cut to the low 32 bits as the packed lists did.
+@inline
+priv fn read_command(tile: [u8], mut at: u64, end: u64) -> u64 fails { Damaged } {
+    low_bits(checked_varint(tile, mut at, end)?).to_u64()
 }

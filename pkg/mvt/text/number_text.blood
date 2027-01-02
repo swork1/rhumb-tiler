@@ -74,40 +74,76 @@ pub fn json_float_text(x: f64) -> str {
     float_text(x)
 }
 
+/// Appends a double for JSON, writing non-finite values as `null`.
+pub fn push_json_float_text(mut out: std.bytes.Bytes, x: f64) {
+    if x.is_finite() { push_number(mut out, x) } else { out.push_str("null") }
+}
+
 pub fn float_text(x: f64) -> str {
     if x == 0.0 { return "0" }
     if x != x { return "nan" }
     if x == std.f64.INFINITY { return "inf" }
     if x == -std.f64.INFINITY { return "-inf" }
     let out = std.bytes.Bytes.new()
+    push_number(mut out, x)
+    out.into_str() ?? "0"
+}
+
+/// Largest whole number that every double at or below it holds exactly.
+const EXACT_LIMIT: f64 = 9_007_199_254_740_992.0
+
+/// Appends a finite double in the same layout as `float_text` without making a string.
+pub fn push_number(mut out: std.bytes.Bytes, x: f64) {
+    if x == 0.0 {
+        out.push_byte('0')
+        return
+    }
     let v: f64 = x
     if x < 0.0 {
         out.push_byte('-')
         v = -x
     }
+    // Whole numbers in this range have the same decimal text without grisu2.
+    if v <= EXACT_LIMIT {
+        let whole: u64 = v.to_u64()
+        if whole.to_f64() == v {
+            out.push_u64(whole)
+            return
+        }
+    }
     let g: Generated = grisu2(v)
-    let text = std.bytes.Bytes.new()
-    text.push_u64(g.digits)
-    let digits: str = text.into_str() ?? "0"
-    let length: i32 = g.length.to_i32()
-    let kk: i32 = length + g.k
-    if length <= kk && kk <= 21 {
-        out.push_str(digits)
-        for _ in 0..(kk - length) { out.push_byte('0') }
-    } else if 0 < kk && kk <= 21 {
-        let cut: u64 = kk.to_u64()
-        out.push_str(digits[0..cut])
-        out.push_byte('.')
-        out.push_str(digits[cut..digits.len()])
-    } else if -6 < kk && kk <= 0 {
+    let length: u64 = g.length.to_u64()
+    let kk: i32 = length.to_i32() + g.k
+    if length.to_i32() <= kk && kk <= 21 {
+        out.push_u64(g.digits)
+        for _ in 0..(kk - length.to_i32()) { out.push_byte('0') }
+        return
+    }
+    if -6 < kk && kk <= 0 {
         out.push_str("0.")
         for _ in 0..(-kk) { out.push_byte('0') }
-        out.push_str(digits)
+        out.push_u64(g.digits)
+        return
+    }
+    // At most 17 significant digits fit in a double's shortest form.
+    let digits: [u8; 20] = [0; 20]
+    let left: u64 = g.digits
+    let at: u64 = length
+    while at > 0 {
+        at -= 1
+        digits[at] = '0' + (left % 10).to_u8()
+        left = left / 10
+    }
+    if 0 < kk && kk <= 21 {
+        let cut: u64 = kk.to_u64()
+        out.push_bytes(digits[0..cut])
+        out.push_byte('.')
+        out.push_bytes(digits[cut..length])
     } else {
-        out.push_byte(digits.byte(0))
-        if digits.len() > 1 {
+        out.push_byte(digits[0])
+        if length > 1 {
             out.push_byte('.')
-            out.push_str(digits[1..digits.len()])
+            out.push_bytes(digits[1..length])
         }
         out.push_byte('e')
         let e: i32 = kk - 1
@@ -119,7 +155,6 @@ pub fn float_text(x: f64) -> str {
             out.push_u64((0 - e).to_u64())
         }
     }
-    out.into_str() ?? "0"
 }
 
 fn grisu2(v: f64) -> Generated {

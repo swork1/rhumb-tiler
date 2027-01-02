@@ -12,6 +12,13 @@ pub struct Crew {
     max_bytes: u64,
     /// Whether any text was handed over, so that what comes next has to be kept apart from it.
     started: bool = false,
+    /// Which worker writes each chunk, in the order of the chunks.
+    order: Vec<u64> = [],
+    /// Stored bytes in each chunk of a batch.
+    chunk_bytes: Vec<u64> = [],
+    /// Chunks and workers, sorted by size and by the text their buffer has held.
+    rank_chunks: Vec<(u64, u64)> = [],
+    rank_workers: Vec<(u64, u64)> = [],
 }
 
 /// Writes tiles that follow each other.
@@ -20,6 +27,8 @@ struct Worker {
     todo: Vec<(geo.TileId, Vec<u8>)> = [],
     /// The first tile that has something wrong with it. Those before it are in the text.
     stopped: Option<command.Stop> = .None,
+    /// Most text bytes this worker's buffer has written, which are its resident pages.
+    high: u64 = 0,
 }
 
 const TILES_FOR_EACH: u64 = 32
@@ -38,11 +47,23 @@ pub fn Crew.new(o: Options) -> Crew needs { std.tasks.Tasks } {
     let cores: u64 = std.tasks.Tasks.width()
     let count: u64 = if cores <= 1 { 1 } else { cores }
     let workers: Vec<Worker> = [Worker { printer: Printer.new(o) } for _ in 0..count]
+    for w in mut workers {
+        w.printer.text = std.bytes.Bytes.with_capacity(MAX_WORKER_TEXT)
+        w.printer.reserve_unpacked(UNPACKED_FOR_WORKER)
+    }
     let scaled: u64 = count * BYTES_FOR_EACH
     let most_bytes: u64 = if scaled > LEAST_BYTES { scaled } else { LEAST_BYTES }
     let hard: u64 = count * MAX_BYTES_FOR_EACH
     let max_bytes: u64 = if hard > most_bytes { hard } else { most_bytes }
-    Crew { workers, most: if cores <= 1 { 1 } else { cores * TILES_FOR_EACH }, most_bytes, max_bytes }
+    let order: Vec<u64> = [i for i in 0..count]
+    Crew {
+        workers,
+        most: if cores <= 1 { 1 } else { cores * TILES_FOR_EACH },
+        most_bytes,
+        max_bytes,
+        order,
+        chunk_bytes: Vec.filled(count, 0),
+    }
 }
 
 /// Whether to start on `tiles` before there are more.
@@ -98,8 +119,10 @@ pub fn Crew.work(mut c: Crew, o: Options, move tiles: Vec<(geo.TileId, Vec<u8>)>
     for w in mut c.workers { w.todo.clear() }
 }
 
-/// Gives each worker about as many bytes, in order.
+/// Gives each chunk of the batch about as many bytes, in order, and gives the largest chunk
+/// to the worker whose buffer already has the most resident pages.
 fn Crew.share_out(mut c: Crew, move tiles: Vec<(geo.TileId, Vec<u8>)>) {
+    let n: u64 = c.workers.len()
     let bytes: u64 = 0
     // One more for each, so that empty ones count too.
     for (_, data) in tiles { bytes += data.len() + 1 }
@@ -108,10 +131,28 @@ fn Crew.share_out(mut c: Crew, move tiles: Vec<(geo.TileId, Vec<u8>)>) {
         w.printer.text.clear()
         w.printer.on_line = false
     }
+    for k in 0..n { c.chunk_bytes[k] = 0 }
+    let before: u64 = 0
+    for (_, data) in tiles {
+        let size: u64 = data.len() + 1
+        let k: u64 = (before + size / 2) * n / bytes
+        c.chunk_bytes[k] += size
+        before += size
+    }
+    c.rank_chunks.clear()
+    c.rank_workers.clear()
+    for i in 0..n {
+        c.rank_chunks.push((c.chunk_bytes[i], i))
+        c.rank_workers.push((c.workers[i].high, i))
+    }
+    c.rank_chunks.sort_by_key(|p: (u64, u64)| (std.u64.MAX - p.0, p.1))
+    c.rank_workers.sort_by_key(|p: (u64, u64)| (std.u64.MAX - p.0, p.1))
+    for r in 0..n { c.order[c.rank_chunks[r].1] = c.rank_workers[r].1 }
     let before: u64 = 0
     for tile in move tiles {
         let size: u64 = tile.1.len() + 1
-        c.workers[(before + size / 2) * c.workers.len() / bytes].todo.push(move tile)
+        let k: u64 = (before + size / 2) * n / bytes
+        c.workers[c.order[k]].todo.push(move tile)
         before += size
     }
 }
@@ -137,11 +178,14 @@ fn Worker.work(mut w: Worker, o: Options) {
 /// Hands over the text in order, and what `--force` let through. If a tile has something wrong with it, the text of
 /// those before it still comes.
 pub fn Crew.take(mut c: Crew, o: Options, mut p: Printer) needs { std.sys.Stdio } fails { command.Stop } {
-    for i in 0..c.workers.len() {
-        if c.workers[i].printer.text.len() > 0 {
+    for k in 0..c.workers.len() {
+        let i: u64 = c.order[k]
+        let size: u64 = c.workers[i].printer.text.len()
+        if size > c.workers[i].high { c.workers[i].high = size }
+        if size > 0 {
             if c.started { p.text.push_str(if o.shape == .Lines { "\n" } else { ",\n" }) }
             c.started = true
-            if c.workers[i].printer.text.len() < BATCH {
+            if size < BATCH {
                 p.text.push_bytes(c.workers[i].printer.text.view_of())
                 c.workers[i].printer.text.clear()
                 if p.text.len() >= BATCH { write_out(mut p)? }

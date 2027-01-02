@@ -43,7 +43,18 @@ priv fn Printer.push_attributes(mut p: Printer, o: Options, tile: [u8], layer: m
             fail command.Stop { status: command.IMPOSSIBLE, message: "Error: an attribute that is not in the layer's list" }
         }
         let name: [u8] = tile[layer.keys[key].from..layer.keys[key].to]
-        if wanted(o.attributes, name) { geojson.push_attribute(mut p.text, name, layer.values[value], tile, mut first) }
+        if !wanted(o.attributes, name) { continue }
+        if layer.values[value] is .Text(at) {
+            let slot: u64 = value & (VALUE_SLOTS - 1)
+            if p.value_cache[slot].index != value.to_u32() {
+                p.value_cache[slot].index = value.to_u32()
+                p.value_cache[slot].quoted.clear()
+                mvt.push_quoted(mut p.value_cache[slot].quoted, tile[at.from..at.to])
+            }
+            geojson.push_quoted_attribute(mut p.text, p.quoted_keys[key].view_of(), p.value_cache[slot].quoted.view_of(), mut first)
+            continue
+        }
+        geojson.push_attribute_quoted(mut p.text, p.quoted_keys[key].view_of(), layer.values[value], tile, mut first)
     }
     if first { p.text.push_byte(' ') }
 }
@@ -70,8 +81,8 @@ impl geojson.Places for Grid {
             return
         }
         let unit: f64 = if g.coordinates == .Fraction { g.extent } else { 1.0 }
-        out.push_str(mvt.json_float_text(s.x.to_f64() / unit))
+        mvt.push_json_float_text(mut out, s.x.to_f64() / unit)
         out.push_str(", ")
-        out.push_str(mvt.json_float_text(s.y.to_f64() / unit))
+        mvt.push_json_float_text(mut out, s.y.to_f64() / unit)
     }
 }
