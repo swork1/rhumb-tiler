@@ -4,8 +4,8 @@
 /// single-tile lines. Coordinates are delta- and zigzag-varint-encoded in grid units.
 namespace build
 
-/// Maximum memory budget for cached parent-zoom line cuts (24 MiB).
-const PARENT_CUTS_LIMIT: u64 = 24 * 1024 * 1024
+/// Maximum memory budget for cached parent-zoom line cuts (2 MiB).
+const PARENT_CUTS_LIMIT: u64 = 2 * 1024 * 1024
 
 /// Index entry locating one cached feature's packed `clip.Pieces` by geographic rank.
 @derive(Copy)
@@ -58,10 +58,15 @@ fn ParentCuts.bytes(c: ParentCuts) -> u64 { c.packed.len() + c.entries.len() * 1
 /// Number of cached multi-tile line features.
 fn ParentCuts.len(c: ParentCuts) -> u64 { c.entries.len() }
 
-/// Clears cached entries while retaining buffer capacities for worker reuse.
-fn ParentCuts.clear(mut c: ParentCuts) {
-    c.entries.clear()
-    c.packed.clear()
+/// Frees cached entries and bytes so an idle worker holds no buffer capacity.
+fn ParentCuts.release(mut c: ParentCuts) {
+    c.entries = []
+    c.packed = std.bytes.Bytes.new()
+}
+
+/// Reserves the byte budget up front so growth never keeps an old and new buffer at the same time.
+fn ParentCuts.presize(mut c: ParentCuts, bytes: u64) {
+    c.packed = std.bytes.Bytes.with_capacity(bytes)
 }
 
 /// Reconfigures a reusable cache buffer for zoom `z` while retaining buffer capacities.

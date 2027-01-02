@@ -45,7 +45,7 @@ priv fn SomeLines.reset(mut s: SomeLines) {
     s.seen.seen.clear()
     s.placements.clear()
     s.looks.clear()
-    s.next_cuts.clear()
+    s.next_cuts.release()
     s.goes_on = false
 }
 
@@ -65,6 +65,7 @@ fn LinesAhead.new(mut features: Features, lines: Lines, seen: Looks, z: u8, maxz
     let batch: u64 = if cores == 1 { group } else { std.num.min(max_batch, std.num.max(cores * 4, INITIAL_LINE_BATCH)) }
     let builds_next: bool = z < maxzoom && features.line_points > 0 && features.parent_cuts_limit > 0 && features.grid.only is .None && features.grid.share != .Once && features.commands.before is .None
     let next_cuts: ParentCuts = if builds_next { ParentCuts.for_zoom(z, features) } else { ParentCuts.empty() }
+    if builds_next { next_cuts.presize(features.parent_cuts_limit) }
     let workers: Vec<SomeLines> = []
     std.mem.swap(mut workers, mut features.line_workers)
     for w in mut workers {
@@ -75,7 +76,7 @@ fn LinesAhead.new(mut features: Features, lines: Lines, seen: Looks, z: u8, maxz
         w.placements.clear()
         w.looks.clear()
         w.goes_on = false
-        if builds_next { w.next_cuts.reconfigure(z, features) } else { w.next_cuts.clear() }
+        if builds_next { w.next_cuts.reconfigure(z, features) } else { w.next_cuts.release() }
     }
     LinesAhead { thins, saves: features.shrink_at(z).merges(), batch, max_batch, cores, workers, builds_next, cuts_limit: features.parent_cuts_limit, next_cuts }
 }
@@ -136,6 +137,7 @@ priv fn LinesAhead.fill(mut a: LinesAhead, mut lines: Lines, mut seen: Looks, fe
         return
     }
     let slots: u64 = std.num.min(batch.len(), a.cores * 2)
+    let worker_limit: u64 = if a.builds_next { budget / slots } else { 0 }
     while a.workers.len() < slots {
         let next_cuts: ParentCuts = if a.builds_next { ParentCuts.for_zoom(lines.z, features) } else { ParentCuts.empty() }
         a.workers.push(SomeLines { lines: lines.another(features.grid.share), seen: Looks { wanted: seen.wanted, strays: seen.strays, seen: [] }, next_cuts })
@@ -147,7 +149,7 @@ priv fn LinesAhead.fill(mut a: LinesAhead, mut lines: Lines, mut seen: Looks, fe
     let builds_next: bool = a.builds_next
     std.tasks.par_for_chunks_mut(mut a.workers[..slots], 1, { (_: u64, mut some: [SomeLines]) -> () =>
         for w in mut some {
-            w.place_chunk(batch.view_of()[w.part.from..w.part.to], saves, thins, features, edges, prev_cuts, builds_next, budget)
+            w.place_chunk(batch.view_of()[w.part.from..w.part.to], saves, thins, features, edges, prev_cuts, builds_next, worker_limit)
         }
     })
     let total_placements: u64 = 0
