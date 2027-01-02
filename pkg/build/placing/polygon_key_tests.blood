@@ -96,3 +96,41 @@ test "a middle outside of the box keeps the same key as on main" {
     assert !geo.Box.around(ring.points.view_of()).reaches(mid)
     assert polygon_key([ring], grid, true) == 4800924064195543040
 }
+
+test "polygon_key without middle returns 0 for empty rings" {
+    let grid = geo.Grid.standard(0)
+    assert polygon_key([], grid, false) == 0
+    assert polygon_key([ring_of([], true)], grid, false) == 0
+    assert polygon_key([ring_of([], true), ring_of([], false)], grid, false) == 0
+}
+
+test "polygon_key without middle handles negative coordinates with wrapping sum" {
+    let grid = geo.Grid.standard(0)
+    // Coordinate sums: (-10 + -5) = -15, (2 + 3) = 5, (-1 + 0) = -1 -> total = -11 (mod 2^64) = 18446744073709551605
+    // 18446744073709551605 % 3 == 2 -> picks point index 2: (-1, 0)
+    let ring = ring_of([(-10, -5), (2, 3), (-1, 0)], true)
+    let expected: u64 = grid.curve.key(grid.from_units(geo.WorldPoint { x: -1, y: 0 }))
+    assert polygon_key([ring], grid, false) == expected
+}
+
+test "polygon_key without middle scans across multiple and empty rings" {
+    let grid = geo.Grid.standard(0)
+    let empty = ring_of([], true)
+    let r1 = ring_of([(10, 0), (20, 0)], true)
+    let r2 = ring_of([(30, 0), (40, 1), (50, 0)], false)
+    // Total points = 5, sum = 10 + 20 + 30 + 41 + 50 = 151, 151 % 5 = 1 -> r1[1] = (20, 0)
+    let want_r1: u64 = grid.curve.key(grid.from_units(geo.WorldPoint { x: 20, y: 0 }))
+    assert polygon_key([empty.clone(), r1.clone(), empty.clone(), r2.clone()], grid, false) == want_r1
+
+    // Add a third ring so target lands in r2:
+    // r3 = [(1, 0)], total = 6, sum = 152, 152 % 6 = 2 -> r2[0] = (30, 0)
+    let r3 = ring_of([(1, 0)], false)
+    let want_r2: u64 = grid.curve.key(grid.from_units(geo.WorldPoint { x: 30, y: 0 }))
+    assert polygon_key([empty.clone(), r1.clone(), empty.clone(), r2.clone(), r3.clone()], grid, false) == want_r2
+
+    // Shift sum by +3 so target lands in r3 (index 5):
+    // r3b = [(4, 0)], total = 6, sum = 155, 155 % 6 = 5 -> r3b[0] = (4, 0)
+    let r3b = ring_of([(4, 0)], false)
+    let want_r3: u64 = grid.curve.key(grid.from_units(geo.WorldPoint { x: 4, y: 0 }))
+    assert polygon_key([empty, r1, r2, r3b], grid, false) == want_r3
+}
