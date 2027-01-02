@@ -250,3 +250,35 @@ test "tile_batch reports the first rhumb_tile.Bad error deterministically and de
         assert trunc_err == "file ends early"
     }
 }
+
+test "tile_batch resets every worker map before returning and matches Reader.tile" {
+    provide { std.sys.MemFs } {
+        let raw_bytes: u64 = provide { std.tasks.Tasks.Deterministic } { make_large_map()? }
+        assert raw_bytes > KEPT
+
+        let places: Vec<geo.TileId> = []
+        let single_results: Vec<Option<Vec<u8>>> = []
+        {
+            let r = Reader.open("/large.rhumb")?
+            defer Reader.close(move r)
+            places = r.tiles()?
+            for at in places { single_results.push(r.tile(at)?) }
+        }
+
+        provide { std.tasks.PoolTasks } {
+            let r = Reader.open("/large.rhumb")?
+            defer Reader.close(move r)
+
+            let full: Vec<Option<Vec<u8>>> = r.tile_batch(places.view_of())?
+            assert full == single_results
+            assert r.workers.len() > 0
+            for w in r.workers { assert w.kept == 0 }
+
+            // Follow-up smaller batch so any idle workers also remain reset.
+            let small_places: [geo.TileId] = places[0..2]
+            let small: Vec<Option<Vec<u8>>> = r.tile_batch(small_places)?
+            assert small == single_results[0..2].to_vec()
+            for w in r.workers { assert w.kept == 0 }
+        }
+    }
+}
