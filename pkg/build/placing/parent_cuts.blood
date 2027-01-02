@@ -1,16 +1,20 @@
 /// Compact, byte-bounded cache of snapped zoom `z - 1` line cuts carried forward to zoom `z`.
 ///
 /// Only multi-tile lines are stored, because `clip.Pieces.enter` already jumps directly to `z` for
-/// single-tile lines. Coordinates are delta- and zigzag-varint-encoded in grid units.
+/// single-tile lines. Coordinates are delta- and zigzag-varint-encoded in grid units, in segments
+/// that can be freed once their features have been placed.
 namespace build
 
-/// Maximum memory budget for cached parent-zoom line cuts (24 MiB).
-const PARENT_CUTS_LIMIT: u64 = 24 * 1024 * 1024
+/// Maximum memory budget for cached parent-zoom line cuts (16 MiB).
+const PARENT_CUTS_LIMIT: u64 = 16 * 1024 * 1024
+/// Nominal size of one packed cache segment (64 KiB).
+const PARENT_CUTS_SEGMENT: u64 = 65_536
 
 /// Index entry locating one cached feature's packed `clip.Pieces` by geographic rank.
 @derive(Copy)
 struct CutEntry {
     rank: u32,
+    segment: u32,
     at: u64,
 }
 
@@ -23,7 +27,13 @@ struct ParentCuts {
     has_passed: bool,
     has_kept: bool,
     entries: Vec<CutEntry>,
-    packed: std.bytes.Bytes,
+    /// First entry that has not been dropped.
+    entry_start: u64,
+    segments: Vec<std.bytes.Bytes>,
+    /// Segments before this one have been freed already.
+    freed_segments: u64,
+    /// Sum of the lengths of the live segments.
+    data_bytes: u64,
 }
 
 fn ParentCuts.empty() -> ParentCuts {
@@ -35,7 +45,10 @@ fn ParentCuts.empty() -> ParentCuts {
         has_passed: false,
         has_kept: false,
         entries: [],
-        packed: std.bytes.Bytes.new(),
+        entry_start: 0,
+        segments: [],
+        freed_segments: 0,
+        data_bytes: 0,
     }
 }
 
@@ -48,23 +61,39 @@ fn ParentCuts.for_zoom(z: u8, features: Features) -> ParentCuts {
         has_passed: features.gaps.wanted,
         has_kept: features.nodes is .Some(_),
         entries: [],
-        packed: std.bytes.Bytes.new(),
+        entry_start: 0,
+        segments: [],
+        freed_segments: 0,
+        data_bytes: 0,
     }
 }
 
 /// Approximate memory held by this cache in bytes.
-fn ParentCuts.bytes(c: ParentCuts) -> u64 { c.packed.len() + c.entries.len() * 16 }
+fn ParentCuts.bytes(c: ParentCuts) -> u64 { c.data_bytes + (c.entries.len() - c.entry_start) * 16 }
 
 /// Number of cached multi-tile line features.
-fn ParentCuts.len(c: ParentCuts) -> u64 { c.entries.len() }
+fn ParentCuts.len(c: ParentCuts) -> u64 { c.entries.len() - c.entry_start }
 
-/// Clears cached entries while retaining buffer capacities for worker reuse.
+/// Clears cached entries and releases segment buffers.
 fn ParentCuts.clear(mut c: ParentCuts) {
     c.entries.clear()
-    c.packed.clear()
+    c.entry_start = 0
+    c.segments.clear()
+    c.freed_segments = 0
+    c.data_bytes = 0
 }
 
-/// Reconfigures a reusable cache buffer for zoom `z` while retaining buffer capacities.
+/// Clears cached entries while retaining worker buffer capacities for reuse.
+fn ParentCuts.reset_reuse(mut c: ParentCuts) {
+    c.entries.clear()
+    c.entry_start = 0
+    c.freed_segments = 0
+    c.data_bytes = 0
+    if c.segments.len() > 1 { c.segments.truncate(1) }
+    if c.segments.len() == 1 { c.segments[0].clear() }
+}
+
+/// Reconfigures a reusable cache buffer for zoom `z` while retaining worker buffer capacities.
 fn ParentCuts.reconfigure(mut c: ParentCuts, z: u8, features: Features) {
     c.zoom = .Some(z)
     c.shift = features.grid.shift
@@ -72,23 +101,42 @@ fn ParentCuts.reconfigure(mut c: ParentCuts, z: u8, features: Features) {
     c.share = features.grid.share
     c.has_passed = features.gaps.wanted
     c.has_kept = features.nodes is .Some(_)
-    c.entries.clear()
-    c.packed.clear()
+    c.reset_reuse()
 }
 
-/// Reserves capacity for additional entries and packed bytes.
-fn ParentCuts.reserve(mut c: ParentCuts, more_entries: u64, more_bytes: u64) {
+/// Reserves capacity for additional entries.
+fn ParentCuts.reserve(mut c: ParentCuts, more_entries: u64) {
     c.entries.reserve(more_entries)
-    c.packed.reserve(more_bytes)
 }
 
 /// Whether this cache holds valid zoom `z - 1` cuts for `grid` and `wants_strays`.
 fn ParentCuts.usable_for(c: ParentCuts, z: u8, grid: geo.Grid, wants_strays: bool) -> bool {
     let .Some(cached) = c.zoom else { return false }
-    if z == 0 || cached + 1 != z || c.entries.len() == 0 { return false }
+    if z == 0 || cached + 1 != z || c.len() == 0 { return false }
     if grid.only is .Some(_) || grid.share == .Once { return false }
     if c.shift != grid.shift || c.buffer != grid.buffer || c.share != grid.share { return false }
     !wants_strays || c.has_passed
+}
+
+/// Starts a new segment if the last one is full, returning its index.
+fn ParentCuts.open_segment(mut c: ParentCuts) -> u64 {
+    if c.segments.len() == 0 || c.segments[c.segments.len() - 1].len() >= PARENT_CUTS_SEGMENT {
+        c.segments.push(std.bytes.Bytes.with_capacity(PARENT_CUTS_SEGMENT))
+    }
+    c.segments.len() - 1
+}
+
+/// Appends a whole encoded feature to a segment, returning where it starts.
+fn ParentCuts.append_block(mut c: ParentCuts, block: [u8]) -> (u32, u64) {
+    let last: u64 = c.segments.len()
+    if last == 0 || (c.segments[last - 1].len() > 0 && c.segments[last - 1].len() + block.len() > PARENT_CUTS_SEGMENT) {
+        c.segments.push(std.bytes.Bytes.with_capacity(std.num.max(PARENT_CUTS_SEGMENT, block.len())))
+    }
+    let index: u64 = c.segments.len() - 1
+    let at: u64 = c.segments[index].len()
+    c.segments[index].push_bytes(block)
+    c.data_bytes += block.len()
+    (index.to_u32(), at)
 }
 
 /// Snaps and packs `pieces` for `rank` in grid units if it fits within `limit` bytes.
@@ -102,47 +150,77 @@ fn ParentCuts.pack(mut c: ParentCuts, rank: u32, pieces: clip.Pieces, grid: geo.
     }
     if non_empty == 0 { return }
     let before_entries: u64 = c.entries.len()
-    let at: u64 = c.packed.len()
-    c.entries.push(CutEntry { rank, at })
+    let segment: u64 = c.open_segment()
+    let at: u64 = c.segments[segment].len()
+    c.entries.push(CutEntry { rank, segment: segment.to_u32(), at })
     let shift: i64 = grid.shift.to_i64()
-    mvt.push_varint(mut c.packed, non_empty)
+    mvt.push_varint(mut c.segments[segment], non_empty)
     let last: geo.WorldPoint = ORIGIN
     for i in 0..pieces.tile_count() {
         let (from, to) = pieces.lines_in(i)
         if from == to { continue }
         let (x, y) = pieces.tile_at(i)
-        mvt.push_varint(mut c.packed, x.to_u64())
-        mvt.push_varint(mut c.packed, y.to_u64())
+        mvt.push_varint(mut c.segments[segment], x.to_u64())
+        mvt.push_varint(mut c.segments[segment], y.to_u64())
         if c.has_passed {
             let passed: geo.Box = pieces.passed_at(i)
             let p_last: geo.WorldPoint = ORIGIN
-            push_position(mut c.packed, geo.WorldPoint { x: passed.min.x >> shift, y: passed.min.y >> shift }, mut p_last)
-            push_position(mut c.packed, geo.WorldPoint { x: passed.max.x >> shift, y: passed.max.y >> shift }, mut p_last)
+            push_position(mut c.segments[segment], geo.WorldPoint { x: passed.min.x >> shift, y: passed.min.y >> shift }, mut p_last)
+            push_position(mut c.segments[segment], geo.WorldPoint { x: passed.max.x >> shift, y: passed.max.y >> shift }, mut p_last)
         }
-        mvt.push_varint(mut c.packed, to - from)
+        mvt.push_varint(mut c.segments[segment], to - from)
         for l in from..to {
             let pts: [geo.WorldPoint] = pieces.points_of(l)
-            mvt.push_varint(mut c.packed, pts.len())
-            if c.has_kept { pack_kept(mut c.packed, pieces.kept_of(l)) }
+            mvt.push_varint(mut c.segments[segment], pts.len())
+            if c.has_kept { pack_kept(mut c.segments[segment], pieces.kept_of(l)) }
             for pt in pts {
-                push_position(mut c.packed, grid.to_units(pt), mut last)
+                push_position(mut c.segments[segment], grid.to_units(pt), mut last)
             }
         }
     }
+    let added: u64 = c.segments[segment].len() - at
+    c.data_bytes += added
     if c.bytes() > limit {
-        c.packed.truncate(at)
+        c.segments[segment].truncate(at)
+        c.data_bytes -= added
         c.entries.truncate(before_entries)
+        if c.segments[segment].len() == 0 && segment + 1 == c.segments.len() && segment > 0 {
+            c.segments.truncate(segment)
+        }
     }
+}
+
+/// Drops cached entries for ranks before `rank`, freeing whole consumed segments.
+fn ParentCuts.drop_before(mut c: ParentCuts, rank: u32) {
+    let active: [CutEntry] = c.entries.view_of()[c.entry_start..c.entries.len()]
+    let count: u64 = active.partition_point(|e: CutEntry| -> bool { e.rank < rank })
+    if count == 0 { return }
+    if count >= active.len() {
+        c.clear()
+        return
+    }
+    let first_entry: u64 = c.entry_start + count
+    let first_segment: u64 = c.entries[first_entry].segment.to_u64()
+    if first_segment > c.freed_segments {
+        for i in c.freed_segments..first_segment {
+            c.data_bytes -= c.segments[i].len()
+            c.segments[i] = std.bytes.Bytes.new()
+        }
+        c.freed_segments = first_segment
+    }
+    c.entry_start = first_entry
 }
 
 /// Unpacks cached zoom `z - 1` `Pieces` for `rank` into `out`. Returns false on a cache miss.
 fn ParentCuts.unpack(c: ParentCuts, rank: u32, grid: geo.Grid, mut out: clip.Pieces) -> bool {
-    if c.entries.len() == 0 { return false }
-    let idx: u64 = c.entries.view_of().partition_point(|e: CutEntry| -> bool { e.rank < rank })
-    if idx >= c.entries.len() || c.entries[idx].rank != rank { return false }
+    if c.len() == 0 { return false }
+    let active: [CutEntry] = c.entries.view_of()[c.entry_start..c.entries.len()]
+    let idx: u64 = active.partition_point(|e: CutEntry| -> bool { e.rank < rank })
+    if idx >= active.len() || active[idx].rank != rank { return false }
     out.clear()
-    let packed: [u8] = c.packed.view_of()
-    let next: u64 = c.entries[idx].at
+    let entry: CutEntry = active[idx]
+    let packed: [u8] = c.segments[entry.segment.to_u64()].view_of()
+    let next: u64 = entry.at
     let unit: i64 = grid.unit()
     let tiles: u64 = mvt.read_varint(packed, mut next)
     let last: geo.WorldPoint = ORIGIN
@@ -180,22 +258,16 @@ fn ParentCuts.unpack(c: ParentCuts, rank: u32, grid: geo.Grid, mut out: clip.Pie
 
 /// Appends entries from `more` in rank order without exceeding `limit` bytes.
 fn ParentCuts.append(mut c: ParentCuts, more: ParentCuts, limit: u64) {
-    if more.entries.len() == 0 || c.bytes() >= limit { return }
-    if c.bytes() + more.bytes() <= limit {
-        let before: u64 = c.packed.len()
-        c.packed.push_bytes(more.packed.view_of())
-        c.entries.reserve(more.entries.len())
-        for e in more.entries { c.entries.push(CutEntry { rank: e.rank, at: e.at + before }) }
-        return
-    }
-    let src: [u8] = more.packed.view_of()
-    for i in 0..more.entries.len() {
-        let from: u64 = more.entries[i].at
-        let to: u64 = if i + 1 < more.entries.len() { more.entries[i + 1].at } else { src.len() }
+    if more.len() == 0 || c.bytes() >= limit { return }
+    let source: [CutEntry] = more.entries.view_of()[more.entry_start..more.entries.len()]
+    for i in 0..source.len() {
+        let e: CutEntry = source[i]
+        let seg: [u8] = more.segments[e.segment.to_u64()].view_of()
+        let from: u64 = e.at
+        let to: u64 = if i + 1 < source.len() && source[i + 1].segment == e.segment { source[i + 1].at } else { seg.len() }
         if c.bytes() + (to - from) + 16 > limit { return }
-        let at: u64 = c.packed.len()
-        c.packed.push_bytes(src[from..to])
-        c.entries.push(CutEntry { rank: more.entries[i].rank, at })
+        let (segment, at) = c.append_block(seg[from..to])
+        c.entries.push(CutEntry { rank: e.rank, segment, at })
     }
 }
 

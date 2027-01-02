@@ -166,7 +166,7 @@ fn place_on_with_looks(mut features: Features, range: ZoomRange, z: u8, grids: G
             }
             if head.kind() == .LineString {
                 // Lines are not thinned out here; --drop-lines thins them per tile in ZoomTiles.choose.
-                ahead.take(rank, mut lines, mut p.latest, mut p.thinner, mut looks, features, filtered, polygons.edges, prev_cuts)
+                ahead.take(rank, mut lines, mut p.latest, mut p.thinner, mut looks, features, filtered, polygons.edges, mut prev_cuts)
                 placements.add(p.latest)
                 continue
             }
