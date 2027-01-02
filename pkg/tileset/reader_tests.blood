@@ -99,3 +99,105 @@ test "mbtiles reader returns distinct payloads for duplicate rows at the same co
         assert r.data(1)? == .Some(second)
     }
 }
+
+/// Thirty-two tiles at zoom 4 for batch read tests.
+fn batch_sample_tiles() -> Vec<(geo.TileId, Vec<u8>)> {
+    let tiles: Vec<(geo.TileId, Vec<u8>)> = []
+    for x in 0u32..8 {
+        for y in 0u32..4 {
+            let v: i32 = (x * 13 + y * 29 + 1).to_i32()
+            tiles.push((geo.TileId { z: 4, x, y }, sample_tile(v)))
+        }
+    }
+    tiles
+}
+
+fn read_batch_cases(output: Output, kind: Kind) -> (Vec<Option<Vec<u8>>>, Vec<Option<Vec<u8>>>, Vec<Option<Vec<u8>>>, Vec<Option<Vec<u8>>>) needs { std.tasks.Tasks } fails { command.Stop } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let tiles: Vec<(geo.TileId, Vec<u8>)> = batch_sample_tiles()
+        write_tileset(output, tiles.view_of())?
+        let r = Reader.open(std.path.OsPath.from_str(output.path), kind)?
+        defer Reader.close(move r)
+        let listed: Vec<geo.TileId> = r.tiles(.None)?
+        let all_idx: Vec<u64> = [i for i in 0..listed.len()]
+        let mixed: Vec<u64> = [31, 0, 17, 3, 28, 12, 7, 19, 2, 25]
+        let empty: Vec<Option<Vec<u8>>> = r.data_batch([])?
+        let single: Vec<Option<Vec<u8>>> = r.data_batch([5])?
+        let full: Vec<Option<Vec<u8>>> = r.data_batch(all_idx.view_of())?
+        let subset: Vec<Option<Vec<u8>>> = r.data_batch(mixed.view_of())?
+        (empty, single, full, subset)
+    }
+}
+
+test "folder and pmtiles data_batch match on one core and on all" {
+    let cases: [(Output, Kind)] = [
+        (at("/batch_dir", "folder"), .Folder),
+        (at("/batch.pmtiles", ""), .Pmtiles),
+    ]
+    for (output, kind) in cases {
+        let one = provide { std.tasks.Tasks.Deterministic } { read_batch_cases(output, kind)? }
+        let all = provide { std.tasks.PoolTasks } { read_batch_cases(output, kind)? }
+        assert one.0.len() == 0
+        assert one.1.len() == 1
+        assert one.2.len() == 32
+        assert one.3.len() == 10
+        assert one == all
+    }
+}
+
+fn folder_batch_error() -> (u8, str) needs { std.tasks.Tasks } fails { command.Stop, std.sys.IoError } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let output: Output = at("/err_dir", "folder")
+        let tiles: Vec<(geo.TileId, Vec<u8>)> = batch_sample_tiles()
+        write_tileset(output, tiles.view_of())?
+        let r = Reader.open(std.path.OsPath.from_str(output.path), .Folder)?
+        defer Reader.close(move r)
+        let listed: Vec<geo.TileId> = r.tiles(.None)?
+        std.sys.Fs.remove(folder.path_of(output.path, listed[5]))?
+        std.sys.Fs.remove(folder.path_of(output.path, listed[24]))?
+        let all_idx: Vec<u64> = [i for i in 0..listed.len()]
+        try {
+            let _ = r.data_batch(all_idx.view_of())?
+            (0, "")
+        } catch {
+            stop => (stop.status, stop.message)
+        }
+    }
+}
+
+test "folder data_batch reports the earliest missing tile on one core and on all" {
+    let one: (u8, str) = provide { std.tasks.Tasks.Deterministic } { folder_batch_error()? }
+    let all: (u8, str) = provide { std.tasks.PoolTasks } { folder_batch_error()? }
+    assert one.0 == command.CANNOT_OPEN
+    assert one == all
+}
+
+fn pmtiles_batch_error() -> (u8, str) needs { std.tasks.Tasks } fails { command.Stop, std.sys.IoError } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let output: Output = at("/err.pmtiles", "")
+        let tiles: Vec<(geo.TileId, Vec<u8>)> = batch_sample_tiles()
+        write_tileset(output, tiles.view_of())?
+        // Truncate the tail of tile data while keeping the header and root directory intact.
+        let truncated: Vec<u8> = std.sys.Fs.read(output.path)?
+        truncated.truncate(truncated.len() - 1)
+        std.sys.Fs.write(output.path, truncated)?
+        let r = Reader.open(std.path.OsPath.from_str(output.path), .Pmtiles)?
+        defer Reader.close(move r)
+        let listed: Vec<geo.TileId> = r.tiles(.None)?
+        let all_idx: Vec<u64> = [i for i in 0..listed.len()]
+        try {
+            let _ = r.data_batch(all_idx.view_of())?
+            (0, "")
+        } catch {
+            stop => (stop.status, stop.message)
+        }
+    }
+}
+
+test "pmtiles data_batch reports damaged archive identically on one core and on all" {
+    let one: (u8, str) = provide { std.tasks.Tasks.Deterministic } { pmtiles_batch_error()? }
+    let all: (u8, str) = provide { std.tasks.PoolTasks } { pmtiles_batch_error()? }
+    assert one.0 == command.BAD_DATABASE
+    assert one.1.contains("this PMTiles file is damaged")
+    assert one == all
+}
