@@ -113,6 +113,9 @@ pub fn ZoomFit.add_zoom(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Feat
     if !f.is_spoiled() { return }
     f.others = []
     f.done_before = .None
+    let grids: Grids = tiles.grids
+    tiles = ZoomTiles.empty(f.z, grids)
+    if features.starts.len() > MANY_FEATURES { let _ = std.mem.trim_heap() }
     tiles = place_features(mut features, f.range, f.z)
 }
 
@@ -240,11 +243,14 @@ fn ZoomFit.count(mut f: ZoomFit, tile: Tile, tiles: ZoomTiles, mut features: Fea
 /// Rebuilds `tiles` with `Looks` enabled and computes deferred area measures on first overflow.
 priv fn ZoomFit.enable_looks(mut f: ZoomFit, mut tiles: ZoomTiles, mut features: Features) needs { std.tasks.Tasks } {
     f.ready.clear()
-    features.ensure_measures()
+    let grids: Grids = tiles.grids
     let fullest: Option<geo.TileId> = tiles.fullest
     let most: u64 = tiles.most
     let done: u64 = tiles.done
-    tiles = place_on_with_looks(mut features, f.range, f.z, tiles.grids, RAW_ALONE_LIMIT, true)
+    tiles = ZoomTiles.empty(f.z, grids)
+    if features.starts.len() > MANY_FEATURES { let _ = std.mem.trim_heap() }
+    features.ensure_measures()
+    tiles = place_on_with_looks(mut features, f.range, f.z, grids, RAW_ALONE_LIMIT, true)
     tiles.fullest = fullest
     tiles.most = most
     tiles.done = done

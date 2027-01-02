@@ -28,6 +28,7 @@ pub linear struct Reader {
     // Only one of these has anything in it.
     databases: Vec<mbtiles.Reader>,
     archives: Vec<pmtiles.read.Reader>,
+    archive_workers: Vec<pmtiles.read.Reader>,
     maps: Vec<rhumb.read.Reader>,
     folders: Vec<str>,
     /// Where the tiles are, once `tiles` has looked for them.
@@ -41,16 +42,17 @@ pub linear struct Reader {
 pub fn Reader.open(file: std.path.OsPath, kind: Kind) -> Reader needs { std.sys.Fs } fails { command.Stop } {
     let path: str = file.to_str_lossy()
     if !file.is_valid_utf8() { fail command.unsupported("$path: a file name that is not valid UTF-8 is") }
-    let r = Reader { path, databases: [], archives: [], maps: [], folders: [], rows: [], parts: [], files: [], places: [] }
+    let r = Reader { path, databases: [], archives: [], archive_workers: [], maps: [], folders: [], rows: [], parts: [], files: [], places: [] }
     errdefer Reader.close(move r)
     let _ = r.get(.Open(kind))?
     r
 }
 
 pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
-    let Reader { databases, archives, maps, .. } = move r
+    let Reader { databases, archives, archive_workers, maps, .. } = move r
     for d in move databases { mbtiles.Reader.close(move d) }
     for a in move archives { pmtiles.read.Reader.close(move a) }
+    for a in move archive_workers { pmtiles.read.Reader.close(move a) }
     for m in move maps { rhumb.read.Reader.close(move m) }
 }
 
@@ -64,7 +66,8 @@ pub fn Reader.tiles(mut r: Reader, zooms: Option<(u8, u8)>) -> Vec<geo.TileId> n
 /// tileset names the tile but has no data for it.
 pub fn Reader.data(mut r: Reader, i: u64) -> Option<Vec<u8>> needs { std.sys.Fs } fails { command.Stop } { r.get(.Listed(i))?.data }
 
-/// The data of each listed tile in `indices`, in exact input order. Rhumb Tile maps decode in parallel batches.
+/// The data of each listed tile in `indices`, in exact input order. Rhumb Tile maps, folders, and PMTiles archives read
+/// in parallel batches when multiple workers are available.
 pub fn Reader.data_batch(mut r: Reader, indices: [u64]) -> Vec<Option<Vec<u8>>> needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } {
     if r.maps.len() > 0 {
         let path: str = r.path.clone()
@@ -75,6 +78,10 @@ pub fn Reader.data_batch(mut r: Reader, indices: [u64]) -> Vec<Option<Vec<u8>>> 
             std.sys.IoError { kind, path: place } => fail command.cannot_open(place, kind)
             rhumb_tile.Bad { why } => fail command.Stop { status: command.BAD_DATABASE, message: "$path: could not read this Rhumb Tile map: $why" }
         }
+    }
+    if std.tasks.Tasks.width() > 1 && indices.len() > 1 {
+        if r.folders.len() > 0 { return read_folder_batch(r.files.view_of(), indices)? }
+        if r.archives.len() > 0 { return read_archive_batch(mut r, indices)? }
     }
     let out: Vec<Option<Vec<u8>>> = []
     for i in indices { out.push(r.data(i)?) }

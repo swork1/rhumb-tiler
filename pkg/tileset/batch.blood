@@ -1,0 +1,133 @@
+/// Parallel batch tile reads for folder and PMTiles tilesets.
+namespace tileset
+
+/// Reads listed folder tiles for `indices` concurrently across `Tasks.width()` workers, returning payloads in exact
+/// input order and reporting the earliest failing index on error.
+priv fn read_folder_batch(files: [folder.Found], indices: [u64]) -> Vec<Option<Vec<u8>>> needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } {
+    let n: u64 = indices.len()
+    let workers: u64 = std.num.min(std.tasks.Tasks.width(), n)
+    let out: Vec<Option<Vec<u8>>> = []
+    out.reserve(n)
+    let first_err: Option<command.Stop> = .None
+    scope {
+        let tasks: Vec<std.tasks.Task<Vec<Option<Vec<u8>>>, command.Stop>> = []
+        for w in 0..workers {
+            let from: u64 = n * w / workers
+            let to: u64 = n * (w + 1) / workers
+            tasks.push(fork { read_folder_slice(files, indices, from, to)? })
+        }
+        for t in move tasks {
+            match std.tasks.Task.join(move t) {
+                .Ok(chunk) => if first_err is .None { out.append_move(move chunk) },
+                .Err(stop) => if first_err is .None { first_err = .Some(stop) },
+            }
+        }
+    }
+    if first_err is .Some(stop) { fail stop }
+    out
+}
+
+priv fn read_folder_slice(files: [folder.Found], indices: [u64], from: u64, to: u64) -> Vec<Option<Vec<u8>>> needs { std.sys.Fs } fails { command.Stop } {
+    let chunk: Vec<Option<Vec<u8>>> = []
+    chunk.reserve(to - from)
+    for pos in from..to {
+        let data: Vec<u8> = std.sys.Fs.read(files[indices[pos]].path) catch {
+            std.sys.IoError { kind, path: place } => fail command.cannot_open(place, kind)
+        }
+        chunk.push(.Some(move data))
+    }
+    chunk
+}
+
+/// Ensures `pool` holds at least `extra` open PMTiles readers, returning how many are available.
+priv fn ensure_archive_workers(path: str, mut pool: Vec<pmtiles.read.Reader>, extra: u64) -> u64 needs { std.sys.Fs } {
+    while pool.len() < extra {
+        let opened: pmtiles.read.Reader = pmtiles.read.Reader.open(path) catch {
+            std.sys.IoError { .. } => break
+            pmtiles.Damaged {} => break
+            pmtiles.read.Unreadable { .. } => break
+        }
+        pool.push(move opened)
+    }
+    pool.len()
+}
+
+/// Returns `reader` to `ch`, closing it only if the channel cannot accept it.
+priv fn return_archive_reader(ch: std.sync.Channel<pmtiles.read.Reader>, move reader: pmtiles.read.Reader) needs { std.sys.Fs } {
+    match ch.try_send(move reader) {
+        .Ok(_) => {}
+        .Err(.Full { item }) => pmtiles.read.Reader.close(move item),
+        .Err(.Closed { item }) => pmtiles.read.Reader.close(move item),
+    }
+}
+
+/// Reads listed PMTiles payloads for `indices` concurrently across `Tasks.width()` workers using positional `read_at`,
+/// returning payloads in exact input order and reporting the earliest failing index on error.
+priv fn read_archive_batch(mut r: Reader, indices: [u64]) -> Vec<Option<Vec<u8>>> needs { std.sys.Fs, std.tasks.Tasks } fails { command.Stop } {
+    let n: u64 = indices.len()
+    let target: u64 = std.num.min(std.tasks.Tasks.width(), n)
+    let available: u64 = ensure_archive_workers(r.path, mut r.archive_workers, target - 1)
+    let workers: u64 = std.num.min(target, available + 1)
+    if workers <= 1 {
+        let out: Vec<Option<Vec<u8>>> = []
+        for i in indices { out.push(r.data(i)?) }
+        return out
+    }
+    let ch: std.sync.Channel<pmtiles.read.Reader> = std.sync.Channel.new(workers - 1)
+    for _ in 1..workers {
+        let .Some(worker_reader) = r.archive_workers.try_pop() else { break }
+        return_archive_reader(ch, move worker_reader)
+    }
+    let path: str = r.path.clone()
+    let parts: [pmtiles.read.Found] = r.parts.view_of()
+    let out: Vec<Option<Vec<u8>>> = []
+    out.reserve(n)
+    let first_err: Option<command.Stop> = .None
+    scope {
+        let tasks: Vec<std.tasks.Task<Vec<Option<Vec<u8>>>, command.Stop>> = []
+        for w in 1..workers {
+            let from: u64 = n * w / workers
+            let to: u64 = n * (w + 1) / workers
+            tasks.push(fork { read_archive_from_channel(ch, path, parts, indices, from, to)? })
+        }
+        let head_to: u64 = n / workers
+        let head: Vec<Option<Vec<u8>>> = read_archive_slice(path, r.archives[0], parts, indices, 0, head_to) catch {
+            stop => {
+                first_err = .Some(stop)
+                []
+            }
+        }
+        if first_err is .None { out.append_move(move head) }
+        for t in move tasks {
+            match std.tasks.Task.join(move t) {
+                .Ok(chunk) => if first_err is .None { out.append_move(move chunk) },
+                .Err(stop) => if first_err is .None { first_err = .Some(stop) },
+            }
+        }
+    }
+    let returned: Vec<pmtiles.read.Reader> = std.sync.Channel.into_vec(move ch)
+    for a in move returned { r.archive_workers.push(move a) }
+    if first_err is .Some(stop) { fail stop }
+    out
+}
+
+priv fn read_archive_from_channel(ch: std.sync.Channel<pmtiles.read.Reader>, path: str, parts: [pmtiles.read.Found], indices: [u64], from: u64, to: u64) -> Vec<Option<Vec<u8>>> needs { std.sys.Fs } fails { command.Stop } {
+    let reader: pmtiles.read.Reader = ch.recv() catch {
+        std.sync.ChannelClosed {} => fail command.Stop { status: command.BAD_DATABASE, message: "$path: this PMTiles file is damaged" }
+    }
+    defer return_archive_reader(ch, move reader)
+    read_archive_slice(path, reader, parts, indices, from, to)?
+}
+
+priv fn read_archive_slice(path: str, archive: pmtiles.read.Reader, parts: [pmtiles.read.Found], indices: [u64], from: u64, to: u64) -> Vec<Option<Vec<u8>>> needs { std.sys.Fs } fails { command.Stop } {
+    let chunk: Vec<Option<Vec<u8>>> = []
+    chunk.reserve(to - from)
+    for pos in from..to {
+        let data: Vec<u8> = archive.data(parts[indices[pos]]) catch {
+            std.sys.IoError { kind, path: place } => fail command.cannot_open(place, kind)
+            pmtiles.Damaged {} => fail command.Stop { status: command.BAD_DATABASE, message: "$path: this PMTiles file is damaged" }
+        }
+        chunk.push(.Some(move data))
+    }
+    chunk
+}

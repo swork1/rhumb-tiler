@@ -14,6 +14,11 @@ pub struct Passage {
     whole: bool,
 }
 
+/// The length in bytes of this feature passage in the stream buffer.
+pub fn Passage.byte_len(p: Passage) -> u64 {
+    p.to - p.from
+}
+
 /// Where a stream was.
 @derive(std.Default)
 struct Before {
@@ -24,12 +29,23 @@ struct Before {
     any_feature: bool = false,
 }
 
+/// How many bytes are currently buffered in the stream.
+pub fn Stream.buffered_bytes(s: Stream) -> u64 {
+    s.text.len()
+}
+
 /// Takes the next piece of text like `feed`, but only fills `found`. Call `read` for each of those, and then `settle`. If
 /// this returns false or `read` returns nothing, call `find_again`, and if that returns false too, `read_again`.
 pub fn Stream.find(mut s: Stream, piece: [u8]) -> bool {
     s.text.push_bytes(piece)
     s.before = Before { at: s.at, line: s.line, open: s.open.clone(), skipped: s.skipped, any_feature: s.any_feature }
     s.look()
+}
+
+/// Takes another piece of text after `find`, appending additional passages to `found` while keeping the rollback point from `find`.
+pub fn Stream.find_more(mut s: Stream, piece: [u8]) -> bool {
+    s.text.push_bytes(piece)
+    s.look_more()
 }
 
 /// Looks through the same piece once more without counting on a feature for each line, now and from here on. Returns
@@ -44,6 +60,11 @@ pub fn Stream.find_again(mut s: Stream) -> bool {
 /// Fills `found`. Returns false if anything is out of the ordinary.
 priv fn Stream.look(mut s: Stream) -> bool {
     s.found.clear()
+    s.look_more()
+}
+
+/// Appends more passages to `found`. Returns false if anything is out of the ordinary.
+priv fn Stream.look_more(mut s: Stream) -> bool {
     s.finds = true
     s.last_line = false
     let nothing: Vec<InputFeature> = []

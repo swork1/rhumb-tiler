@@ -1,6 +1,9 @@
 /// Parallel piece-grouped batch decoding for Rhumb Tile maps.
 namespace rhumb.read
 
+/// Minimum per-worker compressed-byte budget so a worker makes progress on small pieces even on high core counts.
+const MIN_WORKER_KEPT: u64 = 16_384
+
 /// Tiles in a batch that share the same home piece.
 priv struct PieceGroup {
     first_index: u64,
@@ -106,8 +109,9 @@ pub fn Reader.tile_batch(mut r: Reader, places: [geo.TileId]) -> Vec<Option<Vec<
         let pages: view Map<(u64, u64), Vec<u8>> = r.cache.pages
         let cached_data: view Map<(u64, u64), Vec<u8>> = r.cache.data
         let data_start: u64 = r.data
+        let budget: u64 = std.num.max(KEPT / active, MIN_WORKER_KEPT)
         std.tasks.par_for_chunks_mut(mut r.workers[0..active], 1, |_: u64, mut some: [BatchWorker]| -> () {
-            for w in mut some { w.run(start_bytes, pages, cached_data, overflow, data_start) }
+            for w in mut some { w.run(start_bytes, pages, cached_data, overflow, data_start, budget) }
         })
     }
 
@@ -193,6 +197,15 @@ priv fn Reader.prefetch_piece(
     }
 }
 
+/// Clears decoded pieces from `w.wmap` while retaining parsed index pages in `w.wmap.file` and `w.scratch`.
+priv fn BatchWorker.reset_map(mut w: BatchWorker, start: [u8]) fails { rhumb_tile.Bad } {
+    let fresh: rhumb_tile.Map = rhumb_tile.Map.open_start(start.to_vec())?
+    std.mem.swap(mut fresh.file, mut w.wmap.file)
+    w.wmap = move fresh
+    w.wmap.wanted = rhumb_tile.Wanted.everything(w.wmap.file.about)
+    w.kept = 0
+}
+
 priv fn BatchWorker.run(
     mut w: BatchWorker,
     start: [u8],
@@ -200,21 +213,20 @@ priv fn BatchWorker.run(
     cached_data: Map<(u64, u64), Vec<u8>>,
     overflow: Map<(u64, u64), Vec<u8>>,
     data_start: u64,
+    budget: u64,
 ) {
+    let last_first_idx: u64 = 0
     for group in w.groups {
         if group.first_index >= w.err_index { continue }
-        if w.kept > KEPT {
-            let fresh: rhumb_tile.Map = rhumb_tile.Map.open_start(start.to_vec()) catch {
+        last_first_idx = group.first_index
+        if w.kept > budget {
+            w.reset_map(start) catch {
                 err => {
                     w.err_index = group.first_index
                     w.bad = .Some(err)
                     return
                 }
             }
-            std.mem.swap(mut fresh.file, mut w.wmap.file)
-            w.wmap = move fresh
-            w.wmap.wanted = rhumb_tile.Wanted.everything(w.wmap.file.about)
-            w.kept = 0
         }
         for (orig_idx, place) in group.items {
             if orig_idx >= w.err_index { break }
@@ -226,6 +238,16 @@ priv fn BatchWorker.run(
                 }
             }
             w.done.push((orig_idx, move encoded))
+        }
+    }
+    if w.kept > 0 {
+        w.reset_map(start) catch {
+            err => {
+                if w.bad is .None {
+                    w.err_index = last_first_idx
+                    w.bad = .Some(err)
+                }
+            }
         }
     }
 }

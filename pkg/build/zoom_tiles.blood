@@ -443,3 +443,8 @@ priv fn read_drawing(base: Drawings, local: Drawings, at: u64, mut layer: mvt.La
 
 /// How much of the zoom is done, from 0 to 1.
 pub fn ZoomTiles.share_done(t: ZoomTiles) -> f64 { if t.placements.end() == 0 { 0.0 } else { t.done.to_f64() / t.placements.end().to_f64() } }
+
+/// An empty placeholder used to drop zoom buffers before rebuilding a zoom.
+fn ZoomTiles.empty(z: u8, grids: Grids) -> ZoomTiles {
+    ZoomTiles { z, grids, placements: Placements {}, lines: Lines.new(z, grids, .None, .Part, false), polygons: Polygons.new(z, grids, .None, false), looks: Looks.new(false), filtered: Filtered { left_out: [], hidden: [] }, cuts: TileCuts.none(), done: 0, fullest: .None, most: 0, thinned_out: 0, tiny_polygons: 0, goes_on: false }
+}

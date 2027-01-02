@@ -2,12 +2,15 @@
 /// features to drop, and tiles can draw features by size.
 namespace build
 
+/// Minimum feature count before parallelizing area measurement.
+const PAR_MEASURE_MIN: u64 = 1_024
+
 /// Measures every feature, if that is needed to choose. Features have to be in geographic order.
 fn Features.measure(mut fs: Features) {
     fs.measures = if fs.style.shrink.is_densest() {
         fs.world_gaps()
     } else if fs.style.shrink.is_smallest() && (fs.commands.before is .Some(_) || fs.depth.most is .Some(_)) {
-        [at_least_0(a) for a in fs.areas()]
+        fs.unsigned_areas()
     } else {
         []
     }
@@ -16,9 +19,33 @@ fn Features.measure(mut fs: Features) {
 }
 
 /// Computes feature areas for smallest-first shrinking on demand, if not done yet.
-fn Features.ensure_measures(mut fs: Features) {
+fn Features.ensure_measures(mut fs: Features) needs { std.tasks.Tasks } {
     if !fs.style.shrink.is_smallest() || fs.measures.len() > 0 || fs.starts.len() == 0 { return }
-    fs.measures = if fs.sizes.len() > 0 { [at_least_0(a) for a in fs.sizes] } else { [at_least_0(a) for a in fs.areas()] }
+    fs.measures = if fs.sizes.len() > 0 { [at_least_0(a) for a in fs.sizes] } else { fs.unsigned_areas_par() }
+}
+
+/// Unsigned area of each feature on one thread, directly into one `Vec<u64>`.
+priv fn Features.unsigned_areas(fs: Features) -> Vec<u64> {
+    let out: Vec<u64> = Vec.with_capacity(fs.starts.len())
+    let shape = Shape.new()
+    for at in fs.starts { out.push(at_least_0(fs.area_with(at, mut shape))) }
+    out
+}
+
+/// Unsigned area of each feature, split across cores when available and worthwhile.
+priv fn Features.unsigned_areas_par(fs: Features) -> Vec<u64> needs { std.tasks.Tasks } {
+    let n: u64 = fs.starts.len()
+    let cores: u64 = std.tasks.Tasks.width()
+    if cores <= 1 || n < PAR_MEASURE_MIN { return fs.unsigned_areas() }
+    let out: Vec<u64> = Vec.filled(n, 0)
+    let chunks: u64 = std.num.min(n, cores * 4)
+    let chunk_len: u64 = (n + chunks - 1) / chunks
+    std.tasks.par_for_chunks_mut(mut out.view_of_mut(), chunk_len, { chunk_index, mut chunk =>
+        let base: u64 = chunk_index * chunk_len
+        let shape = Shape.new()
+        for i in 0..chunk.len() { chunk[i] = at_least_0(fs.area_with(fs.starts[base + i], mut shape)) }
+    })
+    out
 }
 
 /// The area of each feature. A line counts as a circle that it goes across. Points get 0 here, because
