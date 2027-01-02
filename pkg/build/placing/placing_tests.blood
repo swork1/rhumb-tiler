@@ -88,7 +88,7 @@ priv fn same_in_tile(a: InTile, b: InTile) -> bool {
     }
 }
 
-test "cut_some_into recycles scratch buffers identically across mixed polygon batches" {
+test "cut_some recycles scratch buffers identically across mixed polygon batches" {
     let fs = Features.new(AttributeRules.new(), .Degrees, 6)
     // 0: tiny speck in one tile; 1: single-tile marked over-zoom; 2: normal single-tile;
     // 3: multi-tile crossing lon=0; 4: second speck; 5: second normal single-tile.
@@ -104,15 +104,13 @@ test "cut_some_into recycles scratch buffers identically across mixed polygon ba
     ]
     let p = Polygons.new(4, Grids { detail: fs.detail.below, drawn: fs.detail.below, whole: false }, .None, true)
     let looks = Looks.new(false)
-    let pooled = SomeCuts {}
-    fs.cut_some_into(batch.view_of(), p, looks, mut pooled)
+    let pooled: SomeCuts = fs.cut_some(batch.view_of(), p, looks)
     assert pooled.counts.len() == batch.len()
     let offset: u64 = 0
     let saw_speck: bool = false
     let saw_multi: bool = false
     for i in 0..batch.len() {
-        let single = SomeCuts {}
-        fs.cut_some_into(batch.view_of()[i..i + 1], p, looks, mut single)
+        let single: SomeCuts = fs.cut_some(batch.view_of()[i..i + 1], p, looks)
         assert pooled.counts[i] == single.counts[0]
         if single.counts[0] > 1 { saw_multi = true }
         for j in 0..single.parts.len() {
@@ -127,60 +125,4 @@ test "cut_some_into recycles scratch buffers identically across mixed polygon ba
         offset += single.parts.len()
     }
     assert offset == pooled.parts.len() && saw_speck && saw_multi
-}
-
-test "cut_all reuses worker buffers across batches with identical results and clean reset" {
-    let fs = Features.new(AttributeRules.new(), .Degrees, 6)
-    for i in 0..24 {
-        let lon: f64 = -12.0 + i.to_f64() * 1.1
-        if i % 4 == 0 {
-            fs.add(rect_feature(lon, 10.0, lon + 0.001, 10.001), "t")
-        } else if i % 4 == 1 {
-            fs.add(rect_feature(lon - 4.0, 10.0, lon + 4.0, 14.0), "t")
-        } else {
-            fs.add(rect_feature(lon, 10.0, lon + 0.8, 10.8), "t")
-        }
-    }
-    let all: Vec<ToCut> = [
-        ToCut { head: fs.head(fs.starts[i]), rank: i.to_u32(), layer: 0, over: i % 6 == 2 }
-        for i in 0..fs.starts.len()
-    ]
-    let p = Polygons.new(4, Grids { detail: fs.detail.below, drawn: fs.detail.below, whole: false }, .None, true)
-    p.caches_alone = true
-    p.raw_limit = RAW_ALONE_LIMIT
-    let looks = Looks.new(true)
-    let workers: Vec<SomeCuts> = []
-    provide { std.tasks.PoolTasks } {
-        assert fs.cut_all(all.view_of()[0..0], p, looks, mut workers) == 0
-        for round in 0..2 {
-            let start: u64 = round * 12
-            let batch: [ToCut] = all.view_of()[start..start + 12]
-            let slots: u64 = fs.cut_all(batch, p, looks, mut workers)
-            assert slots >= 1 && slots <= workers.len()
-            let idx: u64 = 0
-            for s in 0..slots {
-                let offset: u64 = 0
-                for count in workers[s].counts {
-                    let single = SomeCuts {}
-                    fs.cut_some_into(batch[idx..idx + 1], p, looks, mut single)
-                    assert count == single.counts[0]
-                    for j in 0..single.parts.len() {
-                        assert same_in_tile(workers[s].parts[offset + j], single.parts[j])
-                    }
-                    offset += count.to_u64()
-                    idx += 1
-                }
-                assert offset == workers[s].parts.len()
-                workers[s].reset()
-                assert workers[s].counts.len() == 0
-                assert workers[s].parts.len() == 0
-                assert workers[s].raw.list.len() == 0
-                assert workers[s].raw.packed.len() == 0
-                assert workers[s].cuts.len() == 0
-                assert workers[s].counts.cap() > 0
-            }
-            assert idx == batch.len()
-        }
-    }
-    assert workers.any({ w => w.point_pool.len() > 0 })
 }

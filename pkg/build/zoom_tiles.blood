@@ -137,7 +137,7 @@ fn place_on_with_looks(mut features: Features, range: ZoomRange, z: u8, grids: G
     polygons.notes_undrawn = thins
     // Polygons are drawn first, because lines need to know where those cross the edges of tiles.
     let from_polygons: Vec<Placement> = Vec.with_capacity(if features.polygon_points == 0 { 0 } else { most })
-    let goes_on: bool = place_polygons(mut polygons, mut features, mut from_polygons, mut looks, filtered, z < range.max)
+    let goes_on: bool = place_polygons(mut polygons, features, mut from_polygons, mut looks, filtered)
     let next_polygon: u64 = 0
     let p = PointPlacer { z, detail: grids.drawn, thins, inner: if thins { Inner.new(features, z, looks) } else { Inner {} }, thinner: Thinner.new(features) }
     let prev_cuts: ParentCuts = features.take_parent_cuts(z, lines.wants_strays)
@@ -197,7 +197,7 @@ fn place_on_with_looks(mut features: Features, range: ZoomRange, z: u8, grids: G
 
 /// Places the polygons, which are not thinned out here (`--drop-polygons` thins them per tile in `ZoomTiles.choose`),
 /// in geographic order. Returns whether the next zoom can have any to draw.
-priv fn place_polygons(mut polygons: Polygons, mut features: Features, mut out: Vec<Placement>, mut looks: Looks, filtered: Filtered, keep_workers: bool) -> bool needs { std.tasks.Tasks } {
+priv fn place_polygons(mut polygons: Polygons, features: Features, mut out: Vec<Placement>, mut looks: Looks, filtered: Filtered) -> bool needs { std.tasks.Tasks } {
     let z: u8 = polygons.z
     let goes_on: bool = false
     let cores: u64 = std.tasks.Tasks.width()
@@ -205,23 +205,15 @@ priv fn place_polygons(mut polygons: Polygons, mut features: Features, mut out: 
     let points: u64 = std.num.min(cores * POINTS_FOR_EACH, POINTS_AT_ONCE)
     let most: u64 = if cores == 1 { 1 } else { std.num.clamp(points * features.starts.len() / std.num.max(features.polygon_points, 1), cores * 2, 4096) }
     let batch: Vec<ToCut> = []
-    let workers: Vec<SomeCuts> = []
-    std.mem.swap(mut workers, mut features.polygon_workers)
     for rank in 0..if features.polygon_points == 0 { 0 } else { features.starts.len() } {
         let head: Head = features.head(features.starts[rank])
         if head.kind() != .Polygon || z > head.zooms.max { continue }
         let layer: u32 = features.places[head.layer.to_u64()]
         let over: bool = z < head.zooms.min || filtered.leaves_out(rank)
         batch.push(ToCut { head, rank: rank.to_u32(), layer, over })
-        if batch.len() == most { if place_batch(mut polygons, features, mut batch, mut workers, mut out, mut looks) { goes_on = true } }
+        if batch.len() == most { if place_batch(mut polygons, features, mut batch, mut out, mut looks) { goes_on = true } }
     }
-    if place_batch(mut polygons, features, mut batch, mut workers, mut out, mut looks) { goes_on = true }
-    if keep_workers {
-        std.mem.swap(mut features.polygon_workers, mut workers)
-    } else {
-        workers = []
-        features.polygon_workers = []
-    }
+    if place_batch(mut polygons, features, mut batch, mut out, mut looks) { goes_on = true }
     polygons.finish(features, mut out)
     // Some had to wait for others.
     out.sort_by_key(|p| p.rank)
@@ -233,24 +225,22 @@ const POINTS_FOR_EACH: u64 = 250_000
 const POINTS_AT_ONCE: u64 = 2_000_000
 
 /// Cuts the polygons in `batch` on all cores, and places them in order. Leaves it empty.
-priv fn place_batch(mut polygons: Polygons, features: Features, mut batch: Vec<ToCut>, mut workers: Vec<SomeCuts>, mut out: Vec<Placement>, mut looks: Looks) -> bool needs { std.tasks.Tasks } {
-    if batch.is_empty() { return false }
+priv fn place_batch(mut polygons: Polygons, features: Features, mut batch: Vec<ToCut>, mut out: Vec<Placement>, mut looks: Looks) -> bool needs { std.tasks.Tasks } {
     let z: u8 = polygons.z
     let goes_on: bool = false
     let ready: Vec<Part> = []
     let i: u64 = 0
-    let slots: u64 = features.cut_all(batch.view_of(), polygons, looks, mut workers)
-    for s in 0..slots {
-        if workers[s].raw.list.len() > 0 { polygons.raw.append(workers[s].raw) }
+    let all: Vec<SomeCuts> = features.cut_all(batch, polygons, looks)
+    for some in mut all {
+        if some.raw.list.len() > 0 { polygons.raw.append(some.raw) }
         let from: u64 = 0
-        for count in workers[s].counts {
+        for count in some.counts {
             let c: ToCut = batch[i]
             let to: u64 = from + count.to_u64()
-            if polygons.place(features, mut workers[s].parts[from..to], mut out, mut looks, c.rank, c.layer, c.over, mut ready) && z < c.head.zooms.max { goes_on = true }
+            if polygons.place(features, mut some.parts[from..to], mut out, mut looks, c.rank, c.layer, c.over, mut ready) && z < c.head.zooms.max { goes_on = true }
             from = to
             i += 1
         }
-        workers[s].reset()
     }
     polygons.draw_all(ready, features, mut out)
     batch.clear()

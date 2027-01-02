@@ -21,75 +21,46 @@ struct SomeCuts {
     counts: Vec<u32> = [],
     parts: Vec<InTile> = [],
     raw: RawShapes = RawShapes.new(),
-    cuts: Vec<repair.Cut> = [],
-    decode_rings: Vec<repair.Ring> = [],
-    point_pool: Vec<Vec<geo.WorldPoint>> = [],
-    part: mvt.Span = mvt.Span { from: 0, to: 0 },
 }
 
-/// Clears per-batch output buffers while keeping capacities and `point_pool` warm.
-fn SomeCuts.reset(mut s: SomeCuts) {
-    s.counts.clear()
-    s.parts.clear()
-    s.raw.clear()
-    s.cuts.clear()
+/// Cuts each of `batch`, for the zoom of `p`. Keeps what `looks` needs too.
+fn Features.cut_all(fs: Features, batch: Vec<ToCut>, p: Polygons, looks: Looks) -> Vec<SomeCuts> needs { std.tasks.Tasks } {
+    let most: u64 = if batch.len() > 512 { 64 } else if batch.len() > 64 { 4 } else { 1 }
+    let groups: Vec<(u64, u64)> = [(i * most, std.num.min((i + 1) * most, batch.len())) for i in 0..(batch.len() + most - 1) / most]
+    if groups.len() < 2 { return [fs.cut_some(batch.view_of()[from..to], p, looks) for (from, to) in groups] }
+    std.tasks.par_map_dynamic(groups.view_of(), 1, { group => fs.cut_some(batch.view_of()[group.0..group.1], p, looks) })
 }
 
-/// Cuts each of `batch`, for the zoom of `p`, into `workers[..slots]`. Keeps what `looks` needs too. Returns `slots`.
-fn Features.cut_all(fs: Features, batch: [ToCut], p: Polygons, looks: Looks, mut workers: Vec<SomeCuts>) -> u64 needs { std.tasks.Tasks } {
-    let n: u64 = batch.len()
-    if n == 0 { return 0 }
-    let cores: u64 = std.tasks.Tasks.width()
-    let slots: u64 = if cores <= 1 { 1 } else { std.num.min(n, cores * 4) }
-    if workers.len() < slots {
-        workers.reserve(slots - workers.len())
-        while workers.len() < slots { workers.push(SomeCuts {}) }
-    }
-    if slots == 1 {
-        fs.cut_some_into(batch, p, looks, mut workers[0])
-        return 1
-    }
-    for i in 0..slots { workers[i].part = mvt.Span { from: n * i / slots, to: n * (i + 1) / slots } }
-    std.tasks.par_for_chunks_mut(mut workers[..slots], 1, { (_: u64, mut some: [SomeCuts]) -> () =>
-        for w in mut some {
-            let local = SomeCuts {}
-            std.mem.swap(mut local, mut w)
-            fs.cut_some_into(batch[local.part.from..local.part.to], p, looks, mut local)
-            std.mem.swap(mut local, mut w)
-        }
-    })
-    slots
-}
-
-/// Maximum number of warm ring point buffers retained per worker slot.
+/// Maximum number of warm ring point buffers retained per `cut_some` worker batch.
 const POINT_POOL_CAP: u64 = 16
 
-fn Features.cut_some_into(fs: Features, batch: [ToCut], p: Polygons, looks: Looks, mut out: SomeCuts) {
-    out.reset()
-    out.counts.reserve(batch.len())
-    out.parts.reserve(batch.len())
+fn Features.cut_some(fs: Features, batch: [ToCut], p: Polygons, looks: Looks) -> SomeCuts {
+    let out = SomeCuts { counts: Vec.with_capacity(batch.len()), parts: Vec.with_capacity(batch.len()) }
     let finds_specks: bool = p.reduces && !fs.style.labels
     let checks_share: bool = !fs.style.labels && fs.style.keeps_nodes && p.border_tolerance is .Some(_) && p.simplifies()
     let cache_alone: bool = p.caches_alone && p.raw.bytes() < p.raw_limit
     let needs_raw: bool = p.reduces || fs.shrink_at(p.z).merges() || fs.style.shares_borders || (p.simplifies() && fs.style.keeps_nodes)
     let may_pack: bool = looks.wanted && !fs.style.labels && needs_raw
+    let cuts: Vec<repair.Cut> = []
+    let raw: Vec<repair.Ring> = []
+    let point_pool: Vec<Vec<geo.WorldPoint>> = []
     for c in batch {
-        fs.polygon_cuts_into(c.head, p.z, looks.strays, mut out.decode_rings, mut out.point_pool, mut out.cuts)
-        out.counts.push(out.cuts.len().to_u32())
-        let multi: bool = out.cuts.len() > 1
-        for i in 0..out.cuts.len() {
-            let cut_rings: Vec<repair.Ring> = std.mem.take(mut out.cuts[i].rings)
-            let crossings: Vec<geo.WorldPoint> = std.mem.take(mut out.cuts[i].crossings)
-            let tile: geo.TileId = out.cuts[i].tile
-            let reached: bool = out.cuts[i].reached
-            let stray: bool = out.cuts[i].stray
+        fs.polygon_cuts_into(c.head, p.z, looks.strays, mut raw, mut point_pool, mut cuts)
+        out.counts.push(cuts.len().to_u32())
+        let multi: bool = cuts.len() > 1
+        for i in 0..cuts.len() {
+            let cut_rings: Vec<repair.Ring> = std.mem.take(mut cuts[i].rings)
+            let crossings: Vec<geo.WorldPoint> = std.mem.take(mut cuts[i].crossings)
+            let tile: geo.TileId = cuts[i].tile
+            let reached: bool = cuts[i].reached
+            let stray: bool = cuts[i].stray
             if may_pack && !c.over && !stray && cut_rings.len() > 0 && (multi || (cache_alone && p.raw.bytes() + out.raw.bytes() < p.raw_limit)) {
                 out.raw.start(tile_key(tile), c.rank, cut_rings.len())
                 for ring in cut_rings { out.raw.add(ring.points.view_of(), ring.outer) }
             }
             let speck: Option<repair.Speck> = if finds_specks && !c.over { repair.speck_of(cut_rings.view_of(), p.tiny_side(fs)) } else { .None }
             let rings: Vec<repair.Ring> = if c.over || speck is .Some(_) {
-                recycle_rings(move cut_rings, mut out.decode_rings, mut out.point_pool)
+                recycle_rings(move cut_rings, mut raw, mut point_pool)
                 []
             } else {
                 move cut_rings
@@ -97,8 +68,9 @@ fn Features.cut_some_into(fs: Features, batch: [ToCut], p: Polygons, looks: Look
             let may_share: bool = checks_share && !c.over && !stray && rings.len() > 0 && rings_may_share(tile, c.rank, rings.view_of(), crossings.view_of())
             out.parts.push(InTile { cut: repair.Cut { tile, rings, crossings, reached, stray }, speck, may_share })
         }
-        out.cuts.clear()
+        cuts.clear()
     }
+    out
 }
 
 /// Returns the point buffers of `rings` to `pool` (up to `POINT_POOL_CAP`) and keeps the cleared outer buffer in `raw`.
