@@ -117,3 +117,78 @@ test "read_tile decodes packed and unpacked multi-layer tiles identically" {
     assert tile_raw.layers[1].columns[0].list[0].cells == [.Number(42.0)]
     assert tile_raw.layers[1].columns[0].list[1].cells == [.Flag(false)]
 }
+
+/// Builds an unpacked MVT polygon layer with `rings` rings of `sides` vertices each.
+fn dense_polygon_unpacked(rings: u64, sides: u64) -> Vec<u8> {
+    let layer = mvt.Layer.new("parcels", 4096)
+    for r in 0..rings {
+        layer.start_feature(.Some(r), .Polygon)
+        layer.start_part()
+        let base_x: i32 = ((r * 37) % 3000).to_i32()
+        let base_y: i32 = ((r * 53) % 3000).to_i32()
+        for s in 0..sides {
+            let dx: i32 = ((s * 7) % 40).to_i32()
+            let dy: i32 = ((s * 11) % 40).to_i32()
+            layer.add_point(at(base_x + dx, base_y + dy))
+        }
+    }
+    let raw = std.bytes.Bytes.new()
+    mvt.push_layer(mut raw, layer, [])
+    raw.into_vec()
+}
+
+test "TileScratch reuses buffers across packed, unpacked, and damaged tiles identically to read_tile" {
+    let roads = mvt.Layer.new("roads", 4096)
+    roads.start_feature(.Some(10), .LineString)
+    roads.add_property(0, encoded(.String("Main")).view_of())
+    roads.add_property(1, encoded(.String("Haupt")).view_of())
+    roads.start_part()
+    for p in [at(0, 0), at(10, 20), at(30, 40)] { roads.add_point(p) }
+    let raw = std.bytes.Bytes.new()
+    mvt.push_layer(mut raw, roads, ["name", "name:de"])
+    let unpacked: Vec<u8> = raw.into_vec()
+    let packer = mvt.Packer.new()
+    let packed: Vec<u8> = packer.pack(unpacked.view_of())
+
+    let poly_unpacked: Vec<u8> = dense_polygon_unpacked(40, 30)
+    let poly_packed: Vec<u8> = packer.pack(poly_unpacked.view_of())
+
+    let details = Details { later: ["name:de"], languages: ["de"], ..Details {} }
+    let scratch = TileScratch.new()
+
+    // 1. Packed tile through TileScratch matches read_tile.
+    let w_ref1 = rhumb_tile.Words.new()
+    let ref1: rhumb_tile.Tile = read_tile(packed.view_of(), AT, details, mut w_ref1)?
+    let w_scr1 = rhumb_tile.Words.new()
+    let (got1, heap1): (rhumb_tile.Tile, u64) = read_tile_with(packed.view_of(), AT, details, mut w_scr1, mut scratch)?
+    assert got1.place == ref1.place && got1.layers.len() == ref1.layers.len()
+    assert got1.layers[0].ids == ref1.layers[0].ids
+    assert got1.layers[0].shapes.points == ref1.layers[0].shapes.points
+    assert got1.layers[0].shapes.parts == ref1.layers[0].shapes.parts
+    assert got1.layers[0].shapes.features == ref1.layers[0].shapes.features
+    assert heap1 > 0
+
+    // 2. Damaged protobuf and damaged gzip tiles fail with Unfit and leave scratch reusable.
+    let w_bad = rhumb_tile.Words.new()
+    assert (try read_tile_with([26, 9, 1], AT, details, mut w_bad, mut scratch)) is .Err(_)
+    assert (try read_tile_with([0x1f, 0x8b, 8, 0, 0], AT, details, mut w_bad, mut scratch)) is .Err(_)
+
+    // 3. Unpacked tile after errors still matches read_tile identically.
+    let w_ref2 = rhumb_tile.Words.new()
+    let ref2: rhumb_tile.Tile = read_tile(unpacked.view_of(), AT, details, mut w_ref2)?
+    let w_scr2 = rhumb_tile.Words.new()
+    let (got2, _): (rhumb_tile.Tile, u64) = read_tile_with(unpacked.view_of(), AT, details, mut w_scr2, mut scratch)?
+    assert got2.layers[0].shapes.points == ref2.layers[0].shapes.points
+    assert got2.layers[0].shapes.parts == ref2.layers[0].shapes.parts
+    assert got2.layers[0].ids == ref2.layers[0].ids
+
+    // 4. Dense polygon tile matches read_tile and reports decoded heap > 3x unpacked MVT bytes.
+    let w_ref3 = rhumb_tile.Words.new()
+    let ref3: rhumb_tile.Tile = read_tile(poly_packed.view_of(), AT, Details {}, mut w_ref3)?
+    let w_scr3 = rhumb_tile.Words.new()
+    let (got3, heap3): (rhumb_tile.Tile, u64) = read_tile_with(poly_packed.view_of(), AT, Details {}, mut w_scr3, mut scratch)?
+    assert got3.layers[0].shapes.points == ref3.layers[0].shapes.points
+    assert got3.layers[0].shapes.parts == ref3.layers[0].shapes.parts
+    assert got3.layers[0].shapes.points.len() == 1200
+    assert heap3 > poly_unpacked.len() * 3
+}

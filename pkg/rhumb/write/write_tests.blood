@@ -203,8 +203,8 @@ test "lookahead caps high-compression batches by decoded bytes and weights Piece
         }
         let piece_raw: u64 = raw_len * tiles_per_piece
         assert work.bytes > piece_raw
-        assert ahead.decoded_seen > ahead.raw_seen * MAKER_UNPACKED_DIVISOR
-        // Second refill uses the learned ratio and stops at AHEAD_DECODED_BYTES before AHEAD_BATCH_BYTES.
+        assert ahead.decoded_seen > ahead.raw_seen * MAKER_HEAP_DIVISOR
+        // Second refill uses the learned ratio and stops at AHEAD_HEAP_BYTES before AHEAD_BATCH_BYTES.
         for _ in 0..count {
             let from: u64 = ahead.tile_indices.len()
             for _ in 0..tiles_per_piece { ahead.tile_indices.push(0) }
@@ -220,7 +220,17 @@ test "lookahead caps high-compression batches by decoded bytes and weights Piece
 
 test "lookahead preserves raw PieceWork.bytes on lightly compressed tiles" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
-        let tile: Vec<u8> = tile_at(7)
+        let layer = mvt.Layer.new("notes", 4096)
+        layer.start_feature(.None, .Point)
+        let note = std.bytes.Bytes.new()
+        let text: str = "uncompressed-long-attribute-value-0123456789abcdefghijklmnopqrstuvwxyz"
+        mvt.push_value(mut note, .String("${text}-${text}-${text}-${text}-${text}"))
+        layer.add_property(0, note.view_of())
+        layer.start_part()
+        layer.add_point(geo.TilePoint { x: 7, y: 5 })
+        let raw = std.bytes.Bytes.new()
+        mvt.push_layer(mut raw, layer, ["note"])
+        let tile: Vec<u8> = raw.into_vec()
         let raw_len: u64 = tile.len()
         let w = Writer.create("/raw.rhumb", rhumb.Details {})?
         defer Writer.close(move w)
@@ -236,6 +246,98 @@ test "lookahead preserves raw PieceWork.bytes on lightly compressed tiles" {
             .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
         }
         assert work.bytes == raw_len
+        assert ahead.ready.len() == 0
+    }
+}
+
+/// A gzip-packed polygon-heavy tile returning `(packed, unpacked_len)` where decoded `shapes.points`
+/// heap is several times larger than unpacked MVT bytes.
+fn packed_dense_polygon_tile(rings: u64, sides: u64) -> (Vec<u8>, u64) {
+    let layer = mvt.Layer.new("parcels", 4096)
+    for r in 0..rings {
+        layer.start_feature(.Some(r), .Polygon)
+        layer.start_part()
+        let base_x: i32 = ((r * 37) % 3000).to_i32()
+        let base_y: i32 = ((r * 53) % 3000).to_i32()
+        for s in 0..sides {
+            let dx: i32 = ((s * 7) % 40).to_i32()
+            let dy: i32 = ((s * 11) % 40).to_i32()
+            layer.add_point(geo.TilePoint { x: base_x + dx, y: base_y + dy })
+        }
+    }
+    let raw = std.bytes.Bytes.new()
+    mvt.push_layer(mut raw, layer, [])
+    let unpacked_len: u64 = raw.len()
+    let packer = mvt.Packer.new()
+    (packer.pack(raw.view_of()), unpacked_len)
+}
+
+test "lookahead caps polygon-heavy pieces by decoded heap bytes rather than unpacked MVT bytes" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let (tile, unpacked_len): (Vec<u8>, u64) = packed_dense_polygon_tile(200, 60)
+        let raw_len: u64 = tile.len()
+        let w = Writer.create("/poly_budget.rhumb", rhumb.Details {})?
+        defer Writer.close(move w)
+        let at = geo.TileId { z: 6, x: 1, y: 2 }
+        w.add_tile(at, tile.view_of())?
+        w.waiting.flush()?
+        let tiles_per_piece: u64 = 4
+        let count: u64 = 20
+        // Total unpacked MVT bytes across all `count` pieces stay well below 12 MiB,
+        // so only decoded-heap budgeting caps the batch.
+        assert count * tiles_per_piece * unpacked_len < (3 << 22)
+        assert count * tiles_per_piece * raw_len < AHEAD_BATCH_BYTES
+        let ahead = PiecesAhead.empty()
+        for _ in 0..tiles_per_piece { ahead.tile_indices.push(0) }
+        ahead.plans.push(PiecePlan { from: 0, to: tiles_per_piece })
+        let ats: Vec<Option<geo.TileId>> = Vec.filled(count + 1, .None)
+        let place = rhumb.place_of(at)
+        let work = match ahead.take(w, rhumb.Details {}, 0, [place], mut ats) {
+            .Ok(work) => work,
+            .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
+        }
+        let piece_unpacked: u64 = unpacked_len * tiles_per_piece
+        assert ahead.decoded_seen > piece_unpacked * 2
+        assert work.bytes > raw_len * tiles_per_piece
+        for _ in 0..count {
+            let from: u64 = ahead.tile_indices.len()
+            for _ in 0..tiles_per_piece { ahead.tile_indices.push(0) }
+            ahead.plans.push(PiecePlan { from, to: ahead.tile_indices.len() })
+        }
+        let _ = match ahead.take(w, rhumb.Details {}, 1, [place], mut ats) {
+            .Ok(w2) => w2,
+            .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
+        }
+        assert ahead.ready.len() + 1 < count
+    }
+}
+
+test "lookahead bounds mid-batch refill while MapMaker holds active pieces" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let (tile, _): (Vec<u8>, u64) = packed_dense_polygon_tile(150, 40)
+        let w = Writer.create("/no_double.rhumb", rhumb.Details {})?
+        defer Writer.close(move w)
+        let at = geo.TileId { z: 6, x: 2, y: 3 }
+        w.add_tile(at, tile.view_of())?
+        w.waiting.flush()?
+        let ahead = PiecesAhead.empty()
+        let count: u64 = 16
+        for _ in 0..count {
+            let from: u64 = ahead.tile_indices.len()
+            ahead.tile_indices.push(0)
+            ahead.plans.push(PiecePlan { from, to: ahead.tile_indices.len() })
+        }
+        // Seed learned ratio and simulate MapMaker holding an almost-full open batch.
+        ahead.raw_seen = tile.len()
+        ahead.decoded_seen = AHEAD_HEAP_BYTES / 8
+        ahead.maker_pieces = 1
+        ahead.maker_bytes = AHEAD_BATCH_BYTES - 1
+        let ats: Vec<Option<geo.TileId>> = Vec.filled(count, .None)
+        let _ = match ahead.take(w, rhumb.Details {}, 0, [rhumb.place_of(at)], mut ats) {
+            .Ok(work) => work,
+            .Err(_) => fail rhumb.Unfit { at: .None, why: "unexpected error" },
+        }
+        // Mid-batch refill decodes only 1 piece to finish MapMaker's batch instead of double-buffering.
         assert ahead.ready.len() == 0
     }
 }

@@ -77,7 +77,7 @@ pub fn Writer.finish(mut w: Writer, about: rhumb.About) needs { std.sys.Fs, std.
     let pieces = spool.Spool.create("${w.path}$PIECES")?
     defer spool.Spool.close(move pieces)
     let parts: Vec<Piece> = []
-    let pack_ahead = PiecesAhead.for_pack(maker, keys)
+    let pack_ahead = PiecesAhead.for_pack(maker, keys, std.mem.take(mut count_ahead.workers))
     let packed: Result<(), TakeError> = maker.pack_all(
         { (number: u64, places: Vec<rhumb_tile.Place>) -> Result<rhumb_tile_writer.PieceWork, TakeError> => pack_ahead.take(w, details, number, places, mut ats) },
         { (_number: u64, piece: rhumb_tile_writer.PackedPiece) -> Result<(), TakeError> => {

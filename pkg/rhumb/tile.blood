@@ -15,26 +15,62 @@ const USUAL_VERSION: u32 = 1
 /// Whole numbers up to this one all fit in an `f64`.
 const EXACT: u64 = 1 << 53
 
+/// Approximate per-element heap sizes in bytes for decoded `rhumb_tile.Tile` structures.
+const POINT_BYTES: u64 = 16
+const PART_BYTES: u64 = 24
+const FEATURE_BYTES: u64 = 56
+const ID_BYTES: u64 = 16
+const CELL_BYTES: u64 = 16
+const COLUMN_BYTES: u64 = 32
+const WORD_ENTRY_OVERHEAD: u64 = 128
+
+/// Reusable scratch buffers for decoding vector tiles into Rhumb tiles without per-tile heap churn.
+pub struct TileScratch {
+    unpacker: mvt.Unpacker,
+    stored_layers: Vec<mvt.StoredLayer>,
+    feature: mvt.StoredFeature,
+}
+
+pub fn TileScratch.new() -> TileScratch {
+    TileScratch {
+        unpacker: mvt.Unpacker.new(),
+        stored_layers: [],
+        feature: mvt.StoredFeature.new(),
+    }
+}
+
 pub fn place_of(at: geo.TileId) -> rhumb_tile.Place { rhumb_tile.Place { z: at.z.to_u64(), x: at.x.to_u64(), y: at.y.to_u64() } }
 
 /// The vector tile `data`, packed or not, with its names and texts as numbers in `words`. Its attributes go
 /// where `details` says.
 pub fn read_tile(data: [u8], at: geo.TileId, details: Details, mut words: rhumb_tile.Words) -> rhumb_tile.Tile fails { Unfit } {
-    let (tile, _): (rhumb_tile.Tile, u64) = read_tile_with_size(data, at, details, mut words)?
+    let scratch = TileScratch.new()
+    let (tile, _): (rhumb_tile.Tile, u64) = read_tile_with(data, at, details, mut words, mut scratch)?
     tile
 }
 
-/// Like `read_tile`, also returning the unpacked MVT byte length for decoded batch budgeting.
-pub fn read_tile_with_size(data: [u8], at: geo.TileId, details: Details, mut words: rhumb_tile.Words) -> (rhumb_tile.Tile, u64) fails { Unfit } {
+/// Like `read_tile`, reusing `scratch` across tiles and returning the estimated decoded heap bytes.
+pub fn read_tile_with(
+    data: [u8],
+    at: geo.TileId,
+    details: Details,
+    mut words: rhumb_tile.Words,
+    mut scratch: TileScratch,
+) -> (rhumb_tile.Tile, u64) fails { Unfit } {
     try {
-        let unpacked: Vec<u8> = if mvt.is_packed(data) { mvt.unpack(data)? } else { [] }
-        let tile: [u8] = if mvt.is_packed(data) { unpacked.view_of() } else { data }
-        let size: u64 = tile.len()
-        let stored_layers: Vec<mvt.StoredLayer> = []
-        mvt.read_layers_into(tile, false, mut stored_layers)?
-        let layers: Vec<rhumb_tile.Layer> = Vec.with_capacity(stored_layers.len())
-        for stored in stored_layers { layers.push(read_layer(tile, stored, details, mut words)?) }
-        (rhumb_tile.Tile { place: place_of(at), layers }, size)
+        let packed: bool = mvt.is_packed(data)
+        if packed { scratch.unpacker.unpack(data)? }
+        let tile: [u8] = if packed { scratch.unpacker.bytes() } else { data }
+        mvt.read_layers_into(tile, false, mut scratch.stored_layers)?
+        let layers: Vec<rhumb_tile.Layer> = Vec.with_capacity(scratch.stored_layers.len())
+        let word_bytes: u64 = 0
+        let next_word: u64 = 0
+        for stored in scratch.stored_layers {
+            layers.push(read_layer(tile, stored, details, mut words, mut scratch.feature, mut next_word, mut word_bytes)?)
+        }
+        let decoded = rhumb_tile.Tile { place: place_of(at), layers }
+        let heap_bytes: u64 = estimate_tile_heap_bytes(decoded, word_bytes)
+        (decoded, heap_bytes)
     } catch {
         mvt.Damaged {} => fail Unfit { at: .Some(at), why: "it is damaged" }
         Unfit { why, .. } => fail Unfit { at: .Some(at), why }
@@ -43,12 +79,59 @@ pub fn read_tile_with_size(data: [u8], at: geo.TileId, details: Details, mut wor
 
 priv fn unfit(why: str) -> Unfit { Unfit { at: .None, why: why.clone() } }
 
-priv fn read_layer(tile: [u8], stored: mvt.StoredLayer, details: Details, mut words: rhumb_tile.Words) -> rhumb_tile.Layer fails { Unfit, mvt.Damaged } {
+/// Interns `text` into `words`, adding its estimated heap footprint to `word_bytes` when newly inserted.
+priv fn intern_word(mut words: rhumb_tile.Words, move text: str, mut next_word: u64, mut word_bytes: u64) -> u64 {
+    let text_len: u64 = text.len()
+    let id: u64 = words.number(move text)
+    if id >= next_word {
+        next_word = id + 1
+        word_bytes += text_len * 2 + if id > 0 { WORD_ENTRY_OVERHEAD } else { 0 }
+    }
+    id
+}
+
+/// Estimates live heap bytes held by a decoded `rhumb_tile.Tile` plus newly interned `Words` text bytes.
+priv fn estimate_tile_heap_bytes(tile: rhumb_tile.Tile, word_bytes: u64) -> u64 {
+    let total: u64 = word_bytes
+    for layer in tile.layers {
+        total += layer.shapes.points.cap() * POINT_BYTES
+        total += layer.shapes.parts.cap() * PART_BYTES
+        total += layer.shapes.features.cap() * FEATURE_BYTES
+        total += layer.ids.cap() * ID_BYTES
+        for group in layer.columns {
+            total += group.list.cap() * COLUMN_BYTES
+            for col in group.list { total += col.cells.cap() * CELL_BYTES }
+        }
+    }
+    total
+}
+
+/// Estimates initial `shapes.points` capacity from feature span bytes and the first feature's kind and tags.
+priv fn estimate_points(spans: [mvt.Span], first_kind: u64, first_tags: u64, first_steps: u64) -> u64 {
+    let features: u64 = spans.len()
+    if first_kind == 1 && first_steps <= 1 { return features }
+    let total_bytes: u64 = 0
+    for s in spans { total_bytes += s.to - s.from }
+    let first_span: u64 = spans[0].to - spans[0].from
+    let per_feature_overhead: u64 = std.num.min(first_span, 8 + first_tags)
+    let overhead_total: u64 = features * per_feature_overhead
+    let geom_bytes: u64 = if total_bytes > overhead_total { total_bytes - overhead_total } else { 0 }
+    std.num.max(std.num.max(features, geom_bytes / 3), first_steps)
+}
+
+priv fn read_layer(
+    tile: [u8],
+    stored: mvt.StoredLayer,
+    details: Details,
+    mut words: rhumb_tile.Words,
+    mut feature: mvt.StoredFeature,
+    mut next_word: u64,
+    mut word_bytes: u64,
+) -> rhumb_tile.Layer fails { Unfit, mvt.Damaged } {
     let features: u64 = stored.features.len()
     let shapes = rhumb_tile.Shapes.new()
     shapes.features.reserve(features)
     shapes.parts.reserve(features)
-    shapes.points.reserve(features)
     let ids: Vec<Option<u64>> = Vec.with_capacity(features)
     let table = Table {
         names: Vec.with_capacity(stored.keys.len()),
@@ -56,17 +139,23 @@ priv fn read_layer(tile: [u8], stored: mvt.StoredLayer, details: Details, mut wo
         column_of: Vec.filled(stored.keys.len(), .None),
         columns: Vec.with_capacity(stored.keys.len()),
     }
-    for key in stored.keys { table.names.push(words.number(text_at(tile, key)?)) }
-    for value in stored.values { table.cells.push(cell_of(tile, value, mut words)?) }
-    let feature = mvt.StoredFeature.new()
-    for i in 0..features {
-        feature.read(tile, stored.features[i])?
+    for key in stored.keys { table.names.push(intern_word(mut words, text_at(tile, key)?, mut next_word, mut word_bytes)) }
+    for value in stored.values { table.cells.push(cell_of(tile, value, mut words, mut next_word, mut word_bytes)?) }
+    if features > 0 {
+        feature.read(tile, stored.features[0])?
+        shapes.points.reserve(estimate_points(stored.features.view_of(), feature.kind, feature.tags.len(), feature.steps.len()))
         ids.push(feature.id)
         add_shape(mut shapes, feature)?
-        table.add_row(i, features, feature.tags, words)?
+        table.add_row(0, features, feature.tags, words)?
+        for i in 1..features {
+            feature.read(tile, stored.features[i])?
+            ids.push(feature.id)
+            add_shape(mut shapes, feature)?
+            table.add_row(i, features, feature.tags, words)?
+        }
     }
     rhumb_tile.Layer {
-        name: words.number(text_at(tile, stored.name)?),
+        name: intern_word(mut words, text_at(tile, stored.name)?, mut next_word, mut word_bytes),
         extent: (if stored.extent == 0 { USUAL_EXTENT } else { stored.extent }).to_i64(),
         version: (if stored.version == 0 { USUAL_VERSION } else { stored.version }).to_u64(),
         grows: false,
@@ -120,10 +209,10 @@ priv fn Table.add_row(mut t: Table, row: u64, rows: u64, tags: Vec<u32>, words: 
     }
 }
 
-priv fn cell_of(tile: [u8], value: mvt.StoredValue, mut words: rhumb_tile.Words) -> rhumb_tile.Cell fails { Unfit } {
+priv fn cell_of(tile: [u8], value: mvt.StoredValue, mut words: rhumb_tile.Words, mut next_word: u64, mut word_bytes: u64) -> rhumb_tile.Cell fails { Unfit } {
     match value {
         .Null => .Nothing,
-        .Text(text) => .Text(words.number(text_at(tile, text)?)),
+        .Text(text) => .Text(intern_word(mut words, text_at(tile, text)?, mut next_word, mut word_bytes)),
         .Bool(b) => .Flag(b),
         .Number(n) => {
             if !n.is_finite() { fail unfit("it has an attribute that is not a finite number") }
