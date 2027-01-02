@@ -8,10 +8,11 @@ const AHEAD_FOR_EACH: u64 = 32
 const AHEAD_BATCH_BYTES: u64 = 1 << 21
 
 /// Estimated decoded heap bytes a lookahead batch holds at most, unless it has only one piece.
-/// Paired with `MAKER_HEAP_DIVISOR = 4` so `MapMaker`'s 2 MiB `BATCH_BYTES` caps decoded batches
-/// at the same 8 MiB decoded-heap ceiling.
-const AHEAD_HEAP_BYTES: u64 = 1 << 23
-const MAKER_HEAP_DIVISOR: u64 = 4
+/// Paired with `MAKER_HEAP_DIVISOR = 12` so `MapMaker`'s 2 MiB `BATCH_BYTES` caps decoded batches
+/// at the same 24 MiB decoded-heap ceiling while keeping enough pieces per batch for multi-core
+/// pipelining.
+const AHEAD_HEAP_BYTES: u64 = 3 << 23
+const MAKER_HEAP_DIVISOR: u64 = 12
 
 /// Initial decoded-heap-to-compressed byte ratio before any tiles are decoded.
 const INITIAL_HEAP_RATIO: u64 = 24
@@ -187,15 +188,20 @@ priv fn PiecesAhead.estimate_decoded(a: PiecesAhead, raw_bytes: u64) -> u64 {
     (raw_bytes * ratio_x16 + 8) / 16
 }
 
-/// Remaining `(pieces, raw_bytes, heap_bytes)` room for the next refill without double-buffering `MapMaker`.
+/// Remaining `(piece_limit, raw_bytes, heap_bytes)` room for the next refill.
+/// Keeps a half-batch floor on mid-batch refills so parallel workers stay saturated without
+/// double-buffering a full second batch while `MapMaker` holds active pieces.
 priv fn PiecesAhead.refill_limits(a: PiecesAhead, cores: u64) -> (u64, u64, u64) {
     if cores <= 1 { return (1, AHEAD_BATCH_BYTES, AHEAD_HEAP_BYTES) }
     let most: u64 = cores * AHEAD_FOR_EACH
     if a.maker_pieces == 0 { return (most, AHEAD_BATCH_BYTES, AHEAD_HEAP_BYTES) }
-    let piece_limit: u64 = if most > a.maker_pieces { most - a.maker_pieces } else { 1 }
-    let raw_limit: u64 = if AHEAD_BATCH_BYTES > a.maker_bytes { AHEAD_BATCH_BYTES - a.maker_bytes } else { 0 }
+    let rem_pieces: u64 = if most > a.maker_pieces { most - a.maker_pieces } else { 0 }
+    let piece_limit: u64 = std.num.max(rem_pieces, most / 2)
+    let rem_raw: u64 = if AHEAD_BATCH_BYTES > a.maker_bytes { AHEAD_BATCH_BYTES - a.maker_bytes } else { 0 }
+    let raw_limit: u64 = std.num.max(rem_raw, AHEAD_BATCH_BYTES / 2)
     let maker_heap: u64 = a.maker_bytes * MAKER_HEAP_DIVISOR
-    let heap_limit: u64 = if AHEAD_HEAP_BYTES > maker_heap { AHEAD_HEAP_BYTES - maker_heap } else { 0 }
+    let rem_heap: u64 = if AHEAD_HEAP_BYTES > maker_heap { AHEAD_HEAP_BYTES - maker_heap } else { 0 }
+    let heap_limit: u64 = std.num.max(rem_heap, AHEAD_HEAP_BYTES / 2)
     (piece_limit, raw_limit, heap_limit)
 }
 
