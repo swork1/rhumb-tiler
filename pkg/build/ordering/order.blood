@@ -54,9 +54,10 @@ priv fn Features.sort_items(mut fs: Features) needs { std.tasks.Tasks } {
 /// Repacks small features in sorted order, using worker threads when there are enough features.
 priv fn Features.repack_small(mut fs: Features, move starts: Vec<u64>) needs { std.tasks.Tasks } {
     let n: u64 = fs.starts.len()
+    let total: u64 = fs.packed.len()
     let workers: u64 = std.num.min(std.tasks.Tasks.width(), PAR_SORT_MAX_CHUNKS)
-    if workers <= 1 || n < PAR_SORT_MIN {
-        let packed = std.bytes.Bytes.with_capacity(fs.packed.len())
+    if workers <= 1 || n < PAR_SORT_MIN || total == 0 {
+        let packed = std.bytes.Bytes.with_capacity(total)
         for at in mut fs.starts {
             let number: u64 = at
             at = packed.len()
@@ -65,51 +66,120 @@ priv fn Features.repack_small(mut fs: Features, move starts: Vec<u64>) needs { s
         fs.packed = packed
         return
     }
-    let total: u64 = fs.packed.len()
-    let parts: Vec<std.bytes.Bytes> = std.tasks.run_workers(workers, { w =>
-        repack_range(fs.packed.view_of(), starts.view_of(), fs.starts.view_of(), n * w / workers, n * (w + 1) / workers)
-    })
     let off: u64 = 0
     for at in mut fs.starts {
         let number: u64 = at
         at = off
         off += starts[number + 1] - starts[number]
     }
-    starts = []
-    fs.packed = std.bytes.Bytes.new()
-    let packed = std.bytes.Bytes.with_capacity(total)
-    for part in move parts { packed.push_bytes(part.view_of()) }
+    let packed = std.bytes.Bytes.zeroed(total)
+    let chunk_len: u64 = (total + workers - 1) / workers
+    let src: [u8] = fs.packed.view_of()
+    let src_starts: [u64] = starts.view_of()
+    let dst_starts: [u64] = fs.starts.view_of()
+    let came: [u32] = fs.came.view_of()
+    packed.with_vec({ mut dst =>
+        std.tasks.par_for_chunks_mut(mut dst.view_of_mut(), chunk_len, { chunk_idx, mut chunk =>
+            repack_chunk(src, src_starts, dst_starts, came, chunk_idx * chunk_len, mut chunk)
+        })
+    })
     fs.packed = packed
 }
 
-/// Packs features in `order[from..to]` from `src` into a contiguous buffer.
-priv fn repack_range(src: [u8], starts: [u64], order: [u64], from: u64, to: u64) -> std.bytes.Bytes {
-    let bytes: u64 = 0
-    for i in from..to {
-        let number: u64 = order[i]
-        bytes += starts[number + 1] - starts[number]
+/// Copies the portion of sorted features overlapping `[lo, lo + chunk.len())` into `chunk`.
+priv fn repack_chunk(src: [u8], src_starts: [u64], dst_starts: [u64], came: [u32], lo: u64, mut chunk: [u8]) {
+    let n: u64 = dst_starts.len()
+    let total: u64 = src.len()
+    let hi: u64 = lo + chunk.len()
+    let left: u64 = 0
+    let right: u64 = n
+    while left < right {
+        let mid: u64 = left + (right - left) / 2
+        let end: u64 = if mid + 1 < n { dst_starts[mid + 1] } else { total }
+        if end <= lo { left = mid + 1 } else { right = mid }
     }
-    let packed = std.bytes.Bytes.with_capacity(bytes)
-    for i in from..to {
-        let number: u64 = order[i]
-        packed.push_bytes(src[starts[number]..starts[number + 1]])
+    let i: u64 = left
+    while i < n && dst_starts[i] < hi {
+        let number: u64 = came[i].to_u64()
+        let src_from: u64 = src_starts[number]
+        let feat_len: u64 = src_starts[number + 1] - src_from
+        if feat_len > 0 {
+            let dst_from: u64 = dst_starts[i]
+            let clip_lo: u64 = if dst_from < lo { lo - dst_from } else { 0 }
+            let clip_hi: u64 = std.num.min(feat_len, hi - dst_from)
+            let out_from: u64 = dst_from + clip_lo - lo
+            let _ = std.slice.copy_bytes(mut chunk[out_from..out_from + (clip_hi - clip_lo)], src[src_from + clip_lo..src_from + clip_hi])
+        }
+        i += 1
     }
-    packed
 }
 
 /// Puts items in geographic order, each with its number instead of where it is packed. Returns where every
 /// number is packed, and then where the last one ends.
 fn Features.number_items(mut fs: Features) -> Vec<u64> needs { std.tasks.Tasks } {
     let n: u64 = fs.starts.len()
+    let small: bool = fs.has_small()
     let starts: Vec<u64> = std.mem.take(mut fs.starts)
     starts.push(fs.packed.len())
     let keys: Vec<u64> = std.mem.take(mut fs.keys)
+    let cores: u64 = std.tasks.Tasks.width()
+    if cores <= 1 || n < PAR_SORT_MIN || !small {
+        let order: Vec<u64> = [i for i in 0..n]
+        order.sort_unstable_by { (a: u64, b: u64) -> std.Ordering => if keys[a] != keys[b] { keys[a].cmp(keys[b]) } else { a.cmp(b) } }
+        fs.keys = [keys[i] for i in order]
+        fs.starts = move order
+        return starts
+    }
     let order: Vec<KeyIndex> = [KeyIndex { key: keys[i], index: i } for i in 0..n]
     keys = []
-    par_sort(mut order)
-    fs.keys = [item.key for item in order]
-    fs.starts = [item.index for item in order]
+    let chunks: u64 = std.num.min(cores, PAR_SORT_MAX_CHUNKS)
+    let chunk_len: u64 = (n + chunks - 1) / chunks
+    std.tasks.par_for_chunks_mut(mut order.view_of_mut(), chunk_len, { _, mut chunk =>
+        chunk.sort_unstable()
+    })
+    merge_key_index_chunks(order.view_of(), chunk_len, mut fs.keys, mut fs.starts)
+    order = []
+    let _ = std.mem.trim_heap()
     starts
+}
+
+/// Merges sorted contiguous `KeyIndex` chunks directly into `out_keys` and `out_starts`.
+priv fn merge_key_index_chunks(src: [KeyIndex], chunk_len: u64, mut out_keys: Vec<u64>, mut out_starts: Vec<u64>) {
+    let n: u64 = src.len()
+    let count: u64 = (n + chunk_len - 1) / chunk_len
+    out_keys = Vec.with_capacity(n)
+    out_starts = Vec.with_capacity(n)
+    let starts: Vec<u64> = [i * chunk_len for i in 0..count]
+    let ends: Vec<u64> = [std.num.min((i + 1) * chunk_len, n) for i in 0..count]
+    while starts.len() > 1 {
+        let best: u64 = 0
+        let best_val: KeyIndex = src[starts[0]]
+        for i in 1..starts.len() {
+            let cand: KeyIndex = src[starts[i]]
+            if cand.key < best_val.key || (cand.key == best_val.key && cand.index < best_val.index) {
+                best = i
+                best_val = cand
+            }
+        }
+        out_keys.push(best_val.key)
+        out_starts.push(best_val.index)
+        starts[best] += 1
+        if starts[best] == ends[best] {
+            for j in best + 1..starts.len() {
+                starts[j - 1] = starts[j]
+                ends[j - 1] = ends[j]
+            }
+            starts.truncate(starts.len() - 1)
+            ends.truncate(ends.len() - 1)
+        }
+    }
+    if starts.len() == 1 {
+        for i in starts[0]..ends[0] {
+            let v: KeyIndex = src[i]
+            out_keys.push(v.key)
+            out_starts.push(v.index)
+        }
+    }
 }
 
 /// Whether any option asks for where features come in the input.

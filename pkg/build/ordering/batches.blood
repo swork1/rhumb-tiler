@@ -91,7 +91,15 @@ priv fn pack_batch_range(src: [u8], starts: [u64], keys: [u64], order: [u64], ba
         bytes += feature.len()
         before = key
     }
-    if piece.len() > 0 { pieces.push(move piece) }
+    if piece.len() > 0 {
+        if piece.len() * 2 < piece.cap() {
+            let trimmed = std.bytes.Bytes.with_capacity(piece.len())
+            trimmed.push_bytes(piece.view_of())
+            pieces.push(move trimmed)
+        } else {
+            pieces.push(move piece)
+        }
+    }
     PackedPieces { pieces, bytes }
 }
 
@@ -101,6 +109,10 @@ fn Features.merge_batches(mut fs: Features) {
     let size: u64 = 0
     for b in batches { size += b.bytes }
     let keep_came: bool = fs.needs_input_order()
+    fs.packed = std.bytes.Bytes.new()
+    fs.keys = []
+    fs.starts = []
+    let _ = std.mem.trim_heap()
     fs.packed = std.bytes.Bytes.with_capacity(size)
     fs.keys = Vec.with_capacity(fs.batched)
     fs.starts = Vec.with_capacity(fs.batched)
@@ -138,6 +150,7 @@ fn Features.merge_batches(mut fs: Features) {
             spent = 0
         }
     }
+    if spent > 0 { let _ = std.mem.trim_heap() }
 }
 
 @inline
